@@ -163,6 +163,54 @@ does nothing for tests.
     Its only gain, that `[T with [Literal T]]` is always satisfiable, is
     not needed.
 
+### 2.9 A function's text is its path, signature and captures (was 4.1, form D)
+
+- [x] A function value's canonical text is `<fn`, its path, the type
+      arguments of the generics it was made in, its type, and, when it
+      captured anything, its captured values as bindings in `| |`, then
+      `>`:
+
+  ```
+  (define make_adder = {fn [forall T] |n : T -> [T -> T]|
+      {fn add |x : T -> T| (+ x n)}})
+
+  (make_adder 5_u8)            ; text: <fn m::make_adder::add [u8] [u8 -> u8] |n = 5|>
+  geometry::area               ; text: <fn geometry::area [geometry::Shape -> i32]>
+  + [u32]                      ; text: <fn + [u32 u32 -> u32]>
+  {fn |-> u32| (g 1)}          ; inside m::outer, capturing a closure g:
+                               ; text: <fn m::outer::fn.0 [-> u32] |g = <fn m::make_g::fn.0 [u32 -> u32] |k = 3|>|>
+  {fn [forall T] |x : T -> T| x}
+                               ; inside m::ids, captures nothing:
+                               ; text: <fn m::ids::fn.0 [[forall T] T -> T]>
+  ```
+
+  - The path names the code, and the captured values name the
+    environment. Two functions have the same text only when they run the
+    same code over the same values, so the form is injective (§5.1).
+  - Top-level names are never captured (5.4.1.4), so they never appear.
+    Nor do comments, sugar or parameter names: renaming a parameter or
+    editing a body leaves the text unchanged.
+  - The signature is redundant for injectivity (the path and type
+    arguments fix the type) but tells a reader what the function is,
+    which a positional path such as `fn.0` does not.
+  - The type arguments cannot be dropped in favour of the signature: a
+    `[-> u32]` closure made in `make_adder [T]` capturing an empty
+    `(list)` would print the same for every `T`.
+  - `<` and `>` are words, not brackets (1.2), so the text lexes (§5.3)
+    and cannot be mistaken for code that compiles. The captures are in
+    `| |`, which are real brackets, so nesting is checked.
+  - Rejected: source text (needs a capture syntax, qualified top-level
+    references and normalized comments and sugar, and is long); a bare
+    path (closures with different captures compare equal); opaque `<fn>`
+    (all functions compare equal); a constructor-like
+    `(path n = 5) : [T]` (looks compilable); braces `{fn path ...}`
+    (nearly a named fn literal, 5.4.3, with a different meaning); a
+    `|x : u8 -> u8|` signature (parameter names would leak into the
+    text).
+  - Function values still cannot be compared by `==` (3.3.6). Comparing
+    them by text is allowed only because `returns:` and `assert_eq` are
+    test-only (§2.6); 3.3.6 should say so.
+
 ---
 
 ## 3. What changes in the spec
@@ -179,6 +227,12 @@ does nothing for tests.
 - 8.9.6 `assert_eq`: reserved already; still to be designed (§4.9).
 - 11.7.8 "Should debug require a trait?" closes: no, it falls back to
   magic.
+- 3.3.6 "function values cannot be compared" gains: except by canonical
+  text in `returns:` and `assert_eq`, which are test-only (§2.9).
+- 1.5.9 gains exception 9e for `<fn ...>` text (§4.1h).
+- The prelude gains a built-in `Literal` impl for function types
+  (§4.1j), and 4.7 a lint suggesting a name for a closure whose text
+  appears in a test (§4.1a).
 - 4.7 gains the `magic_string` lint, and the build modes gain the fixed
   release error. The spec has no release build yet (11.8 needs one).
 
@@ -194,17 +248,133 @@ would be to change later.
 Functions are the hardest part of the canonical form, and every value that
 holds one depends on the answer.
 
-- Possible forms: the `fn`'s source text, its defining path such as
-  `<fn geometry::area>`, or an opaque `<fn>`. Opaque makes all functions
-  compare equal. A path makes closures with different captures compare
-  equal. Source text plus captured values is injective but long.
-- Function types are built in, so a program cannot implement `Literal`
-  for them (7.5.6.1).
-  - [ ] Functions always use magic: then any value holding a function
-        warns. Or the compiler provides an impl, which puts this question
-        into the prelude.
-- The same orphan problem applies to a type from another module that has
-  no impl.
+The form is decided (§2.9), and so are its details below, except
+private captured values (i), which are decided with §4.5.
+
+- [x] **a. Paths of anonymous closures.** An unnamed fn's path ends in
+      its position among the unnamed fns of the enclosing define, counted
+      from 0 in source order: `m::make_adder::fn.0`. A named fn (5.4.3)
+      uses its name. A lint suggests naming a closure whose text appears
+      in a test.
+  - Why: deterministic and needs nothing from the closure's author.
+    Renumbering is local: only examples showing closures from the edited
+    define change, and the lint's fix makes the text stable.
+  - Rejected: position alone (renumbering breaks `returns:` silently);
+    a required name (the cost falls on whoever writes the closure, not on
+    the test); a source hash (changes on every edit to the body, and can't
+    be written by hand).
+- [x] **b. Type arguments of nested generics.** One `[...]` group for each
+      generic on the path, outermost first, all after the path and before
+      the signature:
+      `<fn m::outer::mk::get [u8] [string] [-> u8]>`.
+  - Why: no new syntax, and each group lines up with one generic. The
+    signature is always the last group, the one containing `->`.
+  - Rejected: one flat group `[u8 string]` (a reader must count each
+    generic's parameters); inline `m::outer[u8]::mk[string]::get` (new
+    path syntax, and it fights style rule 1).
+- [x] **c. Order of captures.** Alphabetical by name:
+      `<fn m::price::fn.0 [u32 -> u32] |base = 10 rate = 3|>`. Names
+      cannot collide: every free name in a fn resolves to one binding
+      where the fn is written.
+  - Why: editing or reordering the body, or the lets above the fn,
+    leaves the text unchanged, and a reader can predict the order.
+  - Rejected: order of first use in the body, and the order the bindings
+    were made; both change the text on edits that change no behaviour.
+- [x] **d. Self-capture and local recursion.** Nothing to decide: the
+      text is always finite. A named fn's name is supplied to the body on
+      each call, not stored in the value (5.4.3.6), values are acyclic
+      (9.2.3), and a let is not bound inside its own value (5.4.3.2), so
+      no function captures itself and local fns cannot capture each
+      other. An inner fn that captures the name captures the outer
+      function as an ordinary value:
+
+  ```
+  (let make = {fn self |n : u64 -> [-> u64]|
+      {fn |-> u64| ({self n})}})
+  (make 3)  ; inside m::f: <fn m::f::self::fn.0 [-> u64] |n = 3 self = <fn m::f::self [u64 -> [-> u64]]>|>
+  ```
+- [x] **e. Aliases.** Text describes the value, not the name it was
+      reached through. `(define sum_u32 = + [u32])` gives
+      `<fn + [u32 u32 -> u32]>`, the same as `+ [u32]`. A define's path
+      appears only when its value is a fn literal.
+  - Why: one function, one text. A name-based text would make
+    `sum_u32` and `+ [u32]` compare unequal although they are the same
+    value.
+- [x] **f. Trait methods as values.** The method's path, then the
+      trait's type arguments as one group, like any generic:
+      `<fn conv::convert [units::Meters u32] [units::Meters -> u32]>`.
+  - Why: method names are unique top-level names (4.1.7), and the
+    overlap rule (7.5.6.3) makes trait plus arguments pick exactly one
+    impl, so this is injective with no new syntax.
+  - Rejected: `conv::Convert::convert` (longer, and adds nothing);
+    `[conv::Convert Meters u32]::convert` (bracketed paths are new
+    syntax).
+- [x] **g. Path qualification.** Always the module's full path from the
+      project root (9.3.2), whatever the example's file imports or calls
+      it. Built-ins stay unqualified (`<fn + [u32 u32 -> u32]>`).
+  - Why: the same value gives the same text in every file, and it
+    matches 9.4.2 (no relative paths).
+  - Rejected: the importer's alias (differs per file, and modules the
+    file does not import have none); relative to the example's module
+    (moving an example changes its text).
+  - Follows: the project root's location is open (11.8.7), and every
+    path in canonical text depends on it.
+  - [x] Type names are fully qualified too, everywhere in canonical text
+        (signatures, type arguments, struct and enum text), with built-in
+        types unqualified:
+
+    ```
+    <fn geometry::shapes::circle::area [geometry::shapes::circle::Circle -> f64]>
+    (geometry::shapes::circle::Circle r = 2.0)
+    ```
+
+    - Why: the same argument as for paths, and two modules' `Circle`
+      types can no longer give the same text. This is a rule for every
+      type's text (§5), not just functions.
+    - Rejected: bare names (shorter, but different types with one name
+      collide).
+- [x] **h. Layout.** Style rule 9 (1.5.9) gains an exception, 9e: in
+      canonical text, `<fn` is written together and `>` has no space
+      before it. Spread over lines like any form (rules 3, 5, 6): `<fn`,
+      path, type arguments and signature on the first line, one capture
+      per line, closers stacked at the end of the last line:
+
+  ```
+  <fn m::price::fn.0 [u32 -> u32] |
+      base = 10
+      rate = 3|>
+  ```
+
+  - Why: `< fn ... >`, as rule 1 gives for two words, reads as
+    comparisons. Equality ignores spaces between tokens (4.6.9.7), so
+    layout affects only how reports look.
+  - Rejected: no exception (`< fn ... >`); one line always (wide failure
+    reports).
+- [ ] **i. Private captured values.** A closure from another module
+      capturing a value with private fields. Decided with §4.5: a
+      captured value is printed like any other value of its type.
+- [x] **j. Impl or magic.** The compiler provides a `Literal` impl for
+      every function type, as it does for the built-ins of §4.8. Function
+      values never warn, a value holding one warns only if its own type
+      lacks an impl, and `[T with [Literal T]]` is met by function types.
+  - Why: the form is deterministic and canonical, so it is a real impl,
+    not a testing aid. Under magic, every struct holding a callback would
+    warn even with a hand-written `Literal`.
+  - Cost accepted: release code that calls `literal` on a function puts
+    paths and captured values in the binary.
+  - Rejected: always magic (every function-holding value warns, and no
+    function type meets the bound); a built-in impl that is a release
+    error to call (a third kind of impl to specify).
+- [x] **k. The orphan problem.** No new rule. A type from another module
+      with no impl uses magic, which is silent under `tsc test`. To change
+      its form, wrap it in a local type with its own `Literal` impl, or
+      ask the owner for one.
+  - Why: the problem only arises when overriding the form or in a
+    normal-build `debug`, both rare enough for a wrapper.
+  - Rejected: test-only orphan impls (two modules could give one type
+    two impls, and the owner's later impl would conflict); a per-call
+    text fn on `assert_eq` (grows a special form, and does nothing for
+    `returns:`).
   - [ ] Is a wrapper type the only way out?
 
 ### 4.2 Which trait does `debug` use?
@@ -346,5 +516,11 @@ magic text and every `Literal` impl must be:
    "stringified literal": text that would rebuild the value if compiled,
    for example `(Employee name = "Jane" age = 30)` and `Option.None [u8]`.
 
-The parts of the form still open are §4.1 (functions), §4.4 (number
-suffixes), §4.5 (private fields) and §4.8 (built-ins and floats).
+Functions (§2.9) are the one exception to rule 3's "stringified
+literal": `<fn ...>` lexes but does not rebuild the value.
+
+Type names in canonical text are fully qualified, built-ins excepted
+(§4.1g).
+
+The parts of the form still open are §4.4 (number suffixes), §4.5
+(private fields) and §4.8 (built-ins and floats).
