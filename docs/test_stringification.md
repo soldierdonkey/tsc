@@ -801,3 +801,9 @@ A `Map`'s literal form waits on the design of `Map` (3.5).
   type but functions by contents, and dropping the operator. Chose
   primitives: it covers floats with no pointer or layout questions, and can
   be widened later.
+- 2026-11-30, lint subsets: an addition to the lint system. `debug_use` is
+  a subset of `release_only_error`, covering `debug` calls only, so the
+  spec's rule that each warning belongs to exactly one lint (4.7.3) has to
+  change. The closest command still wins; at the same place, the narrower
+  lint does, chosen over the strictest level winning and over an error
+  (§4.9).
