@@ -926,7 +926,7 @@
           "name": "keyword.other.special-form.tsc"
         },
         {
-          "match": "(?<![A-Za-z0-9_.:])(?:to_string|canonical|bit_not|bit_and|bit_xor|bit_or|try_as|clamp|parse|bineq|unbox|zero|wrap|list|pow|abs|neg|one|min|max|not|and|xor|shl|shr|get|box|or|as)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
+          "match": "(?<![A-Za-z0-9_.:])(?:to_string|canonical|bit_not|bit_and|bit_xor|bit_or|try_as|clamp|parse|bineq|unbox|powf|zero|wrap|list|pow|abs|neg|one|min|max|not|and|xor|shl|shr|get|box|or|as)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
           "name": "support.function.builtin.tsc"
         },
         {
@@ -934,7 +934,7 @@
           "name": "support.function.builtin.operator.tsc"
         },
         {
-          "match": "(?<![A-Za-z0-9_.:])(?:Option|Result|Never|Unit|List|Map|Box)(?=\\.[A-Z])",
+          "match": "(?<![A-Za-z0-9_.:])(?:ParseError|Option|Result|Never|Unit|List|Map|Box)(?=\\.[A-Z])",
           "name": "support.type.builtin.tsc"
         },
         {
@@ -1066,7 +1066,7 @@
           "name": "keyword.other.special-form.tsc"
         },
         {
-          "match": "(?<![A-Za-z0-9_.:])(?:to_string|canonical|bit_not|bit_and|bit_xor|bit_or|try_as|clamp|parse|bineq|unbox|zero|wrap|list|pow|abs|neg|one|min|max|not|and|xor|shl|shr|get|box|or|as)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
+          "match": "(?<![A-Za-z0-9_.:])(?:to_string|canonical|bit_not|bit_and|bit_xor|bit_or|try_as|clamp|parse|bineq|unbox|powf|zero|wrap|list|pow|abs|neg|one|min|max|not|and|xor|shl|shr|get|box|or|as)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
           "name": "support.function.builtin.tsc"
         },
         {
@@ -1074,7 +1074,7 @@
           "name": "support.type.primitive.tsc"
         },
         {
-          "match": "(?<![A-Za-z0-9_.:])(?:Option|Result|Never|Unit|List|Map|Box)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
+          "match": "(?<![A-Za-z0-9_.:])(?:ParseError|Option|Result|Never|Unit|List|Map|Box)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
           "name": "support.type.builtin.tsc"
         },
         {
@@ -1082,7 +1082,7 @@
           "name": "constant.language.boolean.tsc"
         },
         {
-          "match": "(?<![A-Za-z0-9_.:])(?:Option|Result|Never|Unit|List|Map|Box)(?=\\.[A-Z])",
+          "match": "(?<![A-Za-z0-9_.:])(?:ParseError|Option|Result|Never|Unit|List|Map|Box)(?=\\.[A-Z])",
           "name": "support.type.builtin.tsc"
         },
         {
@@ -1237,7 +1237,7 @@
           "name": "support.type.primitive.tsc"
         },
         {
-          "match": "(?<![A-Za-z0-9_.:])(?:Option|Result|Never|Unit|List|Map|Box)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
+          "match": "(?<![A-Za-z0-9_.:])(?:ParseError|Option|Result|Never|Unit|List|Map|Box)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
           "name": "support.type.builtin.tsc"
         },
         {

@@ -27,7 +27,7 @@ const KEYWORDS = [
 const SPECIAL_FORMS = ["print", "panic", "assert", "assert_eq", "debug", "canonical_of"];
 // 8.2 - 8.10: built-in functions with names
 const BUILTINS = [
-  "pow", "abs", "neg", "zero", "one", "min", "max", "clamp",
+  "pow", "powf", "abs", "neg", "zero", "one", "min", "max", "clamp",
   "not", "and", "or", "xor",
   "bit_not", "bit_and", "bit_or", "bit_xor", "shl", "shr",
   "as", "try_as", "wrap", "parse", "to_string", "bineq", "canonical",
@@ -41,8 +41,8 @@ const PRIMITIVES = [
   "i8", "i16", "i32", "i64", "i128", "i256", "ibig", "isize",
   "f32", "f64", "f128", "f256",
   "bool", "char", "string"];
-// 3.2, 3.4 - 3.7
-const BUILTIN_TYPES = ["Unit", "Never", "List", "Map", "Option", "Result", "Box"];
+// 3.2, 3.4 - 3.7, 8.6.9
+const BUILTIN_TYPES = ["Unit", "Never", "List", "Map", "Option", "Result", "Box", "ParseError"];
 // 1.3.2
 const BOOLEANS = ["true", "false"];
 // 2.5: categories used in general forms; anything else after <Category is a type
