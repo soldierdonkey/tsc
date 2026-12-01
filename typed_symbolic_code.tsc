@@ -236,7 +236,7 @@ circle :: Shape      ; warning: no whitespace around ::                   [1.2.1
 ;     why: in C and several languages that copy it, 010 is octal for 8; the
 ;     warning catches numbers written with that habit. Octal is written
 ;     0o10.
-; Refining these rules is open (11.5.12).
+; Refining these rules is open (11.5.5).
 
 42           ; an integer literal                                  [1.3.1.1]
 -7           ; an integer literal                                  [1.3.1.1]
@@ -299,7 +299,7 @@ true  ; type: bool  [1.3.2.1]
 ;    combining accent. A char literal holding more than one is an error.
 ; 4. char is not a numerical type (3.1.2). (as [u32] c) gives the code
 ;    point of c, and (try_as [char] n) turns a u32 back into a char (8.6).
-;    Whether chars can be compared with < is open (11.3.3).
+;    Whether chars can be compared with < is open (11.3.2).
 
 'c'          ; type: char                                     [1.3.3.1]
 'hello'      ; error: ' delimits a single char                [1.3.3.2]
@@ -316,7 +316,7 @@ true  ; type: bool  [1.3.2.1]
 ; 4. A fancy string is not a string. It is a function value (5.1.2).
 ; 5. A string is a sequence of chars (1.3.3.3), stored as UTF-8, and is
 ;    always valid UTF-8. Source files are UTF-8. Whether len and get count
-;    bytes or chars is open (11.7.5).
+;    bytes or chars is open (11.7.4).
 
 "hello world!"        ; type: string                   [1.3.4.1]
 `say "hi" and 'bye'`  ; ' and " need no escapes        [1.3.4.2]
@@ -896,7 +896,7 @@ Never  ; a type with no values
 ; 8. A function type does not record which parameters have defaults. Only a
 ;    required method's type in a trait may mark a parameter optional
 ;    (7.5.2.8). Whether a function value should keep its defaults in its
-;    type is open (11.3.13).
+;    type is open (11.3.9).
 
 [u32 u32 -> u32]                ; two u32 parameters, a u32 output                           [3.3.1]
 [u32 -> [u32 -> u32]]           ; returns: a function                                        [3.3.1]
@@ -943,7 +943,7 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 
 ;;; 3.5 Map (todo)
 [Map K V]  ; a map from keys of type K to values of type V
-; Maps cannot be built or read yet (11.3.6).
+; Maps cannot be built or read yet (11.3.3).
 ; 1. A Map keeps its contents on the heap in a buffer, as a List keeps its
 ;    elements (3.1.8). So a [Map K V] is a fixed size whatever K and V are,
 ;    and counts as indirection (3.7.4).
@@ -993,7 +993,7 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 ;    contain itself through any of them, and the walk of rule 2 stops
 ;    there. This list is written out for now. It will be expressed more
 ;    generally later, so that a program's own containers can count too
-;    (11.7.17).
+;    (11.7.15).
 ;    - Cost: List and Map are committed to keeping their contents off the
 ;      inline value.
 ; 5. An enum such as Option is inline (3.6.4), so [Option [Tree T]] inside
@@ -1184,7 +1184,7 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 ;    is_even and is_odd (9.2.4), is not one: defining a function runs
 ;    nothing.
 ;    why: a cycle never fails at run time, and reading a define needs no
-;    check. Import cycles (9.5.4) and alias cycles (11.3.7) are errors too
+;    check. Import cycles (9.5.4) and alias cycles (11.3.4) are errors too
 ;    - Cost: a mention in a branch that never runs at start-up still
 ;      counts. The fix is to move it out of the define's value.
 
@@ -1924,7 +1924,7 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;    category: an error's name, a lint (4.7.3), or a panic's kind. The
 ;    category is checked. A comma may follow it, then an explanation for
 ;    the reader, which is not checked. Error names and panic kinds are
-;    provisional (11.1.2).
+;    provisional (11.1.1).
 ;    why?: the wording of a message can change, and its category does not
 ; 7. returns: X is checked as text. X is written as an expression, but is
 ;    not compiled. The item's value is turned into its canonical text
@@ -2343,15 +2343,15 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;    worked out from its neighbors
 ; 4. A float literal never takes an integer type. An integer literal takes a
 ;    float type from a float suffix (1.3.1.7). Whether an unsuffixed integer
-;    literal can take a float type from where it is used is open (11.5.2).
+;    literal can take a float type from where it is used is open (11.5.1).
 ; 5. A literal is never a value of a type parameter. Inside a generic body,
 ;    a literal where a T is expected keeps its fixed type, which is an
 ;    error. Generic code gets 0 and 1 from zero and one (8.2.6), and any
 ;    other constant by casting a suffixed literal under a bound (8.6.7).
 ;    why: a generic body is checked once, before T is known (7.5.4.4), and
 ;    whether 300 fits a T is known only for each T
-; Refining these rules is open (11.5.12). Sugar that relaxes them may come
-; later (11.7.15).
+; Refining these rules is open (11.5.5). Sugar that relaxes them may come
+; later (11.7.13).
 
 (let small : u8 = 200)             ; 200 is a u8, from the annotation              [5.1.1.2]
 (+ small 1)                        ; error: T is u8 from small but i32 from 1; write 1_u8  [5.1.1.3]
@@ -3186,7 +3186,7 @@ _
 ;    name.field needs none, since the type of name is already known.
 ;    Constructors and accessors need all of their type arguments, even
 ;    where a generic function could leave them out (7.4.4). Whether they
-;    should follow the same rule is open (11.7.16).
+;    should follow the same rule is open (11.7.14).
 ; 5. A type may refer to itself, directly or through other types, as long
 ;    as it never does so at a bigger type. A recursive group is a set of
 ;    types that mention each other. Build a graph with one node for each
@@ -3315,7 +3315,7 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;    never changes silently
 ;    A generic constructor or accessor still needs all of its type
 ;    arguments wherever it is used (7.2.3, 7.2.4). Whether they should
-;    follow this rule too is open (11.7.16).
+;    follow this rule too is open (11.7.14).
 ; 5. Type arguments may only follow an identifier or a qualified name, as .
 ;    may (2.3.4). Any other value must be bound to a name first.
 ; 6. Patterns take no type arguments. A pattern gets its types from the
@@ -3328,7 +3328,7 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;    with no rule for working a type out from its surroundings
 ;    A written type still reaches a literal (5.1.1.2), so
 ;    (let n : u8 = 200) compiles, while (let e : [List u8] = (list)) does
-;    not. Closing that gap is sugar for later (11.7.15).
+;    not. Closing that gap is sugar for later (11.7.13).
 ; 8. A type parameter that the arguments cannot settle must be given. That
 ;    covers a parameter that appears only in the output type, as in parse,
 ;    zero and the casts (8.6.1), list with no arguments (8.7.1.3), and a
@@ -3348,7 +3348,7 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;     as T = [List T]. The error points at the argument that settled it.
 ;     While types come from arguments only (rule 7), every argument's type
 ;     is already known, so this cannot come up yet. The rule is stated so
-;     that it is in place if rule 7 is ever relaxed (11.7.15).
+;     that it is in place if rule 7 is ever relaxed (11.7.13).
 ;    why?: every type in a call follows from the call itself: its type
 ;    arguments and the types of its arguments. A reader never has to look
 ;    at where the call is used
@@ -3567,7 +3567,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    have a default in the impl's fn, and no other parameter may have one.
 ; 8. A function type may appear in a header, like any built-in type:
 ;    [Arity [u8 -> u8]], or [Arity [A -> B]] under [forall A B]. One impl
-;    covers one number of parameters (11.7.11). Whether a module may write
+;    covers one number of parameters (11.7.10). Whether a module may write
 ;    such an impl is set by the orphan rule (7.5.6.2).
 ; 9. A function type with a forall list of its own, such as
 ;    [[forall T] T -> T], cannot appear in an impl's header or in a bound.
@@ -3647,7 +3647,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    why: one form covers traits with one parameter and with several, and
 ;    no trait parameter is privileged as a subject
 ;    The one-parameter case is wordy. Sugar for it may come later
-;    (11.7.15).
+;    (11.7.13).
 ; 2. A bound may name concrete types, and any type parameter in scope: its
 ;    own forall list's or an enclosing one's (7.1.2). Every bound must name
 ;    at least one type parameter. A bound with none says nothing about the
@@ -3871,7 +3871,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    (7.5.6.6) and there is no backtracking, so every goal on a cycle fails
 ;    from any starting point
 ;    Letting a repeat succeed when the cycle follows the structure of a
-;    type is a possible later step (11.7.14). It would only accept more
+;    type is a possible later step (11.7.12). It would only accept more
 ;    programs.
 ; 4. With rules 1 and 3, every lookup finishes. No goal in a lookup is
 ;    bigger than the starting goal, and goals are built only from the type
@@ -3882,7 +3882,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    another module than the impls, since each impl alone passes rule 1.
 ;    Impls for types that refer to each other avoid it by bounding the type
 ;    parameters, not the types: an impl may use itself and the other impls
-;    in its body. The error's wording is open (11.7.10).
+;    in its body. The error's wording is open (11.7.9).
 
 (struct [Crate T] |item : T|)
 (impl [forall T with [Show T]] [Show [Crate T]] ...)
@@ -3933,7 +3933,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    trait's module or the module of a type in the goal. For
 ;    latent_overlap_generic, the warning lists the goals that would all
 ;    have to hold for one type, and the chain under each where one exists.
-;    The wording is open (11.7.10).
+;    The wording is open (11.7.9).
 ; 3. A module reports the warning for a pair of impls when both are in its
 ;    search scope (7.5.6.4) and no single module it imports directly
 ;    already has both in its own scope. That is the module where the two
@@ -4010,7 +4010,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ; 3. A built-in function that works on several types, such as +, is the
 ;    method of a trait (7.5.2), and each type it works on has an impl
 ;    (7.5.3). The built-in traits will be defined in the prelude (11.8.5),
-;    and are not designed yet (todo, 11.7.8). Until then, each entry of
+;    and are not designed yet (todo, 11.7.7). Until then, each entry of
 ;    this section names its traits by their working names, such as Add for
 ;    +, and lists the types that implement them. Passing such a function
 ;    as a value needs type arguments, because it is generic (7.4.8):
@@ -4069,7 +4069,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    that fills a first parameter, and negating an unsigned value is a
 ;    compile error instead of an overflow
 ; 3. + on two strings joins them. Whether that stays, or joining gets a
-;    name of its own, is open (11.7.8).
+;    name of its own, is open (11.7.7).
 ; 4. / on integers gives an integer, by rule 1, rounded toward zero:
 ;    (/ -7 2) is -3. % gives the remainder, with the sign of a, so a is
 ;    always (+ (* (/ a b) b) (% a b)). Float % does the same. Integer / or
@@ -4091,8 +4091,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    a value of a type parameter (5.1.1.5).
 ; 7. All of these are methods of prelude traits (8.1.3, todo), one trait
 ;    for each operation: Add for +, Subtract, Multiply, Divide, Remainder,
-;    Pow, Powf, Abs, Neg, Zero and One. Powf is a working name (11.7.8).
-;    Whether min, max and clamp move to Ord (8.3.5) is open (11.7.8). Every
+;    Pow, Powf, Abs, Neg, Zero and One. Powf is a working name (11.7.7).
+;    Whether min, max and clamp move to Ord (8.3.5) is open (11.7.7). Every
 ;    impl on an integer type follows rule 4 on division and rule 8 on
 ;    overflow, and each trait's doc says so.
 ; 8. On the integer types, a result that does not fit the type panics with
@@ -4188,7 +4188,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    [Result T E] and [Box T] bounded on their type arguments, as in
 ;    [forall T with [PartialEq T]] [PartialEq [List T]]. A program's struct
 ;    or enum has == only from a hand-written impl. Whether a type can get
-;    one automatically is open (11.7.9). No function type has ==, so
+;    one automatically is open (11.7.8). No function type has ==, so
 ;    comparing functions is a compile error.
 ;    why?: whether two functions are equal cannot be decided in general
 ;    why: tests compare canonical text (4.6.9.7, 8.9.6), so no type needs
@@ -4198,10 +4198,10 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    that receives it as an operand: arithmetic, a comparison, bineq, a
 ;    cast, to_string, or turning it into canonical text (8.10). It never
 ;    propagates, so only quiet NaNs reach a comparison.
-;    When the check runs is open (11.7.8).
+;    When the check runs is open (11.7.7).
 ;    why?: this follows IEEE 754 floating point
 ; 4. <, >, <= and >= work on numerical types only. Whether string, char
-;    and bool get them is open (11.3.3, 11.7.8).
+;    and bool get them is open (11.3.2, 11.7.7).
 ; 5. These are methods of prelude traits (8.1.3, todo). The working design
 ;    is four traits, linked by supertraits (7.5.5): == is the method of
 ;    PartialEq, and < of PartialOrd, whose >, <= and >= are
@@ -4211,7 +4211,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    PartialEq and PartialOrd, since NaN breaks both promises. Every other
 ;    type with == implements Eq too, and every other ordered type Ord. No
 ;    function type implements any of them (3.3.6). The names and the split
-;    are to be confirmed (11.7.8).
+;    are to be confirmed (11.7.7).
 ;    - Map keys, sets and sorting will require Eq or Ord, so floats cannot
 ;      be used there without a wrapper type.
 ; 6. bineq compares the binary representations of two values: the
@@ -4222,7 +4222,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    - bineq is the method of a prelude trait that these types implement.
 ;      Like +, it is generic, so passing it as a value needs a type
 ;      argument: bineq [f64] (8.1.3). The trait's name and design are open
-;      (11.7.8).
+;      (11.7.7).
 ;    - The trait should become closed, so that programs may not implement
 ;      it, once closed traits are designed. Until then a program can
 ;      implement it for its own types.
@@ -4291,13 +4291,13 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (shr a n)      ; shift a right by n bits
 ; 1. These work on all stack types, which include the fixed-size integer
 ;    types (3.1.4) and the size types (3.1.9). What else counts as a stack
-;    type, including whether ubig and ibig do, is open (11.3.2).
+;    type, including whether ubig and ibig do, is open (11.3.1).
 ; 2. n defaults to 1 in shl and shr. n is written as a u32 in their
 ;    signatures, so an unsuffixed literal there is a u32 (5.1.1.2).
 ; 3. These are methods of a prelude trait (8.1.3, todo), with the working
 ;    name Bits. The trait marks n optional, and each impl gives the
 ;    default 1 (7.5.2.8). Which types implement it is the question of
-;    rule 1 (11.3.2).
+;    rule 1 (11.3.1).
 
 (let b : u8 = 12)  ; binary 00001100                [8.5.1]
 (bit_and b 10_u8)  ; returns: 8, binary 00001000    [8.5.1]
@@ -4326,7 +4326,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    sits between u32 and u64, and isize between i32 and i64, since a size
 ;    type is 32 bits on some targets and 64 on others (3.1.10). ibig is also
 ;    wider than every u type and ubig. Which other conversions count as
-;    wider is open (11.7.3).
+;    wider is open (11.7.2).
 ; 3. try_as returns Option.None when the value does not fit the target type.
 ; 4. wrap wraps around on overflow. It is native for numerical types. Its
 ;    target may not be ubig or ibig: a big type has no size to wrap at. A
@@ -4348,14 +4348,14 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;      the same value, a NaN as a NaN.
 ;    why: one number syntax for code and input, and what a program
 ;    writes, it can read. Every character a number accepts is ASCII, so a
-;    position in it is the same in bytes and in chars (11.7.5)
+;    position in it is the same in bytes and in chars (11.7.4)
 ; 6. to_string turns a value into display text, the text a program shows
 ;    its users. It is the method of the prelude trait ToString,
 ;    to_string : [T -> string], and works on the types that implement it.
 ;    The primitive types and Unit do: a number gives its canonical text
 ;    (8.10.2.1, 8.10.2.2), a bool gives true or false, a string or char
 ;    gives its raw contents, and Unit gives (). Which other built-in types
-;    implement it, and with what text, is open (11.7.4). A program's type
+;    implement it, and with what text, is open (11.7.3). A program's type
 ;    gets it from a hand-written impl.
 ;    - ToString and Canonical (8.10.1) are unrelated: neither implies the
 ;      other. Tests, asserts and debug never use ToString.
@@ -4371,7 +4371,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    (rule 6) are decided. The working names for the others are TryAs and
 ;    Wrap, shaped like Widen, and Parse for parse. Which pairs each has,
 ;    and whether a program may add Widen impls for its own types, is open
-;    (11.7.3, 11.7.8).
+;    (11.7.2, 11.7.7).
 ; 9. ParseError is a built-in enum, defined as if by:
 ;      (enum ParseError Empty Invalid |at : u32| OutOfRange)
 ;    - Empty: the string is empty.
@@ -4385,7 +4385,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    why: a program can match on why a parse failed and report where,
 ;    and its text holds no message wording for tests to depend on. Display
 ;    text is the program's to choose, as for any enum
-;    - at is a u32, as list indices are, and changes with them (11.3.11).
+;    - at is a u32, as list indices are, and changes with them (11.3.7).
 
 (let n : u32 = 7)
 (let m : u64 = n)                 ; error: nothing converts implicitly; write (as [u64] n)       [8.6.1]
@@ -4404,7 +4404,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (as [usize] 7_u32)                ; returns: 7 as a usize; a usize has at least 32 bits          [8.6.2]
 (as [u64] 7_usize)                ; returns: 7 as a u64; a usize has at most 64 bits             [8.6.2]
 (as [usize] 7_u64)                ; error: a usize may have only 32 bits; use try_as             [8.6.2]
-(as [isize] 7_usize)              ; error: isize is not in the u family; use try_as (11.7.3)     [8.6.2]
+(as [isize] 7_usize)              ; error: isize is not in the u family; use try_as (11.7.2)     [8.6.2]
 (try_as [u64] (pow [ubig] 2 64))  ; returns: Option.None [u64]: 2^64 does not fit         [8.6.3]
 (try_as [usize] 5000000000_u64)   ; returns: Option.None [usize] on a 32-bit target only  [8.6.3]
 (wrap [u8] 300)                   ; returns: 44, which is 300 - 256                              [8.6.4]
@@ -4455,7 +4455,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    settle T, or [T] gives it, as for a generic function (7.4.4).
 ; 4. list is a special built-in: neither a trait method nor a generic
 ;    function, since it takes any number of arguments. That may change if
-;    variadic functions arrive (11.7.7).
+;    variadic functions arrive (11.7.6).
 
 (list 1 2 3)                ; type: [List i32]                                  [8.7.1.1]
 (list "a" "b")              ; type: [List string]                               [8.7.1.1]
@@ -4480,7 +4480,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (get numbers (+ [u32] 1 1))  ; returns: (Option.Some [i32] value = 3)       [8.7.2.2]
 (get numbers (+ 1 1))        ; error: (+ 1 1) is an i32, not a u32           [8.7.2.2]
 get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8.7.2.2]
-; hypothetical: len is not defined yet (11.7.5)
+; hypothetical: len is not defined yet (11.7.4)
 (len numbers)  ; returns: 3
 
 ;;; 8.8 boxes
@@ -4508,7 +4508,7 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ;    allocation only when T's == is reflexive (8.3.5): a [Box f64] that
 ;    holds NaN is still not equal to itself.
 ; Canonical text, which debug writes, shows a box as (box ...) around its
-; contents (8.10.2.5). What to_string shows for a box is open (11.7.4).
+; contents (8.10.2.5). What to_string shows for a box is open (11.7.3).
 
 (let b = (box 5_u8))         ; b : [Box u8]                                     [8.8.1]
 (unbox b)                    ; returns: 5                                       [8.8.2]
@@ -4548,7 +4548,7 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ;    why: it can result in nonsense being printed
 ; 6. assert_eq compares its two values, which have the same type, by their
 ;    canonical text (8.10), not by ==. When the texts match, it does
-;    nothing. Otherwise it panics with kind assertion (11.1.2) and the
+;    nothing. Otherwise it panics with kind assertion (11.1.1) and the
 ;    message assertion failed, then : and its own message if it has one.
 ;    The two texts follow, laid out as in 8.10.4, in one merged listing:
 ;    --- left and +++ right, then the lines of the texts, each unchanged
@@ -4617,7 +4617,7 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ; 1. A type chooses its canonical text by implementing the prelude trait
 ;    Canonical, whose method is canonical : [T -> string]. Each impl
 ;    returns its finished text, and the compiler lays it out again from its
-;    tokens (8.10.4). The trait's declaration is open (11.7.8).
+;    tokens (8.10.4). The trait's declaration is open (11.7.7).
 ;    why: no new types, and the easiest to write by hand. The copying it
 ;    costs matters little where the main users are tests
 ; 2. A type with no Canonical impl gets magic stringification, or magic:
@@ -4634,7 +4634,7 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ;    every function type (8.10.3.11), and [List T], [Option T],
 ;    [Result T E] and [Box T], each bounded on its type arguments, as in
 ;    [forall T with [Canonical T]] [Canonical [List T]]. [Map K V] gets
-;    one when it is designed (11.3.6). A container whose type arguments
+;    one when it is designed (11.3.3). A container whose type arguments
 ;    lack impls uses magic, and its parts still use their own impls.
 ;    why: the bound keeps meaning that the type chose its form, and the
 ;    magic_string warning reaches magic however deeply it is nested
@@ -4734,7 +4734,7 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ;    (8.10.1.7).
 ;    why: tests, asserts and debug must tell values apart, and leaving
 ;    parts out would break the law
-; 8. The text of a Map (11.3.6) and of a struct with no fields (11.3.9) is
+; 8. The text of a Map (11.3.3) and of a struct with no fields (11.3.5) is
 ;    (todo), settled with each type. A Map's entries
 ;    will be listed in the order of their keys' canonical text, so keys
 ;    need no Ord: 10 sorts before 2.
@@ -4809,7 +4809,7 @@ jane                ; returns: (Employee name = "jane" age = 22 dept = "unknown"
 ;      <fn m::Employee.dept [m::Employee -> string]>
 ;      <fn m::Pair.first [u8] [string] [[m::Pair u8 string] -> u8]>
 ;    The text of a constructor waits on whether one can be a value
-;    (11.4.4).
+;    (11.4.2).
 ; 8. The text describes the value, not the name it was reached through:
 ;    (define sum_u32 = + [u32]) gives <fn + [u32 u32 -> u32]>. A define's
 ;    path appears only when its value is a fn literal (rule 3).
@@ -4930,7 +4930,7 @@ Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>             
 ;    the program writes one line to standard error,
 ;    <file>:<line>: panic (<kind>): <message>, and the program exits with
 ;    code 101. The line's layout is a placeholder until the wording of
-;    reports is settled (11.1.2).
+;    reports is settled (11.1.1).
 ;    why?: 101 keeps a panic apart from the failure codes a program may
 ;    choose later. A program cannot choose its own exit code yet (11.8.2)
 ; Most examples in this file leave main out (0.3.1).
@@ -5200,13 +5200,13 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    number that failed.
 ;    - A failing returns: is reported with the file and the line, then the
 ;      merged listing of 8.9.6, with the expected text as left and the
-;      value's canonical text as right. The exact wording is open (11.1.2).
+;      value's canonical text as right. The exact wording is open (11.1.1).
 ; 6. When any example fails, tsc test exits with code 1, and otherwise with
 ;    code 0.
 ; 7. While examples run, every string that a Canonical impl returns
 ;    (8.10.1) must lex under section 1, hold no comment, and close within
 ;    itself every ( ) [ ] { } and | | it opens. A string that does not
-;    fails the example, with the category canonical_text (11.1.2). Nothing
+;    fails the example, with the category canonical_text (11.1.1). Nothing
 ;    else about the text is checked: the law of 8.10.1.7 is the
 ;    programmer's to keep.
 ;    why: unmatched delimiters would confuse, and the text should fit the
@@ -5230,7 +5230,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;   -9
 ;   +8
 ;   0 passed, 1 failed
-; the wording of a report is open (11.1.2)  [9.8.5]
+; the wording of a report is open (11.1.1)  [9.8.5]
 ; with an impl of Canonical whose text is "(Pair 1 2", under tsc test:
 ;   the first example that produces the text fails: canonical_text, ( is
 ;   never closed  [9.8.7]
@@ -5241,7 +5241,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    does, and also runs the examples.
 ; 2. Debugging is kept out of release builds. In a release build, calling
 ;    debug, assert_eq, canonical or canonical_of is an error (release_only,
-;    11.1.2), and so is any other use of canonical, such as passing it as
+;    11.1.1), and so is any other use of canonical, such as passing it as
 ;    a value. A [Canonical T] bound is allowed, and Canonical impls are
 ;    type-checked as in every build, calls inside them included, but no
 ;    code is emitted for them. So a release build has no magic, and needs
@@ -5500,17 +5500,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; item from the previous todo list.
 
 ;;; 11.1 lexical
-; 1. Settled: doc comments are in 4.6. A module's doc is written with ;::
-;    (4.6.12). Doc text is plain, and backticks around a name make a
-;    checked reference (4.6.2.17). A let-bound fn takes no doc, and a fn
-;    passed as an argument is covered by its param entry (4.6.1.7,
-;    4.6.3.7). example compile: and example main compile: mark an example
-;    that is never run (4.6.9.2). One field entry may cover several fields
-;    (4.6.2.10).
-; 2. Settled: every build compiles doc examples and checks what compiling
-;    can, and tsc test runs them (4.6.9.10, 9.8). Implicit stringification,
-;    which returns: compares by, is canonical text (4.6.9.7, 8.10). Still
-;    open:
+; 1. Doc examples and tests (4.6.9, 9.8). Open:
 ;    - Error names and panic kinds, the categories of error: and panics:
 ;      (4.6.9.6). (todo) Panics will get types, which panics: will name.
 ;      (todo) Warnings use the lint names of 4.7.3. Until errors and panics
@@ -5529,144 +5519,97 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;        panic   division_by_zero  integer / or % by zero (8.2.4)
 ;        panic   bad_bounds     clamp with its lower bound above its
 ;                               upper one (8.2.5)
-;    - Settled: a failed tsc test exits with code 1 (9.8.6).
 ;    - The exact wording of a failure report (9.8.5), and of the line a
 ;      panic that ends a program writes, whose layout is a placeholder
 ;      (9.1.2).
 
 ;;; 11.2 grammar
-; Nothing open. 11.2.1, where each keyword may appear, is settled by
-; 2.5.1.3, 4.1.3, 4.1.10, 4.3.3, 4.4.1.4 and 4.5.1.5.
+; Nothing open.
 
 ;;; 11.3 types
-; 1. Settled: ubig and ibig keep every value on the heap, in a buffer that
-;    doubles when outgrown and shrinks to half full when the value falls to
-;    a quarter of it (3.1.8).
-; 2. Which types implement the bitwise trait, Bits (8.5.3)? Today the rule
+; 1. Which types implement the bitwise trait, Bits (8.5.3)? Today the rule
 ;    says "stack types" (8.5.1). Do floats, bool and char count? Do ubig
 ;    and ibig? The list of impls settles it. If they do, an ibig could act
 ;    as infinite two's complement, so (bit_not 0_ibig) is -1, but
 ;    (bit_not 0_ubig) would have infinitely many 1 bits.
-; 3. Can chars be compared with <? (char is not numerical: 1.3.3.4.)
-; 4. Settled: Never fits wherever another type is expected (3.2.4).
-; 5. Settled: ParseError is a built-in enum of Empty, Invalid with at, and
-;    OutOfRange (8.6.9).
-; 6. How is a [Map K V] built, read and matched? (todo) Its canonical text
+; 2. Can chars be compared with <? (char is not numerical: 1.3.3.4.)
+; 3. How is a [Map K V] built, read and matched? (todo) Its canonical text
 ;    is settled with it, listing entries by their keys' text (8.10.2.8).
-; 7. Type aliases. (old todo) Settled ahead of them: an alias whose
+; 4. Type aliases. (old todo) Settled ahead of them: an alias whose
 ;    expansion reaches itself, directly or through other aliases, is an
 ;    error at its declaration, and the error names every alias in the
 ;    cycle, as an import cycle's does (9.5.4). A recursive structure must
 ;    be a struct or an enum, never an alias.
-; 8. Settled: a type may refer to itself, as long as it never does so at a
-;    bigger type (7.2.5) and passes through a Box or other indirection
-;    (3.7.2).
-; 9. Is a struct with no fields allowed, such as (struct Empty)? Is its value
+; 5. Is a struct with no fields allowed, such as (struct Empty)? Is its value
 ;    written Empty or (Empty)? Its canonical text follows (8.10.2.8).
-; 10. (speculative) Should types take numbers as well as types, as in a
-;     fixed-length [Array T N]? It would allow sizes in user types and
-;     integers of any fixed width, such as [u 24]. Nothing needs it yet.
-; 11. Should list indices, and len once it exists, be usize instead of u32
-;     (3.4.1.2, 8.7.2)? A u32 index caps a list at 2^32 elements; a usize
-;     index matches the memory the list can fill.
-; 12. Size types (3.1.10):
-;     - Should a size type literal be checked against the target's width
-;       instead of 32 bits, so 5000000000_usize compiles for 64-bit targets?
-;     - Are 16-bit targets supported? That would lower the floor to 16 bits.
-;     - Should there be a way to ask for the target's width in code?
-; 13. Should a function value keep its defaults in its type when it is
-;     passed around? Today a function type does not record them (3.3.8),
-;     and = _ is for a trait's required methods only (7.5.2.8).
+; 6. (speculative) Should types take numbers as well as types, as in a
+;    fixed-length [Array T N]? It would allow sizes in user types and
+;    integers of any fixed width, such as [u 24]. Nothing needs it yet.
+; 7. Should list indices, and len once it exists, be usize instead of u32
+;    (3.4.1.2, 8.7.2)? A u32 index caps a list at 2^32 elements; a usize
+;    index matches the memory the list can fill.
+; 8. Size types (3.1.10):
+;    - Should a size type literal be checked against the target's width
+;      instead of 32 bits, so 5000000000_usize compiles for 64-bit targets?
+;    - Are 16-bit targets supported? That would lower the floor to 16 bits.
+;    - Should there be a way to ask for the target's width in code?
+; 9. Should a function value keep its defaults in its type when it is
+;    passed around? Today a function type does not record them (3.3.8),
+;    and = _ is for a trait's required methods only (7.5.2.8).
 
 ;;; 11.4 declarations
-; 1. Settled: a cycle among defines is an error, found by following calls
-;    (4.2.6).
-; 2. Settled: a define's value may have side effects, and every define is
-;    evaluated before main, in dependency order (4.2.4, 4.2.5).
-; 3. In (Employee ..source ...), must ..source come first? May it appear
+; 1. In (Employee ..source ...), must ..source come first? May it appear
 ;    more than once? May the source be any value, or only an identifier?
-; 4. Can a constructor such as Employee or Option.Some be passed as a
+; 2. Can a constructor such as Employee or Option.Some be passed as a
 ;    function value, given that it takes its arguments by name?
-; 5. Settled: there are no overloads, built in or a program's own. A
-;    program gives its types an operator by writing an impl of the
-;    operator's trait (7.5.3, 8.1.6).
 
 ;;; 11.5 expressions
-; 1. Settled: a call evaluates its callee, then its arguments from left to
-;    right, and every other form its parts in the order written (5.2.1).
-; 2. Can an unsuffixed integer literal take a float type from where it is
+; 1. Can an unsuffixed integer literal take a float type from where it is
 ;    used, as in (let x : f64 = 5)? A float suffix already allows it, as in
 ;    5_f64 (1.3.1.7). If so, (let r : f64 = (if true 5 2.5)) would compile
 ;    while (if true 5 2.5) does not (5.5.3).
-; 3. Settled: integer overflow panics in every build, ubig below 0
-;    included, and float overflow gives inf or -inf (8.2.8).
-; 4. Settled: integer / rounds toward zero, and integer division by zero
-;    panics. Float division follows IEEE 754 (8.2.4).
-; 5. Settled: % takes the sign of its first operand (8.2.4).
-; 6. Settled: pow's exponent is a u32, so it is never negative, and powf
-;    takes a float exponent (8.2.9).
-; 7. Settled: (clamp a b c) panics when b > c, and returns nan when any
-;    argument is a NaN (8.2.5).
-; 8. May a call bind arguments by name, as in (f x = 1), the way recur and
+; 2. May a call bind arguments by name, as in (f x = 1), the way recur and
 ;    constructors do?
-; 9. Settled: a default is evaluated at each call that leaves it out
-;    (5.4.2.4).
-; 10. Does an arm that can never apply, such as one after a _ arm, warn?
-; 11. Literal handling and arithmetic in general. (old todo)
-; 12. Refine the number literal rules (1.3.1, 5.1.1). (todo)
-;     - Settled: no. A literal never takes the type of the other arguments,
-;       so (+ i 1) with i : u32 is an error (7.4.10). Sugar that allows it
-;       may come later (11.7.15).
-;     - Should a written type reach further into an expression than the
-;       value positions of do, if and match (5.1.1.2)?
-;     - Should an unsuffixed integer literal too large for an i64 become an
-;       i128 or an ibig instead of an error (5.1.1.3)?
+; 3. Does an arm that can never apply, such as one after a _ arm, warn?
+; 4. Literal handling and arithmetic in general. (old todo)
+; 5. Refine the number literal rules (1.3.1, 5.1.1). (todo)
+;    - Should a written type reach further into an expression than the
+;      value positions of do, if and match (5.1.1.2)?
+;    - Should an unsuffixed integer literal too large for an i64 become an
+;      i128 or an ibig instead of an error (5.1.1.3)?
 
 ;;; 11.6 patterns
 ; 1. May the fields of a constructor pattern appear in any order?
-; 2. Settled: a pin compares by == (6.8.1), so pinning a function is a
-;    compile error. A variant with no fields, pinned or not, only checks the
-;    variant, and needs no == (6.4.5).
 
 ;;; 11.7 generics and built-ins
-; 1. Settled: a generic function requires an operation on a type parameter
-;    with a bound (7.5.4). (old todo: traits for generics)
-; 2. Settled: the built-in types have ==, lists included, with containers
-;    bounded on their type arguments (8.3.2). A program's structs and enums
-;    have it only from a hand-written impl. Open: should a program's struct
-;    or enum get a structural == without writing one, and what about one
-;    with a function field? This is the automatic impls of item 9.
-; 3. Which pairs have a Widen impl (8.6.7)? Is i32 to f64 wider? i64 to
+; 1. Should a program's struct or enum get a structural == without writing
+;    an impl (8.3.2), and what about one with a function field? This is
+;    the automatic impls of item 8.
+; 2. Which pairs have a Widen impl (8.6.7)? Is i32 to f64 wider? i64 to
 ;    f64? u32 to i64? What does try_as do with a float that has a fraction,
-;    and how are floats turned into integers? (Settled: each family widens
-;    by size, usize and isize sit between the 32 and 64-bit types, and ibig
-;    is wider than every u type and ubig, 8.6.2.) Facts
-;    for the rest: f64 holds every i32 exactly, f128 every i64 and u64, and
-;    f256 every i128 and u128, but not every i256.
-; 4. What text does to_string produce for containers, a box included, and
-;    for structs and enums? In terms of impls: which ToString impls the
-;    built-in containers have, and what an automatic impl (item 9) would
-;    produce for a struct or enum. Settled: the primitive types and Unit
-;    (8.6.6), and what debug writes, which is canonical text (8.9.4, 8.10).
-; 5. Which list operations exist: len, push, map, filter, fold? (len is used
+;    and how are floats turned into integers? Facts for the rest: f64 holds
+;    every i32 exactly, f128 every i64 and u64, and f256 every i128 and
+;    u128, but not every i256.
+; 3. What text does to_string produce for containers, a box included, and
+;    for structs and enums (8.6.6)? In terms of impls: which ToString impls
+;    the built-in containers have, and what an automatic impl (item 8)
+;    would produce for a struct or enum.
+; 4. Which list operations exist: len, push, map, filter, fold? (len is used
 ;    hypothetically in 8.7.2.) Does get work on strings or maps? On a
 ;    string, do len and get count UTF-8 bytes or chars (1.3.4.5)? Counting
 ;    chars makes both take time proportional to the string's length.
-; 6. May a generic function be passed without its type arguments, so that
+; 5. May a generic function be passed without its type arguments, so that
 ;    the function receiving it gives them? Its parameter would need a type
 ;    such as [[forall T] T -> T]. Today every use needs them (7.4.8).
-; 7. Are variadic functions allowed? Will the useer be allowed to define their own?
-; 8. The prelude's traits. (todo) Section 7.5 defines how traits work. The
+; 6. Are variadic functions allowed? Will the useer be allowed to define their own?
+; 7. The prelude's traits. (todo) Section 7.5 defines how traits work. The
 ;    built-in traits themselves, and their impls for the built-in types,
 ;    are not designed yet (8.1.3). Open:
-;    - Settled: arithmetic (8.2) has one trait for each operator: Add,
-;      Subtract, Multiply, Divide, Remainder, Pow, Powf, Abs, Neg, Zero and
-;      One. A type can support + without /. Powf, the trait of powf
-;      (8.2.9), is a working name. The traits themselves are written
-;      later, in the prelude. Still open: should a Num trait also exist, as
-;      a trait with supertraits and no methods (7.5.5.6) that bundles them
-;      for bounds? If so, do types opt in, or does one blanket impl cover
-;      every type with the operators?
+;    - Arithmetic (8.2.7): Powf, the trait of powf (8.2.9), is a working
+;      name. Should a Num trait also exist, as a trait with supertraits and
+;      no methods (7.5.5.6) that bundles the arithmetic traits for bounds?
+;      If so, do types opt in, or does one blanket impl cover every type
+;      with the operators?
 ;    - + on strings (8.2.3): string implements Add, so generic numeric code
 ;      accepts strings and + is not commutative; or joining gets a name of
 ;      its own.
@@ -5675,38 +5618,31 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;      what min and max do with a NaN is open.
 ;    - zero and one live in their own traits, Zero and One. Do types other
 ;      than the numerical ones implement them?
-;    - Settled: pow's exponent is a u32, and powf, on floats only, takes a
-;      float exponent (8.2.9). Still open: is abs implemented for unsigned
-;      types, as the identity?
-;    - Settled: overflow (8.2.8) and integer / (8.2.4) are the same for
-;      every integer impl, and each trait's doc says so.
+;    - Is abs implemented for unsigned types, as the identity?
 ;    - Comparison (8.3.5): confirm the four traits, their names, and which
 ;      methods sit where. Does != exist, as an auto-implementation?
-;      Do string, char and bool get Ord (11.3.3)? Should floats get a
+;      Do string, char and bool get Ord (11.3.2)? Should floats get a
 ;      total-order comparison, as a function or a wrapper type, so they
 ;      can be sorted? When is a signaling NaN detected: in every build, and
 ;      on loading one or only on using it?
 ;    - Bitwise (8.5.3): one Bits trait, or one for the logic operations and
-;      one for the shifts? Which types implement it (11.3.2)?
+;      one for the shifts? Which types implement it (11.3.1)?
 ;    - Casts (8.6.8): are the Widen pairs written out or generated by a
 ;      rule? Which pairs do TryAs and Wrap have? May a program add Widen
 ;      impls for its own types, or does as stay limited to primitive types
 ;      (3.1.3)? The orphan rule (7.5.6.1) already limits them to its own
 ;      types.
-;    - Lists (8.7): do len and the other list operations (item 5) become
+;    - Lists (8.7): do len and the other list operations (item 4) become
 ;      plain generics, like get? contains and the like would need a bound.
 ;    - Which traits do Unit, Never, bool, char, string, [List T],
 ;      [Option T], [Result T E] and [Map K V] implement? Does a Map's key
 ;      need Eq, or a hash trait?
-;    - Settled: debug needs no trait. It writes canonical text, with magic
-;      for a type that has no impl (8.9.4, 8.10.1).
-;    - Settled: assert_eq (8.9.6) and canonical text (8.10).
 ;    - Named so far, with their declarations todo: Canonical, whose method
 ;      is canonical (8.10.1), ToString, whose method is to_string (8.6.6),
 ;      PartialEq (8.3.5), and bineq's trait (8.3.6). bineq's trait has no
 ;      name yet, perhaps AsBits or Bits, and should become closed, so that
 ;      programs may not implement it, once closed traits are designed.
-; 9. Automatic impls. (todo) == (8.3.2) and to_string (8.6.6) work only on
+; 8. Automatic impls. (todo) == (8.3.2) and to_string (8.6.6) work only on
 ;    types with an impl, and a program's structs and enums get one only by
 ;    writing it. Automatic impls would give them one without. Tests do not
 ;    need them, since they compare canonical text (8.10). Settled: an
@@ -5718,7 +5654,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    - Are they always there, or does a type opt in with a derive-like
 ;      form?
 ;    - What do they do: structural == on fields and variants, and which
-;      to_string format (items 2 and 4)? What does a struct with a float
+;      to_string format (items 1 and 3)? What does a struct with a float
 ;      field get: PartialEq only?
 ;    - Can a hand-written impl replace an automatic one? Under the overlap
 ;      rule (7.5.6.3), only if they are opt-in.
@@ -5731,34 +5667,31 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;      recursive group (7.2.5)?
 ;    - A parameter that is only a tag, as in (struct [Id T] |raw : u64|),
 ;      still gets a bound it does not need.
-; 10. The wording of the new errors and warnings:
-;     - the latent-overlap warnings (7.5.8.2); the layout there is a sketch
-;     - a missing supertrait impl (7.5.5.3): name only the direct
-;       supertrait, or the whole chain from the bound that needed it?
-;     - the expanding-cycle error (7.2.5, 7.3.8): where it points, and
-;       whether it lists the whole cycle of parameters
-;     - "contains itself without a Box" (3.7.2): should it list the path of
-;       fields that leads back to the type?
-;     - a repeated goal (7.5.7.3). Leaning: the full chain, each step
-;       naming the impl whose bound led to it, with a hint to bound the
-;       type parameters instead (7.5.7.5). At the concrete types of the
-;       use, or at an abstract T?
-;     - a bound that grows (7.5.7.1): the bound and the header, with their
-;       sizes?
-; 11. One impl over a function type covers one number of parameters
+; 9. The wording of the new errors and warnings:
+;    - the latent-overlap warnings (7.5.8.2); the layout there is a sketch
+;    - a missing supertrait impl (7.5.5.3): name only the direct
+;      supertrait, or the whole chain from the bound that needed it?
+;    - the expanding-cycle error (7.2.5, 7.3.8): where it points, and
+;      whether it lists the whole cycle of parameters
+;    - "contains itself without a Box" (3.7.2): should it list the path of
+;      fields that leads back to the type?
+;    - a repeated goal (7.5.7.3). Leaning: the full chain, each step
+;      naming the impl whose bound led to it, with a hint to bound the
+;      type parameters instead (7.5.7.5). At the concrete types of the
+;      use, or at an abstract T?
+;    - a bound that grows (7.5.7.1): the bound and the header, with their
+;      sizes?
+; 10. One impl over a function type covers one number of parameters
 ;     (7.5.3.8), so a trait meant for every function needs an impl for
-;     each. Variadic generics (item 7) would be the general fix.
-; 12. Output-only trait parameters. Without associated types (7.5.1.3), a
+;     each. Variadic generics (item 6) would be the general fix.
+; 11. Output-only trait parameters. Without associated types (7.5.1.3), a
 ;     parameter that appears only in a method's output is settled only by
 ;     a type argument (7.4.8). That is fine for the casts. It would make
 ;     an operator over mixed types, such as [Add L R Out], need [Out] on
 ;     every call. Leaning: operators stay [T T -> T].
-; 13. Settled, and merged into item 4: canonical text, which debug writes,
-;     shows a box as (box ...) (8.10.2.5), and to_string on a box is
-;     container text, open in item 4.
-; 14. (later) Should a repeated goal succeed when the cycle follows the
+; 12. (later) Should a repeated goal succeed when the cycle follows the
 ;     structure of a type (7.5.7.3)? That would let an automatic impl
-;     (item 9) take a bound for each field, and let hand-written bounds
+;     (item 8) take a bound for each field, and let hand-written bounds
 ;     name types that refer to each other. It only turns errors into valid
 ;     programs, so it can be done at any time. It needs these rules with
 ;     it: only a cycle whose every step goes from a type to one of its own
@@ -5769,7 +5702,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;     vouch for itself, and a supertrait could be implied with no impl
 ;     behind it. That the first of these rules is enough is an argument,
 ;     not a proof.
-; 15. (later) Sugar. Today everything the arguments cannot settle is
+; 13. (later) Sugar. Today everything the arguments cannot settle is
 ;     written (7.4.7, 7.4.10). Each item below would only shorten that. It
 ;     should only turn errors into valid programs, and never change what a
 ;     valid program means:
@@ -5777,7 +5710,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;       (let e : [List u8] = (list)); this needs the rule of 7.4.11 and a
 ;       rule for when the arguments settle the parameter too
 ;     - a literal takes the type the other arguments settle, as in (+ x 1)
-;       with x : u32 (11.5.12)
+;       with x : u32 (7.4.10)
 ;     - a bare 0 or 1 at a type parameter means (zero [T]) or (one [T]),
 ;       and other bare literals are allowed under a Widen bound (8.6.7)
 ;     - a shorter way to write a bound on one type parameter (7.5.4.1)
@@ -5785,84 +5718,52 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;       parameter can be given alone (7.4.4)
 ;     Not on this list: (- a) as sugar for (neg a), which is ruled out
 ;     (8.2.2).
-; 16. Should a generic constructor or accessor also be allowed to leave out
+; 14. Should a generic constructor or accessor also be allowed to leave out
 ;     the type arguments that its arguments settle, as a generic function
 ;     may (7.4.4)? Today (Option.Some value = 5) and (Pair.first p) are
 ;     errors (3.6.3, 7.2.3, 7.2.4). A variant with no fields, such as
 ;     Option.None, and a Result.Ok, whose E no argument settles, would
 ;     still need theirs.
-; 17. The indirection list of 3.7.4 is written out. It should become a
+; 15. The indirection list of 3.7.4 is written out. It should become a
 ;     general rule, such as a marker trait on the types that count, so
 ;     that a program's own containers can count too. The same definition
-;     would serve as the "component" of item 14.
+;     would serve as the "component" of item 12.
 ;;; 11.8 programs
 ; 1. Input and output beyond print, such as reading input or files. (old
 ;    todo)
 ; 2. Command-line arguments, and a way for a program to choose its own
-;    exit code. Settled: the exit codes when main returns, when a panic
-;    ends a program (9.1.2), and from tsc test (9.8.6).
+;    exit code (9.1.2).
 ; 3. More error management, such as passing a Result.Error along without a
 ;    match at every step. (old todo)
 ; 4. Macros, so programs can define their own sugar. (old notes: "macros
 ;    will come later")
-; 5. Is there a standard library, and which of its names are unqualified?
-;    (todo) Today every built-in (section 8) and every built-in type
-;    (section 3) is unqualified, while 9.4.6 brings nothing from a module in
-;    unqualified. Three ways to settle this:
-;    a. Everything unqualified. The whole standard library is in scope in
-;       every file, as the built-ins are now.
-;       pro: nothing to import; short programs stay short
-;       pro: matches the current spec, so nothing in sections 3 to 8 changes
-;       con: every standard name is taken in every file, and the set grows
-;            with each new structure (hash_map, rb_tree, ...)
-;       con: a reader cannot tell a standard name from a local one, and
-;            searching for a structure's uses does not work as it does
-;            for aliases (9.4.8)
-;       con: adding a name to the library can break programs that already
-;            define it
-;    b. Everything qualified. Every standard module is imported with mod,
-;       Option included: (mod std::option), then option::Option.Some.
-;       pro: one rule for every module, with no exceptions to 9.4.6
-;       pro: every dependency, even on the library, is listed at the top
-;            of the file
-;       con: Option, Result and List are used almost everywhere, so nearly
-;            every file starts with the same imports
-;       con: core types become long to write: [option::Option T]
-;    c. A small unqualified prelude, plus qualified modules. Core names
-;       come in automatically. Specialized structures live under std:: and
-;       need mod:
-;         unqualified:  primitives, Unit, Never, List, Option, Result, the
-;                       built-ins of section 8
-;         qualified:    (mod std::collections::hash_map), then
-;                       hash_map::HashMap; likewise rb_tree, deque, sets,
-;                       and I/O beyond print (11.8.1)
-;       pro: common code stays short, and specialized structures are
-;            visible at the top of each file that uses them
-;       pro: the prelude stays fixed and small, so new structures are added
-;            under std:: without taking names in every file
-;       pro: this is the usual approach (Rust's prelude, Haskell's Prelude)
-;       con: two kinds of standard name, and a line to draw between them;
-;            the line is a judgment call that has to be defended
-;       con: moving a name across the line later breaks programs
-;    Settled: c. There is a prelude, and the built-in traits live in it
-;    (8.1.3). Their design comes later (11.7.8).
-;    Questions that follow from c:
+; 5. The standard library. (todo) Settled: a small unqualified prelude,
+;    plus qualified modules. Core names come in automatically. Specialized
+;    structures live under std:: and need mod:
+;      unqualified:  primitives, Unit, Never, List, Option, Result, the
+;                    built-ins of section 8
+;      qualified:    (mod std::collections::hash_map), then
+;                    hash_map::HashMap; likewise rb_tree, deque, sets,
+;                    and I/O beyond print (11.8.1)
+;    The built-in traits live in the prelude (8.1.3). Their design comes
+;    later (11.7.7). A top-level name the prelude already has is an error,
+;    and a local one warns (4.1.7, 4.1.8).
+;    why: common code stays short, specialized structures are visible at
+;    the top of each file that uses them, and new structures go under
+;    std:: without taking names in every file
+;    - Cost: two kinds of standard name, and a line between them that has
+;      to be defended. Moving a name across the line later breaks
+;      programs.
+;    Open:
 ;    - Is [Map K V] (3.5) in the prelude, or does it move to std::?
-;    - Settled: a top-level name the prelude already has, such as a
-;      program's own Option, is an error, and a local one warns (4.1.7,
-;      4.1.8; lint shadowing). The prelude counts as an import. A
-;      program's trait cannot take a prelude name for a method (7.5.2.6).
 ;    - Is std a reserved first segment, so a project cannot have a std/
 ;      directory? Do 9.5's sibling and internal rules apply inside std?
 ;    - Is the prelude a real module, std::prelude, that can also be written
 ;      qualified?
 ; 6. Can a module re-export items from a module it imports?
-; 7. Settled: the project root is the directory that holds the entry
-;    module (9.3.2). Open: how does the compiler find the entry module, and
-;    where is the root of a project with no main?
-; 8. Linting. Settled: every warning has a lint name, and lint commands
-;    silence a lint or raise it to an error, for one item or for one
-;    module (4.7). Still open:
+; 7. How does the compiler find the entry module, and where is the root of
+;    a project with no main (9.3.2)?
+; 8. Linting (4.7). Open:
 ;    - The wording of each lint's message. Each should name its lint
 ;      (4.7.2.5) and, where there is a likely fix, say what it is. (todo)
 ;    - Which warnings belong to the compiler, and which to a separate
@@ -5878,7 +5779,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 4. 8.3: PartialEq is a prelude trait that a program's type can implement
 ;    (8.3.5).
 ; 5. 8.6: Multiply and Widen are prelude traits (8.2.7, 8.6.8).
-; 6. 8.7.2: len exists (11.7.5).
+; 6. 8.7.2: len exists (11.7.4).
 ; 7. 8.10 and 9.9: Canonical is a prelude trait (8.10.1), in three
 ;    examples.
 ; Every example that calls an operator or another built-in function of

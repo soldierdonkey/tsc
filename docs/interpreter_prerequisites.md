@@ -36,7 +36,7 @@ in the spec. The reasoning is in `runtime_decisions.md`.
   when b > c, and returns `nan` for a NaN (8.2.5).
 - [x] **The text `to_string` produces**: a number's canonical text
   (8.6.6, 8.10.2.2). `debug` writes canonical text (8.9.4). Containers
-  stay open (11.7.4), and section 10 does not need them.
+  stay open (11.7.3), and section 10 does not need them.
 - [x] **What `ParseError` is**: an enum of `Empty`, `Invalid` with `at`,
   and `OutOfRange` (8.6.9). `parse` reads the literal syntax (8.6.5).
 - [x] **When top-level defines are evaluated**: once, before `main`, in
@@ -46,7 +46,7 @@ in the spec. The reasoning is in `runtime_decisions.md`.
   out (5.4.2.4).
 - [x] **Whether `==` is structural**: the built-in types have it, and a
   program's types only from a hand-written impl (8.3.2). Automatic impls
-  stay open (11.7.9), and section 10 does not need them.
+  stay open (11.7.8), and section 10 does not need them.
 - [x] **Exit codes**: 0 when `main` returns, 101 on a panic, and 1 from a
   failed `tsc test` (9.1.2, 9.8.6).
 
@@ -74,7 +74,7 @@ first, or carry the types through evaluation at run time.
 
 ### 2.2 The built-in traits can be hard-coded for now
 
-The prelude's traits are not designed yet (8.1.3, 11.7.8). Section 8 still
+The prelude's traits are not designed yet (8.1.3, 11.7.7). Section 8 still
 gives each built-in a working signature and lists the types that implement
 it. So the interpreter can dispatch `+`, `==`, `as` and the other
 built-ins on the primitive types directly, and add a program's own impls
@@ -82,7 +82,7 @@ built-ins on the primitive types directly, and add a program's own impls
 
 ### 2.3 Automatic impls are unsettled
 
-Automatic impls are not designed yet (11.7.9). Until they are, `==` and
+Automatic impls are not designed yet (11.7.8). Until they are, `==` and
 `to_string` on a program's own structs and enums have no defined
 behaviour. The programs in section 10 never compare or print a value of
 their own types, so they can run without automatic impls. Any program that
