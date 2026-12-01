@@ -301,7 +301,9 @@ The first three rows of the Decisions table are argued in the spec, at
 
 ## 3. What changes in the spec
 
-Each edit ends with the section that settles it.
+Each edit ends with the section that settles it. All were applied on
+2026-12-01. The rule numbers they gained are 4.2.4 to 4.2.6, 4.6.9.11,
+5.4.2.4, 8.2.8, 8.2.9, 8.6.9 and 9.1.2.
 
 - 5.2.1 "The order of evaluation is open (11.5.1)" becomes "The callee
   runs first, then the arguments, left to right". The other forms with
