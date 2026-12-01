@@ -782,15 +782,17 @@ string  ; text, written "like this" (1.3.4)
 ;    2^(N-1) - 1, in two's complement.
 ; 5. f32 to f256 are the fixed-size float types: the IEEE 754 binary32,
 ;    binary64, binary128 and binary256 formats. Their significands hold 24,
-;    53, 113 and 237 bits.
+;    53, 113 and 237 bits. Their arithmetic follows IEEE 754: a result too
+;    large for the type gives inf or -inf, and division by zero gives inf,
+;    -inf or nan (8.2.4).
 ; 6. A fixed-size type gives the same results on every target. Where the
 ;    hardware lacks a type, the compiler emulates it in software, which is
 ;    slower. Most hardware lacks f128, and none has f256.
 ;    why?: a program's results do not depend on the machine it runs on
 ; 7. ubig and ibig are the big types. A ubig holds any integer from 0 up,
 ;    and an ibig any integer. Each grows to fit its value, so an ibig never
-;    overflows, and a ubig overflows only below 0, like any unsigned type
-;    (11.5.3).
+;    overflows, and a ubig overflows only below 0, like any unsigned type.
+;    Overflow panics (8.2.8).
 ; 8. A big type value's size is not known at compile time. Its digits sit
 ;    on the heap in a buffer with a length and a capacity, as a List keeps
 ;    its elements (3.4). Every big value is on the heap, however small: 0
@@ -831,8 +833,10 @@ string  ; text, written "like this" (1.3.4)
 -1_i256                               ; type: i256                                   [3.1.4]
 1e400_f128                            ; type: f128                                   [3.1.5]
 1e400_f64                             ; error: outside the range of an f64           [3.1.5]
+(* 1e308 10.0)                        ; returns: inf; too large for an f64           [3.1.5]
 (pow [ubig] 2 200)                    ; returns: 2^200, a ubig; it grows to fit      [3.1.7]
 (* (pow [ibig] 10 40) -3_ibig)        ; returns: -3 * 10^40, an ibig                 [3.1.7]
+(- 2_ubig 3_ubig)                     ; panics: overflow, a ubig is never below 0; warning: constant_overflow  [3.1.7]
 (let size : usize = 4096)             ; usize is a size type                         [3.1.9]
 -1_isize                              ; type: isize                                  [3.1.9]
 4294967295_usize                      ; the largest usize literal, 2^32 - 1          [3.1.10]
@@ -1154,6 +1158,35 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 ;    since then none of the types can be worked out. The error names every
 ;    define in the cycle. Annotating one of them breaks it. A fn literal's
 ;    type comes from its signature, so fns may still call each other.
+; 4. Every define's value is evaluated once, before main runs. A define is
+;    evaluated after every define its value uses (rule 6). Defines that do
+;    not depend on each other are evaluated module by module, an imported
+;    module before the module that imports it and in the order of its mod
+;    forms (9.4), and within a module in file order. Defines that nothing
+;    uses are evaluated too.
+;    why: start-up is predictable and happens in one place, and a define
+;    that fails, fails at start-up and not partway through a run. Top-level
+;    values then live for the whole program (9.2.4)
+;    - A doc example evaluates only the defines it uses (4.6.9.11).
+; 5. A define's value may have side effects: it may print, debug or panic.
+;    They happen before main, in the order of rule 4.
+;    why: there is no effect system, and any function may print, so
+;    forbidding effects would need the compiler to trace every call a
+;    define makes, conservatively, rejecting correct programs. Since
+;    overflow panics (8.2.8), nearly any arithmetic can panic
+;    - A lint that warns about a print or debug written directly in a
+;      define's value may come later.
+; 6. To find what a define uses, the compiler follows every top-level name
+;    its value mentions, through the bodies of the functions it can call.
+;    A cycle that reaches a define whose value is not a function is an
+;    error, which names every define in the cycle. Nothing is checked at
+;    run time. A cycle that runs only through function bodies, as with
+;    is_even and is_odd (9.2.4), is not one: defining a function runs
+;    nothing.
+;    why: a cycle never fails at run time, and reading a define needs no
+;    check. Import cycles (9.5.4) and alias cycles (11.3.7) are errors too
+;    - Cost: a mention in a branch that never runs at start-up still
+;      counts. The fix is to move it out of the define's value.
 
 (define SOME_NUMBER : u32 = (+ [u32] 2 5))  ; returns: (); SOME_NUMBER is global           [4.2.1]
 (do (define X : u32 = 1) X)                 ; error: define only appears at the top level  [4.2.1]
@@ -1167,6 +1200,19 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 (define B = A)                  ; error: A and B need each other's types; annotate one  [4.2.3]
 (define C = (twice 2))
 (define twice = {fn |n : i32 -> i32| (* n 2)})  ; fine: twice's type is its signature  [4.2.3]
+(define P : u32 = Q)
+(define Q : u32 = P)            ; error: cycle P -> Q -> P  [4.2.6]
+(define get_r = {fn |-> u32| R})
+(define S : u32 = (get_r))
+(define R : u32 = (+ S 1_u32))  ; error: cycle R -> S -> get_r -> R, through a call  [4.2.6]
+(define pick = {fn |b : bool -> u32| (if b PICKED 0_u32)})
+(define PICKED : u32 = (pick false))
+    ; error: cycle PICKED -> pick -> PICKED, though the branch that reads it never runs  [4.2.6]
+; as a whole program:
+(define banner : string = (do (print "starting") "hi"))
+(define unused : u32 = (do (print "unused") 1_u32))
+(define main = {fn |-> Unit| (print banner)})
+    ; prints: starting, unused, then hi; every define runs before main  [4.2.4, 4.2.5]
 
 ;;; 4.3 let
 (let <Annotated T> = <Value T>) -> Unit
@@ -1908,6 +1954,15 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;     c. An example is test context in every build that compiles it, a
 ;        release build included: magic in it never warns (8.10.1.6), and
 ;        the uses that a release build rejects are allowed in it (9.9.2).
+; 11. Before its first line, an example evaluates the top-level defines it
+;     uses, and the defines those use, in the order of 4.2.4. They are
+;     found as cycles are (4.2.6). The module's other defines are not
+;     evaluated, so their side effects (4.2.5) never reach its prints:.
+;     why: an example's outcomes then come only from what it uses, and a
+;     broken define fails only the examples that use it
+;     - Cost: an example evaluates fewer defines than the real program
+;       does. The difference shows only for defines it does not use,
+;       which cannot change its values.
 
 ;: Returns the larger of two numbers.
 ;: param a: one number
@@ -2227,6 +2282,8 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;                           type parameter (7.5.8.1)
 ;   latent_overlap_generic  two impls kept apart only by goals over type
 ;                           parameters (7.5.8.1)
+;   constant_overflow       an expression of constants that is sure to
+;                           overflow (8.2.8)
 ;   explicit_default_alias  a mod alias written out when it is the default
 ;                           (9.4.5)
 ;   magic_string            canonical text built by magic, where a type has
@@ -2344,8 +2401,15 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;;; 5.2 calls
 (<Callee T> <Value>...) -> T
 {<Callee T> <Value>...} -> T  ; when T is a function type
-; 1. A call evaluates its callee and its arguments, then applies the callee
-;    to the arguments. The order of evaluation is open (11.5.1).
+; 1. A call evaluates its callee, then its arguments from left to right,
+;    then applies the callee to the arguments. The defaults of left-out
+;    parameters come after the given arguments (5.4.2.4). Every other form
+;    with several parts, such as list, a constructor and its ..source,
+;    evaluates them in the order they are written. The order is
+;    guaranteed, and a compiler may change it only where nothing can tell.
+;    why: the order shows whenever an argument prints or panics. Values
+;    are immutable (9.2.3), so nothing else can see it, and guaranteeing
+;    it costs nothing
 ; 2. Arguments bind to parameters from left to right. A function has a
 ;    fixed number of parameters, and passing more is a compile error.
 ; 3. Trailing parameters that have defaults may be left out, and take their
@@ -2359,6 +2423,7 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ; with x, y, z : i32
 (+ x y)        ; x + y                                      [5.2.1]
 (+ (+ x y) z)  ; x + y + z                                  [5.2.1]
+(list (do (print "a") 1) (do (print "b") 2))  ; prints a, then b  [5.2.1]
 (+ x y z)      ; error: + takes two arguments               [5.2.2]
 (shl 5)        ; returns: 10; n takes its default 1         [5.2.3]
 (shl 5 2)      ; returns: 20                                [5.2.3]
@@ -2465,6 +2530,11 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ; 3. A default may use the parameters before it. As with let (4.1.3), each
 ;    parameter is visible from the next parameter on, so a default never
 ;    sees its own parameter or a later one.
+; 4. A default is evaluated at each call that leaves its parameter out,
+;    after the given arguments, in parameter order (5.2.1).
+;    why: one rule, whatever the default uses. A default that uses an
+;    earlier parameter has to run at each call anyway, and values are
+;    immutable, so a default kept from call to call would only save time
 
 (define adder_default = {fn |x : u32 y : u32 = 5 -> u32| (+ x y)})
 (adder_default 2)    ; returns: 7; y defaults to 5  [5.4.2.1]
@@ -2479,6 +2549,10 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 (span 5 7)  ; returns: 2                                     [5.4.2.3]
 {fn |x : u32 = y y : u32 = 1 -> u32| x}  ; error: y is not visible yet  [5.4.2.3]
 {fn |x : u32 = x -> u32| x}              ; error: x is not visible in its own default  [5.4.2.3]
+(define noisy = {fn |n : u32 = (do (print "default") 1_u32) -> u32| n})
+(noisy)    ; prints: default; returns: 1         [5.4.2.4]
+(noisy)    ; prints: default; it runs at each call  [5.4.2.4]
+(noisy 5)  ; returns: 5; the default does not run  [5.4.2.4]
 
 ;; 5.4.3 named functions
 ; 1. In {fn name <Signature> <Value T>}, name is bound to the function
@@ -3975,8 +4049,9 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (- a b)        ; subtraction; numerical types
 (* a b)        ; multiplication; numerical types
 (/ a b)        ; division; numerical types
-(% a b)        ; modulo, a mod b; numerical types
-(pow a b)      ; a to the power b; numerical types
+(% a b)        ; remainder, with the sign of a; numerical types
+(pow a n)      ; a to the power n, a u32; numerical types
+(powf a b)     ; a to the power b; float types
 (abs a)        ; absolute value; numerical types
 (min a b)      ; the smaller of a and b; numerical types
 (max a b)      ; the larger of a and b; numerical types
@@ -3984,7 +4059,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (neg a)        ; negation; signed integer types and float types
 (zero [T])     ; the T that is 0; numerical types
 (one [T])      ; the T that is 1; numerical types
-; 1. All operands have the same type, which is also the type of the result.
+; 1. All operands have the same type, which is also the type of the result,
+;    except pow's exponent, which is a u32 (rule 9).
 ; 2. - always takes two arguments. Negation is neg. The signed integer
 ;    types, isize and ibig included, and the float types implement it. The
 ;    unsigned types, usize and ubig included, do not. There is no sugar:
@@ -3994,17 +4070,55 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    compile error instead of an overflow
 ; 3. + on two strings joins them. Whether that stays, or joining gets a
 ;    name of its own, is open (11.7.8).
-; 4. / on integers gives an integer, by rule 1. How it rounds negative
-;    results, and what division by zero does, is open (11.5.4).
-; 5. (clamp a b c) returns b if a < b, c if a > c, and a otherwise.
+; 4. / on integers gives an integer, by rule 1, rounded toward zero:
+;    (/ -7 2) is -3. % gives the remainder, with the sign of a, so a is
+;    always (+ (* (/ a b) b) (% a b)). Float % does the same. Integer / or
+;    % by zero panics with kind division_by_zero. Float division follows
+;    IEEE 754: (/ 1.0 0.0) is inf, (/ -1.0 0.0) is -inf, and (/ 0.0 0.0)
+;    is nan.
+;    why: rounding toward zero is native on hardware, fits the trait name
+;    Remainder (rule 7), and keeps integer and float % alike
+;    - Cost: % is negative for a negative a, so wrapping an index around
+;      a ring needs a modulo. Floor and Euclidean division and modulo will
+;      come later as named functions. (todo)
+; 5. (clamp a b c) returns b if a < b, c if a > c, and a otherwise. When
+;    b > c, it panics with kind bad_bounds. When any of a, b and c is a
+;    NaN, it returns nan, since every ordering with a NaN is false (8.3.3)
+;    and the check against b > c does not see it.
+;    why: b > c is a bug in the caller, and no answer would mean anything
 ; 6. zero and one take no arguments, so their T is always given (7.4.8).
 ;    They are how a generic body writes 0 and 1, since a literal is never
 ;    a value of a type parameter (5.1.1.5).
 ; 7. All of these are methods of prelude traits (8.1.3, todo), one trait
 ;    for each operation: Add for +, Subtract, Multiply, Divide, Remainder,
-;    Pow, Abs, Neg, Zero and One. Whether min, max and clamp move to Ord
-;    (8.3.5) is open (11.7.8). What overflow does is set for each impl
-;    (11.5.3).
+;    Pow, Powf, Abs, Neg, Zero and One. Powf is a working name (11.7.8).
+;    Whether min, max and clamp move to Ord (8.3.5) is open (11.7.8). Every
+;    impl on an integer type follows rule 4 on division and rule 8 on
+;    overflow, and each trait's doc says so.
+; 8. On the integer types, a result that does not fit the type panics with
+;    kind overflow, in every build, a release build included. This covers
+;    +, - and *, and also neg and abs of the most negative value, pow, and
+;    (/ a -1) when a is the most negative value. A ubig overflows only
+;    below 0, and an ibig never (3.1.7). A float result too large for its
+;    type gives inf or -inf instead (3.1.5).
+;    why: dev and release builds then return the same values, so a passing
+;    test covers a release build. The check only panics, so + stays a
+;    function (8.1.1), and wrap (8.6.4) stays the way to wrap on purpose
+;    - Cost: a check on every integer +, - and * in a release build.
+;    - Saturating arithmetic, and wrapping versions of +, - and *, will
+;      come later as separate functions. (todo)
+;    - An expression of constants that is sure to overflow, such as
+;      (+ 255_u8 1_u8), also warns when compiled (lint constant_overflow,
+;      4.7.3). If it runs, it still panics.
+; 9. pow : [T u32 -> T], on every numerical type, raises a to a whole
+;    power, so its exponent is never negative. (pow 0 0) is 1, so (pow x 0)
+;    is 1 for every x. powf : [T T -> T], on the float types only, takes a
+;    float exponent, which may be fractional or negative.
+;    why: a whole power takes a few multiplications, and a float exponent
+;    goes through exp and log. Two names make the cost visible:
+;    (pow 2.0 3) is the fast path, and powf says it is not. A negative
+;    exponent is a compile error, not a runtime failure, as negating an
+;    unsigned value is (rule 2)
 
 (+ 2 3)          ; returns: 5                                           [8.2.1]
 (+ 2 "cd")       ; error: an i32 and a string                           [8.2.1]
@@ -4020,15 +4134,36 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (+ "ab" "cd")    ; returns: "abcd"                                      [8.2.3]
 (/ 7.0 2.0)      ; returns: 3.5                                         [8.2.4]
 (/ 7 2)          ; returns: 3, an i32                                   [8.2.4]
+(/ -7 2)         ; returns: -3; rounded toward zero                     [8.2.4]
+(% -7 2)         ; returns: -1; the sign of a                           [8.2.4]
+(% 7 -2)         ; returns: 1                                           [8.2.4]
+(% -7.5 2.0)     ; returns: -1.5                                        [8.2.4]
+(/ 1 0)          ; panics: division_by_zero                             [8.2.4]
+(/ 1.0 0.0)      ; returns: inf                                         [8.2.4]
+(/ 0.0 0.0)      ; returns: nan                                         [8.2.4]
 (* 2.5 2.0)      ; returns: 5.0                                         [8.2.1]
 (% 7 3)          ; returns: 1                                           [8.2.1]
-(pow 2 10)       ; returns: 1024                                        [8.2.1]
+(pow 2 10)       ; returns: 1024; 10 is a u32                           [8.2.9]
+(pow 2.0 3)      ; returns: 8.0                                         [8.2.9]
+(pow 0 0)        ; returns: 1                                           [8.2.9]
+(pow 2 -1)       ; error: -1 is not a u32                               [8.2.9]
+(pow 2.0 0.5)    ; error: 0.5 is not a u32; use powf                    [8.2.9]
+(powf 2.0 0.5)   ; returns: 1.4142135623730951                          [8.2.9]
+(powf 2.0 -1.0)  ; returns: 0.5                                         [8.2.9]
+(powf 2 3)       ; error: i32 has no Powf impl; powf is for floats      [8.2.9]
+(+ 255_u8 1_u8)  ; panics: overflow; warning: constant_overflow         [8.2.8]
+(neg -128_i8)    ; panics: overflow; warning: constant_overflow         [8.2.8]
+(wrap [u8] (+ 255 1))  ; returns: 0; the sum is an i32, then wrapped    [8.2.8]
+; with n : u8 holding 200
+(* n 2_u8)       ; panics: overflow                                     [8.2.8]
 (abs -4)         ; returns: 4                                           [8.2.1]
 (min 3 8)        ; returns: 3                                           [8.2.1]
 (max 3 8)        ; returns: 8                                           [8.2.1]
 (clamp 15 0 10)  ; returns: 10                                          [8.2.5]
 (clamp -5 0 10)  ; returns: 0                                           [8.2.5]
 (clamp 5 0 10)   ; returns: 5                                           [8.2.5]
+(clamp 5 10 0)   ; panics: bad_bounds, 10 > 0                           [8.2.5]
+(clamp 5.0 (/ 0.0 0.0) 10.0)  ; returns: nan                            [8.2.5]
 ; hypothetical: Add and Zero are prelude traits (8.2.7)
 (define sum_of = {fn [forall T with [Add T] [Zero T]] |xs : [List T] -> T|
     (loop |i : u32 = 0 total : T = (zero [T]) -> T|
@@ -4111,8 +4246,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (match weapon
     ^Weapon.Fist => "fist"
     _            => "armed")                  ; a variant check, with no impl (6.4.5)  [8.3.2]
-; hypothetical: assumes (/ 0.0 0.0) is NaN (11.5.4)
-(let nan : f64 = (/ 0.0 0.0))
+(let nan : f64 = (/ 0.0 0.0))  ; a NaN (8.2.4)
 (== nan nan)  ; returns: false                     [8.3.3]
 (bineq 0.0 -0.0)          ; returns: false; == calls them equal       [8.3.6]
 (bineq nan nan)           ; returns: true                             [8.3.6]
@@ -4197,8 +4331,24 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ; 4. wrap wraps around on overflow. It is native for numerical types. Its
 ;    target may not be ubig or ibig: a big type has no size to wrap at. A
 ;    size type wraps at the target's width (3.1.10).
+;    - Plain +, - and * never wrap: they panic on overflow (8.2.8).
+;      Wrapping and saturating versions of them will come as separate
+;      functions. (todo)
 ; 5. parse reads a string as a value of the target type. It returns
-;    Result.Error when the string is not a valid value of that type.
+;    Result.Error, holding a ParseError (rule 9), when the string is not a
+;    valid value of that type. The numerical types, bool and char
+;    implement it.
+;    - A number is read in the literal syntax of 1.3.1, without a type
+;      suffix: a leading -, _ between digits, 0x, 0o and 0b, and for a
+;      float a . and an exponent. A float also reads inf, -inf and nan.
+;      Whitespace and a leading + are not accepted.
+;    - A bool reads true or false. A char reads exactly one character,
+;      raw, as to_string writes it (rule 6).
+;    - So every text that to_string gives for these types reads back as
+;      the same value, a NaN as a NaN.
+;    why: one number syntax for code and input, and what a program
+;    writes, it can read. Every character a number accepts is ASCII, so a
+;    position in it is the same in bytes and in chars (11.7.5)
 ; 6. to_string turns a value into display text, the text a program shows
 ;    its users. It is the method of the prelude trait ToString,
 ;    to_string : [T -> string], and works on the types that implement it.
@@ -4222,6 +4372,20 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    Wrap, shaped like Widen, and Parse for parse. Which pairs each has,
 ;    and whether a program may add Widen impls for its own types, is open
 ;    (11.7.3, 11.7.8).
+; 9. ParseError is a built-in enum, defined as if by:
+;      (enum ParseError Empty Invalid |at : u32| OutOfRange)
+;    - Empty: the string is empty.
+;    - Invalid: the character at position at, counted in characters from
+;      0, cannot be read there. A type suffix is Invalid at its _.
+;    - OutOfRange: the string is valid syntax, but its value does not fit
+;      the type, as the same literal in code would not (1.3.1.9): "300"
+;      for a u8, or "-1" for a u32.
+;    ParseError implements PartialEq, Eq and Canonical, and not ToString.
+;    Its canonical text follows from the enum (8.10.2.5).
+;    why: a program can match on why a parse failed and report where,
+;    and its text holds no message wording for tests to depend on. Display
+;    text is the program's to choose, as for any enum
+;    - at is a u32, as list indices are, and changes with them (11.3.11).
 
 (let n : u32 = 7)
 (let m : u64 = n)                 ; error: nothing converts implicitly; write (as [u64] n)       [8.6.1]
@@ -4248,7 +4412,20 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (wrap [ubig] -5)                  ; error: ubig has no size to wrap at                           [8.6.4]
 (wrap [usize] -1)                 ; returns: 2^32 - 1 or 2^64 - 1, by the target's width         [8.6.4]
 (parse [u32] "42")                ; returns: (Result.Ok [u32] [ParseError] value = 42)           [8.6.5]
-(parse [u32] "forty-two")         ; returns: a Result.Error holding a ParseError                 [8.6.5]
+(parse [u32] "forty-two")         ; returns: (Result.Error [u32] [ParseError] error = (ParseError.Invalid at = 0))  [8.6.9]
+(parse [u32] "4x")                ; returns: (Result.Error [u32] [ParseError] error = (ParseError.Invalid at = 1))  [8.6.9]
+(parse [u32] "")                  ; returns: (Result.Error [u32] [ParseError] error = ParseError.Empty)         [8.6.9]
+(parse [u8] "300")                ; returns: (Result.Error [u8] [ParseError] error = ParseError.OutOfRange)     [8.6.9]
+(parse [u32] "-1")                ; returns: (Result.Error [u32] [ParseError] error = ParseError.OutOfRange)    [8.6.9]
+(parse [u8] "5_u8")               ; returns: (Result.Error [u8] [ParseError] error = (ParseError.Invalid at = 1))   [8.6.9]
+(parse [u32] " 5")                ; returns: (Result.Error [u32] [ParseError] error = (ParseError.Invalid at = 0))  [8.6.5]
+(parse [u32] "1_000")             ; returns: (Result.Ok [u32] [ParseError] value = 1000)         [8.6.5]
+(parse [u32] "0xFF")              ; returns: (Result.Ok [u32] [ParseError] value = 255)          [8.6.5]
+(parse [f64] "1e-05")             ; returns: (Result.Ok [f64] [ParseError] value = 1e-05)        [8.6.5]
+(parse [f64] "-inf")              ; returns: (Result.Ok [f64] [ParseError] value = -inf)         [8.6.5]
+(parse [bool] "true")             ; returns: (Result.Ok [bool] [ParseError] value = true)        [8.6.5]
+(parse [char] "c")                ; returns: (Result.Ok [char] [ParseError] value = 'c')         [8.6.5]
+(parse [char] "ab")               ; returns: (Result.Error [char] [ParseError] error = (ParseError.Invalid at = 1))  [8.6.9]
 (to_string 42)                    ; returns: "42"                                                [8.6.6]
 (to_string 5_u8)                  ; returns: "5"                                                 [8.6.6]
 (to_string true)                  ; returns: "true"                                              [8.6.6]
@@ -4557,8 +4734,8 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ;    (8.10.1.7).
 ;    why: tests, asserts and debug must tell values apart, and leaving
 ;    parts out would break the law
-; 8. The text of a Map (11.3.6), a ParseError (11.3.5) and a struct with no
-;    fields (11.3.9) is (todo), settled with each type. A Map's entries
+; 8. The text of a Map (11.3.6) and of a struct with no fields (11.3.9) is
+;    (todo), settled with each type. A Map's entries
 ;    will be listed in the order of their keys' canonical text, so keys
 ;    need no Ord: 10 sorts before 2.
 ; 9. A fancy string (5.1.2), though a function, is written as its backtick
@@ -4748,13 +4925,22 @@ Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>             
 ;;; 9.1 main
 (define main = {fn |-> Unit| <Value Unit>})
 ; 1. Every program defines main, a function of type [-> Unit]. Running the
-;    program calls main.
-; Most examples in this file leave main out (0.3.1). Exit codes are open
-; (11.8.2).
+;    program evaluates its defines (4.2.4), then calls main.
+; 2. When main returns, the program exits with code 0. A panic that ends
+;    the program writes one line to standard error,
+;    <file>:<line>: panic (<kind>): <message>, and the program exits with
+;    code 101. The line's layout is a placeholder until the wording of
+;    reports is settled (11.1.2).
+;    why?: 101 keeps a panic apart from the failure codes a program may
+;    choose later. A program cannot choose its own exit code yet (11.8.2)
+; Most examples in this file leave main out (0.3.1).
 
 (define main = {fn |-> Unit| ()})  ; the smallest program  [9.1.1]
 ; a different program:
 (define main = {fn |-> Unit| (print "hello world!")})  ; prints: hello world!  [9.1.1]
+; a program in main.tsc, whose main ends on line 1 with a panic:
+(define main = {fn |-> Unit| (panic "out of fuel")})
+    ; writes main.tsc:1: panic (explicit): out of fuel to standard error, then exits with 101  [9.1.2]
 
 ;;; 9.2 memory
 ; 1. Memory is managed by reference counting, which programs never see.
@@ -5015,8 +5201,8 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    - A failing returns: is reported with the file and the line, then the
 ;      merged listing of 8.9.6, with the expected text as left and the
 ;      value's canonical text as right. The exact wording is open (11.1.2).
-; 6. When any example fails, tsc test exits with a failure code. Exit codes
-;    are open (11.8.2).
+; 6. When any example fails, tsc test exits with code 1, and otherwise with
+;    code 0.
 ; 7. While examples run, every string that a Canonical impl returns
 ;    (8.10.1) must lex under section 1, hold no comment, and close within
 ;    itself every ( ) [ ] { } and | | it opens. A string that does not
@@ -5338,8 +5524,15 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;        panic   assertion      an assert or assert_eq failed (8.9.3,
 ;                               8.9.6)
 ;        panic   index          an index past the end of a list (3.4.2.2)
-;    - The exit code of a failed tsc test (9.8.6, 11.8.2). (todo)
-;    - The exact wording of a failure report (9.8.5).
+;        panic   overflow       an integer result that does not fit its
+;                               type (8.2.8)
+;        panic   division_by_zero  integer / or % by zero (8.2.4)
+;        panic   bad_bounds     clamp with its lower bound above its
+;                               upper one (8.2.5)
+;    - Settled: a failed tsc test exits with code 1 (9.8.6).
+;    - The exact wording of a failure report (9.8.5), and of the line a
+;      panic that ends a program writes, whose layout is a placeholder
+;      (9.1.2).
 
 ;;; 11.2 grammar
 ; Nothing open. 11.2.1, where each keyword may appear, is settled by
@@ -5356,7 +5549,8 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    (bit_not 0_ubig) would have infinitely many 1 bits.
 ; 3. Can chars be compared with <? (char is not numerical: 1.3.3.4.)
 ; 4. Settled: Never fits wherever another type is expected (3.2.4).
-; 5. What is ParseError? Its canonical text is settled with it (8.10.2.8).
+; 5. Settled: ParseError is a built-in enum of Empty, Invalid with at, and
+;    OutOfRange (8.6.9).
 ; 6. How is a [Map K V] built, read and matched? (todo) Its canonical text
 ;    is settled with it, listing entries by their keys' text (8.10.2.8).
 ; 7. Type aliases. (old todo) Settled ahead of them: an alias whose
@@ -5385,10 +5579,10 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;     and = _ is for a trait's required methods only (7.5.2.8).
 
 ;;; 11.4 declarations
-; 1. What happens with a cycle among defines, such as (define A : u32 = B)
-;    with (define B : u32 = A)?
-; 2. May a define's value have side effects, such as a print? When do they
-;    run?
+; 1. Settled: a cycle among defines is an error, found by following calls
+;    (4.2.6).
+; 2. Settled: a define's value may have side effects, and every define is
+;    evaluated before main, in dependency order (4.2.4, 4.2.5).
 ; 3. In (Employee ..source ...), must ..source come first? May it appear
 ;    more than once? May the source be any value, or only an identifier?
 ; 4. Can a constructor such as Employee or Option.Some be passed as a
@@ -5398,23 +5592,25 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    operator's trait (7.5.3, 8.1.6).
 
 ;;; 11.5 expressions
-; 1. In what order are a call's arguments evaluated?
+; 1. Settled: a call evaluates its callee, then its arguments from left to
+;    right, and every other form its parts in the order written (5.2.1).
 ; 2. Can an unsuffixed integer literal take a float type from where it is
 ;    used, as in (let x : f64 = 5)? A float suffix already allows it, as in
 ;    5_f64 (1.3.1.7). If so, (let r : f64 = (if true 5 2.5)) would compile
 ;    while (if true 5 2.5) does not (5.5.3).
-; 3. What happens on overflow in +, - and *? wrap exists for wraparound on
-;    purpose. ibig never overflows. ubig overflows only below 0, as in
-;    (- 2_ubig 3_ubig), and wrap cannot help there (8.6.4).
-; 4. Does integer / round toward zero or down? What happens on division by
-;    zero, for integers and for floats?
-; 5. What sign does % give for negative operands?
-; 6. What does integer pow do with a negative exponent?
-; 7. What does (clamp a b c) return when b > c?
+; 3. Settled: integer overflow panics in every build, ubig below 0
+;    included, and float overflow gives inf or -inf (8.2.8).
+; 4. Settled: integer / rounds toward zero, and integer division by zero
+;    panics. Float division follows IEEE 754 (8.2.4).
+; 5. Settled: % takes the sign of its first operand (8.2.4).
+; 6. Settled: pow's exponent is a u32, so it is never negative, and powf
+;    takes a float exponent (8.2.9).
+; 7. Settled: (clamp a b c) panics when b > c, and returns nan when any
+;    argument is a NaN (8.2.5).
 ; 8. May a call bind arguments by name, as in (f x = 1), the way recur and
 ;    constructors do?
-; 9. When is a default value evaluated: once, or at each call? (Which
-;    parameters it may use is settled in 5.4.2.3.)
+; 9. Settled: a default is evaluated at each call that leaves it out
+;    (5.4.2.4).
 ; 10. Does an arm that can never apply, such as one after a _ arm, warn?
 ; 11. Literal handling and arithmetic in general. (old todo)
 ; 12. Refine the number literal rules (1.3.1, 5.1.1). (todo)
@@ -5464,8 +5660,9 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    built-in traits themselves, and their impls for the built-in types,
 ;    are not designed yet (8.1.3). Open:
 ;    - Settled: arithmetic (8.2) has one trait for each operator: Add,
-;      Subtract, Multiply, Divide, Remainder, Pow, Abs, Neg, Zero and One.
-;      A type can support + without /. The traits themselves are written
+;      Subtract, Multiply, Divide, Remainder, Pow, Powf, Abs, Neg, Zero and
+;      One. A type can support + without /. Powf, the trait of powf
+;      (8.2.9), is a working name. The traits themselves are written
 ;      later, in the prelude. Still open: should a Num trait also exist, as
 ;      a trait with supertraits and no methods (7.5.5.6) that bundles them
 ;      for bounds? If so, do types opt in, or does one blanket impl cover
@@ -5474,13 +5671,15 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;      accepts strings and + is not commutative; or joining gets a name of
 ;      its own.
 ;    - Do min, max and clamp move to Ord, as auto-implementations? They
-;      work on anything ordered, but are ill-defined with NaN.
+;      work on anything ordered. clamp gives nan for a NaN (8.2.5), but
+;      what min and max do with a NaN is open.
 ;    - zero and one live in their own traits, Zero and One. Do types other
 ;      than the numerical ones implement them?
-;    - pow's exponent: the base's type, as today, or a u32 (11.5.6)? Is abs
-;      implemented for unsigned types, as the identity?
-;    - Overflow (11.5.3) and integer / (8.2.4) differ by impl. Each trait's
-;      doc must say what every impl has to do.
+;    - Settled: pow's exponent is a u32, and powf, on floats only, takes a
+;      float exponent (8.2.9). Still open: is abs implemented for unsigned
+;      types, as the identity?
+;    - Settled: overflow (8.2.8) and integer / (8.2.4) are the same for
+;      every integer impl, and each trait's doc says so.
 ;    - Comparison (8.3.5): confirm the four traits, their names, and which
 ;      methods sit where. Does != exist, as an auto-implementation?
 ;      Do string, char and bool get Ord (11.3.3)? Should floats get a
@@ -5599,8 +5798,9 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;;; 11.8 programs
 ; 1. Input and output beyond print, such as reading input or files. (old
 ;    todo)
-; 2. Command-line arguments, and exit codes from main and from tsc test
-;    (9.8.6).
+; 2. Command-line arguments, and a way for a program to choose its own
+;    exit code. Settled: the exit codes when main returns, when a panic
+;    ends a program (9.1.2), and from tsc test (9.8.6).
 ; 3. More error management, such as passing a Result.Error along without a
 ;    match at every step. (old todo)
 ; 4. Macros, so programs can define their own sugar. (old notes: "macros
@@ -5675,8 +5875,8 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 2. 8.1: Add is a prelude trait that a program's type can implement
 ;    (8.2.7).
 ; 3. 8.2: Add and Zero are prelude traits (8.2.7), in two examples.
-; 4. 8.3: (/ 0.0 0.0) produces NaN (11.5.4), and PartialEq is a prelude
-;    trait that a program's type can implement (8.3.5).
+; 4. 8.3: PartialEq is a prelude trait that a program's type can implement
+;    (8.3.5).
 ; 5. 8.6: Multiply and Widen are prelude traits (8.2.7, 8.6.8).
 ; 6. 8.7.2: len exists (11.7.5).
 ; 7. 8.10 and 9.9: Canonical is a prelude trait (8.10.1), in three
