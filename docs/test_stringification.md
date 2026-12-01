@@ -34,9 +34,9 @@ Settled on 2026-11-30. Change them here if the plan changes.
 | `Canonical` in release code (§4.6) | `[Canonical T]` bounds are allowed and impls are type-checked as in every build, with no code emitted. Any other use of `canonical` or `canonical_of` is an error, including passing `canonical` as a value. |
 | `assert_eq` in a normal build (§2.6) | It compiles, like `debug`, and warns `magic_string` where it uses magic. |
 | A panic in a `Canonical` impl (§4.12) | The example fails with that panic, at the failing line. |
-| `canonical_of` (§4.10) | `(canonical_of x)` gives the magic text for use inside a hand-written `Canonical`. It warns `magic_string` like any other magic use. |
+| `canonical_of` (§4.10) | `(canonical_of x)` gives the magic text for use inside a hand-written `Canonical`. It ignores the impl of `x`'s own type, and the parts use theirs. A field is overridden by passing a modified copy (4.4.4). It warns `magic_string` like any other magic use. |
 | Dev warning for release errors (§4.6) | Each use of `debug`, `canonical`, `canonical_of` or `assert_eq` outside tests, doc examples and `Canonical` impls warns in dev builds through the lint `release_only_error`, with `debug_use` as a subset of it. Silencing it doesn't lift the release error. |
-| Assert lint (§4.9) | One lint only, `prefer_assert`: it recommends `(assert (== a b))` over `assert_eq` when the type has `PartialEq` or a derivable one. No lint toward `assert_eq`. |
+| Assert lint (§4.9) | One lint only, `prefer_assert`: it recommends `(assert (== a b))` over `assert_eq` only when the type has `PartialEq`. No lint toward `assert_eq`. Add support for derivable types if and when deriving comes. |
 | Float text (§4.8) | Shortest round-trip: `(+ 0.1 0.2)` prints `0.30000000000000004`. |
 | Signed zero (§4.8) | Distinct: `0.0` and `-0.0`. |
 | NaN in tests (§4.8) | In `returns:` and `assert_eq`, `nan` equals `nan`; under `PartialEq`'s `==` it doesn't. The assert lint says so when it suggests replacing `assert_eq` on a float. |
@@ -44,7 +44,7 @@ Settled on 2026-11-30. Change them here if the plan changes.
 | Trait names (§4.11) | `Canonical`, with method `canonical` and built-in `canonical_of` (formerly `Literal`). |
 | `ToString` and `Canonical` (§4.11) | Unrelated: no blanket impl, no supertrait. |
 | Box text (§5.4) | `(box 5)`: written as code would write it. |
-| "Deemed derivable" (§4.9) | Every field and variant field has `PartialEq` or is itself derivable; functions never are. |
+| "Deemed derivable" (§4.9) | Dropped until deriving exists. |
 | `Map` text order (§4.8) | Sorted by each key's canonical text. |
 | String and char text (§4.8) | Escape only `\\`, the surrounding quote, `\n`, `\t`, `\r`, `\0` and other control chars (`\u{H}`). |
 | Float notation (§4.8) | Plain from `0.0001` to below `1e16`, else exponent form (`1e-05`, `1e+16`); `inf`, `-inf`. |
@@ -60,7 +60,37 @@ Settled on 2026-11-30. Change them here if the plan changes.
 | Changing another module's text (§4.1k) | A wrapper type with its own `Canonical` impl, or an impl from the owner. Nothing else. |
 | Built-in `Canonical` impls (§4.8) | Numbers, `bool`, `char`, `string`, `Unit`. `[List T]`, `[Option T]`, `[Result T E]`, `[Box T]` and later `[Map K V]` have impls bounded on their type arguments; otherwise magic. Function types: §4.1j. |
 | `assert_eq` operand types (§4.4) | Both values must have the same type: `(assert_eq <Value T> <Value T> <Value string>?)`. |
-| `Canonical`'s signature (§4.7) | `canonical : [T -> string]`. The compiler may lay the text out again from its tokens. |
+| Shared fn names (§4.14c) | Named fns that share a name under one path are numbered from 0 in source order: `m::pick::a.0`, `m::pick::a.1`. A unique name stays bare. |
+| Generic function values (§4.14a) | The compiler's built-in `Canonical` text covers them too, with no warning. Program-written impls and bounds stay barred (7.5.3.9, 7.5.4.8). Revise when 11.7.6 is designed. |
+| `ToString` (§4.16a) | `to_string : [T -> string]`. The primitive types and `Unit` implement it for now: numbers as in canonical text, `true` and `false`, a `string` or `char` as its raw contents, and `()`. Containers stay open under 11.7.4. |
+| `debug` output (§4.19b) | The canonical text, laid out as in §4.19a, and a newline, to standard error. `prints:` doesn't check it. Later: a setting, depending on the IDE, that adds the source location. |
+| Kind of the new built-ins (§4.17) | `canonical_of` and `bineq` are special forms: call-only and reserved. `(canonical_of <Value T>) -> string`; `(bineq <Value T> <Value T>) -> bool` on the primitive types of §4.8. Closed traits may be deemed necessary later. |
+| New names (§4.22b) | `canonical_of` and `bineq` join `debug` in 2.2.2, 4.1.9 and 8.1.2. `canonical` is a prelude trait method and follows the rules for those. |
+| Accessor text (§4.15a) | A field accessor prints as `<fn`, its path as code writes it (`m::Employee.dept`), type arguments, and signature. Constructor text waits on 11.4.4. |
+| Project root (§4.21a) | The directory holding the entry module, the file that defines `main` (9.3.5). How the compiler finds it, and projects without a `main`, stay open under 11.8.7. |
+| Lint subset names (§4.18a) | A general rule: a warning in a lint and its subset is named by the narrowest, so a `debug` call shows `warning[debug_use]`. The closest command still wins, and a command that changes no warning's level is unused (4.7.2.3). |
+| Finding closures for `unnamed_test_fn` (§4.18b) | Every build scans written `returns:` text for `fn.N` paths, and warns on that line, naming the closure. |
+| Prelude (§4.21b) | The spec names `Canonical`, `ToString` and `PartialEq`, with no trait declarations: `(todo)` under 11.7.8. |
+| Fancy string text (§4.15b) | The backtick literal itself, escaped as in §4.8, not `<fn ...>`. Fancy strings don't count in `fn.N`. |
+| Define's value (§4.15d) | A fn literal that is a define's value has the define's path, named or not: `m::factorial`. |
+| Nested unnamed fns (§4.15c) | `fn.N` counts from 0 inside each enclosing fn or declaration: `m::f::fn.0::fn.0`. |
+| Fns in default values (§4.15b) | The path adds the field's or parameter's name, after the variant's name for a variant field, then marks the value with `=` after the `::`: `m::S::run::=fn.0`, `m::E::V::run::=fn.0`. |
+| Closures in a trait's auto-implemented method | The method's path, as in an impl: `conv::convert::fn.0`, then the trait's type arguments. |
+| Comments in `Canonical` text (§4.20c) | Not allowed: a comment fails the check of §4.3 under `tsc test`. |
+| Signaling NaN (§4.20a) | `canonical`, `canonical_of` and `bineq` panic on it, as other operations do (8.3.3). |
+| `shared_test_fn` | A second lint, for numbered shared names such as `m::pick::a.0` in written `returns:` text. It reports like `unnamed_test_fn`. |
+| Hex digits (§4.20b) | Lower case in `\u{H}`. |
+| Unfinished types (§4.21d) | The text of `Map`, `ParseError` and a struct with no fields is `(todo)`, settled with each type. `Map`'s key order stays as decided. |
+| Pins and `PartialEq` (§4.16c) | A pinned variant with no fields, written in full, only checks the variant and needs no `PartialEq`. Every other pin uses `==`, so pinning a function is a compile error (11.6.2). |
+| Error names (§4.21c) | Provisional (11.1.2): the release errors are `release_only`, a failed `Canonical` check is `canonical_text`, and `assert_eq` panics with kind `assertion`. |
+| Failing `returns:` report (§4.22c) | The file and line, then the merged diff of §4.9 with the expected text as left. Exact wording stays open. The new why under 4.6.9.7: the expected side is text, so the value is turned into text too (§2.1). |
+| Spec examples (§4.22a) | Listed in §4.22a, to review before the spec edit. |
+| §11 items (§4.22d) | 11.6.2 closes. 11.1.2, 11.7.4, 11.7.8 and 11.7.9 stay open, narrowed as in §4.22d. |
+| `returns:` in spec examples (§4.22e) | Spec examples belong to no module, so their names have no paths; 0.3 says so. Real programs write full paths. A later move to omitting the documented module's path, as a requirement, is possible. |
+| `Canonical`'s signature (§4.7) | `canonical : [T -> string]`. The compiler lays the text out again from its tokens (§4.19a). |
+| Layout of canonical text (§4.19a) | No line width. A form holding no nested form stays on one line; a form holding another is spread: head and type arguments on the first line, one item per line, indented and closed as in 1.5. `<fn ...>` counts as a form. Later: adapt the diff to elide long unchanged stretches of lists with `...`. |
+| Which types have `==` (§4.16b) | Built-in types keep `PartialEq` impls, containers bounded on their type arguments. A program's structs and enums get `==` only from a hand-written impl. Automatic impls are out of scope and 11.7.9 stays open. |
+| Generic bodies (§2.4, §4.14b) | Revises the earlier "unbounded `T` uses magic": the compiler uses whatever the actual type of `T` has, its `Canonical` impl if there is one and magic otherwise, bounded or not, however deeply `T` is nested. The text is the same from every module. A body that turns an unbounded `T` into text still warns `magic_string` once, as `magic_string may be used here`; the `[Canonical T]` bound removes the warning. |
 
 ---
 
@@ -140,23 +170,20 @@ does nothing for tests.
     code, and two equalities invite confusion. Text equality only in
     `returns:` would leave asserts on types without `PartialEq` unwritable.
 
-### 2.4 Generic bodies: an unbounded `T` uses magic (was 3B)
+### 2.4 Generic bodies: `T` uses what its type has (revises 3B)
 
-- [x] Inside a generic body, `T` uses a trait impl only when the body's
-      bounds include that trait. `[T with [Canonical T]]` uses `Canonical`. An
-      unbounded `T` uses magic, warned once, at the body.
-  - Why: a monomorphized `T` is still a type that has only its bounds;
-    nothing else is known about it in the body. Magic for an unbounded `T`
-    whose instantiation has an impl is not an inconsistency, because the
-    body never knew about that impl. Generic bodies stay checked once
-    (7.5.4), and the fix the warning suggests (add the bound) teaches the
-    right habit.
+- [x] Inside a generic body, a value of `T`, or one holding a `T`, uses the
+      `Canonical` impl of the actual type when there is one, and magic
+      otherwise. The body's bounds do not change the text.
+- [x] A body that turns an unbounded `T` into text warns `magic_string`
+      once, at the body, whatever its callers pass: `magic_string may be
+      used here`. The `[Canonical T]` bound removes the warning.
+  - Why: bodies stay checked once (7.5.4), warnings never depend on
+    callers, and the fix the warning suggests teaches the right habit.
   - An unbounded generic `debug` erroring in a release build is correct,
     as every `debug` there does (§2.5).
-  - Rejected: choosing per instantiation makes a library's warnings depend
-    on its callers and is specialization on whether an impl exists, which
-    the overlap rules (7.5.6.3) avoid. Requiring a bound with no fallback
-    makes debugging generic code mean editing its bounds.
+  - Replaces: an unbounded `T` always using magic, which had rejected
+    choosing per instantiation.
 
 ### 2.5 Diagnostics: a lint for magic, release errors for debugging (was 4C)
 
@@ -198,7 +225,7 @@ does nothing for tests.
     text; compiling `assert_eq` to nothing hides production-only failures
     and drops argument side effects.
   - The lint `prefer_assert` recommends `(assert (== a b))` over
-    `assert_eq` when the type has `PartialEq` or a derivable one (§4.9).
+    `assert_eq` when the type has `PartialEq` (§4.9).
 
 ### 2.7 A value's parts use `Canonical`, then magic, never `ToString` (was 6B)
 
@@ -214,13 +241,13 @@ does nothing for tests.
 - [x] Magic is not an impl. Only hand-written or built-in impls satisfy
       `[Canonical T]`. Where none exists, magic is used and warns (§2.5).
   - Why: no overlap problem, and the bound means "this type chose its
-    form", which is what §2.4's "add the bound" fix and §2.5's "no impl
-    exists, so magic is used" already assume. Generics cost nothing,
-    since §2.4 settles that an unbounded `T` uses magic.
+    form", which is what §2.5's "no impl exists, so magic is used" already
+    assumes. Generics need no automatic impl, since magic covers any `T`
+    without one (§2.4).
   - Rejected: an automatic impl of `Canonical` for every type, replaced by a
     hand-written one. Replacing an automatic impl breaks the overlap rule
     (7.5.6.3), the same problem as 11.7.9. The bound would mean nothing,
-    since every type meets it, contradicting §2.4, and "magic is used"
+    since every type meets it, and "magic is used"
     would stop meaning "no impl exists", so §2.5 would need restating.
     Its only gain, that `[T with [Canonical T]]` is always satisfiable, is
     not needed.
@@ -246,6 +273,7 @@ does nothing for tests.
                                ; text: <fn m::ids::fn.0 [[forall T] T -> T]>
   ```
 
+  - A fancy string is the exception: it prints as its literal (§4.15b).
   - The path names the code, and the captured values name the
     environment. Two functions have the same text only when they run the
     same code over the same values, so the form is injective (§5.1).
@@ -278,9 +306,13 @@ does nothing for tests.
 
 ## 3. What changes in the spec
 
+- 0.3 gains the rule that spec examples belong to no module, so names in
+  their `returns:` text have no paths (§4.22e).
 - 8.3.2 "`==` works on every type except function types" becomes "`==` is
-  `PartialEq`'s method and works on the types that implement it".
-  Automatic `Eq` impls (11.7.9) are no longer needed just so tests work.
+  `PartialEq`'s method and works on the types that implement it": the
+  built-in types, and a program's types with a hand-written impl (§4.16b).
+  Automatic `Eq` impls (11.7.9) are no longer needed just so tests work,
+  and stay open.
 - 8.6.6 "`to_string` turns a value of any type into text" becomes "a value
   whose type implements `ToString`".
 - 8.9.4 "debug writes a value of any type" stays true, through `Canonical`
@@ -289,7 +321,8 @@ does nothing for tests.
   magic. `nan` equals `nan` as text (§4.8).
 - Section 8 gains the binary equality built-in `bineq` (§4.8).
 - 9.8 gains the check on `Canonical` text: an example fails when a string
-  does not lex or leaves a delimiter unmatched (§4.3).
+  does not lex, leaves a delimiter unmatched or holds a comment (§4.3,
+  §4.20c).
 - 8.9.6 `assert_eq` is no longer only reserved: it is designed (§2.3,
   §2.6, §4.9). Its two values must have the same type:
   `(assert_eq <Value T> <Value T> <Value string>?)` (§4.4).
@@ -299,7 +332,8 @@ does nothing for tests.
 - 3.3.6 "function values cannot be compared" gains: except by canonical
   text in `returns:` and `assert_eq`, which never run in a release build
   (§2.9).
-- 1.5.9 gains exception 9e for `<fn ...>` text (§4.1h).
+- 1.5.9 gains exception 9e for `<fn ...>` text (§4.1h), including `::=` in
+  a path (§4.15b).
 - The prelude gains built-in `Canonical` impls for the built-in types,
   containers bounded on their type arguments (§4.8), and one for function
   types (§4.1j).
@@ -311,8 +345,23 @@ does nothing for tests.
   (§4.10).
 - 4.7 gains `release_only_error` and its subset `debug_use` (§4.9), so
   its rules need lint subsets: today each warning belongs to exactly one
-  lint (4.7.3). It also gains `unnamed_test_fn` (§4.1a) and
-  `prefer_assert` (§4.9).
+  lint (4.7.3). It also gains `unnamed_test_fn` and `shared_test_fn`
+  (§4.1a), and `prefer_assert` (§4.9).
+- 2.2.2, 4.1.9 and 8.1.2 list `canonical_of` and `bineq` as special forms
+  (§4.17).
+- 9.3.2 says the project root is the entry module's directory, and 11.8.7
+  keeps what is still open (§4.21a).
+- 6.8.1 says a pinned variant with no fields, written in full, only checks
+  the variant. Every other pin uses `==`, and 11.6.2 closes: pinning a
+  function is a compile error (§4.16c).
+- 4.6.9.7 gets a new why, and 9.8.5 reports a failing `returns:` as a
+  merged diff (§4.22c).
+- 11.1.2 gains the provisional names `release_only` and `canonical_text`
+  (§4.21c). §4.22d says what becomes of the other §11 items.
+- 8.6 gives `to_string : [T -> string]`, implemented by the primitive types
+  and `Unit` (§4.16a).
+- 8.9.4 and 4.6.9.8: `debug` writes to standard error, which `prints:` does
+  not check (§4.19b).
 - 8.9.5 "debug is an anti-pattern outside of debugging" gains: `debug` is
   an error in a release build, and its example changes to match.
 
@@ -320,9 +369,10 @@ does nothing for tests.
 
 ## 4. Further decisions, most consequential first
 
-These were the open questions, all settled on 2026-11-30. They are ranked
-by how much other design rests on them and how costly they would be to
-change later.
+Ranked by how much other design rests on the answer and how costly it
+would be to change later. All were settled on 2026-11-30. §4.14 to §4.22,
+found by reading these notes against the spec, are ranked among
+themselves.
 
 ### 4.1 Functions, and types a program cannot give an impl
 
@@ -332,13 +382,15 @@ holds one depends on the answer.
 The form is decided (§2.9), and so are its details below.
 
 - [x] **a. Paths of anonymous closures.** An unnamed fn's path ends in
-      its position among the unnamed fns of the enclosing define, counted
-      from 0 in source order: `m::make_adder::fn.0`. A named fn (5.4.3)
-      uses its name. The lint `unnamed_test_fn` suggests naming a closure
-      whose text appears in a test.
+      its position among the unnamed fns of the enclosing fn or declaration
+      (§4.15c), counted from 0 in source order: `m::make_adder::fn.0`. A
+      named fn (5.4.3) uses its name, numbered when it is shared (§4.14c).
+      The lint `unnamed_test_fn` suggests naming a closure whose text appears
+      in a test, and `shared_test_fn` does the same for a numbered shared
+      name; both check written `returns:` text (§4.18b).
   - Why: deterministic and needs nothing from the closure's author.
     Renumbering is local: only examples showing closures from the edited
-    define change, and the lint's fix makes the text stable.
+    fn change, and the lint's fix makes the text stable.
   - Rejected: position alone (renumbering breaks `returns:` silently);
     a required name (the cost falls on whoever writes the closure, not on
     the test); a source hash (changes on every edit to the body, and can't
@@ -397,8 +449,8 @@ The form is decided (§2.9), and so are its details below.
   - Rejected: the importer's alias (differs per file, and modules the
     file does not import have none); relative to the example's module
     (moving an example changes its text).
-  - Follows: the project root's location is open (11.8.7), and every
-    path in canonical text depends on it.
+  - Follows: every path in canonical text depends on the project root,
+    the entry module's directory (§4.21a).
   - [x] Type names are fully qualified too, everywhere in canonical text
         (signatures, type arguments, struct and enum text), with built-in
         types unqualified:
@@ -415,14 +467,14 @@ The form is decided (§2.9), and so are its details below.
       collide).
 - [x] **h. Layout.** Style rule 9 (1.5.9) gains an exception, 9e: in
       canonical text, `<fn` is written together and `>` has no space
-      before it. Spread over lines like any form (rules 3, 5, 6): `<fn`,
+      before it. When spread over lines (§4.19a, and rules 3, 5 and 6 of 1.5): `<fn`,
       path, type arguments and signature on the first line, one capture
       per line, closers stacked at the end of the last line:
 
   ```
   <fn m::price::fn.0 [u32 -> u32] |
       base = 10
-      rate = 3|>
+      rate = (m::Rate percent = 3)|>
   ```
 
   - Why: `< fn ... >`, as rule 1 gives for two words, reads as
@@ -474,7 +526,8 @@ The form is decided (§2.9), and so are its details below.
       and its `main` take the documented module's path, as if written
       there: `<fn geometry::shapes::main::fn.0 [-> geometry::shapes::Probe]>`.
       A closure inside an impl method extends f's form:
-      `<fn conv::convert::fn.0 [units::Meters u32] [-> u32]>`.
+      `<fn conv::convert::fn.0 [units::Meters u32] [-> u32]>`. So does one
+      inside a method that the trait auto-implements.
   - Why: no new path syntax, g holds without exception, and reordering or
     adding examples changes no text. Two examples may give one path to
     different code, which is harmless, since each is its own program
@@ -558,8 +611,8 @@ The form is decided (§2.9), and so are its details below.
 ### 4.7 `Canonical`'s signature
 
 - [x] The trait's method is `canonical : [T -> string]`. Each impl returns
-      its finished text, and the compiler may lay it out again from its
-      tokens, which §4.3's matched delimiters make possible. Built-in
+      its finished text, and the compiler lays it out again from its tokens
+      (§4.19a), which §4.3's matched delimiters make possible. Built-in
       impls and magic may build text any way that gives the same result.
   - Why: no new types, the easiest to write by hand, and §4.3's check is
     defined on each impl's string. The copying it costs matters little
@@ -621,9 +674,11 @@ The form is decided (§2.9), and so are its details below.
 - [x] Only one lint, `prefer_assert`: toward `(assert (== a b))` over
       `assert_eq` (§2.6). The lint toward `assert_eq` suggested earlier is
       dropped, since `assert_eq` never ships.
-- [x] A type's `PartialEq` is "deemed derivable" when every field and
-      variant field has `PartialEq` or is itself derivable. A struct holding
-      a function is not.
+- [x] `prefer_assert` fires only when the type has `PartialEq`. A type that
+      could only derive it gets no warning.
+  - To do if and when deriving comes: fire for derivable types too. The
+    rule considered: every field and variant field has `PartialEq` or is
+    itself derivable, and functions never are.
 - [x] The closure-naming lint (§4.1a) is `unnamed_test_fn`.
 - [x] Both `release_only_error` and `debug_use` are added for the uses a
       release build rejects (§4.6), with `debug_use` as a subset of
@@ -640,21 +695,30 @@ The form is decided (§2.9), and so are its details below.
         then a `+` line (right):
 
     ```
-    assertion failed: ages differ
+    assertion failed: teams differ
     --- left
     +++ right
-          (m::Employee
-              name = "Jane"
-    -         age = 30)
-    +         age = 31)
+          (m::Team
+              name = "core"
+    -         lead = (m::Employee name = "Jane" age = 30))
+    +         lead = (m::Employee name = "Jane" age = 31))
     ```
 
 ### 4.10 Reusing magic inside a hand-written `Canonical`
 
-- [x] A built-in `(canonical_of x)` gives the magic text, so an impl can
-      override one field and keep the magic form for the rest. Calling it
-      is a magic use and warns `magic_string`; `;! allow magic_string` on
-      the impl silences it.
+- [x] A built-in `(canonical_of x)` gives the magic text of `x`, ignoring
+      the impl of `x`'s own type; its parts still use their impls. Calling
+      it is a magic use and warns `magic_string`; `;! allow magic_string`
+      on the impl silences it.
+- [x] An impl overrides one field by passing a modified copy (4.4.4) and
+      keeps the magic form for the rest. The new value has the field's
+      type:
+
+  ```
+  (impl [Canonical User]
+      canonical = {fn |u : User -> string|
+          (canonical_of (User ..u password = ""))})
+  ```
 
 ### 4.11 Name and relationship to `ToString`
 
@@ -676,6 +740,228 @@ The form is decided (§2.9), and so are its details below.
 
 - [x] No plan to have compilers ignore the `magic_string` warning. It can
       already be silenced with `;!! allow magic_string`.
+
+### 4.14 Conflicts with the spec or within these notes
+
+These must be settled before the notes can be written into the spec.
+
+- [x] **a. Generic function values.** The built-in text of §4.1j covers
+      generic function types such as `[[forall T] T -> T]`, with no
+      warning. A program still cannot name one in an impl's header or a
+      bound (7.5.3.9, 7.5.4.8). Revise this when passing generic functions
+      (11.7.6) is designed.
+- [x] **b. Magic inside generic bodies.** `T` itself, its parts and every
+      type holding it use their impls where they have one (§2.4, §2.7):
+      when `T` is `Employee`, `Employee`'s impl is used, or else magic with
+      `Date`'s impl for its `Date` field.
+  - [x] The search scope (7.5.6.4) cannot change the text. `Canonical` is a
+        prelude trait, so by the orphan rule (7.5.6.1) a type's impl sits in
+        the type's module or the prelude, and one value prints the same in
+        every module (§4.5).
+- [x] **c. Two named fns with one path.** When a name appears more than
+      once under one path, as in `(if c {fn a ...} {fn a ...})`, each of
+      those fns adds its position among them, counted from 0 in source
+      order: `m::pick::a.0` and `m::pick::a.1`. A unique name stays bare
+      (§4.1a).
+- [x] **d. What `canonical_of` is for.** It ignores the impl of its
+      argument's own type, and an override passes a modified copy (§4.10).
+
+### 4.15 Function text not yet covered
+
+§2.9 gives the form for fn literals, and §4.1 for built-ins, aliases and
+methods.
+
+- [x] **a. Accessors and constructors.** A field accessor such as `S.F`
+      (4.4.3) used as a value prints in the form of §2.9, with the path code
+      writes, fully qualified, then its type arguments and signature.
+      Constructor text waits until 11.4.4 settles whether a constructor can
+      be a value.
+
+  ```
+  <fn m::Employee.dept [m::Employee -> string]>
+  <fn m::Pair.first [u8] [string] [[m::Pair u8 string] -> u8]>
+  ```
+- [x] **b. Fancy strings and default values.**
+  - [x] A fancy string, a function (5.1.2), prints as its backtick literal,
+        escaped as in §4.8, and does not count in the `fn.N` numbering.
+  - [x] A fn written in a default value adds the field's or parameter's name
+        to the path, then `=` right before the value, after the `::`:
+        `m::S::run::=fn.0`, and `m::E::V::run::=fn.0` in a variant. The `=`
+        marks what stands on its right-hand side in the source, and keeps the
+        path apart from a closure in a named fn `run`. `::=` is written
+        without spaces.
+- [x] **c. Numbering of nested closures.** The count starts again inside
+      each fn: an unnamed fn inside `m::f::fn.0` is `m::f::fn.0::fn.0`
+      (§4.1a).
+- [x] **d. A named fn as a define's value.** It has the define's path:
+      `(define factorial = {fn fact ...})` gives `m::factorial` (§4.1e).
+
+### 4.16 `ToString` and `==`
+
+Dropping the two promises (8.3.2, 8.6.6) leaves their replacements to be
+specified.
+
+- [x] **a. `ToString`.** Its method is `to_string : [T -> string]`, and the
+      primitive types and `Unit` implement it for now. Numbers give their
+      canonical text (§4.4, §4.8), `bool` gives `true` or `false`, a
+      `string` or `char` gives its raw contents, and `Unit` gives `()`.
+      Containers stay open until 11.7.4 is designed.
+- [x] **b. `==`.** Built-in types implement `PartialEq`, with `[List T]`,
+      `[Option T]`, `[Result T E]` and `[Box T]` bounded on their type
+      arguments. A program's structs and enums get `==` only from a
+      hand-written impl. Automatic impls are not designed here: 11.7.9
+      stays open.
+- [x] **c. Pins.** A pin compares by `==` (6.8.1). A pinned variant with no
+      fields, written in full, such as `^Option.None`, only checks which
+      variant the value is, and needs no `PartialEq`. Every other pin needs
+      it, so pinning a function is a compile error.
+
+### 4.17 The kind of the new built-ins
+
+- [x] `canonical_of` and `bineq` are special forms (8.1.2): they can only be
+      called, and their names are reserved. `(canonical_of <Value T>)` is a
+      `string`. `(bineq <Value T> <Value T>)` is a `bool`, for the primitive
+      types of §4.8.
+  - Note: closed traits, which programs may not implement, may be deemed
+    necessary at a later date.
+
+### 4.18 Lint rules
+
+- [x] **a. Subsets.** Commands combine by §4.9: the closest wins, and at one
+      place the narrower lint decides for its warnings. A command that
+      changes no warning's level is unused (4.7.2.3). As a general rule, a
+      warning shows the narrowest lint it belongs to (4.7.2.5), such as
+      `warning[debug_use]`.
+- [x] **b. `unnamed_test_fn`.** Every build scans each written `returns:`
+      line for a path containing `fn.N`, and warns on that line, naming the
+      closure. Only written text can go stale when closures are renumbered,
+      so `assert_eq`, which builds both sides at run time, needs no check.
+- [x] **c. "Deemed derivable".** Not needed: §4.9 no longer uses it. It
+      returns with deriving.
+
+### 4.19 Output that must be exact
+
+- [x] **a. Layout.** There is no line width. A form holding no nested form
+      stays on one line, however long: `(list 1 2 3)`. A form holding
+      another is spread over lines: head and type arguments on the first
+      line, then one item per line, indented and closed as in 1.5. `<fn ...>`
+      counts as a form. The compiler lays text out this way, so
+      `assert_eq`'s line diff is the same on every compiler.
+  - To do later: adapt the diff algorithm for long lists, using `...` to
+    elide long unchanged stretches.
+- [x] **b. `debug`.** It writes the canonical text of its value, laid out as
+      in §4.19a, and a newline, to standard error. `prints:` does not check
+      it.
+  - To do later: a setting, depending on the IDE being used, that adds the
+    source location.
+
+### 4.20 Edge cases of the text
+
+- [x] **a. Signaling NaN.** It panics in `canonical`, `canonical_of` and
+      `bineq`, as in other operations (8.3.3).
+- [x] **b. Hex digits.** The digits of `\u{H}` are lower case.
+- [x] **c. Comments.** A `;` comment is not allowed in `Canonical` text: it
+      fails the check of §4.3.
+
+### 4.21 Open spec items this design depends on
+
+Items b to d can be written into the spec as `(todo)`.
+
+- [x] **a. Project root.** It is the directory holding the entry module,
+      the file that defines `main` (9.3.5). How the compiler finds that
+      file, and where the root of a project without a `main` is, stay open
+      (11.8.7).
+- [x] **b. Prelude.** `Canonical`, `ToString` and `PartialEq` belong to it.
+      The spec's rules name them, and their declarations are `(todo)` under
+      11.7.8.
+- [x] **c. Error names and panic kinds.** Provisional, like the rest of
+      11.1.2: the release errors are `release_only`, a failed `Canonical`
+      check is `canonical_text`, and an `assert_eq` failure is a panic of
+      kind `assertion`.
+- [x] **d. Unfinished types.** The canonical text of a `Map` (11.3.6), a
+      `ParseError` (11.3.5) and a struct with no fields (11.3.9) is written
+      as `(todo)` and settled with each type. `Map`'s key order stays as in
+      §4.8.
+
+### 4.22 Edits §3 does not list
+
+- [x] **a. Examples.** For 3.3.6:
+
+  ```
+  (== {make_adder 1} {make_adder 1})         ; error: functions cannot be compared
+  (assert_eq {make_adder 1} {make_adder 1})  ; returns: (); the same text
+  (assert_eq {make_adder 1} {make_adder 2})  ; panics: assertion failed
+  ```
+
+  For 8.3.2, where `Point` has the impl and `Size` has none:
+
+  ```
+  (struct Point |x : i32 y : i32|)
+  (struct Size |wide : i32|)
+  (impl [PartialEq Point]
+      == = {fn |a : Point b : Point -> bool| (and (== a.x b.x) (== a.y b.y))})
+  (== (Point x = 1 y = 2) (Point x = 1 y = 2))  ; returns: true
+  (== (list 1 2) (list 1 2))                    ; returns: true
+  (== (Size wide = 1) (Size wide = 1))          ; error: Size has no PartialEq impl
+  (== Weapon.Fist Weapon.Fist)                  ; error: Weapon has no PartialEq impl
+  (match weapon
+      ^Weapon.Fist => "fist"
+      _            => "armed")                  ; a variant check, with no impl
+  ```
+
+  For 8.6.6:
+
+  ```
+  (to_string 42)         ; returns: "42"
+  (to_string 5_u8)       ; returns: "5"
+  (to_string true)       ; returns: "true"
+  (to_string 'c')        ; returns: "c"
+  (to_string "hi")       ; returns: "hi"
+  (to_string ())         ; returns: "()"
+  (to_string excalibur)  ; error: Sword has no ToString impl
+  ```
+
+  For 8.9, in a normal build, where `nan` is a NaN and `Size` has no
+  `Canonical` impl:
+
+  ```
+  (assert_eq 2 (+ 1 1))         ; returns: (); warnings: release_only_error, prefer_assert
+  (assert_eq 1 2 "math broke")  ; panics: assertion failed: math broke
+  (assert_eq 5_u8 5)            ; error: a u8 and an i32
+  (debug (list 1 2))            ; writes (list 1 2) to standard error; warning: debug_use
+  (debug (Size wide = 1))       ; warnings: debug_use, magic_string
+  (canonical_of 5_u8)           ; returns: "5"; warnings: magic_string, release_only_error
+  (bineq 0.0 -0.0)              ; returns: false
+  (bineq nan nan)               ; returns: true
+  (let same = bineq)            ; error: bineq is a special form
+  ; as a whole program, with tsc build --release:
+  (define main = {fn |-> Unit| (debug "left in by mistake")})
+      ; error: release_only, debug is not allowed in a release build
+  ```
+- [x] **b. Names.** `canonical_of` and `bineq` join `debug` as special forms
+      in 2.2.2, 4.1.9 and 8.1.2. `canonical` is a prelude trait method, and
+      the rules for those apply (§4.17).
+- [x] **c. Tests.** The why under 4.6.9.7 becomes: the expected side is
+      text, so the value is turned into text too (§2.1). A failing `returns:`
+      is reported (9.8.5) with the file and line, then the merged diff of
+      §4.9, the expected text as left. The exact wording stays open.
+- [x] **d. Open items.**
+  - 11.1.2 stays open: implicit stringification is settled and leaves it,
+    the names of §4.21c join the provisional list, and exit codes and report
+    wording remain.
+  - 11.6.2 closes (§4.16c).
+  - 11.7.4 stays open for the `to_string` text of containers, structs and
+    enums. The primitives and `Unit` (§4.16a) and `debug` (§4.19b) are
+    settled.
+  - 11.7.8 stays open. Its questions on `debug` and `assert_eq` close.
+  - 11.7.9 stays open, reworded: `==` and `to_string` no longer work on
+    every type.
+- [x] **e. `returns:` in spec examples.** They write text such as
+      `(Circle r = 2.0)`: 0.3 says that spec examples belong to no module,
+      so their names have no paths. Real programs follow §4.1g and write
+      full paths.
+  - Possible later migration: `returns:` must omit the documented module's
+    path.
 
 ---
 
@@ -720,7 +1006,8 @@ and every `Canonical` impl must be:
    ```
 
 Functions (§2.9) are the one exception to rule 3's "stringified
-literal": `<fn ...>` lexes but does not rebuild the value.
+literal": `<fn ...>` lexes but does not rebuild the value. A fancy string,
+though a function, prints as its literal, which does rebuild it (§4.15b).
 
 Type names in canonical text are fully qualified, built-ins excepted
 (§4.1g).
@@ -807,3 +1094,84 @@ A `Map`'s literal form waits on the design of `Map` (3.5).
   change. The closest command still wins; at the same place, the narrower
   lint does, chosen over the strictest level winning and over an error
   (§4.9).
+- 2026-11-30, `==` on a program's types: considered hand-written impls
+  only, settling opt-in deriving now with its syntax later, designing
+  deriving now, and impls that are always automatic. Chose hand-written
+  only: deriving is outside this change, will likely be done through macros
+  (with a syntax other than a plain `(derive [...])`), and adding it later
+  should not break many examples.
+- 2026-11-30, magic inside generic bodies: first chose to drop the impl of
+  an unbounded `T` alone, over magic all the way down and using every impl.
+  Then revised §2.4 instead, over exempting only a value typed exactly `T`
+  and exempting every position typed `T`: the compiler uses whatever it can
+  get on `T`, magic or not.
+- 2026-11-30, the warning for an unbounded `T`: considered always warning
+  at the body, warning only at a caller that causes magic, and never
+  warning. Chose the body: the §2.4 revision changes only the text, and
+  bodies stay checked once.
+- 2026-11-30, `canonical_of`: considered ignoring the top impl with
+  overrides by modified copy, field text overrides, whole-value magic only,
+  and removing it. Chose the modified copy: it needs no new syntax, and the
+  top impl must be ignored or the call would recurse.
+- 2026-11-30, shared fn names: considered numbering every shared name,
+  leaving the first bare, and a compile error. Chose numbering all: it
+  extends `fn.N`, rejects no program, and a name that stops being unique
+  shows up as a failing test.
+- 2026-11-30, generic function values: considered covering them with the
+  built-in text, magic, and an error. Chose the built-in text: a warning
+  under magic could not be fixed. To be revised with 11.7.6.
+- 2026-11-30, paths in `returns:`: considered a spec-only convention,
+  letting `returns:` omit the documented module's path, and qualifying
+  every spec example. Chose the convention, with a possible later migration
+  to a strict form where that path must be omitted.
+- 2026-11-30, layout of canonical text: considered one item per line
+  always, a fixed width, keeping flat forms on one line, and leaving it to
+  the compiler. Chose flat forms on one line: compact for small values with
+  no width to choose. Long flat lists need the diff to elide unchanged
+  stretches, to be designed later.
+- 2026-11-30, `ToString`: considered defining it for primitives, for
+  primitives and containers, and the method alone. Chose the method with
+  primitives for now; containers wait for 11.7.4.
+- 2026-11-30, `debug` output: considered bare text on standard error, bare
+  text on standard output checked by `prints:`, and text with a source
+  location. Chose bare text on standard error, with the location as a later
+  IDE-dependent setting.
+- 2026-11-30, `canonical_of` and `bineq`: considered two special forms,
+  `bineq` as a closed trait method, and two functions. Chose special forms
+  for now; closed traits may be deemed necessary later.
+- 2026-11-30, accessor text: considered the `.` form with constructors left
+  open, a `::` form, and fixing constructor text now. Chose the `.` form: it
+  prints accessors as code writes them, and a constructor's type does not
+  exist yet.
+- 2026-11-30, project root: considered leaving it to 11.8.7, the entry
+  module's directory, and a marker file. Chose the entry module's directory,
+  which follows from 9.3.5.
+- 2026-11-30, lint subset names: considered the narrowest name, the broad
+  name, and both. Chose the narrowest, as a general rule for subsets.
+- 2026-11-30, `unnamed_test_fn`: considered scanning `returns:` text,
+  detecting closures while tests run, predicting them statically, and
+  dropping the lint. Chose scanning: it runs in every build and targets the
+  only text that can go stale.
+- 2026-11-30, `prefer_assert` without deriving: considered firing only for
+  types with `PartialEq`, and keeping "derivable". Chose `PartialEq` only:
+  the suggested code always compiles. Support for derivable types can be
+  added if and when deriving comes.
+- 2026-11-30, the prelude: considered declaring the three traits, naming
+  them all as `(todo)`, and also declaring the comparison traits. Chose
+  names only: the smallest edit, with nothing fixed ahead of 11.7.8.
+- 2026-11-30, fancy string text: considered the literal, an ordinary
+  unnamed fn, and a `<fn>` form holding the literal. Chose the literal: it
+  rebuilds the value and never goes stale from renumbering.
+- 2026-11-30, default-value paths: first added the field or parameter name,
+  over the holder's path alone. That could collide with a named fn, so the
+  segment is marked: considered numbering it as a shared name, a compile
+  error, and a marker. Chose `::=`, to show what is on the right-hand side.
+- 2026-11-30, pins without `PartialEq`: considered a variant check for
+  pinned variants with no fields, requiring `PartialEq` for every pin, and
+  a built-in structural comparison. Chose the variant check: it is a shape
+  test, so ordinary matches need no impl, and equality keeps one meaning.
+- 2026-11-30, error names: considered reusing `assertion` only, provisional
+  names now, and all `(todo)`. Chose provisional names.
+- 2026-11-30, new spec examples: considered writing them during the spec
+  edit and listing them in these notes. Chose listing them, so they can be
+  reviewed first.
