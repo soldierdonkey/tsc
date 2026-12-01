@@ -24,13 +24,13 @@ const KEYWORDS = [
   "mod", "export",
 ];
 // 8.1.2: called like functions, but never values
-const SPECIAL_FORMS = ["print", "panic", "assert", "assert_eq", "debug"];
-// 8.2 - 8.8: built-in functions with names
+const SPECIAL_FORMS = ["print", "panic", "assert", "assert_eq", "debug", "canonical_of"];
+// 8.2 - 8.10: built-in functions with names
 const BUILTINS = [
   "pow", "abs", "neg", "zero", "one", "min", "max", "clamp",
   "not", "and", "or", "xor",
   "bit_not", "bit_and", "bit_or", "bit_xor", "shl", "shr",
-  "as", "try_as", "wrap", "parse", "to_string",
+  "as", "try_as", "wrap", "parse", "to_string", "bineq", "canonical",
   "list", "get", "box", "unbox",
 ];
 // 8.2, 8.3: built-in operators

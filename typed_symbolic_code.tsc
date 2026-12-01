@@ -71,6 +71,10 @@
 ; 6. In an example, ... inside an impl or a fn stands for entries or a body
 ;    that the example leaves out, where only the header or the signature
 ;    matters.
+; 7. The examples in this file belong to no module. So the names in their
+;    returns: text, and in other canonical text (8.10), have no module
+;    path: (Circle r = 2.0), not (geometry::Circle r = 2.0). A program's
+;    doc examples write full paths (8.10.2.6).
 
 ;;; 0.4 reasons
 ; 1. A line starting with why: gives a reason the author stated.
@@ -415,6 +419,11 @@ true  ; type: bool  [1.3.2.1]
 ;    d. In a struct's field list spread over lines, field names may be
 ;       padded so that every field's : sits in the same column. Either
 ;       every field has one space before its :, or every : lines up.
+;    e. In canonical text (8.10), <fn is written together, and > has no
+;       space before it. The :: and = that mark a fn in a default value
+;       are written together too: m::S::run::=fn.0 (8.10.3.5). Spread over
+;       lines, the text follows 8.10.4.
+;       why: < fn ... >, as rule 1 gives for two words, reads as comparisons
 ; 10. Every line of one doc (4.6.1) starts its ;: in the same column. For a
 ;     doc that trails a field or variant, the lines below it are indented
 ;     to the column of the first ;:. The text of an example (4.6.2.9) is
@@ -442,6 +451,8 @@ true  ; type: bool  [1.3.2.1]
 (do
     (print "a")
 )                          ; warning: a closer never starts a line  [1.5.6]
+; canonical text: <fn price::fn.0 [u32 -> u32] |base = 10 rate = 3|>, with
+; <fn together and no space before >  [1.5.9]
 
 ;;;; 2 grammar
 
@@ -481,8 +492,8 @@ mod     ; imports a module (9.4)
 export  ; exports a define, enum, struct or trait (9.6)
 ; 1. Keywords are reserved and are not values. A keyword cannot be bound,
 ;    passed or returned; it can only be the head of its own form.
-; 2. The built-ins print, panic, assert, assert_eq and debug are not
-;    values either. They are special forms (8.1.2).
+; 2. The built-ins print, panic, assert, assert_eq, debug and canonical_of
+;    are not values either. They are special forms (8.1.2).
 
 (define choose = if)  ; error: if is a keyword, not a value  [2.2.1]
 (let do : u32 = 1)    ; error: do is reserved                [2.2.1]
@@ -872,7 +883,9 @@ Never  ; a type with no values
 ; 5. The type of a generic function starts with its forall list:
 ;    [[forall T] T -> T] (7.3).
 ; 6. Function values cannot be compared: no function type has ==, and none
-;    ever will (8.3.2).
+;    ever will (8.3.2). The one exception is canonical text (8.10.3):
+;    returns: and assert_eq compare two functions by their text, and
+;    neither ever runs in a release build (9.9.2).
 ; 7. A function value is a fixed size, whatever its type: it refers to its
 ;    body and the values it keeps alive (9.2.2). So a function type counts
 ;    as indirection (3.7.4).
@@ -890,6 +903,9 @@ Never  ; a type with no values
 {fn |-> Unit| ()}               ; type: [-> Unit]                                            [3.3.4]
 {fn [forall T] |x : T -> T| x}  ; type: [[forall T] T -> T]                                  [3.3.5]
 (== {fn |-> u32| 1} {fn |-> u32| 1})  ; error: functions cannot be compared                  [3.3.6]
+(== {make_adder 1} {make_adder 1})         ; error: functions cannot be compared             [3.3.6]
+(assert_eq {make_adder 1} {make_adder 1})  ; returns: (); the same text                      [3.3.6]
+(assert_eq {make_adder 1} {make_adder 2})  ; panics: assertion failed                        [3.3.6]
 {fn |x : u32 n : u32 = 1 -> u32| x}   ; type: [u32 u32 -> u32]; the default is not in the type  [3.3.8]
 
 ;;; 3.4 List
@@ -1310,12 +1326,10 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 (Signal.Beep)                               ; a Beep with pitch 440                 [4.5.2.1]
 (Weapon.Fist)                               ; error: Weapon.Fist is not a function  [4.5.2.2]
 (Bow damage = 5.0)                          ; error: write Weapon.Bow               [4.5.2.3]
-(do
-    (let person_1 : Person = (Person.Employee person = john))
-    (let person_2 : Person = (Person.Hacker person = (Hacker
-        skill = "backdoors"
-        salary = 1.0)))
-    (print (to_string person_2)))  ; prints person_2 as text (11.7.4)  [4.5.2.1]
+(let person_1 : Person = (Person.Employee person = john))
+(let person_2 : Person = (Person.Hacker person = (Hacker
+    skill = "backdoors"
+    salary = 1.0)))  ; a variant holding a struct built in place  [4.5.2.1]
 
 ;; 4.5.3 field access
 ; 1. A field F that every variant of an enum E has, with the same type T,
@@ -1867,19 +1881,19 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;    provisional (11.1.2).
 ;    why?: the wording of a message can change, and its category does not
 ; 7. returns: X is checked as text. X is written as an expression, but is
-;    not compiled. The item's value is turned into text by implicit
-;    stringification (todo, 11.1.2), and that text must match X, apart from
-;    the spaces between tokens.
-;    why: comparing by an equality trait from the prelude would not work,
-;    since not every value has a literal of exactly its type, and functions
-;    cannot be compared
+;    not compiled. The item's value is turned into its canonical text
+;    (8.10): its type's Canonical impl, or magic where it has none. That
+;    text must match X, apart from the spaces between tokens. So a NaN
+;    matches nan, although == calls two NaNs unequal (8.3.3).
+;    why: the expected side is text, so the value is turned into text too
 ; 8. prints: X checks all of the item's output, one line of output per
 ;    line of the outcome. The first line follows prints:. Each further line
 ;    is a comment of its own on the next line: its ; sits in the column of
 ;    the ; that starts the comment with prints:, and a : sits in the column
 ;    of the : of prints:. A space and the line of output follow the :, and
 ;    a : alone is an empty line. The item must write exactly these lines,
-;    in order. Output from an item with no prints: is not checked.
+;    in order. Output from an item with no prints: is not checked, and
+;    neither is what debug writes to standard error (8.9.4).
 ; 9. Every error in an example must be stated by an error: on its line. A
 ;    missing error:, or one that does not happen on its line, is an error.
 ;    A warning: that does not happen on its line is an error too. A warning
@@ -1891,6 +1905,9 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;     b. tsc test (9.8) also runs the examples, and checks their returns:,
 ;        prints: and panics: outcomes. A wrong one, or a panic that no
 ;        panics: states, fails the example.
+;     c. An example is test context in every build that compiles it, a
+;        release build included: magic in it never warns (8.10.1.6), and
+;        the uses that a release build rejects are allowed in it (9.9.2).
 
 ;: Returns the larger of two numbers.
 ;: param a: one number
@@ -2156,6 +2173,11 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ; 5. Every warning names its lint in its message, as in
 ;    warning[unused_binding]: scratch is never used, so the ;! to write is
 ;    always shown. The wording of the messages is open (11.8.8).
+; 6. A lint may be a subset of another: each of its warnings belongs to the
+;    wider lint too (4.7.3.4). The closest command still wins (rule 1).
+;    When commands for both lints sit at the same place, the narrower lint
+;    decides for its own warnings. A warning names the narrowest lint it
+;    belongs to (rule 5), as in warning[debug_use].
 
 ;!! allow unused_binding
 ;! warn unused_binding
@@ -2168,9 +2190,15 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;! allow unreachable
 (define calm = {fn |n : u32 -> u32| n})
     ; warning: the ;! silences nothing (unused_lint)  [4.7.2.3]
+;! allow release_only_error
+;! warn debug_use
+(define trace = {fn |n : u32 -> string| (do
+    (debug n)        ; warning: debug_use; at one place, the narrower lint decides  [4.7.2.6]
+    (canonical n))})  ; no warning: release_only_error is allowed                   [4.7.2.6]
 
 ;; 4.7.3 the lints
-; Each warning in this file belongs to exactly one lint.
+; Each warning in this file belongs to exactly one lint, or to one lint
+; and its subset (rule 4).
 ;   spacing                 whitespace around ::, or after .. before a name
 ;                           (1.2.10)
 ;   leading_zero            a number with a leading zero, such as 007
@@ -2201,6 +2229,19 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;                           parameters (7.5.8.1)
 ;   explicit_default_alias  a mod alias written out when it is the default
 ;                           (9.4.5)
+;   magic_string            canonical text built by magic, where a type has
+;                           no Canonical impl (8.10.1.6, 8.10.3.11,
+;                           8.10.5.3)
+;   release_only_error      a use that a release build rejects, in a dev
+;                           build (9.9.3)
+;   debug_use               a debug call, in a dev build; a subset of
+;                           release_only_error (8.9.5, 9.9.3)
+;   prefer_assert           assert_eq on a type with ==, where
+;                           (assert (== a b)) would do (8.9.8)
+;   unnamed_test_fn         returns: text that names a closure by its
+;                           position, fn.N (8.10.3.12)
+;   shared_test_fn          returns: text that names a shared fn name by its
+;                           number, such as a.0 (8.10.3.12)
 ; 1. Every warning added to the language gets a lint of its own.
 ; 2. 2.5.1.3 and 5.3.4 describe one warning seen from two rules, so they
 ;    share declaration_value.
@@ -2211,6 +2252,11 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;    item, ;! allow works for every warning
 ;    why: a lint is named by a word, not a rule number, so renumbering
 ;    this file breaks no program
+; 4. debug_use is a subset of release_only_error (4.7.2.6): a debug call's
+;    warning belongs to both, and is named debug_use. It is the only
+;    subset so far.
+;    why?: debug is the use most often left in by mistake, so it can be
+;    allowed or denied apart from the rest
 
 ;;;; 5 expressions
 
@@ -2556,9 +2602,9 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 (match weapon
     (Weapon.Bow damage = d) => true
     _                       => false)  ; warning: d is never used  [5.7.1.6]
-(match weapon
-    w if (== w Weapon.Fist) => "fist"
-    _                       => "armed")  ; returns: "fist"; a guard is any <Value bool>  [5.7.1.4]
+(match legend
+    (Weapon.Sword sword = s) if s.legendary => "legendary"
+    _                                       => "ordinary")  ; returns: "legendary"; a guard is any <Value bool>  [5.7.1.4]
 
 ;; 5.7.2 order and exhaustiveness
 ; 1. Arms are tried in order. The first arm that applies is chosen, and only
@@ -2769,8 +2815,10 @@ _
 ; 1. An identifier matches any value, and binds it to that name. If a local
 ;    binding has the same name, the new binding shadows it (4.1.5).
 ; 2. An identifier that names a top-level or built-in name does not bind.
-;    It matches only a value equal to that name's value (8.3), and warns
-;    unless it is pinned (6.8; lint unpinned_name, 4.7.3).
+;    It matches only a value equal to that name's value by == (8.3.2), so
+;    the value's type must implement PartialEq. It warns unless it is
+;    pinned (6.8; lint unpinned_name, 4.7.3). A variant with no fields is
+;    the exception: it only checks the variant (6.4.5).
 ;    why?: a pattern never hides a top-level name (4.1.8), and the warning
 ;    makes every comparison visible as ^
 ; 3. One pattern may not bind the same name twice. To require two parts to
@@ -2837,8 +2885,12 @@ _
 ; 4. Every field must be listed, unless the pattern ends with .., which
 ;    skips the remaining fields. .. may only come last.
 ; 5. A variant with no fields is matched by its name alone, without
-;    parentheses. Like a top-level name, it compares, and warns unless it
-;    is pinned: ^Weapon.Fist (6.2.2, 6.8; lint unpinned_name).
+;    parentheses. Pinned or not, it only checks which variant the value is,
+;    so its enum needs no PartialEq impl (8.3.2). Like a top-level name, it
+;    warns unless it is pinned: ^Weapon.Fist (6.2.2, 6.8; lint
+;    unpinned_name).
+;    why: adding or dropping ^ then never changes whether a pattern needs
+;    PartialEq
 ; 6. A constructor pattern never sees through a box: a field of type
 ;    [Box T] is matched by a box pattern (6.6), not by a pattern for T.
 
@@ -2877,6 +2929,9 @@ _
     (match nothing
         ^Option.None            => "none"
         (Option.Some value = _) => "some"))  ; returns: "none"  [6.4.5]
+(match bare_hands
+    ^Weapon.Fist => "fist"
+    _            => "armed")  ; returns: "fist"; Weapon has no ==, and needs none  [6.4.5]
 
 ;;; 6.5 list patterns
 (list <Pattern>...)
@@ -2971,8 +3026,11 @@ _
 
 ;;; 6.8 pins
 <Pin>
-; 1. ^name matches only a value equal to the value bound to name (8.3). A
-;    pin binds nothing.
+; 1. ^name matches only a value equal to the value bound to name, by ==
+;    (8.3.2), so the value's type must implement PartialEq, and pinning a
+;    function is an error (3.3.6). A pinned variant with no fields, written
+;    in full, only checks which variant the value is, and needs no
+;    PartialEq (6.4.5). A pin binds nothing.
 ; 2. The pinned name must already be bound outside the pattern: a local, a
 ;    top-level or built-in name, or a variant with no fields, written in
 ;    full. Pinning anything else is an error.
@@ -2995,6 +3053,11 @@ _
         (Option.Some value = ^limit) => "at the limit"
         _                            => "elsewhere"))
     ; returns: "at the limit"; a pin inside a constructor pattern  [6.8.1]
+(do
+    (let f = {fn |-> u32| 1})
+    (match f
+        ^f => 1
+        _  => 0))  ; error: functions cannot be compared  [6.8.1]
 (match 5
     ^missing => 1
     _        => 0)  ; error: missing is not bound  [6.8.2]
@@ -3860,10 +3923,16 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ; 1. A built-in that only takes input values and returns an output, with no
 ;    side effects, is a function. Like any function value, it can be bound,
 ;    passed and returned.
+;    - A result that implicit runtime checks can change counts as a side
+;      effect, since the code alone does not then decide it. canonical_of
+;      has one: magic decides its text, and no code of the program spells
+;      it out (8.10.5). Checks that only warn or panic, such as overflow,
+;      do not count: they never decide what a call returns, so + stays a
+;      function.
 ; 2. The other built-ins are special forms: print, panic, assert,
-;    assert_eq and debug. Like keywords, they can only be called, never passed, and no binding
-;    may take their names (4.1.9). A fn that calls one is still an ordinary
-;    function value.
+;    assert_eq, debug and canonical_of. Like keywords, they can only be
+;    called, never passed, and no binding may take their names (4.1.9). A
+;    fn that calls one is still an ordinary function value.
 ; 3. A built-in function that works on several types, such as +, is the
 ;    method of a trait (7.5.2), and each type it works on has an impl
 ;    (7.5.3). The built-in traits will be defined in the prelude (11.8.5),
@@ -3977,14 +4046,23 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (> a b)   ; a > b
 (<= a b)  ; a <= b
 (>= a b)  ; a >= b
+(bineq a b)  ; the same binary representation
 ; 1. Both operands have the same type, and the result is a bool.
-; 2. == works on every type except function types. Comparing functions is
-;    a compile error.
+; 2. == is the method of PartialEq (rule 5), and works on the types that
+;    implement it. The built-in types do, with [List T], [Option T],
+;    [Result T E] and [Box T] bounded on their type arguments, as in
+;    [forall T with [PartialEq T]] [PartialEq [List T]]. A program's struct
+;    or enum has == only from a hand-written impl. Whether a type can get
+;    one automatically is open (11.7.9). No function type has ==, so
+;    comparing functions is a compile error.
 ;    why?: whether two functions are equal cannot be decided in general
+;    why: tests compare canonical text (4.6.9.7, 8.9.6), so no type needs
+;    == just to be tested
 ; 3. NaN is not equal to NaN, and every ordering comparison that involves
 ;    a quiet NaN is false. A signaling NaN panics at once in any operation
-;    that receives it as an operand: arithmetic, a comparison, a cast or
-;    to_string. It never propagates, so only quiet NaNs reach a comparison.
+;    that receives it as an operand: arithmetic, a comparison, bineq, a
+;    cast, to_string, or turning it into canonical text (8.10). It never
+;    propagates, so only quiet NaNs reach a comparison.
 ;    When the check runs is open (11.7.8).
 ;    why?: this follows IEEE 754 floating point
 ; 4. <, >, <= and >= work on numerical types only. Whether string, char
@@ -4001,15 +4079,46 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    are to be confirmed (11.7.8).
 ;    - Map keys, sets and sorting will require Eq or Ord, so floats cannot
 ;      be used there without a wrapper type.
+; 6. bineq compares the binary representations of two values: the
+;    integers, the floats, bool and char. (bineq 0.0 -0.0) is false and
+;    (bineq nan nan) is true, where == gives true and false. ubig and ibig
+;    compare by value, never by their buffers. string has no bineq: ==
+;    already compares strings exactly.
+;    - bineq is the method of a prelude trait that these types implement.
+;      Like +, it is generic, so passing it as a value needs a type
+;      argument: bineq [f64] (8.1.3). The trait's name and design are open
+;      (11.7.8).
+;    - The trait should become closed, so that programs may not implement
+;      it, once closed traits are designed. Until then a program can
+;      implement it for its own types.
+;    why: binary representation is then exact, with no layout to define,
+;    and widening it later breaks no program
 
 (== 2 2)                            ; returns: true                        [8.3.1]
 (== 2 "2")                          ; error: an i32 and a string           [8.3.1]
 (== "a" "b")                        ; returns: false                       [8.3.2]
-(== Weapon.Fist Weapon.Fist)        ; returns: true                        [8.3.2]
 (== {make_adder 1} {make_adder 1})  ; error: functions cannot be compared  [8.3.2]
+; Point has an impl, and Size has none
+; hypothetical: PartialEq is a prelude trait (8.3.5)
+(struct Point |x : i32 y : i32|)
+(struct Size |wide : i32|)
+(impl [PartialEq Point]
+    == = {fn |a : Point b : Point -> bool| (and (== a.x b.x) (== a.y b.y))})
+(== (Point x = 1 y = 2) (Point x = 1 y = 2))  ; returns: true                          [8.3.2]
+(== (list 1 2) (list 1 2))                    ; returns: true                          [8.3.2]
+(== (Size wide = 1) (Size wide = 1))          ; error: Size has no PartialEq impl      [8.3.2]
+(== Weapon.Fist Weapon.Fist)                  ; error: Weapon has no PartialEq impl    [8.3.2]
+(match weapon
+    ^Weapon.Fist => "fist"
+    _            => "armed")                  ; a variant check, with no impl (6.4.5)  [8.3.2]
 ; hypothetical: assumes (/ 0.0 0.0) is NaN (11.5.4)
 (let nan : f64 = (/ 0.0 0.0))
 (== nan nan)  ; returns: false                     [8.3.3]
+(bineq 0.0 -0.0)          ; returns: false; == calls them equal       [8.3.6]
+(bineq nan nan)           ; returns: true                             [8.3.6]
+(bineq "a" "a")           ; error: string has no bineq; use ==        [8.3.6]
+(let same = bineq)        ; error: nothing settles T; write bineq [T]  [8.3.6]
+(let same = bineq [f64])  ; same : [f64 f64 -> bool]                   [8.3.6]
 (< 2 3)       ; returns: true                      [8.3.4]
 (>= 3 3)      ; returns: true                      [8.3.4]
 (<= 4 3)      ; returns: false                     [8.3.4]
@@ -4070,7 +4179,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (try_as [<Type>] a)  ; checked: returns [Option <Type>]
 (wrap [<Type>] a)    ; wrapping: wraps around on overflow
 (parse [<Type>] a)   ; parsing a string: returns [Result <Type> ParseError]
-(to_string a)        ; text: works on every type
+(to_string a)        ; display text: types that implement ToString
 ; 1. The casts are the only way to change a value's type (3.1.3). Each cast
 ;    is the method of a trait over two types, the target first and the
 ;    source second: as is the method of [Widen To From] (7.5.2.3). No
@@ -4090,16 +4199,27 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    size type wraps at the target's width (3.1.10).
 ; 5. parse reads a string as a value of the target type. It returns
 ;    Result.Error when the string is not a valid value of that type.
-; 6. to_string turns a value of any type into text.
+; 6. to_string turns a value into display text, the text a program shows
+;    its users. It is the method of the prelude trait ToString,
+;    to_string : [T -> string], and works on the types that implement it.
+;    The primitive types and Unit do: a number gives its canonical text
+;    (8.10.2.1, 8.10.2.2), a bool gives true or false, a string or char
+;    gives its raw contents, and Unit gives (). Which other built-in types
+;    implement it, and with what text, is open (11.7.4). A program's type
+;    gets it from a hand-written impl.
+;    - ToString and Canonical (8.10.1) are unrelated: neither implies the
+;      other. Tests, asserts and debug never use ToString.
+;    why: display text and canonical text are different jobs. A display
+;    can say anything, so tests cannot compare by it
 ; 7. Widen has one impl for each pair that rule 2 calls wider, and an
 ;    identity impl, [Widen T T], for every numerical type. A generic body
 ;    writes a constant other than 0 and 1 (8.2.6) by casting a suffixed
 ;    literal under a bound: (as [T] 10_u8) with [Widen T u8]. The identity
 ;    impls let T be u8 itself there. The source type limits which types
 ;    the generic accepts: u8 does not widen to i8.
-; 8. The traits are prelude traits (8.1.3, todo). Widen is decided. The
-;    working names for the others are TryAs and Wrap, shaped like Widen,
-;    Parse for parse, and ToString for to_string. Which pairs each has,
+; 8. The traits are prelude traits (8.1.3, todo). Widen and ToString
+;    (rule 6) are decided. The working names for the others are TryAs and
+;    Wrap, shaped like Widen, and Parse for parse. Which pairs each has,
 ;    and whether a program may add Widen impls for its own types, is open
 ;    (11.7.3, 11.7.8).
 
@@ -4130,7 +4250,12 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (parse [u32] "42")                ; returns: (Result.Ok [u32] [ParseError] value = 42)           [8.6.5]
 (parse [u32] "forty-two")         ; returns: a Result.Error holding a ParseError                 [8.6.5]
 (to_string 42)                    ; returns: "42"                                                [8.6.6]
-(to_string excalibur)             ; returns: excalibur as text; the format is open (11.7.4)      [8.6.6]
+(to_string 5_u8)                  ; returns: "5"                                                 [8.6.6]
+(to_string true)                  ; returns: "true"                                              [8.6.6]
+(to_string 'c')                   ; returns: "c"                                                 [8.6.6]
+(to_string "hi")                  ; returns: "hi"                                                [8.6.6]
+(to_string ())                    ; returns: "()"                                                [8.6.6]
+(to_string excalibur)             ; error: Sword has no ToString impl                            [8.6.6]
 (as [i64] [u32] n)                ; returns: 7 as an i64; both type arguments given              [8.6.1]
 (as n)                            ; error: nothing settles To                                    [8.6.1]
 (as [u32] n)                      ; returns: 7; the identity impl [Widen u32 u32]                [8.6.7]
@@ -4205,7 +4330,8 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ;    A compiler may skip the comparison when both boxes are the same
 ;    allocation only when T's == is reflexive (8.3.5): a [Box f64] that
 ;    holds NaN is still not equal to itself.
-; What to_string and debug show for a box is open (11.7.13).
+; Canonical text, which debug writes, shows a box as (box ...) around its
+; contents (8.10.2.5). What to_string shows for a box is open (11.7.4).
 
 (let b = (box 5_u8))         ; b : [Box u8]                                     [8.8.1]
 (unbox b)                    ; returns: 5                                       [8.8.2]
@@ -4220,7 +4346,7 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 (print <Value string>) -> Unit
 (panic <Value string>?) -> Never
 (assert <Value bool> <Value string>?) -> Unit
-(assert_eq <Value> <Value> <Value string>?) -> Unit  ; reserved (rule 6)
+(assert_eq <Value T> <Value T> <Value string>?) -> Unit
 (debug <Value>) -> Unit
 ; All five are special forms (8.1.2).
 ; 1. print writes its string to the console, then a newline. It only takes
@@ -4229,15 +4355,47 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ;    never returns.
 ; 3. assert does nothing when its condition is true. When it is false, it
 ;    panics with its message, which defaults to "assertion failed".
-; 4. debug writes a value of any type to the console. The compiler handles
-;    it specially.
-; 5. debug is an anti-pattern outside of debugging.
+; 4. debug writes a value of any type to standard error: its canonical text
+;    (8.10), laid out as in 8.10.4, then a newline. A type with no
+;    Canonical impl uses magic, which warns as any magic does (8.10.1.6).
+;    It does not write to the console that print writes to, and prints:
+;    never checks it (4.6.9.8).
+;    - A setting that adds the source location, depending on the editor
+;      in use, may come later.
+;    why: debug is for finding out what a value is. Canonical text keeps
+;    unequal values apart, which display text need not, and it matches
+;    returns: text, so debug output can be pasted into an example
+; 5. debug is an anti-pattern outside of debugging. A release build
+;    rejects it (9.9.2), and a dev build warns at each debug call outside
+;    doc examples and Canonical impls (lint debug_use, 9.9.3).
 ;    why: it can result in nonsense being printed
-; 6. assert_eq is reserved: no binding may take its name (4.1.9). It will
-;    compare its two values by their canonical text, not by == (todo,
-;    11.7.4). Until it is designed, calling it is an error.
-;    why?: a test compares a value with text (4.6.9.7), so an assert that
-;    needs no equality impl compares the same way
+; 6. assert_eq compares its two values, which have the same type, by their
+;    canonical text (8.10), not by ==. When the texts match, it does
+;    nothing. Otherwise it panics with kind assertion (11.1.2) and the
+;    message assertion failed, then : and its own message if it has one.
+;    The two texts follow, laid out as in 8.10.4, in one merged listing:
+;    --- left and +++ right, then the lines of the texts, each unchanged
+;    line once, and each differing line as a - line for the left value,
+;    then a + line for the right.
+;    why: a test compares a value with text (4.6.9.7), so an assert that
+;    needs no equality impl compares the same way. == keeps one meaning
+;    everywhere, and the failure can show both sides as text
+;    - Later: elide long unchanged stretches of a list with ... in the
+;      listing.
+; 7. assert_eq is a testing tool. A release build rejects it (9.9.2), and
+;    a dev build warns at each use outside doc examples and Canonical
+;    impls (lint release_only_error, 9.9.3). Code that ships uses
+;    (assert (== a b)), with the type's own ==.
+;    why: string equality is a testing tool, and runtime equality is a
+;    trait. Rejecting it whatever its operands keeps its legality from
+;    depending on their types
+; 8. When the type of assert_eq's values has == (8.3.2), assert_eq warns
+;    (lint prefer_assert), in tests and doc examples too: (assert (== a b))
+;    is the stronger check, since it compares by the type's equality, not
+;    by text. When the values hold floats, the warning notes where text
+;    and == differ: nan equals nan as text, and 0.0 equals -0.0 only under
+;    ==. A test that wants text comparison silences the lint (4.7).
+;    - Later, if deriving comes: warn for types that could derive == too.
 
 (print "hello")                 ; prints: hello                         [8.9.1]
 (print 42)                      ; error: print takes a string           [8.9.1]
@@ -4247,12 +4405,343 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 (assert (== 1 1))               ; returns: ()                           [8.9.3]
 (assert (== 1 2))               ; panics: assertion failed              [8.9.3]
 (assert (== 1 2) "math broke")  ; panics: math broke                    [8.9.3]
-(debug excalibur)               ; prints excalibur in a debugging form  [8.9.4]
-(debug (list 1 2))              ; any type works                        [8.9.4]
-(let assert_eq = 1)             ; error: assert_eq is a special form    [8.9.6]
-; as a whole program:
+(let assert_eq = 1)             ; error: assert_eq is a special form    [4.1.9]
+; in a dev build, where Size has no Canonical impl:
+(struct Size |wide : i32|)
+(assert_eq 2 (+ 1 1))         ; returns: (); warning: release_only_error; warning: prefer_assert  [8.9.7, 8.9.8]
+(assert_eq 1 2 "math broke")  ; panics: assertion failed: math broke                            [8.9.6]
+(assert_eq 5_u8 5)            ; error: a u8 and an i32                                         [8.9.6]
+(debug (list 1 2))            ; writes (list 1 2) to standard error; warning: debug_use         [8.9.4, 8.9.5]
+(debug (Size wide = 1))       ; warning: debug_use; warning: magic_string                       [8.9.4]
+; in a doc example, where neither magic nor assert_eq warns (4.6.9.10):
+(struct Team |name : string lead : Hacker|)
+(assert_eq
+    (Team name = "core" lead = (Hacker skill = "locks" salary = 1.0))
+    (Team name = "core" lead = (Hacker skill = "locks" salary = 2.0))
+    "teams differ")
+    ; panics: assertion failed: teams differ, then the listing:  [8.9.6]
+    ;   --- left
+    ;   +++ right
+    ;    (Team
+    ;        name = "core"
+    ;   -    lead = (Hacker skill = "locks" salary = 1.0))
+    ;   +    lead = (Hacker skill = "locks" salary = 2.0))
+; as a whole program, with tsc build --release:
 (define main = {fn |-> Unit| (debug "left in by mistake")})
-    ; compiles, but debug is not meant to stay in a program  [8.9.5]
+    ; error: release_only, debug is not allowed in a release build  [8.9.5, 9.9.2]
+
+;;; 8.10 canonical text
+; Canonical text is the text of a value that returns: (4.6.9.7) and
+; assert_eq (8.9.6) compare, and that debug writes (8.9.4). It reads like
+; the code that would build the value.
+
+;; 8.10.1 Canonical and magic
+(canonical <Value T>) -> string
+; 1. A type chooses its canonical text by implementing the prelude trait
+;    Canonical, whose method is canonical : [T -> string]. Each impl
+;    returns its finished text, and the compiler lays it out again from its
+;    tokens (8.10.4). The trait's declaration is open (11.7.8).
+;    why: no new types, and the easiest to write by hand. The copying it
+;    costs matters little where the main users are tests
+; 2. A type with no Canonical impl gets magic stringification, or magic:
+;    canonical text that the compiler builds from the value's structure,
+;    by 8.10.2 and 8.10.3. Magic is not an impl. Only a hand-written or
+;    built-in impl meets a [Canonical T] bound, so canonical itself is
+;    called only on types with an impl.
+;    why: the bound then means that the type chose its form, and no
+;    automatic impl can overlap a hand-written one (7.5.6.3)
+; 3. Each part of a value uses its own type's impl, and magic where it has
+;    none: a magic Employee with a Date field uses Date's impl for that
+;    field. ToString is never used (8.6.6).
+; 4. The built-in impls cover the numbers, bool, char, string and Unit,
+;    every function type (8.10.3.11), and [List T], [Option T],
+;    [Result T E] and [Box T], each bounded on its type arguments, as in
+;    [forall T with [Canonical T]] [Canonical [List T]]. [Map K V] gets
+;    one when it is designed (11.3.6). A container whose type arguments
+;    lack impls uses magic, and its parts still use their own impls.
+;    why: the bound keeps meaning that the type chose its form, and the
+;    magic_string warning reaches magic however deeply it is nested
+;    - Cost: generic code needs [Canonical T] to turn a [List T] into text
+;      without a warning.
+; 5. In a generic body, a value of T, or one that holds a T however
+;    deeply, uses the impl of the actual type when there is one, and magic
+;    otherwise, whatever the body's bounds. By the orphan rule (7.5.6.1), a
+;    type's impl sits in the type's own module or in the prelude, so one
+;    value has one text in every module. A body that turns an unbounded T
+;    into text warns once, at the body, whatever its callers pass:
+;    magic_string may be used here. A [Canonical T] bound removes the
+;    warning.
+;    why: bodies stay checked once (7.5.4), warnings never depend on
+;    callers, and the fix the warning suggests teaches the right habit
+; 6. In a dev build (9.9.1), each place that uses magic warns: magic_string
+;    is used here (lint magic_string). Under tsc test, and in doc examples
+;    in every build (4.6.9.10), magic never warns. A release build cannot
+;    produce canonical text at all (9.9.2).
+;    why: magic is a testing aid. The warning makes programmers careful
+;    about where it appears, without forbidding it
+; 7. law: canonical text follows the type's equality. Values equal by its
+;    Eq impl give the same text, and unequal values give different text. A
+;    type without Eq may give two values the same text only when they
+;    behave the same. So a set stored as an unsorted list, or an unreduced
+;    fraction, normalizes in its impl. Like any law, it is not checked: an
+;    impl that breaks it is a bug in the impl (4.6.2.12).
+;    - Magic text is injective: two values that differ in structure give
+;      different text, NaNs excepted (8.10.2.2).
+;    why: tests compare by text, so text that loses information makes
+;    unequal values pass as equal
+; 8. Canonical text is deterministic: it never depends on allocation,
+;    hash-table order, addresses or the build.
+; 9. While examples run, tsc test checks every string that a Canonical impl
+;    returns (9.8.7). An impl that panics fails the example with that
+;    panic, at the failing line. There is no fallback to magic.
+; 10. A program changes the text of another module's type only through a
+;     wrapper type with its own Canonical impl, or by asking the owner for
+;     one. No impl is local to one test.
+;     why: one value keeps one text, and the need is rare
+
+; in a dev build, where Size has no Canonical impl; each use also warns
+; release_only_error or debug_use (9.9.3), which is not shown:
+(struct Size |wide : i32|)
+(canonical 5)                    ; returns: "5"; i32's built-in impl                   [8.10.1.4]
+(canonical (list 1 2))           ; returns: "(list 1 2)"                               [8.10.1.4]
+(canonical (Size wide = 1))      ; error: Size has no Canonical impl; magic is not one  [8.10.1.2]
+(debug (Size wide = 1))          ; writes (Size wide = 1); warning: magic_string       [8.10.1.6]
+(debug (list (Size wide = 1)))   ; warning: magic_string; the list's impl needs Size's  [8.10.1.4]
+(define show_all = {fn [forall T] |xs : [List T] -> Unit| (debug xs)})
+    ; warning: magic_string may be used here; T has no [Canonical T] bound  [8.10.1.5]
+(show_all (list (Size wide = 1)))  ; writes (list (Size wide = 1)), the same text as anywhere  [8.10.1.5]
+; hypothetical: Canonical is a prelude trait (8.10.1)
+(define show_some = {fn [forall T with [Canonical T]] |xs : [List T] -> Unit| (debug xs)})
+    ; no magic_string warning: the bound removes it  [8.10.1.5]
+
+;; 8.10.2 the text of values
+; 1. A number has no type suffix: 5_u8 gives 5.
+;    why: returns: 5 then works for every integer type, since the value's
+;    type is known from the code. assert_eq's two values have one type
+;    (8.9.6), so values of different types never meet as the same text
+; 2. A float gives the shortest text that reads back as the same value, so
+;    (+ 0.1 0.2) gives 0.30000000000000004, and returns: 0.3 fails as it
+;    should. The text is plain from 0.0001 up to below 1e16, as in
+;    100000.0, and has an exponent outside that range, as in 1e-05 and
+;    1e+16. The infinities are inf and -inf. 0.0 and -0.0 give different
+;    text, although == calls them equal. Every NaN gives nan, so two NaNs
+;    match as text, although == calls them unequal (8.3.3). A signaling
+;    NaN panics (8.3.3).
+;    why: 0.0 and -0.0 behave differently, and floats have no Eq (8.3.5)
+; 3. bool gives true or false, and Unit gives ().
+; 4. A string or char is written as its literal (1.3.3, 1.3.4). Only \\,
+;    the surrounding quote, \n, \t, \r, \0 and the other control chars are
+;    escaped, the other control chars as \u{H} with lower-case hex digits
+;    (1.3.5). Everything else is written as it is.
+; 5. A struct, a variant, a list and a box are written as code would write
+;    them:
+;    - type arguments exactly where code requires them: on every generic
+;      constructor (7.2.3), and on an empty list
+;    - every field, in declaration order, including fields left at their
+;      defaults
+;    - a box as (box ...) around its contents
+;    why: the text then rebuilds the value if compiled, and matches the
+;    way examples are written
+; 6. Every name of a program's type or value is written with its module's
+;    full path from the project root (9.3.2), whatever the file imports or
+;    calls it: geometry::shapes::Circle. Built-in names have no path. So a
+;    value has the same text in every module, and two modules' Circle
+;    types give different text. Examples in this file have no paths
+;    (0.3.7).
+;    why: an importer's alias differs from file to file, and a path
+;    relative to the example's module changes when the example moves
+; 7. Canonical text shows everything. A value of a type private to another
+;    module, which can arrive through a captured value (8.10.3.9) or a
+;    generic call, is written in full, with full paths. An owner who wants
+;    something hidden writes a Canonical impl that keeps the law
+;    (8.10.1.7).
+;    why: tests, asserts and debug must tell values apart, and leaving
+;    parts out would break the law
+; 8. The text of a Map (11.3.6), a ParseError (11.3.5) and a struct with no
+;    fields (11.3.9) is (todo), settled with each type. A Map's entries
+;    will be listed in the order of their keys' canonical text, so keys
+;    need no Ord: 10 sorts before 2.
+; 9. A fancy string (5.1.2), though a function, is written as its backtick
+;    literal, escaped as in rule 4 with ` as its quote, never as in 8.10.3.
+;    why: the literal rebuilds the value, and renumbering never changes it
+
+5_u8                ; returns: 5                                   [8.10.2.1]
+(+ 0.1 0.2)         ; returns: 0.30000000000000004                 [8.10.2.2]
+100000.0            ; returns: 100000.0                            [8.10.2.2]
+0.00001             ; returns: 1e-05                               [8.10.2.2]
+-0.0                ; returns: -0.0                                [8.10.2.2]
+"tab\there \u{E9}"  ; returns: "tab\there é"                       [8.10.2.4]
+'\x41'              ; returns: 'A'                                 [8.10.2.4]
+(list [u8])         ; returns: (list [u8]); empty, so it needs [u8]  [8.10.2.5]
+(try_as [u8] 300)   ; returns: Option.None [u8]                    [8.10.2.5]
+(box 5)             ; returns: (box 5)                             [8.10.2.5]
+jane                ; returns: (Employee name = "jane" age = 22 dept = "unknown" salary = 2.5)
+                    ; dept is written though it is the default  [8.10.2.5]
+`hi ${name}`        ; returns: `hi ${name}`                        [8.10.2.9]
+
+;; 8.10.3 the text of functions
+; 1. A function value's text is <fn, its path (rules 2 to 8), one [...]
+;    group of type arguments for each generic on the path that it was made
+;    in, outermost first, its type, and, when it captured anything, its
+;    captured values as bindings in | |, then >:
+;    <fn m::make_adder::add [u8] [u8 -> u8] |n = 5|>. The type is always
+;    the last group, the one that contains ->.
+;    why: the path names the code and the captures name the environment,
+;    so two functions have the same text only when they run the same code
+;    over the same values, which keeps the law (8.10.1.7)
+;    why: < and > are words, not brackets (1.2.8), so the text lexes, and
+;    cannot be mistaken for code that compiles. The captures are in | |,
+;    which are real brackets, so their nesting is checked
+; 2. The path is the module's full path (8.10.2.6), then the names of the
+;    declarations and fns that hold the function, outermost first, ending
+;    with its own. A named fn (5.4.3) uses its name. An unnamed fn is
+;    fn.N: its position, from 0 in source order, among the unnamed fns
+;    directly inside the same fn or declaration. So the count starts again
+;    inside each fn: m::f::fn.0::fn.0. Fancy strings do not count.
+;    why: it is deterministic, and needs nothing from the closure's
+;    author. Renumbering is local: only text of closures from the edited
+;    fn changes, and naming the closure makes its text stable (rule 12)
+; 3. A fn literal that is a define's value has the define's path, named or
+;    not: (define factorial = {fn fact ...}) gives m::factorial.
+; 4. When several named fns directly under one path share a name, as in
+;    (if c {fn a ...} {fn a ...}), each adds its position among them, from
+;    0 in source order: m::pick::a.0 and m::pick::a.1. A unique name stays
+;    bare.
+; 5. A fn written in a default value adds the name of the field or
+;    parameter to the path, after the variant's name for a variant's
+;    field, then marks the value with = after the :: as m::S::run::=fn.0,
+;    and m::E::V::run::=fn.0 in a variant. ::= is written together
+;    (1.5.9e).
+;    why: the = marks what stands on the right-hand side in the source,
+;    and keeps the path apart from a closure in a named fn run
+; 6. The items of a doc example take the documented module's path, as if
+;    written there: m::main::fn.0 for a closure in an example's main. A
+;    closure inside an impl's method has the method's path, then the
+;    trait's type arguments as one group:
+;    <fn conv::convert::fn.0 [units::Meters u32] [-> u32]>. So does a
+;    closure in a method that the trait auto-implements (7.5.2).
+;    why: no new path syntax, and adding or reordering examples changes no
+;    text. Two examples may give one path to different code, which is
+;    harmless, since each is a program of its own (4.6.9.3)
+; 7. A built-in function has no path: <fn + [u32 u32 -> u32]>. A trait's
+;    method used as a value is its path, then the trait's type arguments as
+;    one group:
+;      <fn conv::convert [units::Meters u32] [units::Meters -> u32]>
+;    A field accessor (4.4.3) is written as code writes it, with type
+;    arguments for a generic struct:
+;      <fn m::Employee.dept [m::Employee -> string]>
+;      <fn m::Pair.first [u8] [string] [[m::Pair u8 string] -> u8]>
+;    The text of a constructor waits on whether one can be a value
+;    (11.4.4).
+; 8. The text describes the value, not the name it was reached through:
+;    (define sum_u32 = + [u32]) gives <fn + [u32 u32 -> u32]>. A define's
+;    path appears only when its value is a fn literal (rule 3).
+;    why: one function, one text
+; 9. Captures are sorted by name, and each is written like any value
+;    (8.10.2), in full even when its type is private to another module
+;    (8.10.2.7). Top-level names are never captured (5.4.1.4), so they
+;    never appear. The text is always finite: a named fn's name is
+;    supplied at each call, not stored (5.4.3.6), and values are acyclic
+;    (9.2.3).
+;    why: editing or reordering the body, or the lets above the fn, then
+;    leaves the text unchanged, and a reader can predict the order
+; 10. Comments, sugar and parameter names never appear, so renaming a
+;     parameter or editing a body leaves the text unchanged. The type is
+;     redundant, since the path and type arguments fix it, but it tells a
+;     reader what the function is, which a path such as fn.0 does not.
+; 11. Every function type has a built-in Canonical impl, generic function
+;     types such as [[forall T] T -> T] included, though a program cannot
+;     name those in an impl or a bound (7.5.3.9, 7.5.4.8). So turning a
+;     function into text never warns, and function types meet
+;     [Canonical T]. A fn literal that captures a value whose type has no
+;     impl uses magic for it, and warns magic_string where it is written,
+;     in a dev build, whether or not the function is ever turned into text.
+;     A capture of an unbounded T counts, and a [Canonical T] bound removes
+;     the warning (8.10.1.5).
+;     why: the form is deterministic and canonical, so it is a real impl,
+;     not a testing aid. The compiler knows the capture types where the
+;     closure is written, not where its text is produced
+; 12. A written returns: text that names a closure by its position, fn.N,
+;     warns on its line, naming the closure (lint unnamed_test_fn). One
+;     that names a shared fn by its number, such as a.0, warns the same
+;     way (lint shared_test_fn). Every build scans the returns: text for
+;     them. Naming the closure, or giving it a unique name, makes the text
+;     stable.
+;     why: only written text goes stale when closures are renumbered.
+;     assert_eq builds both of its texts as it runs, so it needs no check
+
+; make_adder is from 2.4.2, and factorial and sum_u32 from 4.6.3
+{make_adder 1}   ; returns: <fn make_adder::fn.0 [u32 -> u32] |x = 1|>; warning: unnamed_test_fn  [8.10.3.2, 8.10.3.12]
+(define add_to = {fn |x : u32 -> [u32 -> u32]| {fn add |y : u32 -> u32| (+ x y)}})
+{add_to 1}       ; returns: <fn add_to::add [u32 -> u32] |x = 1|>                 [8.10.3.1]
+(define keep = {fn [forall T] |x : T -> [-> T]| {fn fetch |-> T| x}})
+    ; warning: magic_string may be used here; fetch captures a T with no [Canonical T] bound  [8.10.3.11]
+{keep [u8] 5}    ; returns: <fn keep::fetch [u8] [-> u8] |x = 5|>                 [8.10.3.1]
+factorial        ; returns: <fn factorial [u64 -> u64]>                           [8.10.3.3]
+sum_u32          ; returns: <fn + [u32 u32 -> u32]>                               [8.10.3.8]
+Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>               [8.10.3.7]
+(define price = {fn |rate : u32 base : u32 -> [u32 -> u32]|
+    {fn total |n : u32 -> u32| (+ base (* n rate))}})
+{price 3 10}     ; returns: <fn price::total [u32 -> u32] |base = 10 rate = 3|>  [8.10.3.9]
+
+;; 8.10.4 layout
+; 1. The compiler lays canonical text out itself, from its tokens,
+;    whatever spacing an impl returns. So the text is the same on every
+;    compiler, and so is assert_eq's listing (8.9.6). Equality ignores the
+;    spaces between tokens (4.6.9.7), so layout only changes how the text
+;    looks.
+; 2. There is no line width. A form that holds no other form stays on one
+;    line, however long: (list 1 2 3). A form that holds another is spread
+;    over lines: its head and type arguments on the first line, then one
+;    item per line, indented and closed as in 1.5. <fn ...> counts as a
+;    form.
+;    why: small values stay compact, with no width to choose
+;    - Later: long unchanged stretches of a list may be elided with ... in
+;      assert_eq's listing (8.9.6).
+; 3. A spread <fn ...> keeps <fn, the path, the type arguments and the
+;    type on its first line, then one capture per line, with the closers
+;    stacked at the end of the last line (1.5.6, 1.5.9e).
+;    why: written on one line always, failure reports grow wide
+
+(Option.Some [Point] value = (Point x = 1 y = 2))
+    ; laid out as:  [8.10.4.2]
+    ;   (Option.Some [Point]
+    ;       value = (Point x = 1 y = 2))
+; a closure that captured base = 10 and rate = (Rate percent = 3), laid out as:
+;   <fn price::fn.0 [u32 -> u32] |
+;       base = 10
+;       rate = (Rate percent = 3)|>  [8.10.4.3]
+
+;; 8.10.5 canonical_of
+(canonical_of <Value T>) -> string
+; 1. canonical_of gives the magic text of its value, ignoring the
+;    Canonical impl of the value's own type. The value's parts still use
+;    their own impls (8.10.1.3). It is a special form (8.1.2), since magic
+;    decides its result (8.1.1).
+;    why: the impl must be ignored, or a call inside that impl would
+;    recurse
+; 2. It is for a hand-written Canonical impl that keeps magic's form for
+;    most of a value. To change one field's text, the impl passes a
+;    modified copy (4.4.4), with a value of the field's type.
+; 3. Every call is a magic use, and warns magic_string in a dev build
+;    outside doc examples (8.10.1.6). ;! allow magic_string on the impl
+;    silences it. A release build rejects a call outside a Canonical impl
+;    (9.9.2).
+
+; hypothetical: Canonical is a prelude trait (8.10.1)
+(struct Ratio |num : i32 den : i32|)  ; 1/2 and 2/4 are the same ratio
+(define gcd = {fn |a : i32 b : i32 -> i32| (if (== b 0) a (gcd b (% a b)))})
+;! allow magic_string
+(impl [Canonical Ratio]
+    canonical = {fn |r : Ratio -> string| (do
+        (let g = (gcd r.num r.den))
+        (canonical_of (Ratio num = (/ r.num g) den = (/ r.den g))))})
+    ; reduced first, so equal ratios give the same text (8.10.1.7)  [8.10.5.2]
+; in a dev build:
+(debug (Ratio num = 2 den = 4))         ; writes (Ratio num = 1 den = 2); warning: debug_use                      [8.10.5.1]
+(canonical_of (Ratio num = 2 den = 4))  ; returns: "(Ratio num = 2 den = 4)"; Ratio's impl is ignored          [8.10.5.1]
+    ; warning: magic_string; warning: release_only_error
+(canonical_of 5_u8)                     ; returns: "5"; warning: magic_string; warning: release_only_error        [8.10.5.3]
 
 ;;;; 9 programs
 
@@ -4323,7 +4812,9 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ; 1. Each .tsc file is exactly one module.
 ; 2. A module's path is its file path from the project root, without .tsc,
 ;    with each / written as ::. src/geometry/shapes.tsc has the path
-;    geometry::shapes. Where the project root is, is open (11.8.7).
+;    geometry::shapes. The project root is the directory that holds the
+;    entry module (rule 5). How the compiler finds that file, and where the
+;    root of a project with no main is, are open (11.8.7).
 ; 3. A directory is only a namespace. It is not a module, and has no file of
 ;    its own. Having both geometry.tsc and a geometry/ directory is an error.
 ; 4. Every segment of a path is snake_case (1.4). Breaking this is a
@@ -4521,8 +5012,20 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    or, for a panic that no panics: states, the line of the item that
 ;    panicked. The run ends with the number of examples that passed and the
 ;    number that failed.
+;    - A failing returns: is reported with the file and the line, then the
+;      merged listing of 8.9.6, with the expected text as left and the
+;      value's canonical text as right. The exact wording is open (11.1.2).
 ; 6. When any example fails, tsc test exits with a failure code. Exit codes
 ;    are open (11.8.2).
+; 7. While examples run, every string that a Canonical impl returns
+;    (8.10.1) must lex under section 1, hold no comment, and close within
+;    itself every ( ) [ ] { } and | | it opens. A string that does not
+;    fails the example, with the category canonical_text (11.1.2). Nothing
+;    else about the text is checked: the law of 8.10.1.7 is the
+;    programmer's to keep.
+;    why: unmatched delimiters would confuse, and the text should fit the
+;    language's style. More checks would have the compiler judge what is
+;    relevant to a program, which only its programmer can decide
 
 ; with src/geometry/shapes.tsc and src/geometry/solids/cube.tsc:
 ; tsc test                                 every example in the project   [9.8.1]
@@ -4535,9 +5038,54 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; tsc test geometry::shapes::Square.side   error: a field has no path     [9.8.1]
 
 ; tsc test on a project whose only doc is double's, from 4.6.9:
-;   src/numbers.tsc:5: returns: 9, but the value was 8
+;   src/numbers.tsc:5: returns:
+;   --- left
+;   +++ right
+;   -9
+;   +8
 ;   0 passed, 1 failed
 ; the wording of a report is open (11.1.2)  [9.8.5]
+; with an impl of Canonical whose text is "(Pair 1 2", under tsc test:
+;   the first example that produces the text fails: canonical_text, ( is
+;   never closed  [9.8.7]
+
+;;; 9.9 builds
+; 1. tsc build compiles a program as a dev build. tsc build --release
+;    compiles it as a release build. tsc test (9.8) compiles as a dev build
+;    does, and also runs the examples.
+; 2. Debugging is kept out of release builds. In a release build, calling
+;    debug, assert_eq, canonical or canonical_of is an error (release_only,
+;    11.1.2), and so is any other use of canonical, such as passing it as
+;    a value. A [Canonical T] bound is allowed, and Canonical impls are
+;    type-checked as in every build, calls inside them included, but no
+;    code is emitted for them. So a release build has no magic, and needs
+;    no Canonical impl for anything a closure captures.
+;    why: string equality and magic are testing aids, so no magic code,
+;    and no text comparison, ships in a release. Release code turns values
+;    into text with ToString only, through to_string and print (8.6.6)
+;    why: generic Canonical impls can build further Canonical impls for dev
+;    builds, so bounds and impls stay legal
+; 3. In a dev build, each use of debug, assert_eq, canonical or
+;    canonical_of outside doc examples and Canonical impls warns (lint
+;    release_only_error). A debug call warns as debug_use, its subset
+;    (4.7.3.4). So code with no warnings in a dev build also builds as a
+;    release. Silencing the lint does not lift the release error.
+;    why: code that works without warnings should work in both kinds of
+;    build. The lint makes that true by default, and an allow is a visible
+;    choice to give it up
+; 4. Doc examples are test context in every build, a release build
+;    included (4.6.9.10).
+; 5. There is no logging form beyond print and to_string. Logging will be
+;    designed with other input and output (11.8.1).
+
+; as a whole program:
+(define main = {fn |-> Unit| (do
+    (debug 5)  ; dev build: warning: debug_use; release build: error: release_only  [9.9.2, 9.9.3]
+    (print (to_string 5)))})  ; fine in both  [9.9.2]
+; in a release build:
+; hypothetical: Canonical is a prelude trait (8.10.1)
+(define check = {fn [forall T with [Canonical T]] |x : T -> T| x})  ; allowed: a bound only  [9.9.2]
+(define label = {fn |n : u32 -> string| (canonical n)})  ; error: release_only, canonical in release code  [9.9.2]
 
 ;;;; 10 example programs
 ; Each entry is one complete program. Tags point at the rules each part
@@ -4774,17 +5322,21 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    that is never run (4.6.9.2). One field entry may cover several fields
 ;    (4.6.2.10).
 ; 2. Settled: every build compiles doc examples and checks what compiling
-;    can, and tsc test runs them (4.6.9.10, 9.8). Still open:
-;    - Implicit stringification, which returns: compares by (4.6.9.7).
-;      (todo)
+;    can, and tsc test runs them (4.6.9.10, 9.8). Implicit stringification,
+;    which returns: compares by, is canonical text (4.6.9.7, 8.10). Still
+;    open:
 ;    - Error names and panic kinds, the categories of error: and panics:
 ;      (4.6.9.6). (todo) Panics will get types, which panics: will name.
 ;      (todo) Warnings use the lint names of 4.7.3. Until errors and panics
 ;      are designed, the categories this file uses are provisional:
 ;        error   type_mismatch  a value of the wrong type
 ;        error   arity          a call with the wrong number of arguments
+;        error   release_only   a use that a release build rejects (9.9.2)
+;        error   canonical_text a Canonical impl's text fails the check of
+;                               9.8.7
 ;        panic   explicit       panic was called (8.9.2)
-;        panic   assertion      an assert failed (8.9.3)
+;        panic   assertion      an assert or assert_eq failed (8.9.3,
+;                               8.9.6)
 ;        panic   index          an index past the end of a list (3.4.2.2)
 ;    - The exit code of a failed tsc test (9.8.6, 11.8.2). (todo)
 ;    - The exact wording of a failure report (9.8.5).
@@ -4804,8 +5356,9 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    (bit_not 0_ubig) would have infinitely many 1 bits.
 ; 3. Can chars be compared with <? (char is not numerical: 1.3.3.4.)
 ; 4. Settled: Never fits wherever another type is expected (3.2.4).
-; 5. What is ParseError?
-; 6. How is a [Map K V] built, read and matched? (todo)
+; 5. What is ParseError? Its canonical text is settled with it (8.10.2.8).
+; 6. How is a [Map K V] built, read and matched? (todo) Its canonical text
+;    is settled with it, listing entries by their keys' text (8.10.2.8).
 ; 7. Type aliases. (old todo) Settled ahead of them: an alias whose
 ;    expansion reaches itself, directly or through other aliases, is an
 ;    error at its declaration, and the error names every alias in the
@@ -4815,7 +5368,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    bigger type (7.2.5) and passes through a Box or other indirection
 ;    (3.7.2).
 ; 9. Is a struct with no fields allowed, such as (struct Empty)? Is its value
-;    written Empty or (Empty)?
+;    written Empty or (Empty)? Its canonical text follows (8.10.2.8).
 ; 10. (speculative) Should types take numbers as well as types, as in a
 ;     fixed-length [Array T N]? It would allow sizes in user types and
 ;     integers of any fixed width, such as [u 24]. Nothing needs it yet.
@@ -4875,16 +5428,18 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 
 ;;; 11.6 patterns
 ; 1. May the fields of a constructor pattern appear in any order?
-; 2. A pin compares by value (6.8.1). What if the pinned name is bound to a
-;    function, which == cannot compare (8.3.2)? Is that a compile error?
+; 2. Settled: a pin compares by == (6.8.1), so pinning a function is a
+;    compile error. A variant with no fields, pinned or not, only checks the
+;    variant, and needs no == (6.4.5).
 
 ;;; 11.7 generics and built-ins
 ; 1. Settled: a generic function requires an operation on a type parameter
 ;    with a bound (7.5.4). (old todo: traits for generics)
-; 2. Is == structural on structs, enums and lists? What about a struct with
-;    a function field? In terms of impls: which types get an impl of =='s
-;    trait (8.3.5) without writing one. This is the automatic impls of
-;    item 9.
+; 2. Settled: the built-in types have ==, lists included, with containers
+;    bounded on their type arguments (8.3.2). A program's structs and enums
+;    have it only from a hand-written impl. Open: should a program's struct
+;    or enum get a structural == without writing one, and what about one
+;    with a function field? This is the automatic impls of item 9.
 ; 3. Which pairs have a Widen impl (8.6.7)? Is i32 to f64 wider? i64 to
 ;    f64? u32 to i64? What does try_as do with a float that has a fraction,
 ;    and how are floats turned into integers? (Settled: each family widens
@@ -4892,10 +5447,11 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    is wider than every u type and ubig, 8.6.2.) Facts
 ;    for the rest: f64 holds every i32 exactly, f128 every i64 and u64, and
 ;    f256 every i128 and u128, but not every i256.
-; 4. What text does to_string produce for floats, bools, structs, enums and
-;    lists? What does debug print? In terms of impls: what ToString's
-;    impls for the built-in types produce, and what an automatic impl
-;    (item 9) produces for a struct or enum.
+; 4. What text does to_string produce for containers, a box included, and
+;    for structs and enums? In terms of impls: which ToString impls the
+;    built-in containers have, and what an automatic impl (item 9) would
+;    produce for a struct or enum. Settled: the primitive types and Unit
+;    (8.6.6), and what debug writes, which is canonical text (8.9.4, 8.10).
 ; 5. Which list operations exist: len, push, map, filter, fold? (len is used
 ;    hypothetically in 8.7.2.) Does get work on strings or maps? On a
 ;    string, do len and get count UTF-8 bytes or chars (1.3.4.5)? Counting
@@ -4943,13 +5499,19 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    - Which traits do Unit, Never, bool, char, string, [List T],
 ;      [Option T], [Result T E] and [Map K V] implement? Does a Map's key
 ;      need Eq, or a hash trait?
-;    - Should debug require a trait, or keep working on every type (8.9.4)?
-;    - assert_eq (8.9.6) is reserved, and compares by canonical text rather
-;      than ==. Its design is todo, along with the canonical text itself
-;      (item 4, 4.6.9.7).
-; 9. Automatic impls. (todo) == works on every type but functions (8.3.2)
-;    and to_string on every type (8.6.6), so something has to give a
-;    program's structs and enums those impls. Settled: an automatic impl
+;    - Settled: debug needs no trait. It writes canonical text, with magic
+;      for a type that has no impl (8.9.4, 8.10.1).
+;    - Settled: assert_eq (8.9.6) and canonical text (8.10).
+;    - Named so far, with their declarations todo: Canonical, whose method
+;      is canonical (8.10.1), ToString, whose method is to_string (8.6.6),
+;      PartialEq (8.3.5), and bineq's trait (8.3.6). bineq's trait has no
+;      name yet, perhaps AsBits or Bits, and should become closed, so that
+;      programs may not implement it, once closed traits are designed.
+; 9. Automatic impls. (todo) == (8.3.2) and to_string (8.6.6) work only on
+;    types with an impl, and a program's structs and enums get one only by
+;    writing it. Automatic impls would give them one without. Tests do not
+;    need them, since they compare canonical text (8.10). Settled: an
+;    automatic impl
 ;    takes one bound for each type parameter of the type, not one for each
 ;    field: the automatic impl for [Tree T] is bounded by T alone. (A bound
 ;    for each field would need [Eq [Box [Tree T]]], which leads back to
@@ -4992,9 +5554,9 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;     a type argument (7.4.8). That is fine for the casts. It would make
 ;     an operator over mixed types, such as [Add L R Out], need [Out] on
 ;     every call. Leaning: operators stay [T T -> T].
-; 13. What do to_string and debug show for a box (8.8): the box, as
-;     (box ...), so that the text reads like the code that builds the
-;     value, or only its contents?
+; 13. Settled, and merged into item 4: canonical text, which debug writes,
+;     shows a box as (box ...) (8.10.2.5), and to_string on a box is
+;     container text, open in item 4.
 ; 14. (later) Should a repeated goal succeed when the cycle follows the
 ;     structure of a type (7.5.7.3)? That would let an automatic impl
 ;     (item 9) take a bound for each field, and let hand-written bounds
@@ -5095,7 +5657,9 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    - Is the prelude a real module, std::prelude, that can also be written
 ;      qualified?
 ; 6. Can a module re-export items from a module it imports?
-; 7. Where is the project root (9.3.2), and how does the compiler find it?
+; 7. Settled: the project root is the directory that holds the entry
+;    module (9.3.2). Open: how does the compiler find the entry module, and
+;    where is the root of a project with no main?
 ; 8. Linting. Settled: every warning has a lint name, and lint commands
 ;    silence a lint or raise it to an error, for one item or for one
 ;    module (4.7). Still open:
@@ -5111,9 +5675,12 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 2. 8.1: Add is a prelude trait that a program's type can implement
 ;    (8.2.7).
 ; 3. 8.2: Add and Zero are prelude traits (8.2.7), in two examples.
-; 4. 8.3: (/ 0.0 0.0) produces NaN (11.5.4).
+; 4. 8.3: (/ 0.0 0.0) produces NaN (11.5.4), and PartialEq is a prelude
+;    trait that a program's type can implement (8.3.5).
 ; 5. 8.6: Multiply and Widen are prelude traits (8.2.7, 8.6.8).
 ; 6. 8.7.2: len exists (11.7.5).
+; 7. 8.10 and 9.9: Canonical is a prelude trait (8.10.1), in three
+;    examples.
 ; Every example that calls an operator or another built-in function of
 ; section 8 also assumes the prelude's traits (0.3.5). Those are not
 ; marked, and not listed here.
