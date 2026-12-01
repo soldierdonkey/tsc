@@ -2,8 +2,8 @@
 
 What has to be decided, and what has to be designed around, before an
 interpreter can run programs. The lexer and grammar are settled (11.2), so a
-tokenizer and parser can be built now. The evaluator cannot run programs
-until the items in §1 are decided.
+tokenizer and parser can be built now. The items in §1 blocked the
+evaluator, and are now decided.
 
 A plain number, such as 11.5.1, is a section of the spec,
 `typed_symbolic_code.tsc`. A number with §, such as §2, is a section of
@@ -19,47 +19,36 @@ Contents:
 ## 1. Runtime decisions that block evaluation
 
 Each item below changes what a running program does, so the interpreter
-cannot pick a behaviour without picking a design.
+could not pick a behaviour without picking a design. All are now settled
+in the spec. The reasoning is in `runtime_decisions.md`.
 
-- [ ] **The order in which a call evaluates its arguments** (11.5.1).
-  - It can be seen whenever an argument prints or panics.
-  - Leaning: left to right.
-- [ ] **Overflow in `+`, `-` and `*`** (11.5.3): panic or wrap? Also what
-  `ubig` does below 0, where `wrap` cannot help (8.6.4).
-  - Every integer operation depends on this.
-- [ ] **Integer `/` and division by zero** (11.5.4): does integer `/` round
-  toward zero or down? What does division by zero do, for integers and
-  for floats?
-  - The hypothetical example in 8.3 assumes `(/ 0.0 0.0)` is NaN.
-- [ ] **The edge cases of `%`, `pow` and `clamp`**:
-  - the sign `%` gives for negative operands (11.5.5)
-  - what integer `pow` does with a negative exponent (11.5.6)
-  - what `(clamp a b c)` returns when b > c (11.5.7)
-- [ ] **The text `to_string` produces** (11.7.4), for floats above all.
-  - `print` takes only a string (8.9.1), so nearly every program goes
-    through `to_string`. In 10.3, `(to_string (area shape))` turns an area
-    into text.
-  - What `debug` writes is open with it.
-  - This is tied to the canonical text in `notes/test_stringification.md`.
-- [ ] **What `ParseError` is** (11.3.5).
-  - 10.4 calls `(parse [u32] text)`, so the Error side of its Result needs
-    a type and a value.
-- [ ] **When top-level defines are evaluated** (11.4.1, 11.4.2):
-  - May a define's value have side effects, such as a print, and when do
-    they run?
-  - What does a cycle among defines do?
-  - Together these set the order in which a program starts up.
-- [ ] **When a default value is evaluated** (11.5.9): once, or at each
-  call?
-  - It can be seen when a default prints.
-- [ ] **Whether `==` is structural** on structs, enums and lists (11.7.2).
-  - `notes/test_stringification.md` proposes dropping the promise that
-    `==` works on every type except functions (8.3.2), so this is still
-    moving.
-- [ ] **Exit codes** (11.8.2) when a program panics, and when `main`
-  returns.
-  - A placeholder, such as 0 for success and 101 for a panic, is enough to
-    start.
+- [x] **The order in which a call evaluates its arguments**: the callee,
+  then the arguments left to right; other forms as written (5.2.1).
+- [x] **Overflow**: an integer result that does not fit panics with kind
+  `overflow`, in every build, `ubig` below 0 included. A float result
+  gives `inf` or `-inf` (8.2.8).
+- [x] **Integer `/` and division by zero**: `/` rounds toward zero.
+  Integer division by zero panics with kind `division_by_zero`, and float
+  division follows IEEE 754 (8.2.4).
+- [x] **The edge cases of `%`, `pow` and `clamp`**: `%` takes the sign of
+  its first operand (8.2.4). `pow`'s exponent is a `u32`, and `powf`
+  takes a float exponent (8.2.9). `clamp` panics with kind `bad_bounds`
+  when b > c, and returns `nan` for a NaN (8.2.5).
+- [x] **The text `to_string` produces**: a number's canonical text
+  (8.6.6, 8.10.2.2). `debug` writes canonical text (8.9.4). Containers
+  stay open (11.7.4), and section 10 does not need them.
+- [x] **What `ParseError` is**: an enum of `Empty`, `Invalid` with `at`,
+  and `OutOfRange` (8.6.9). `parse` reads the literal syntax (8.6.5).
+- [x] **When top-level defines are evaluated**: once, before `main`, in
+  dependency order. Side effects are allowed, and a cycle is a compile
+  error (4.2.4 to 4.2.6).
+- [x] **When a default value is evaluated**: at each call that leaves it
+  out (5.4.2.4).
+- [x] **Whether `==` is structural**: the built-in types have it, and a
+  program's types only from a hand-written impl (8.3.2). Automatic impls
+  stay open (11.7.9), and section 10 does not need them.
+- [x] **Exit codes**: 0 when `main` returns, 101 on a panic, and 1 from a
+  failed `tsc test` (9.1.2, 9.8.6).
 
 ---
 
