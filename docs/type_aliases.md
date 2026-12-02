@@ -158,7 +158,7 @@ type on the right of `=`, never changes what a program means.
     an alias cannot stand for a generic type that still needs its
     arguments. Full application keeps every alias a plain substitution.
   - Rejected: partial application, as in `[Res]` standing for the generic
-    `[Result _ string]` (needs higher kinds, 11.3.6 is the nearest open
+    `[Result _ string]` (needs higher kinds, 11.3.5 is the nearest open
     item).
 
 ### 2.5 Alias cycles are errors at the declaration
