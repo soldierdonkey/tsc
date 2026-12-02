@@ -32,9 +32,9 @@
 ;    is not part of the syntax: (do) -> Unit means (do) is a Unit value.
 
 ;;; 0.3 example annotations
-; 1. Examples are fragments. A define, struct, enum, trait or impl example
-;    sits at the top level. Any other example reads as part of the body of
-;    main (9.1).
+; 1. Examples are fragments. A define, struct, enum, type, trait or impl
+;    example sits at the top level. Any other example reads as part of the
+;    body of main (9.1).
 ;    Earlier examples in the same entry are in scope.
 ;    The examples of an entry that are not top level read as items of one
 ;    do, which is main's body. A bare let example is therefore a do item,
@@ -42,9 +42,9 @@
 ;    Warnings that come only from an example being a fragment are not
 ;    shown: a binding that no later example reads (4.1.10), or a
 ;    declaration that ends the fragment (2.5.1.3).
-;    A define, struct, enum or trait example has no doc unless the entry is
-;    about docs, and the warning for a missing doc (4.6.10.1) is not shown
-;    either. A doc that is there must still be complete.
+;    A define, struct, enum, type or trait example has no doc unless the
+;    entry is about docs, and the warning for a missing doc (4.6.10.1) is
+;    not shown either. A doc that is there must still be complete.
 ; 2. A trailing comment states the outcome, with the outcome words of doc
 ;    examples (4.6.9.4):
 ;      returns: X    the example evaluates to X
@@ -75,6 +75,10 @@
 ;    returns: text, and in other canonical text (8.10), have no module
 ;    path: (Circle r = 2.0), not (geometry::Circle r = 2.0). A program's
 ;    doc examples write full paths (8.10.2.6).
+; 8. type: T and name : T name a type, not text. A type alias and its
+;    expansion are the same type (4.8.1), so either may be written: with
+;    (type Grid = [List [List u8]]), type: Grid and type: [List [List u8]]
+;    both state the same outcome. Doc examples check it so (4.6.9.12).
 
 ;;; 0.4 reasons
 ; 1. A line starting with why: gives a reason the author stated.
@@ -212,7 +216,8 @@ circle :: Shape      ; warning: no whitespace around ::                   [1.2.1
 ; 6. A number literal may end in a type suffix: _ followed by the name of a
 ;    numerical type (3.1.2), with no space: 42_u8, 2.5_f32. The _ is
 ;    required. The suffix gives the literal its type. Without a suffix, the
-;    type comes from where the literal is used (5.1.1).
+;    type comes from where the literal is used (5.1.1). A type alias is
+;    never a suffix, even when its expansion is a numerical type (4.8.9).
 ; 7. An integer suffix (u8 to u256, ubig, usize, i8 to i256, ibig, isize)
 ;    only follows an integer literal. A float suffix (f32 to f256) follows
 ;    any number literal, and makes an integer literal a float: 0_f32 is 0.0
@@ -371,6 +376,7 @@ true  ; type: bool  [1.3.2.1]
 ; 4. Breaking 1 to 3 is a warning (lint naming, 4.7.3), not an error.
 
 (struct Employee |name : string|)  ; a type                                           [1.4.1]
+(type Grid = [List [List u8]])     ; a type alias                                     [1.4.1]
 (define add_one = {fn |x : u32 -> u32| (+ x 1_u32)})  ; a function                    [1.4.2]
 (define PI : f64 = 3.14)           ; an f64 constant                                  [1.4.3]
 (define GREETING : string = "hi")  ; string is primitive                              [1.4.3]
@@ -481,6 +487,7 @@ when    ; a Unit body run if a condition holds (5.6)
 unless  ; a Unit body run unless a condition holds (5.6)
 struct  ; a struct type (4.4)
 enum    ; an enum type (4.5)
+type    ; a type alias: a name for an existing type (4.8)
 trait   ; a trait: methods that types implement (7.5.1)
 impl    ; an implementation of a trait for some types (7.5.3)
 match   ; pattern matching (5.7)
@@ -524,7 +531,7 @@ _   ; the wildcard pattern (6.1), a let or parameter that binds nothing (4.1.10)
 ;    a float literal: grid.0.1 is (grid.0).1.
 ; 4. The left side of . must be an identifier or a qualified name. For any
 ;    other value, call an accessor function (4.4.3) or get (8.7.2).
-; 5. :: binds tighter than ., so it is read first. An alias followed by an
+; 5. :: binds tighter than ., so it is read first. A prefix followed by an
 ;    item, such as shapes::circle::Shape, counts as an identifier for rule 4.
 ; 6. Where whitespace may go around these tokens is set by 1.2.9, 1.2.10
 ;    and 1.5.
@@ -575,6 +582,17 @@ circle::origin.x                 ; reads field x of circle::origin              
 ; 5. fn always produces a function, so it is always written {fn ...}.
 ;    why: a reader can tell from the bracket alone whether an expression
 ;    produces a function
+; 6. Rules 1 to 5 apply to code as it is written. When macros come
+;    (11.8.4), a form that a macro produces, or that the compiler
+;    generates, has no bracket of its own: it takes the bracket its type
+;    calls for, and is shown with that bracket wherever expanded code is
+;    shown. The brackets around a macro call follow the type of its
+;    expansion. Code passed to a macro keeps the brackets it was written
+;    with, and they are checked as usual.
+;    why?: brackets are for the reader of the source. A macro's template
+;    cannot know the types of its forms, since they depend on the code
+;    passed in, and a bracket never changes what code does, so the
+;    compiler can supply it
 
 (define make_adder = {fn |x : u32 -> [u32 -> u32]| {fn |y : u32 -> u32| (+ x y)}})
 {make_adder 1}           ; type: [u32 -> u32]                                            [2.4.2.1]
@@ -600,7 +618,7 @@ make_adder               ; type: [u32 -> [u32 -> u32]], written bare            
 
 ;; 2.5.1 values and expressions
 <Special T>      ; a form whose head is a keyword (2.2) or a built-in special form (8.1.2)
-<Declaration>    ; a <Special Unit> that binds a name: define, let, struct, enum, trait
+<Declaration>    ; a <Special Unit> that binds a name: define, let, struct, enum, type, trait
 <Callee T>       ; a <Value F> whose return type is T: the function being called
 <Application T>  ; (<Callee T> <Value>...), or {<Callee T> <Value>...} when T is a function type
 <Expression T>   ; a <Special T> or an <Application T>
@@ -650,8 +668,8 @@ make_adder               ; type: [u32 -> [u32 -> u32]], written bare            
 ; 2. A type identifier is read as a <Type> wherever a type is expected,
 ;    even though it is also an Identifier.
 ; 3. A <Type Header>, a <Trait Header> and a <Bound> are written alike. What
-;    one is follows from where it stands: after struct or enum, after trait,
-;    or after with and at the head of an impl.
+;    one is follows from where it stands: after struct, enum or type, after
+;    trait, or after with and at the head of an impl.
 
 {fn |x : u32 -> u32| x}   ; |x : u32 -> u32| is a <Signature>                           [2.5.2.1]
 {fn |x : u32| x}          ; error: fn needs a <Signature>, and |x : u32| has no output  [2.5.2.1]
@@ -896,7 +914,7 @@ Never  ; a type with no values
 ; 8. A function type does not record which parameters have defaults. Only a
 ;    required method's type in a trait may mark a parameter optional
 ;    (7.5.2.8). Whether a function value should keep its defaults in its
-;    type is open (11.3.9).
+;    type is open (11.3.8).
 
 [u32 u32 -> u32]                ; two u32 parameters, a u32 output                           [3.3.1]
 [u32 -> [u32 -> u32]]           ; returns: a function                                        [3.3.1]
@@ -1060,9 +1078,9 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 ;    until the shadowing one goes out of scope. A fn that captured it
 ;    (5.4.1.4) keeps it.
 ; 7. Two top-level names may not be the same. This covers define, struct,
-;    enum, trait, the methods of every trait (7.5.2.1), mod aliases (9.4)
-;    and the built-in names of sections 3 and 8, which include the names
-;    of the prelude (11.8.5).
+;    enum, type aliases (4.8), trait, the methods of every trait (7.5.2.1),
+;    prefixes (9.4) and the built-in names of sections 3 and 8, which
+;    include the names of the prelude (11.8.5).
 ; 8. A local binding that hides a top-level or built-in name is a warning
 ;    (lint shadowing, 4.7.3). This includes a trait's method. A pattern
 ;    never hides one: a top-level name in a pattern compares (6.2.2). A
@@ -1184,7 +1202,7 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 ;    is_even and is_odd (9.2.4), is not one: defining a function runs
 ;    nothing.
 ;    why: a cycle never fails at run time, and reading a define needs no
-;    check. Import cycles (9.5.4) and alias cycles (11.3.4) are errors too
+;    check. Import cycles (9.5.4) and alias cycles (4.8.6) are errors too
 ;    - Cost: a mention in a branch that never runs at start-up still
 ;      counts. The fix is to move it out of the define's value.
 
@@ -1398,14 +1416,14 @@ ring.radius       ; error: Shape.Square has no field radius, so match instead   
 Shape.Circle.name ; error: Shape.Circle is a variant, not a value                 [4.5.3.4]
 
 ;;; 4.6 doc comments
-; A doc comment (1.1.3) documents a define, struct, enum, trait or impl, and
-; every part of it. The compiler reads docs, checks that they are complete,
+; A doc comment (1.1.3) documents a define, struct, enum, type alias, trait
+; or impl, and every part of it. The compiler reads docs, checks that they are complete,
 ; and checks their examples.
 
 ;; 4.6.1 attachment
 ; 1. A doc is one or more ;: lines with nothing else between them.
 ; 2. A doc on the lines directly above a top-level define, struct, enum,
-;    trait or impl documents it. Nothing may come between them, not even a
+;    type alias, trait or impl documents it. Nothing may come between them, not even a
 ;    blank line or an ordinary comment, except the item's lint commands,
 ;    which come after the doc (4.7.1.3).
 ; 3. A field or variant on a line of its own may be documented in place:
@@ -1486,7 +1504,7 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;    the next entry or the end of the doc. Any other line is text: in a
 ;    summary, "Returns the first item" is not an entry.
 ; 3. type T: describes the type parameter T, from a forall list (7.3), a
-;    type header (7.2) or a trait header (7.5.1).
+;    type header (7.2, 4.8) or a trait header (7.5.1).
 ; 4. param x: describes the parameter x. param 1: describes the first
 ;    parameter of a function define whose value is not a fn literal
 ;    (4.6.3.2) or of a required method (4.6.7.3), param 2: the second, and
@@ -1963,6 +1981,11 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;     - Cost: an example evaluates fewer defines than the real program
 ;       does. The difference shows only for defines it does not use,
 ;       which cannot change its values.
+; 12. type: T and name : T are checked as types, not as text: T matches
+;     when it is the item's type. A type alias and its expansion are the
+;     same type (4.8.1), so either matches.
+;     why: a check that cared which one was written would treat an alias
+;     differently from its expansion, which 4.8.1 rules out
 
 ;: Returns the larger of two numbers.
 ;: param a: one number
@@ -2050,9 +2073,9 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
     ; error: an example that never runs cannot check prints:  [4.6.9.5]
 
 ;; 4.6.10 missing and incomplete docs
-; 1. A define, struct, enum or trait with no doc at all, on it or on any of
-;    its fields, variants or methods, is a warning (lint missing_doc,
-;    4.7.3). An impl with no doc is not (4.6.8.1).
+; 1. A define, struct, enum, type alias or trait with no doc at all, on it
+;    or on any of its fields, variants or methods, is a warning (lint
+;    missing_doc, 4.7.3). An impl with no doc is not (4.6.8.1).
 ; 2. Once any of its docs is there, the declaration must be documented in
 ;    full. Breaking any rule of 4.6.1 to 4.6.9 is an error.
 ;    why?: a missing doc marks code that is not documented yet, which is
@@ -2137,6 +2160,23 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;:: field side: the side of a square
 (struct Square |side : f64|)  ; error: a module doc takes no field entry  [4.6.12.3]
 
+;; 4.6.13 type aliases
+; 1. A type alias's doc (4.8) needs a summary and a type entry for each
+;    parameter in its header. It may have examples. Any other entry is an
+;    error.
+;    why: an exported alias can appear in public signatures (9.6.6), so it
+;    is documented like any type, and its header reads like a struct's
+
+; with Pair from 7.2:
+;: Two values of one type.
+;: type T: the type of both values
+(type [Twin T] = [Pair T T])    ; a type entry for T                   [4.6.13.1]
+;: Two values of one type.
+(type [Double T] = [Pair T T])  ; error: T is not documented           [4.6.13.1]
+;: A grid of cells, row by row.
+;: field rows: the rows
+(type Grid = [List [List u8]])  ; error: a type alias takes no field entry  [4.6.13.1]
+
 ;;; 4.7 lint commands
 ; Every warning has a name, called its lint. A lint command (1.1.4) changes
 ; how a lint is reported: for one item, or for a whole module.
@@ -2149,9 +2189,10 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ; 1. A ;! comment is a lint command for one item. It attaches by the rules
 ;    for a doc (4.6.1): on the lines directly above the item, with nothing
 ;    between, or trailing a field or variant.
-; 2. An item is anything a doc can attach to: a define, struct, enum, trait
-;    or impl, an entry in a trait or impl body, or a field or variant. A ;!
-;    that attaches to nothing is an error, like a doc (4.6.1.7).
+; 2. An item is anything a doc can attach to: a define, struct, enum, type
+;    alias, trait or impl, an entry in a trait or impl body, or a field or
+;    variant. A ;! that attaches to nothing is an error, like a doc
+;    (4.6.1.7).
 ; 3. When an item has a doc and lint commands, the doc comes first. The ;!
 ;    lines come directly after the doc's last ;: line and directly above
 ;    the item. A ;: line after a ;! line is an error.
@@ -2268,7 +2309,7 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;   unreachable             code after a Never expression (3.2.5)
 ;   uninhabited             a type with no finite value (3.7.6)
 ;   shadowing               a local that hides a top-level name, a built-in
-;                           or prelude name, an alias or a trait method
+;                           or prelude name, a prefix or a trait method
 ;                           (4.1.8, 5.4.1.6, 7.5.2.7, 9.4.9, 11.8.5)
 ;   unused_binding          a binding that is never read, including a named
 ;                           fn's name (4.1.10, 5.4.3.7, 5.7.1.6)
@@ -2284,7 +2325,7 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;                           parameters (7.5.8.1)
 ;   constant_overflow       an expression of constants that is sure to
 ;                           overflow (8.2.8)
-;   explicit_default_alias  a mod alias written out when it is the default
+;   explicit_default_prefix a prefix written out when it is the default
 ;                           (9.4.5)
 ;   magic_string            canonical text built by magic, where a type has
 ;                           no Canonical impl (8.10.1.6, 8.10.3.11,
@@ -2302,7 +2343,7 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ; 1. Every warning added to the language gets a lint of its own.
 ; 2. 2.5.1.3 and 5.3.4 describe one warning seen from two rules, so they
 ;    share declaration_value.
-; 3. A local named like a prelude name (11.8.5), one that hides an alias
+; 3. A local named like a prelude name (11.8.5), one that hides a prefix
 ;    (9.4.9), and a parameter that hides a top-level name (5.4.1.6) all
 ;    warn by 4.1.8, so they are shadowing, not lints of their own.
 ;    why: the list is short and fixed, and since a ;! covers its whole
@@ -2314,6 +2355,125 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;    subset so far.
 ;    why?: debug is the use most often left in by mistake, so it can be
 ;    allowed or denied apart from the rest
+
+;;; 4.8 type aliases
+(type <Identifier> = <Type>) -> Unit
+(type <Type Header> = <Type>) -> Unit  ; a generic alias (7.2)
+; 1. A type alias gives a name to a type, its expansion: the <Type> after
+;    =. The alias and its expansion are the same type, in every position.
+;    Nothing converts between them, and nothing of the alias is left at run
+;    time. Replacing every alias by its expansion never changes what a
+;    program means, which outcomes it has, or which errors it gets.
+;    why: a type with a name of its own and the same contents is already a
+;    one-field struct (7.5.6.2), so an alias only needs to be shorthand
+;    - Cost: (type UserId = u32) does not keep other u32 values out. No
+;      lint points this out, since the code cannot show whether a distinct
+;      type was wanted. A struct gives one.
+; 2. type may only appear at the top level. An alias is a top-level name
+;    (4.1.7), named in PascalCase (1.4.1), and an existing type for 7.1.3.
+;    A local named like an alias warns (4.1.8; lint shadowing).
+; 3. In the header [Name T U...], T U... are the alias's type parameters.
+;    They follow 7.1, and no bounds may be written in the header (7.2.6).
+;    Each must appear in the expansion. One that does not is an error.
+;    One may appear more than once.
+;    why: type arguments are always written, never worked out from an
+;    alias, so an unused one only makes [Tag string] and [Tag bool] look
+;    different when they are one type
+; 4. A generic alias is used like a generic type (7.2.2), with all of its
+;    type arguments: [Res u32]. A bare Res is an error. The expansion is a
+;    complete type, so (type L = List) is an error (7.2.2).
+;    why: there are no types that take types, so an alias cannot stand for
+;    a generic type still waiting for its arguments
+; 5. The expansion may be any <Type>, a generic function type with its own
+;    forall list and bounds included. Its forall list may not reuse the
+;    header's names (7.1.2). Where such a type may not appear, as in an
+;    impl header or a bound (7.5.3.9, 7.5.4.8), an alias of it may not
+;    either.
+; 6. An alias whose expansion reaches itself, directly or through other
+;    aliases, is an error at its declaration. The error names every alias
+;    in the cycle, as an import cycle's does (9.5.4). A type that contains
+;    itself must be a struct or an enum.
+;    why: an alias is a substitution, and a cycle would never finish
+; 7. An alias is only a <Type>. It is not a value, a constructor, an
+;    accessor or a namespace for variants: (Twin [i32] first = 1 ...),
+;    Twin.first and Alias.Variant are errors, and so is an alias in a
+;    constructor pattern (6.4). The error names the struct or enum to write
+;    instead. A field is still read through a value, as t.first.
+;    why: building a value always names what it builds, with the type
+;    arguments 7.2.3 asks for
+;    - Allowing constructors through an alias later would only turn errors
+;      into valid programs.
+; 8. Every check that looks at a type's structure looks at its expansion:
+;    sizes (3.7.2), recursive groups (7.2.5), the orphan rule and overlap
+;    (7.5.6). An alias adds no node, edge or indirection of its own. It is
+;    never a type the module defines (7.5.6.2), and an impl header written
+;    with an alias is the same header as one written with its expansion
+;    (7.5.6.6).
+;    why: otherwise declaring an alias would make any type local, and two
+;    modules could write the same impl
+; 9. Canonical text writes every alias as its expansion (8.10.2.6). A
+;    number literal's suffix never names an alias (1.3.1.6): with
+;    (type Byte = u8), write 5_u8, not 5_Byte.
+;    why: a suffix is part of its token, and the lexer does not know the
+;    program's declarations
+; 10. An error message, a doc or a tool shows a type as the code wrote it,
+;     then (= ...) with every alias expanded, when the two differ:
+;     Grid (= [List [List u8]]). A define with no annotation (4.2.2) whose
+;     value's type came through an alias is shown with that alias. Generated
+;     docs show an alias's expansion on its own entry, and link the alias
+;     wherever it appears. How a type is shown never changes what a check
+;     decides (rule 1).
+;     why: the first form matches the reader's code, and the expansion
+;     explains the errors that exist only through it, as with rules 5 and 8
+; 11. An alias is exported like a struct (9.6.2), and is then reached as
+;     m::Grid. An exported alias may not expand to a private type, trait or
+;     alias, and an exported item may not mention a private alias (9.6.6).
+;     Its doc follows 4.6.13.
+
+; with Pair from 7.2 and Show from 7.5.1:
+(type Grid = [List [List u8]])
+(type Handler = [u8 string -> bool])
+(type [Res T] = [Result T string])
+(type Byte = u8)
+(define rows : Grid = (list [List u8] (list [u8] 1 2)))
+(define count = {fn |g : [List [List u8]] -> u32| 0})
+(count rows)                        ; returns: 0; Grid is [List [List u8]]           [4.8.1]
+(let r : [Res u32] = (Result.Ok [u32] [string] value = 1))  ; r : [Result u32 string]  [4.8.4]
+(let s : Res = r)                   ; error: Res takes one type argument             [4.8.4]
+(type L = List)                     ; error: List needs its type argument            [4.8.4]
+(do (type Local = u8) ())           ; error: type only appears at the top level      [4.8.2]
+(type grid_row = [List u8])         ; warning: types are PascalCase                  [4.8.2]
+(type [Tag T] = u32)                ; error: T is not used in the expansion of Tag   [4.8.3]
+(type [Twin T] = [Pair T T])        ; T appears twice; [Twin i32] is [Pair i32 i32]  [4.8.3]
+(type Endo = [[forall T] T -> T])
+(define same : Endo = {fn [forall T] |x : T -> T| x})  ; same : [[forall T] T -> T]  [4.8.5]
+(type [Lift A] = [[forall A] A -> A])  ; error: A is already a type parameter here   [4.8.5]
+(impl [Show Endo] ...)
+    ; error: Endo is [[forall T] T -> T], which cannot be in an impl header  [4.8.5]
+(type Ring = [List Ring])           ; error: Ring reaches itself                     [4.8.6]
+(type Ping = [Option Pong])
+(type Pong = [Box Ping])            ; error: Ping and Pong reach each other          [4.8.6]
+(let t : [Twin i32] = (Pair [i32] [i32] first = 1 second = 2))  ; ok                [4.8.7]
+(Twin [i32] first = 1 second = 2)   ; error: Twin is a type alias; write Pair        [4.8.7]
+(Twin.first [i32] t)                ; error: Twin is a type alias; write Pair.first  [4.8.7]
+t.first                             ; returns: 1                                     [4.8.7]
+(type [Wrap T] = [List T])
+(enum [Nest T]
+    Flat |value : T|
+    Deep |inner : [Box [Nest [Wrap T]]]|)
+    ; error: [Wrap T] is [List T], so the edge T -> T expands  [4.8.8, 7.2.5]
+(type [Same T] = T)
+(enum [Tree T]
+    Leaf
+    Node |kid : [Box [Tree [Same T]]]|)
+    ; ok: [Same T] is T, an edge that does not expand  [4.8.8, 7.2.5]
+(define accept : Handler = {fn |code : u8 why : string -> bool| true})
+(canonical_of accept)               ; returns: "<fn accept [u8 string -> bool]>"     [4.8.9]
+5_Byte                              ; error: Byte is not a numerical type            [4.8.9]
+(let b : Byte = 5)                  ; b : u8; 5 takes its type from Byte (5.1.1)     [4.8.9]
+(let g : Grid = (list [List u8]))
+(let n : u8 = g)
+    ; error: expected u8, found Grid (= [List [List u8]])  [4.8.10]
 
 ;;;; 5 expressions
 
@@ -3153,7 +3313,7 @@ _
 ;    already in scope, such as one from an enclosing generic fn.
 ;    why: it promotes messy code for no benefit
 ; 3. A type parameter may not have the name of an existing type, built-in or
-;    defined. The error suggests the type's first letter, or its name with
+;    defined, a type alias (4.8) included. The error suggests the type's first letter, or its name with
 ;    the suffix Type: E or EmployeeType for Employee.
 ; 4. A type parameter may not have the name of a trait either (7.5.1.7).
 ; A forall list may bound its type parameters by traits. That is how a
@@ -3488,7 +3648,7 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
 ;    implementing +'s trait, never by declaring a + of its own.
 ; 7. A local binding that hides a method warns, like any top-level name
 ;    (4.1.8; lint shadowing). Outside its module, a method is reached like
-;    any exported item, as alias::method (9.4.6). The prelude's methods
+;    any exported item, as prefix::method (9.4.6). The prelude's methods
 ;    are unqualified (11.8.5).
 ;    why: methods are ordinary lowercase words. If hiding one were an
 ;    error, adding a method to a trait would break every caller's local of
@@ -3776,6 +3936,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    own types: [List Meters] and [Meters -> u8] are no more local to the
 ;    module of Meters than List is. To implement a trait over such a type
 ;    outside the trait's module, wrap it in a struct the module defines.
+;    A type alias is never a type the module defines, even one declared in
+;    it. The rule looks at its expansion (4.8.8).
 ;    why: otherwise [Point -> Meters] would be local to two modules, and
 ;    both could write the same impl unnoticed
 ; 3. Two impls of one trait may not overlap. They overlap when their
@@ -4385,7 +4547,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    why: a program can match on why a parse failed and report where,
 ;    and its text holds no message wording for tests to depend on. Display
 ;    text is the program's to choose, as for any enum
-;    - at is a u32, as list indices are, and changes with them (11.3.7).
+;    - at is a u32, as list indices are, and changes with them (11.3.6).
 
 (let n : u32 = 7)
 (let m : u64 = n)                 ; error: nothing converts implicitly; write (as [u64] n)       [8.6.1]
@@ -4572,7 +4734,8 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ;    by text. When the values hold floats, the warning notes where text
 ;    and == differ: nan equals nan as text, and 0.0 equals -0.0 only under
 ;    ==. A test that wants text comparison silences the lint (4.7).
-;    - Later, if deriving comes: warn for types that could derive == too.
+;    - Once the derive form is designed (11.7.8): warn for types that could
+;      derive == too.
 
 (print "hello")                 ; prints: hello                         [8.9.1]
 (print 42)                      ; error: print takes a string           [8.9.1]
@@ -4724,9 +4887,11 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ;    calls it: geometry::shapes::Circle. Built-in names have no path. So a
 ;    value has the same text in every module, and two modules' Circle
 ;    types give different text. Examples in this file have no paths
-;    (0.3.7).
-;    why: an importer's alias differs from file to file, and a path
+;    (0.3.7). A type is written with every type alias expanded (4.8.9).
+;    why: an importer's prefix differs from file to file, and a path
 ;    relative to the example's module changes when the example moves
+;    why: a type alias is one author's name for a type, and the same value
+;    can meet code that uses another alias or none
 ; 7. Canonical text shows everything. A value of a type private to another
 ;    module, which can arrive through a captured value (8.10.3.9) or a
 ;    generic call, is written in full, with full paths. An owner who wants
@@ -4734,7 +4899,7 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ;    (8.10.1.7).
 ;    why: tests, asserts and debug must tell values apart, and leaving
 ;    parts out would break the law
-; 8. The text of a Map (11.3.3) and of a struct with no fields (11.3.5) is
+; 8. The text of a Map (11.3.3) and of a struct with no fields (11.3.4) is
 ;    (todo), settled with each type. A Map's entries
 ;    will be listed in the order of their keys' canonical text, so keys
 ;    need no Ord: 10 sorts before 2.
@@ -5020,34 +5185,34 @@ Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>             
 ; 1. mod may only appear at the top level. Like define, its place in the file
 ;    does not matter (4.1.2).
 ; 2. A path always starts at the project root. There are no relative paths.
-; 3. (mod a::b::c) binds the alias c, the path's last segment. It is the
+; 3. (mod a::b::c) binds the prefix c, the path's last segment. It is the
 ;    same as (mod c = a::b::c).
-; 4. (mod b::c = a::b::c) binds the alias b::c instead. The left side must
+; 4. (mod b::c = a::b::c) binds the prefix b::c instead. The left side must
 ;    be a suffix of the path: its last segments, in order. Any other name is
-;    an error. There are no free aliases.
-; 5. Writing the default alias out, as in (mod c = a::b::c), is a warning
-;    (lint explicit_default_alias, 4.7.3).
-; 6. Every item the module exports (9.6) is reachable as alias::item in the
+;    an error. There are no free prefixes.
+; 5. Writing the default prefix out, as in (mod c = a::b::c), is a warning
+;    (lint explicit_default_prefix, 4.7.3).
+; 6. Every item the module exports (9.6) is reachable as prefix::item in the
 ;    whole file. Nothing is brought in unqualified. A trait's methods are
-;    reached the same way, as alias::method (7.5.2.7), except inside an
+;    reached the same way, as prefix::method (7.5.2.7), except inside an
 ;    impl, whose entries name methods bare (7.5.3.2).
-; 7. An alias is not a value. It can only appear on the left of ::.
-; 8. Two mod forms that bind the same alias are an error, and so is
+; 7. A prefix is not a value. It can only appear on the left of ::.
+; 8. Two mod forms that bind the same prefix are an error, and so is
 ;    importing the same path twice.
-;    why?: an alias always ends in the module's real name, so searching for
+;    why?: a prefix always ends in the module's real name, so searching for
 ;    c::item finds every use, and searching for a::b::c finds every importer
 ;    why?: the default is the last segment, not the last two, because
 ;    collisions are rare, and internal (9.5.1) would make many two-segment
-;    aliases read internal::x
-; 9. An alias may not have the name of a define, struct, enum, trait or
-;    method of the same module, or a built-in name (4.1.7). A local may
-;    hide an alias, with a warning (4.1.8; lint shadowing).
+;    prefixes read internal::x
+; 9. A prefix may not have the name of a define, struct, enum, type alias,
+;    trait or method of the same module, or a built-in name (4.1.7). A local may
+;    hide a prefix, with a warning (4.1.8; lint shadowing).
 ; 10. Impls are not imported by name, and need no mod of their own. A
 ;     module finds impls in itself and in every module it can reach by
 ;     following mod forms, internal modules included (7.5.6.4).
 
 ; as a whole program, in src/main.tsc:
-(mod geometry::shapes::circle)                   ; binds the alias circle     [9.4.3]
+(mod geometry::shapes::circle)                   ; binds the prefix circle    [9.4.3]
 (mod shapes::square = geometry::shapes::square)  ; binds shapes::square       [9.4.4]
 (mod ui::circle = ui::circle)                    ; binds ui::circle, the whole path  [9.4.4]
 (define main = {fn |-> Unit| (do
@@ -5060,10 +5225,10 @@ Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>             
 (mod round = geometry::shapes::circle)   ; error: round is not a suffix of the path  [9.4.4]
 (mod circle = geometry::shapes::circle)  ; warning: circle is already the default    [9.4.5]
 (mod shapes)                           ; error: no module has the path shapes     [9.4.2]
-(define f = circle)                    ; error: an alias is not a value           [9.4.7]
+(define f = circle)                    ; error: a prefix is not a value           [9.4.7]
 (circle::area)                         ; error: area needs its argument c         [9.4.6]
-(define circle = 1.0)                  ; error: circle is already an alias       [9.4.9]
-(do (let circle = 1.0) circle)         ; returns: 1.0; warning: circle is also an alias  [9.4.9]
+(define circle = 1.0)                  ; error: circle is already a prefix        [9.4.9]
+(do (let circle = 1.0) circle)         ; returns: 1.0; warning: circle is also a prefix  [9.4.9]
 
 ;;; 9.5 visibility of modules
 ; 1. A module whose path contains the segment internal can only be imported
@@ -5099,10 +5264,12 @@ Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>             
 (export <Identifier> <Identifier>...) -> Unit
 ; 1. export may only appear at the top level, anywhere in the file, any
 ;    number of times.
-; 2. Each identifier must name a define, struct, enum or trait of this
-;    module.
+; 2. Each identifier must name a define, struct, enum, type alias or trait
+;    of this module.
 ; 3. Exporting a struct exports its type, constructor and fields. Exporting
-;    an enum exports its type and all of its variants. Exporting a trait
+;    an enum exports its type and all of its variants. Exporting a type
+;    alias exports its name, which stands for its expansion (4.8.1), and
+;    nothing else, since an alias is only a type (4.8.7). Exporting a trait
 ;    exports all of its methods. A method cannot be named in an export
 ;    form, and a trait cannot be exported without its methods.
 ;    why: an impl outside the module must supply every required method, so
@@ -5110,12 +5277,16 @@ Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>             
 ; 4. A name that is not exported is private. Reaching it through :: is an
 ;    error.
 ; 5. Exporting a name twice, in one form or across forms, is an error.
-; 6. Private in public: an exported item may not mention a private type or
-;    trait anywhere in its public surface. That covers an exported
-;    define's type, an exported struct's field types, an exported enum's
-;    variant fields, the bounds in an exported generic's forall list, and
-;    an exported trait's method types and supertraits. Anything private
-;    never escapes its module.
+; 6. Private in public: an exported item may not mention a private type,
+;    type alias or trait anywhere in its public surface. That covers an
+;    exported define's type, an exported struct's field types, an exported
+;    enum's variant fields, an exported alias's expansion, the bounds in an
+;    exported generic's forall list, and an exported trait's method types
+;    and supertraits. Anything private never escapes its module.
+;    A private alias counts as private whatever it expands to: the check is
+;    on names. The error suggests exporting it.
+;    why: every name in a public signature is then one an importer can
+;    reach and look up, in docs and in error messages (4.8.10)
 ; 7. An impl has no visibility of its own, and is never exported. It is
 ;    usable wherever its trait and every type in its header are usable,
 ;    and it is found through the search scope (7.5.6.4). So:
@@ -5139,7 +5310,7 @@ Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>             
 (export area)          ; error: area is already exported         [9.6.5]
 (export total)         ; error: total is not defined here        [9.6.2]
 (let local : u32 = 1)
-(export local)         ; error: only a define, struct, enum or trait  [9.6.2]
+(export local)         ; error: only a define, struct, enum, type alias or trait  [9.6.2]
 (trait [Curved T] bend : [T -> f64])
 (impl [Curved Circle]
     bend = {fn |c : Circle -> f64| (/ 1.0 c.r)})
@@ -5151,6 +5322,13 @@ Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>             
 (define reveal_all = {fn [forall T with [Secret T]] |x : T -> f64| (reveal x)})
 (export to_yards)      ; error: private type Yards in the public signature of to_yards  [9.6.6]
 (export reveal_all)    ; error: private trait Secret in a public bound of reveal_all    [9.6.6]
+(type Radii = [List f64])                              ; not exported
+(define radii = {fn |cs : [List Circle] -> Radii| (list [f64])})
+(export radii)         ; error: private type alias Radii in the public signature of radii; export Radii  [9.6.6]
+(type YardList = [List Yards])
+(export YardList)      ; error: private type Yards in the expansion of YardList         [9.6.6]
+(type CircleList = [List Circle])
+(export CircleList)    ; exports a name for [List Circle]                               [9.6.3]
 (impl [Secret Circle]
     reveal = {fn |c : Circle -> f64| c.r})
     ; allowed: a private trait for an exported type; the impl is usable only here  [9.6.7]
@@ -5177,8 +5355,8 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    a. A directory: every module under it.
 ;    b. A module (9.3.2): every doc in it, its module doc included.
 ;    c. A module, then :: and a top-level name in it: the doc of that
-;       define, struct, enum or trait, with the in-place docs of its
-;       fields, variants and methods. A trait's method is a top-level name
+;       define, struct, enum, type alias or trait, with the in-place docs
+;       of its fields, variants and methods. A trait's method is a top-level name
 ;       too (7.5.2.1), and names only its own doc.
 ;    A path that names none of these is an error. An impl has no name, so
 ;    its doc runs only under the path of its module or a directory above.
@@ -5535,25 +5713,20 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 2. Can chars be compared with <? (char is not numerical: 1.3.3.4.)
 ; 3. How is a [Map K V] built, read and matched? (todo) Its canonical text
 ;    is settled with it, listing entries by their keys' text (8.10.2.8).
-; 4. Type aliases. (old todo) Settled ahead of them: an alias whose
-;    expansion reaches itself, directly or through other aliases, is an
-;    error at its declaration, and the error names every alias in the
-;    cycle, as an import cycle's does (9.5.4). A recursive structure must
-;    be a struct or an enum, never an alias.
-; 5. Is a struct with no fields allowed, such as (struct Empty)? Is its value
+; 4. Is a struct with no fields allowed, such as (struct Empty)? Is its value
 ;    written Empty or (Empty)? Its canonical text follows (8.10.2.8).
-; 6. (speculative) Should types take numbers as well as types, as in a
+; 5. (speculative) Should types take numbers as well as types, as in a
 ;    fixed-length [Array T N]? It would allow sizes in user types and
 ;    integers of any fixed width, such as [u 24]. Nothing needs it yet.
-; 7. Should list indices, and len once it exists, be usize instead of u32
+; 6. Should list indices, and len once it exists, be usize instead of u32
 ;    (3.4.1.2, 8.7.2)? A u32 index caps a list at 2^32 elements; a usize
 ;    index matches the memory the list can fill.
-; 8. Size types (3.1.10):
+; 7. Size types (3.1.10):
 ;    - Should a size type literal be checked against the target's width
 ;      instead of 32 bits, so 5000000000_usize compiles for 64-bit targets?
 ;    - Are 16-bit targets supported? That would lower the floor to 16 bits.
 ;    - Should there be a way to ask for the target's width in code?
-; 9. Should a function value keep its defaults in its type when it is
+; 8. Should a function value keep its defaults in its type when it is
 ;    passed around? Today a function type does not record them (3.3.8),
 ;    and = _ is for a trait's required methods only (7.5.2.8).
 
@@ -5645,28 +5818,62 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 8. Automatic impls. (todo) == (8.3.2) and to_string (8.6.6) work only on
 ;    types with an impl, and a program's structs and enums get one only by
 ;    writing it. Automatic impls would give them one without. Tests do not
-;    need them, since they compare canonical text (8.10). Settled: an
-;    automatic impl
-;    takes one bound for each type parameter of the type, not one for each
-;    field: the automatic impl for [Tree T] is bounded by T alone. (A bound
-;    for each field would need [Eq [Box [Tree T]]], which leads back to
-;    [Eq [Tree T]] and repeats, 7.5.7.3.) Open:
-;    - Are they always there, or does a type opt in with a derive-like
-;      form?
+;    need them, since they compare canonical text (8.10). Settled:
+;    - Automatic impls are opt-in. A type gets one only by asking for it
+;      with a derive form, trait by trait. A type that wants its own impl
+;      writes it and does not derive that trait. Deriving a trait and also
+;      writing its impl is an overlap error (7.5.6.3).
+;      why?: under the overlap rule, a hand-written impl can take the place
+;      of an automatic one only if the automatic one is opt-in
+;    - An automatic impl takes one bound for each type parameter of the
+;      type, not one for each field: the automatic impl for [Tree T] is
+;      bounded by T alone. (A bound for each field would need
+;      [Eq [Box [Tree T]]]. That bound has size 3 and the header [Tree T]
+;      size 2, so 7.5.7.1 rejects it. Even if it were allowed, it leads
+;      back to [Eq [Tree T]] and repeats, 7.5.7.3. The size rule rejects
+;      more than recursive types: a field [List [Option T]] is bigger than
+;      the header [Wrap T] too.) One bound for each parameter always passes
+;      both rules: each bound has size 1, and each parameter appears once
+;      in it and at least once in the header.
+;    Open:
+;    - The syntax of the derive form: a form of its own, or a clause of
+;      struct and enum?
 ;    - What do they do: structural == on fields and variants, and which
 ;      to_string format (items 1 and 3)? What does a struct with a float
 ;      field get: PartialEq only?
-;    - Can a hand-written impl replace an automatic one? Under the overlap
-;      rule (7.5.6.3), only if they are opt-in.
-;    - A struct with a function field gets no impl of =='s trait. Is that
-;      silent, or a warning?
-;    - What if the automatic impl's body does not check against its
-;      bounds, as when a field's own impl needs more than the bound gives,
-;      or a field is a function? Skip the impl silently, make it an error
-;      at the type, or bound the fields that lie outside the type's
-;      recursive group (7.2.5)?
+;    - What if a derived impl's body does not check against its bounds, as
+;      when a concrete field type has no impl, a field's own impl needs a
+;      different trait on T (a [Sorted T] whose Eq needs [Ord T]), or a
+;      field is a function? Leaning: an error at the derive form, the only
+;      answer one bound for each parameter allows. Inferred bounds (below)
+;      would let the second case derive.
 ;    - A parameter that is only a tag, as in (struct [Id T] |raw : u64|),
-;      still gets a bound it does not need.
+;      still gets a bound it does not need, and generic code that uses the
+;      impl must repeat it. Writing the impl by hand avoids it. Inferred
+;      bounds (below) would too.
+;    - Can a program derive its own traits (11.8.4)?
+;    - (later) Inferred bounds, as Haskell's deriving does. Each field's
+;      goal is reduced by the impls in scope, with the type parameters
+;      abstract and goals on the type's own recursive group (7.2.5) taken
+;      as proved. Goals that reach a bare type parameter become the bounds.
+;      A goal on a concrete type is checked on the spot, and an error at
+;      the derive form if it fails. [Tree T] still gets [Eq T], [Id T]
+;      gets no bound, and a [Wrapper T] over [Sorted T] gets [Ord T]. The
+;      bounds are still bare parameters, so 7.5.7 is unchanged.
+;      - For every derive that compiles with one bound for each parameter,
+;        the inferred bounds are implied by those, so they can only be
+;        weaker. The switch then only turns errors into valid programs,
+;        with one exception: overlap counts bounds (7.5.6.3), so a weaker
+;        bound can make a derived impl overlap a hand-written one in the
+;        type's own module, such as [Eq [Id Socket]] where Socket has no
+;        Eq. Such pairs already warn as latent overlap (7.5.8).
+;      - Cost: the bounds no longer show in the source, so docs and tools
+;        must show them, and they depend on the impls of other modules. A
+;        change to [Sorted T]'s impl would change [Wrapper T]'s bounds.
+;      Caution: keep this switch possible. Before settling anything about
+;      derives, impls or overlap, check that it does not depend on a
+;      derived impl's bounds being exactly one per parameter, or on those
+;      bounds keeping a derived impl apart from another impl.
 ; 9. The wording of the new errors and warnings:
 ;    - the latent-overlap warnings (7.5.8.2); the layout there is a sketch
 ;    - a missing supertrait impl (7.5.5.3): name only the direct
@@ -5690,8 +5897,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;     an operator over mixed types, such as [Add L R Out], need [Out] on
 ;     every call. Leaning: operators stay [T T -> T].
 ; 12. (later) Should a repeated goal succeed when the cycle follows the
-;     structure of a type (7.5.7.3)? That would let an automatic impl
-;     (item 8) take a bound for each field, and let hand-written bounds
+;     structure of a type (7.5.7.3)? That would let hand-written bounds
 ;     name types that refer to each other. It only turns errors into valid
 ;     programs, so it can be done at any time. It needs these rules with
 ;     it: only a cycle whose every step goes from a type to one of its own
@@ -5702,6 +5908,12 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;     vouch for itself, and a supertrait could be implied with no impl
 ;     behind it. That the first of these rules is enough is an argument,
 ;     not a proof.
+;     This alone would not let an automatic impl (item 8) take a bound for
+;     each field. A field bound such as [Eq [Box [Tree T]]] is bigger than
+;     its header, so 7.5.7.1 rejects it before any goal repeats, and the
+;     size rule would have to be relaxed for automatic impls too. Inferred
+;     bounds (item 8) get most of the same benefit without changing either
+;     rule.
 ; 13. (later) Sugar. Today everything the arguments cannot settle is
 ;     written (7.4.7, 7.4.10). Each item below would only shorten that. It
 ;     should only turn errors into valid programs, and never change what a
@@ -5736,7 +5948,16 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 3. More error management, such as passing a Result.Error along without a
 ;    match at every step. (old todo)
 ; 4. Macros, so programs can define their own sugar. (old notes: "macros
-;    will come later")
+;    will come later") Settled ahead of them: the forms a macro produces
+;    take their ( ) or { } from their type, after expansion (2.4.2.6), and
+;    macros cannot add symbol tokens (1.2.7). Open:
+;    - In a macro's template, do ( ) and { } mean the same and go
+;      unchecked? Leaning: yes, except that fn is still written {fn ...},
+;      since it always makes a function. Whether most template forms make
+;      a function depends on the code passed in, as with an if whose
+;      branches are passed, so the template cannot know their bracket.
+;    - Can a program write a derive (11.7.8) as a macro, so that its own
+;      traits can be derived too?
 ; 5. The standard library. (todo) Settled: a small unqualified prelude,
 ;    plus qualified modules. Core names come in automatically. Specialized
 ;    structures live under std:: and need mod:

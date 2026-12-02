@@ -20,7 +20,7 @@ const alt = (words) => [...words].sort((a, b) => b.length - a.length).map(esc).j
 // 2.2
 const KEYWORDS = [
   "do", "fn", "forall", "with", "define", "let", "if", "when", "unless",
-  "struct", "enum", "trait", "impl", "match", "next", "loop", "recur", "for",
+  "struct", "enum", "type", "trait", "impl", "match", "next", "loop", "recur", "for",
   "mod", "export",
 ];
 // 8.1.2: called like functions, but never values
@@ -362,9 +362,10 @@ const grammar = {
       ],
     },
 
-    // (struct Name |...|), (struct [Pair A B] |...|), (enum Name Variant |...| ...) (4.4, 4.5, 7.2)
+    // (struct Name |...|), (struct [Pair A B] |...|), (enum Name Variant |...| ...),
+    // (type Name = T), (type [Name T] = T) (4.4, 4.5, 4.8, 7.2)
     "type-decl": {
-      patterns: ["struct", "enum"].map((kw) => ({
+      patterns: ["struct", "enum", "type"].map((kw) => ({
         begin: `(\\()\\s*(${kw})${E}\\s*(?:(\\[)\\s*(${ID})((?:\\s+${ID})*)\\s*(\\])|(${ID}))?`,
         beginCaptures: {
           1: { name: "punctuation.section.parens.begin.tsc" },
