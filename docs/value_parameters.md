@@ -4,11 +4,11 @@ Types take only types today. Open question 11.3.6 asks whether they should
 take numbers too, as in a fixed-length `[Array T N]`. These notes record
 the decided shape: **value parameters** of kind `usize` or `bool`, declared
 `(N : usize)` beside type parameters, with a very closed set of built-in
-arithmetic and two built-in range bounds. Nearly everything past that is
-open (§4).
+arithmetic and two built-in range bounds. The questions past that are
+settled in §4.
 
-The type that motivates this, `[Array T N]`, is used in examples but is not
-designed here (§4.8).
+The type that motivates this, `[Array T N]`, is used in examples but is
+designed in a separate plan, `docs/arrays.md` (§4.8a).
 
 A plain number, such as 7.5.7.4, is a section of the spec,
 `typed_symbolic_code.tsc`. A number with §, such as §2, is a section of
@@ -19,7 +19,7 @@ Contents:
 - §1 The model, as decided
 - §2 Decisions and their reasoning
 - §3 What changes in the spec
-- §4 Open questions, most consequential first
+- §4 Questions, most consequential first, all settled
 - §5 Constraints on value parameters
 
 ## Decisions
@@ -28,20 +28,45 @@ Settled on 2026-12-01. Change them here if the plan changes.
 
 | Topic | Decision |
 |-------|----------|
-| Declaration (§2.1) | A forall list or type header may declare `(N : usize)` or `(B : bool)` beside its type parameters. |
+| Declaration (§2.1) | A forall list, type header or trait header may declare `(N : usize)` or `(B : bool)` beside its type parameters. |
 | Kinds (§2.2) | `usize` and `bool` are the built-in kinds. |
-| Arithmetic (§2.3) | `+`, `min` and `max`, plus `-` and `dec` (§2.5). Nothing else. |
+| Arithmetic (§2.3) | On usize: `+`, `min` and `max`, plus `-` (§2.5). On bool: `and`, `or` and `not` (§4.6a). Nothing else. There is no `dec` (§4.3e). |
 | No nesting (§2.3) | An expression is one operator over literals and value parameters. `(+ (+ N M) L)` is an error. |
 | Bounds (§2.4) | `[Lt N M]` (N < M) and `[Le N M]` (N ≤ M) are built in. A program writes no impls of them. |
 | No equality bound (§2.6) | There is none. Two values that must be equal are one parameter. |
 | No Gt or Ge (§2.7) | There are none. Swap the arguments of Lt or Le. |
 | Overflow (§2.8) | A result outside its kind's range is a compile error. |
-| Underflow hint (§2.8) | An underflow error from `-` or `dec` suggests the Lt or Le bound that rules it out. |
-| - and dec in generic code (§4.1a) | An error unless a bound in scope proves `[Le M N]` or `[Lt 0 N]`. A type header has no bounds, so its fields may not use `-` or `dec`. |
+| Underflow hint (§2.8) | An underflow error from `-` suggests the Le bound that rules it out. |
+| - in generic code (§4.1a) | `(- N M)` is an error unless a bound in scope proves `[Le M N]`. A type header has no bounds, so its fields may not use `-`. |
 | + in generic code (§4.1b) | Needs no bound. An overflow is a compile error at the call that makes the numbers concrete, the one exception to 7.3.6. |
-| Comparing expressions (§4.3d) | Equal when normal forms match: sorted operands of `+`, `min`, `max`; literals folded; `(+ N 0)`, `(min N N)`, `(max N N)` to N; `(dec N)` to `(- N 1)`. Bounds play no part. |
-| Expression positions (§4.3a) | Types in signatures and fields, and type arguments. Never in impl headers or bounds. |
+| Trait parameters (§4.4a) | A trait header may declare value parameters, as inputs or outputs under given, with the rules type parameters follow. |
+| Width (§4.1c) | A usize kind overflows at 32 bits on every target, as usize literals do (3.1.10). |
+| Arity (§4.3c) | `+`, `min` and `max` are variadic (two or more operands). `-` is binary. |
+| Integers of any width (§4.8b) | Designed in a separate plan, `docs/int_widths.md` (to write). |
+| Indices (§4.8c) | Decided in `docs/arrays.md`, beside array indexing (11.3.7). |
+| Several expressions (§4.3b) | Each value argument is independently a literal, a parameter or one expression. |
+| No dec (§4.3e) | There is no `dec`. Write `(- N 1)`. |
+| Recursion graph (§4.4e) | A value parameter inside any expression adds an expanding edge (7.2.5, 7.3.8). |
+| Naming (§4.5b) | Value parameters are PascalCase, like type parameters. |
+| Value arguments (§4.5c) | Written in `[ ]`: `[4]`, `[true]`, `[(+ N M)]`. A literal there takes no suffix. |
+| Parameter order (§4.5e) | Value and type parameters may be mixed in any order. |
+| Type aliases (§4.5f) | An alias may declare value parameters. A use whose expansion nests is an error (4.8.1). |
+| Bool operators (§4.6a) | `and`, `or` (variadic) and `not` (unary), on bool only. `min` and `max` are usize only. |
+| Bool bounds (§4.6b) | Lt and Le apply only to usize. |
+| Bool use (§4.6c) | No built-in type uses a bool parameter yet. The kind is there for libraries. |
+| Auto-binding macro (§4.5a) | Left to the macro work (11.8.4, `docs/macro_tokens.md`). |
+| Terms (§4.9) | "Value parameter" and "kind". |
+| Settling (§4.5d) | By a bare N in an argument's type, or by a functional dependency. Never through an expression. |
+| More kinds (§4.7) | None for now. Other kinds are an open question in 11.3. |
+| Arrays (§4.8a) | Designed in a separate plan, `docs/arrays.md` (to write). This plan fixes only that `[Array T N]` is inline, not indirection. |
+| Comparing expressions (§4.3d) | Equal when normal forms match: sorted operands of `+`, `min`, `max`; literals folded; `(+ N 0)`, `(min N N)`, `(max N N)` to N; `and` and `or` likewise (§4.6a). Bounds play no part. |
+| Contradictory bounds (§4.2b) | Bounds that §4.2a proves unsatisfiable are an error at the declaration. |
+| Equality through Le (§4.2c) | Bounds that make two parameters equal, or pin one to a literal, are an error that says to use one parameter or the literal. |
+| Simplifiable expressions (§4.2d) | A warning that suggests the simpler form, such as N for `(max N M)` under `[Le M N]`. |
+| Expression positions (§4.3a) | Types in signatures and fields, and type arguments. Also an impl header's output positions under given. Never in bounds or in an impl header's input positions. |
 | Reasoning from bounds (§4.2a) | Difference constraints between atoms, an interval per parameter, and a fixed rule per operator for obligations over expressions. Nothing else is proved. |
+| Orphan rule (§4.4b) | A bare value parameter is never uncovered, and a value literal is never local. |
+| Overlap by range (§4.4c) | Impls kept apart by Lt and Le bounds that §4.2a proves contradictory are disjoint, with no 7.5.8 warning. |
 | Size in lookup (§4.4d) | A literal or a value parameter counts 1. Expressions need no size. |
 | Values from parameters (§4.5a) | `(value_of [N])` gives a value parameter's value, typed by its kind. A bare `N` is never a value. |
 
@@ -51,8 +76,8 @@ Settled on 2026-12-01. Change them here if the plan changes.
 
 A **value parameter** is a parameter whose argument is a value, not a
 type. Its **kind** is the type of that value: `usize` or `bool`. It is
-declared in a forall list (7.3) or a type header (7.2), beside type
-parameters, with its kind written out.
+declared in a forall list (7.3), a type header (7.2) or a trait header
+(7.5.1), beside type parameters, with its kind written out.
 
 ```
 (struct [Ring T (N : usize)] |items : [Array T N] start : usize|)
@@ -68,11 +93,12 @@ parameters, with its kind written out.
   [Array T N]            ; a parameter in scope
   [Array T (+ N M)]      ; one expression
   [Array T (max N 4)]    ; one expression, with a literal operand
+  [Array T (+ N M L)]    ; one expression: + is variadic (§4.3c)
   [Array T (+ (+ N M) L)]  ; error: expressions do not nest
   ```
 
-- The operators are `+`, `min`, `max`, `-` and `dec`. `(dec N)` is N minus
-  one.
+- The operators are `+`, `min`, `max` and `-` on usize, and `and`, `or`
+  and `not` on bool (§4.6a).
 - `[Lt N M]` holds when N < M, and `[Le N M]` when N ≤ M. They are written
   in a forall list's bounds like any bound (7.5.4).
 
@@ -80,14 +106,14 @@ parameters, with its kind written out.
   {fn append [forall T (N : usize) (M : usize)]
       |start : [Array T N] end : [Array T M] -> [Array T (+ N M)]| ...}
   {fn rest [forall T (N : usize) with [Lt 0 N]]
-      |xs : [Array T N] -> [Array T (dec N)]| ...}
+      |xs : [Array T N] -> [Array T (- N 1)]| ...}
   {fn zip [forall A B (N : usize)]
       |xs : [Array A N] ys : [Array B N] -> [Array [Pair A B] N]| ...}
       ; one N: the lengths are equal
   ```
 
 - A result outside the kind's range is a compile error. An underflow from
-  `-` or `dec` names the bound that would prevent it.
+  `-` names the bound that would prevent it.
 
   ```
   [Array u8 (- 2 5)]     ; error: (- 2 5) underflows
@@ -109,7 +135,7 @@ parameters, with its kind written out.
 ### 2.1 Value parameters are declared with their kind
 
 - [x] A value parameter is declared as `(N : usize)` or `(B : bool)` in a
-  forall list or a type header. A bare name is always a type parameter.
+  forall list, a type header or a trait header (§4.4a). A bare name is always a type parameter.
   - Why: the kind is written even where only one kind could fit, so adding
     kinds later (§4.7) changes no existing program.
   - Why not infer the kind from use: a parameter's meaning would then
@@ -135,8 +161,8 @@ parameters, with its kind written out.
 
 ### 2.3 Arithmetic is a closed set of single-level expressions
 
-- [x] The operators are `+`, `min` and `max`, and `-` and `dec` under the
-  conditions of §2.5. A program cannot add operators.
+- [x] The operators are `+`, `min` and `max`, and `-` under the
+  conditions of §2.5. bool has `and`, `or` and `not` (§4.6a). A program cannot add operators.
 - [x] An expression is one operator over operands that are literals or
   value parameters. An operand may not itself be an expression.
   - Why closed: every operator is a law the compiler must reason with,
@@ -151,7 +177,9 @@ parameters, with its kind written out.
     need a third parameter that callers give, and every generic caller
     would carry the bound up.
   - Cost accepted: some sizes cannot be written in one step, such as
-    `N + M + L`. They need an extra parameter, or a variadic `+` (§4.3c).
+    `N + (min M L)`. They need an extra parameter. A sum or a min or max
+    of several operands is one step, since those operators are variadic
+    (§4.3c).
   - Rejected: unrestricted arithmetic (unification turns into equation
     solving, and impl lookup can loop at a constant size: 7.5.7.4).
 
@@ -167,15 +195,14 @@ parameters, with its kind written out.
   - Cost accepted: `Lt` and `Le` become top-level names that no program
     may reuse (7.5.1.7).
 
-### 2.5 - and dec are usable because of the bounds
+### 2.5 - is usable because of the bounds
 
-- [x] `(- N M)` and `(dec N)` are in the operator set. They are the only
-  operators that can underflow, and the bounds of §2.4 are how a program
-  rules that out.
+- [x] `(- N M)` is in the operator set. It is the only operator that can
+  underflow, and the bounds of §2.4 are how a program rules that out.
   - Why: removing an element, or taking a prefix, needs a length that
     shrinks. Without bounds those operations could not be made safe.
-  - Cost accepted: generic code may use them only where a bound in scope
-    proves them safe, so a type header's fields may not use them (§4.1a).
+  - Cost accepted: generic code may use it only where a bound in scope
+    proves it safe, so a type header's fields may not use it (§4.1a).
 
 ### 2.6 There is no equality bound
 
@@ -185,10 +212,13 @@ parameters, with its kind written out.
     Equality with a literal is the literal itself.
   - Why not keep it for convenience: there would be two ways to write the
     same signature. `Eq` is also taken by the comparison traits (8.3.5).
+    The spec already does this for outputs: two bounds with the same
+    inputs and different outputs are an error, "so they are one
+    parameter" (7.5.4.7).
   - Cost accepted: equality between two expressions, such as
     `(+ A B) = (+ C D)`, cannot be stated. It only matters if bounds take
-    expressions (§4.3a). `[Le N M] [Le M N]` also states equality
-    indirectly (§4.2c).
+    expressions (§4.3a). Equality stated indirectly, as
+    `[Le N M] [Le M N]`, is an error (§4.2c).
 
 ### 2.7 There is no Gt or Ge
 
@@ -203,8 +233,9 @@ parameters, with its kind written out.
   error.
   - Why: at run time an integer overflow panics (8.2.8). In a type, every
     value is known at compile time, so the same failure is an error.
-- [x] An underflow error from `-` or `dec` suggests the bound that rules
-  it out: `[Le M N]` for `(- N M)`, and `[Lt 0 N]` for `(dec N)`.
+- [x] An underflow error from `-` suggests the bound that rules it out:
+  `[Le M N]` for `(- N M)`. For `(- N 1)` that is `[Le 1 N]`, which
+  `[Lt 0 N]` also proves (§4.2a).
   - Why: the bound is the fix. It moves the error to every call that
     passes too small a value, where the caller can see it.
 
@@ -212,14 +243,20 @@ parameters, with its kind written out.
 
 ## 3. What changes in the spec
 
-These edits apply once the open questions they depend on are settled.
+Every question these edits depend on is settled.
 
-- 11.3.6 "Should types take numbers as well as types..." closes in part:
-  value parameters of kind usize and bool, with the arithmetic and bounds
-  of §1. The open parts move to 11.3 as the questions of §4.
-- 7.1 gains a rule: a forall list or type header may declare a value
-  parameter as `(N : usize)` or `(B : bool)`. 7.1.2 to 7.1.4 apply to its
-  name (§2.1, §4.5b).
+- 11.3.6 "Should types take numbers as well as types..." closes: value
+  parameters of kind usize and bool, as decided here. 11.3 gains an item
+  for more kinds (§4.7). Arrays and `[u N]` continue in their own plans
+  (§4.8).
+- 7.1 gains a rule: a forall list, type header or trait header may
+  declare a value parameter as `(N : usize)` or `(B : bool)`. 7.1.2 to
+  7.1.4 apply to its name (§2.1, §4.4a, §4.5b).
+- 4.8 gains: an alias header may declare value parameters, and a use
+  whose expansion nests an expression is an error (§4.5f).
+- 7.5.1.2 and 7.5.1.10 to 7.5.1.11: a trait header's parameters may be
+  value parameters, and given may name them as inputs or leave them as
+  outputs (§4.4a).
 - 2.4.1.1 "[ ] never wrap an expression" gains an exception: a value
   argument, which is a literal, a value parameter or one expression
   (§2.3, §4.5c).
@@ -229,6 +266,11 @@ These edits apply once the open questions they depend on are settled.
   (§2.4). 7.5.4.2 "Every bound must name at least one type parameter"
   becomes "...at least one type or value parameter".
 - 7.5.1.7 and 4.1.7 gain Lt and Le as reserved top-level names (§2.4).
+- 7.5.3.10, 7.5.3.11 and 7.5.4.9 apply to value parameters as to type
+  parameters: a value parameter in an impl header's output position must
+  be covered, an impl's input parameters include its value parameters,
+  and a function's bound may settle a value parameter in an output
+  position. Lt and Le have no given: both parameters are inputs.
 - 7.2.5 and 7.3.8 gain the edges for value parameters inside expressions
   (§4.4e).
 - 7.5.7.2 gains the size of a value literal and a value parameter, 1
@@ -237,8 +279,18 @@ These edits apply once the open questions they depend on are settled.
   reported at the call that makes the numbers concrete (§4.1b).
 - 7.5.4 gains the rules by which bounds on value parameters are derived
   and proved (§4.2a).
-- 7.5.3 and 7.5.4 gain a rule: an impl header or a bound holds no
-  expression, only literals and value parameters (§4.3a).
+- 7.5.6.1 gains: a bare value parameter is never uncovered, and a value
+  literal is never a type a module defines (§4.4b).
+- 7.5.4 gains two errors: bounds that §4.2a proves unsatisfiable, and
+  bounds that make two value parameters equal or pin one to a literal
+  (§4.2b, §4.2c). The lints (4.7.3) gain one for an expression the bounds
+  in scope could simplify (§4.2d).
+- 7.5.6.3 and 7.5.8 gain: Lt and Le bounds that §4.2a proves
+  contradictory keep two impls apart, and never warn as latent overlap
+  (§4.4c).
+- 7.5.3 and 7.5.4 gain a rule: a bound, and an impl header's input
+  positions, hold no expression, only literals and value parameters. An
+  impl header's output positions may hold expressions (§4.3a).
 - 3.1.10 extends to value arguments: the width a usize kind is checked at
   (§4.1c).
 - Section 8 gains `value_of`, a built-in function (8.1.1) that takes one
@@ -258,28 +310,28 @@ would be to change later.
 A generic body is checked once, before any call (7.3.6). An expression
 over abstract parameters may fail only for some arguments.
 
-- [x] **a. - and dec in generic code.** In a generic signature or body,
-  `(- N M)` is an error unless the bounds in scope prove `[Le M N]`, and
-  `(dec N)` unless they prove `[Lt 0 N]`. The hint of §2.8 appears there.
+- [x] **a. - in generic code.** In a generic signature or body,
+  `(- N M)` is an error unless the bounds in scope prove `[Le M N]`. The
+  hint of §2.8 appears there.
 
   ```
-  {fn rest [forall T (N : usize)] |xs : [Array T N] -> [Array T (dec N)]| ...}
-      ; error: (dec N) may underflow; add [Lt 0 N]
-  (struct [Shorter T (N : usize)] |xs : [Array T (dec N)]|)
-      ; error: a type header has no bounds, so (dec N) cannot be proved
+  {fn rest [forall T (N : usize)] |xs : [Array T N] -> [Array T (- N 1)]| ...}
+      ; error: (- N 1) may underflow; add [Le 1 N]
+  (struct [Shorter T (N : usize)] |xs : [Array T (- N 1)]|)
+      ; error: a type header has no bounds, so (- N 1) cannot be proved
   ```
 
   - Why: it keeps 7.3.6 and §5.2. A fault in the callee is reported in
     the callee, and the signature says what a caller must give.
   - Cost accepted: a type header has no bounds (7.2.6, 7.5.4.3), so a
-    field may use only `+`, `min` and `max`. A struct that needs a shorter
+    field may not use `-`. A struct that needs a shorter
     length takes it as its own parameter.
   - Rejected: checking at each call (it breaks 7.3.6, and Lt and Le would
     lose their purpose); implied bounds from a type header's fields (a
     requirement that no signature shows).
   - Later: type headers may get bounds one day. A header such as
     `[Shorter T (N : usize) with [Lt 0 N]]` would then let a field use
-    `(dec N)`. That would add to this rule without breaking code written
+    `(- N 1)`. That would add to this rule without breaking code written
     under it.
 - [x] **b. + in generic code.** Generic code may use `+` with no bound.
   When a call makes the numbers concrete and a sum does not fit its kind,
@@ -305,9 +357,9 @@ over abstract parameters may fail only for some arguments.
     caps such as `[Le N 1000000]`, spreading to every caller); a default
     cap on each parameter (a hidden limit that `[Array u8 100000]` would
     hit).
-- [ ] **c. The width.** Does a usize kind overflow at 32 bits on every
-  target, as usize literals are checked (3.1.10)? Or at the target's
-  width? Likely 32 bits, so that a type means the same on every target.
+- [x] **c. The width.** A usize kind overflows at 32 bits on every
+  target, as usize literals are checked (3.1.10). So a type means the same
+  on every target (§5.3), and `(value_of [N])` always fits a usize.
 
 ### 4.2 What the compiler derives from bounds
 
@@ -317,16 +369,16 @@ over abstract parameters may fail only for some arguments.
   - Bounds between atoms are difference constraints (`x + c ≤ y`). Lt
     gives Le, transitivity holds, and literal facts follow, by paths in a
     graph.
-  - Each value parameter has an interval, from its kind's range and the
+  - Each usize value parameter has an interval, from its kind's range and the
     literal bounds on it.
   - An obligation over an expression is broken down by a rule for each
-    operator. `(+ N c)` and `(dec N)` are N with an offset. `(+ N M)` is
-    at least N and at least M, and its interval is the sum of theirs.
-    `(min N M)` is at most N and at most M, and at least c when both are.
+    operator. `(+ N c)` and `(- N c)` are N with an offset. `(+ N M ...)`
+    is at least each operand, and its interval is the sum of theirs.
+    `(min N M ...)` is at most each operand, and at least c when all are.
     `max` is the reverse. `(- N M)` is at most N.
 
   ```
-  with [Lt 1 N]             ; proves [Lt 0 N], [Le 2 N], [Lt 0 (dec N)]
+  with [Lt 1 N]             ; proves [Lt 0 N], [Le 2 N], [Lt 0 (- N 1)]
   with [Lt 0 N]             ; proves [Lt 0 (+ N M)], [Le N (+ N M)]
   with [Le M N]             ; proves (- N M) safe, [Le (- N M) N]
   with [Le N 32] [Le M 32]  ; proves [Le (+ N M) 64], by intervals
@@ -334,24 +386,33 @@ over abstract parameters may fail only for some arguments.
 
   - Why: decidable and cheap (§5.4), and the spec can list every rule, so
     a reader can predict what is proved. It covers what §4.1a and §4.3a
-    need: proving `-` and `dec` safe, obligations from calls, and disjoint
+    need: proving `-` safe, obligations from calls, and disjoint
     ranges (§4.4c).
   - Cost accepted: incomplete by design. A true fact outside the rules is
     not proved, and the rule list is spec text to maintain.
   - Rejected: atoms only (`(first (append xs ys))` would fail
     generically); a full linear-arithmetic procedure (a theorem prover,
     which §5.4 rules out).
-- [ ] **b. Contradictions.** Are unsatisfiable bounds, such as
-  `[Lt N N]`, an error at the declaration, or a warning like lint
-  uninhabited (3.7.6)?
-- [ ] **c. Equality through Le.** Does `[Le N M] [Le M N]` warn, saying
-  to use one parameter (§2.6)?
+- [x] **b. Contradictions.** Bounds that §4.2a proves unsatisfiable,
+  such as `[Lt N N]` or `[Lt 5 N] [Le N 3]`, are an error at the
+  declaration. No impl elsewhere can make Lt or Le hold (§2.4), so such a
+  function can never be called.
+- [x] **c. Equality through Le.** Bounds from which §4.2a derives that
+  two value parameters are equal, such as `[Le N M] [Le M N]` or a longer
+  chain, are an error that says to use one parameter (§2.6). So are bounds
+  that pin a parameter to a literal, such as `[Le N 3] [Le 3 N]`: the
+  literal is written instead.
+- [x] **d. Simplifiable expressions.** A written expression that the
+  bounds in scope could simplify, such as `(max N M)` under `[Le M N]`,
+  is a warning that suggests the simpler form (§4.3d).
 
 ### 4.3 Where expressions may appear, and how they compare
 
 - [x] **a. Positions.** Expressions appear in types in signatures and
-  fields, and in type arguments. They may not appear in impl headers
-  (7.5.3) or in bounds. Those hold only literals and value parameters.
+  fields, and in type arguments. They may not appear in bounds or in an
+  impl header's input positions (7.5.3). Those hold only literals and
+  value parameters. An impl header's output positions may hold them
+  (below).
 
   ```
   {fn f [forall T (N : usize) (M : usize) with [Lt 0 N]]
@@ -369,24 +430,52 @@ over abstract parameters may fail only for some arguments.
     bounds still become obligations over expressions at a call, such as
     `[Lt 0 (+ N M)]`, so §4.2a needs some facts about expressions.
   - Rejected: expressions in bounds (reasoning between expressions is
-    linear arithmetic, not cycle detection); expressions in impl headers
-    too (lookup would have to solve `(+ N 1)` against 5).
-- [ ] **b. "One expression".** May a type hold several expressions as
-  separate arguments, as in `[Matrix T (dec N) (dec M)]`? The decision is
-  read here as "each value argument is at most one expression".
-- [ ] **c. Arity.** Are `+`, `min` and `max` binary, or variadic? Without
-  nesting, `(+ N M L)` is the only way to add three parameters in one
-  step.
+    linear arithmetic, not cycle detection); expressions in an impl
+    header's inputs (lookup would have to solve `(+ N 1)` against 5).
+  - [x] **Output positions (reopened and settled 2026-12-03).** An impl
+    header's output positions (7.5.1.10) may hold expressions. Every
+    parameter in one must be covered (7.5.3.10), and `-` there
+    needs the impl's own Lt or Le bound (§4.1a). A bound's outputs still
+    hold only atoms, so a function's bound settles a bare parameter.
+
+    ```
+    (trait [Concat A B Out] given A B concat : [A B -> Out])
+    (impl [forall T (N : usize) (M : usize)]
+        [Concat [Array T N] [Array T M] [Array T (+ N M)]] ...)   ; ok
+    (concat a3 a4)   ; type: [Array u8 7]
+    (impl [forall (N : usize) (M : usize)] [Shrink [u N] [u M] [u (- N M)]] ...)
+        ; error: (- N M) may underflow; add [Le M N]
+    ```
+
+    - Why: with given, lookup matches only inputs, and overlap and size
+      count only inputs (7.5.6.3, 7.5.7.4, 7.5.7.6). An output is read off
+      the impl, never matched, so the reason for closing impl headers does
+      not hold there.
+    - Cost accepted: in generic code, a bound's output stays an abstract
+      parameter, not the impl's expression. An overflow in an output
+      appears at concrete lookup (§4.1b).
+    - Rejected: keeping outputs closed (no trait could compute a number,
+      such as a widening add over `[u N]`, §4.8b); expressions in bound
+      outputs too (an equality between an output and an expression, close
+      to the bound §2.6 rejects). Outputs in bounds matter mostly where
+      the output is not trivial, as in scale over two dissimilar types.
+      Where the inputs imply the output, as in an add or a concat, generic
+      code does not need to name it in a bound.
+- [x] **b. "One expression".** Each value argument is independently a
+  literal, a value parameter or one expression, so a type may hold
+  several: `[Matrix T (+ N 1) (max M 2)]` is ok. No argument nests.
+- [x] **c. Arity.** `+`, `min` and `max` are variadic, taking two or more
+  operands: `(+ N M L)` and `(max A B C)` are one expression. `-` stays
+  binary. The normal form (§4.3d) sorts all operands.
 - [x] **d. Comparing expressions in generic code.** Two value arguments
   are equal when their normal forms are identical. The normal form sorts
   the operands of `+`, `min` and `max`, folds an expression of literals
-  to a literal, turns `(+ N 0)`, `(min N N)` and `(max N N)` into N, and
-  turns `(dec N)` into `(- N 1)`. Bounds play no part.
+  to a literal, and turns `(+ N 0)`, `(- N 0)`, `(min N N)` and
+  `(max N N)` into N. Bounds play no part.
 
   ```
   [Array T (+ N M)]  =  [Array T (+ M N)]   ; ok
   [Array T (+ 2 3)]  =  [Array T 5]         ; ok
-  [Array T (dec N)]  =  [Array T (- N 1)]   ; ok
   with [Le M N]: [Array T (max N M)] vs [Array T N]  ; error: different types
   ```
 
@@ -397,43 +486,60 @@ over abstract parameters may fail only for some arguments.
     `[Le M N]` is poorly written code. It should be written N.
   - Rejected: simplifying by bounds (type equality would depend on scope);
     purely syntactic comparison (argument order would leak into APIs).
-- [ ] **e. dec.** `(dec N)` is `(- N 1)`, which is already one
-  expression. Does dec earn its place?
+- [x] **e. dec.** There is no `dec`. `(- N 1)` is written instead.
+  - Why: one meaning gets one spelling, as with Gt and Ge (§2.7).
 
 ### 4.4 Traits and coherence
 
-- [ ] **a. Trait parameters.** May a trait take a value parameter in its
-  header, as in `[HasLen T (N : usize)]`? Traits have no associated
-  constants (7.5.1.3), so this would be the only way for a trait to tie a
-  number to a type.
-  - If yes, `given` (7.5.1.10) treats a value parameter like a type
-    parameter: it may be an input or an output, under the same coverage,
-    overlap and lookup rules (7.5.3.10, 7.5.6.3, 7.5.7.6). So
-    `[HasLen T (N : usize)] given T` settles N from T, and callers never
-    write it.
+- [x] **a. Trait parameters.** A trait header may declare a value
+  parameter, as in `[HasLen T (N : usize)]`. `given` (7.5.1.10) treats it
+  like a type parameter: it may be an input or an output, under the same
+  coverage, overlap, orphan and lookup rules (7.5.3.10, 7.5.6, 7.5.7.6).
+  So `[HasLen T (N : usize)] given T` settles N from T, and callers never
+  write it.
 
-    ```
-    (trait [HasLen T (N : usize)] given T
-        items : [T -> [Array u8 N]])
-    (impl [HasLen Header 16] ...)
-    {fn [forall T (N : usize) with [HasLen T N]] |t : T -> usize| (value_of [N])}
-        ; N settled by lookup from T
-    ```
+  ```
+  (trait [HasLen T (N : usize)] given T
+      items : [T -> [Array u8 N]])
+  (impl [HasLen Header 16] ...)
+  {fn [forall T (N : usize) with [HasLen T N]] |t : T -> usize| (value_of [N])}
+      ; N settled by lookup from T
+  ```
 
-- [ ] **b. Orphan rule.** Is a bare value parameter uncovered in an impl
-  header, like a bare type parameter (7.5.6.1)? Likely yes.
-- [ ] **c. Overlap by range.** Do `[forall T (N : usize) with [Lt N 8]]`
-  and `[forall T (N : usize) with [Le 8 N]]` on the same header count as
-  disjoint (7.5.6.3)? That needs the reasoning of §4.2a. No impl can be
-  added to make them overlap, so 7.5.8 never warns for these bounds.
+  - Why: uniform with type parameters, and it gives associated constants
+    of kind usize and bool with no new trait member, as 7.5.1.3 does for
+    types ("a parameter of its own, an output"). Impls over
+    `[Array T 8]` already select by number, so a number as an input adds
+    no new coherence question, only new places for §4.4b and §4.4c.
+  - Rejected: trait headers with type parameters only (a number must be
+    wrapped in an output type to travel); value parameters as outputs only
+    (an asymmetry that protects nothing §4.4b and §4.4c do not already
+    answer).
+
+- [x] **b. Orphan rule.** A bare value parameter is never uncovered in
+  an impl header (7.5.6.1), and a value literal is never a type a module
+  defines. `(impl [forall (N : usize)] [Conv N Meters])` is ok in the
+  module of Meters.
+  - Why: a value position holds only numbers, which no module defines,
+    so a bare N can never meet another module's local type there and hide
+    an overlap. For a trait with given, only an input licenses an impl
+    (7.5.6.1), as for types.
+- [x] **c. Overlap by range.** `[forall T (N : usize) with [Lt N 8]]` and
+  `[forall T (N : usize) with [Le 8 N]]` on the same header are disjoint.
+  Two impls overlap only when the bounds of both could hold at once
+  (7.5.6.3), and the rules of §4.2a decide that for Lt and Le. Where they
+  cannot prove the bounds contradict, the impls overlap. No impl can be
+  added to make Lt or Le hold (§2.4), so 7.5.8 never warns for them. For
+  a trait with given, only input positions unify (7.5.6.3), so the ranges
+  must be on inputs.
 - [x] **d. Size in lookup.** A literal or a parameter counts 1 (7.5.7.2).
-  An expression needs no size: it never appears in an impl header or a
-  bound (§4.3a).
-- [ ] **e. Recursion graph.** Does a parameter inside an expression add an
-  expanding edge (7.2.5, 7.3.8), for every operator? Likely yes. A
-  shrinking call such as `f [(dec N)]` is then rejected too. It would
-  fail anyway: the call in the branch for 0 still counts (7.3.8), and
-  `(dec 0)` underflows.
+  An expression needs no size: it never appears in a bound or an impl
+  header's input positions (§4.3a), and outputs are not counted
+  (7.5.7.4).
+- [x] **e. Recursion graph.** A value parameter inside an expression adds
+  an expanding edge (7.2.5, 7.3.8), for every operator. A shrinking call
+  such as `f [(- N 1)]` is rejected too. It would fail anyway: the call
+  in the branch for 0 still counts (7.3.8), and `(- 0 1)` underflows.
 
 ### 4.5 Values and syntax
 
@@ -476,62 +582,112 @@ over abstract parameters may fail only for some arguments.
     can give an expression; `len` is library code over `value_of`); the
     name `value` (it is the field of `Option.Some`, and a local named
     `value` would hide a built-in name, 4.1.8).
-  - [ ] **Auto-binding macro.** A macro (11.8.4) may later bind each value
+  - [x] **Auto-binding macro.** A macro (11.8.4) that binds each value
     parameter for a body, so that a local such as `n` stands for
-    `(value_of [N])`, to remove the verbosity. Whether it comes, and how it
-    names the binding, is not decided.
-- [ ] **b. Naming.** Are value parameters PascalCase like type parameters,
-  SCREAMING_SNAKE_CASE like constants (1.4.3), or something else? N is
-  never used as a value (§4.5a), so 1.4.2 does not apply to it.
-- [ ] **c. Value arguments at a call.** Are they written `[4]`, `[true]`
-  and `[(+ N M)]`? Is a suffix such as `4_usize` allowed in a type?
-- [ ] **d. Settling.** An argument of type `[Array i32 3]` settles N as 3
-  (7.4.7). Can an argument settle N through an expression, as 4 against
-  `(+ N 1)`? Likely never: that is solving, not matching.
+    `(value_of [N])`, is left to the macro work (11.8.4,
+    `docs/macro_tokens.md`). This plan does not decide it. Until then,
+    `value_of` is the only way.
+- [x] **b. Naming.** Value parameters are PascalCase, like type
+  parameters: N, M, Len, Cap. N is never used as a value (§4.5a), so 1.4.2
+  does not apply to it, and 7.1.2 to 7.1.4 apply unchanged.
+- [x] **c. Value arguments at a call.** They are written in `[ ]`: `[4]`,
+  `[true]` and `[(+ N M)]`, as in `(f [4] xs)` and `[Array u8 16]`. A
+  literal in a value argument takes no suffix: the parameter's kind fixes
+  its type, so `[Array u8 16_usize]` is an error.
+- [x] **d. Settling.** An argument of type `[Array i32 3]` settles N as 3
+  (7.4.7). A functional dependency settles N as it settles a type
+  parameter (7.4.7, 7.5.7.6): with `[Unwrap B T] given B`, the impl
+  `[forall T (N : usize)] [Unwrap [Array T N] T]` settles T from
+  `[Array u8 4]`, and an output holding N is read off the impl. An
+  argument never settles N through an expression: 4 against `(+ N 1)` is
+  solving, not matching. The call gives N instead: `(f [3] xs)`.
+- [x] **e. Parameter order.** Value and type parameters may be mixed in
+  any order in a type header, a trait header or a forall list:
+  `[Ring T (N : usize)]` and `[Ring (N : usize) T]` are both ok.
+  Declaration order is use order (7.4.4, 7.5.2.3), so the author puts
+  first the parameters callers write.
+- [x] **f. Type aliases.** A type alias may declare value parameters,
+  since its header is a type header (4.8): `(type [Bytes (N : usize)] =
+  [Array u8 N])`. A use whose expansion would nest an expression is an
+  error, since an alias has exactly its expansion's errors (4.8.1).
+
+  ```
+  (type [Grow T (N : usize)] = [Array T (+ N 1)])
+  [Grow u8 4]          ; [Array u8 5]
+  [Grow u8 (+ M 1)]    ; error: expands to (+ (+ M 1) 1), which nests
+  ```
 
 ### 4.6 bool parameters
 
-- [ ] **a. Operators.** Which operators apply to bool? `min` and `max`
-  act as and and or. Is there a not?
-- [ ] **b. Bounds.** Do Lt and Le apply to bool, with false < true?
-- [ ] **c. Use.** Which built-in or library type needs a bool parameter
-  first?
+- [x] **a. Operators.** bool has its own operators: `and`, `or` and
+  `not`, the names of the value-level operators (8.4.1). `and` and `or`
+  are variadic, like `+`, `min` and `max` (§4.3c), and `not` is unary.
+  `min` and `max` apply only to usize, and `and`, `or` and `not` only to
+  bool. The normal form (§4.3d) sorts the operands of `and` and `or`,
+  folds literals, and turns `(and B true)`, `(or B false)`, `(and B B)`
+  and `(or B B)` into B.
+
+  ```
+  (struct [Buffer T (Grows : bool)] ...)
+  [Buffer u8 (not Grows)]
+  [Buffer u8 (and A B C)]
+  [Buffer u8 (min A B)]     ; error: min takes usize; write (and A B)
+  ```
+- [x] **b. Bounds.** Lt and Le apply only to usize. `[Lt A B]` with A of
+  kind bool is an error. A flag that must be true is the literal true. So
+  §4.2a never reasons about bools, and `not` needs no rule there.
+- [x] **c. Use.** No built-in type uses a bool parameter yet. The kind is
+  there for libraries, such as a buffer with a flag for whether it may
+  grow.
 
 ### 4.7 More kinds
 
-- [ ] Are other kinds possible: other integer types, char, a program's own
-  enums? "By default" suggests the set may grow. Can a program declare a
-  kind?
+- [x] usize and bool are the only kinds. Other kinds (other integer types,
+  char, kinds a program declares from its enums) become an open question
+  in 11.3. Nothing in this plan anticipates them.
+  - Why: every rule here (§4.1, §4.2a, §4.3d) is shaped around usize,
+    and §2.1 makes a later kind non-breaking. Typestate already works with
+    marker types, as in `[Door Open]` with `(struct Open)`. A signed kind
+    needs its own design pass: with room in both directions, the
+    asymmetry of §4.1b does not hold.
 
 ### 4.8 What uses value parameters
 
-- [ ] **a. Arrays.** `[Array T N]` is an inline, fixed-size container. It
-  is not indirection (3.7.4), so `[Array [Tree T] 2]` inside Tree is an
-  error. What are its constructors, its indexing and its canonical text?
-  Can `arr.3` be checked against N at compile time instead of panicking
-  (3.4.2.2)?
-- [ ] **b. Integers of any width.** Are `[u N]` and `[i N]` wanted? Widen
-  between them needs `[Lt N M]` (8.6.2). Would `u8` become an alias of
-  `[u 8]` (4.8)?
-- [ ] **c. Indices.** Do list indices move to usize alongside this
-  (11.3.7)?
+- [x] **a. Arrays.** Arrays are designed in a separate plan,
+  `docs/arrays.md` (to write), built on these decisions. This plan fixes
+  only that `[Array T N]` is an inline, fixed-size container. It is not
+  indirection (3.7.4), so `[Array [Tree T] 2]` inside Tree is an error.
+  Its constructors, indexing and canonical text, and whether `arr.3` is
+  checked against N at compile time (3.4.2.2), belong to that plan.
+  - Why: it keeps this plan to one feature, so the type-system rules can
+    go into the spec without waiting for a container's design.
+- [x] **b. Integers of any width.** `[u N]` and `[i N]` are designed in a
+  separate plan, `docs/int_widths.md` (to write). Its open points: whether
+  they are wanted, widening between them through `[Lt N M]` (8.6.2), sums
+  as impl outputs such as `[u (max N M)]` (§4.3a), and whether `u8`
+  becomes an alias of `[u 8]` (4.8).
+- [x] **c. Indices.** Whether list indices move to usize (11.3.7) is
+  decided in `docs/arrays.md`, beside array indexing, so the two share a
+  type.
 
 ### 4.9 Terms
 
-- [ ] Are "value parameter" and "kind" the right terms? Both are working
-  names.
+- [x] "Value parameter" and "kind" are the terms. A value parameter is
+  named for what its argument is, and "kind" is the usual word for the
+  type of a type-level thing.
 
 ---
 
 ## 5. Constraints on value parameters
 
-Most of the system is still to be designed. Whatever it becomes, it must
-be:
+Whatever is built on value parameters, such as arrays and `[u N]`, must
+keep the system:
 
 1. **Terminating in lookup**, or `tsc` can hang on an impl search.
    - No goal in a lookup may grow past the starting goal (7.5.7.4).
-     Impl headers and bounds hold no expressions (§4.3a), so lookup sees
-     only literals and parameters.
+     Bounds and an impl header's inputs hold no expressions (§4.3a), so
+     lookup matches only literals and parameters. Outputs, which may hold
+     expressions, are read off, never matched.
 2. **Checked once per generic body** (7.3.6), or an error appears in a
    caller's code for a fault in the callee's.
    - The one exception is `+` overflow, caught at the call that makes
@@ -547,7 +703,8 @@ be:
 6. **Finite under monomorphization** (7.3.8), or a program needs
    infinitely many compiled copies.
 
-The parts still open are in §4.1 to §4.9.
+Every question in §4 is settled. Arrays and `[u N]` continue in
+`docs/arrays.md` and `docs/int_widths.md`.
 
 ---
 
@@ -599,7 +756,31 @@ The parts still open are in §4.1 to §4.9.
   comparison. Chose the normal form without bounds: types stay
   context-free, and a `(max N M)` that bounds could simplify is poorly
   written code.
+- 2026-12-03, functional dependencies: the spec gained given (7.5.1.10).
+  Lookup, overlap and size now count only inputs, so expressions in an
+  impl header's output positions were reopened (§4.3a), and a dependency
+  settles value parameters as it settles types (§4.5d).
+- 2026-12-03, trait parameters: considered type-only trait headers, value
+  parameters as inputs or outputs, and as outputs only. Chose inputs or
+  outputs: uniform with type parameters, and impls already select by
+  number inside types such as `[Array T 8]`.
+- 2026-12-03, expressions in impl outputs: considered allowing them in
+  impl header outputs, keeping them closed, and allowing them in bound
+  outputs too. Chose impl header outputs only: outputs are never matched,
+  and outputs in bounds matter mostly where the output is not trivial
+  (scale over dissimilar types), not in an add or a concat.
+- 2026-12-03, arrays: considered designing them here, in a separate plan,
+  and leaving them as a spec open question. Chose a separate plan,
+  `docs/arrays.md`: this plan stays one feature and can reach the spec
+  first.
+- 2026-12-03, more kinds: considered closing the set at usize and bool,
+  planning integer kinds now, and kinds from a program's enums. Chose to
+  close it for now: §2.1 makes later kinds non-breaking, and signed kinds
+  need their own pass.
+- 2026-12-03, dec: dropped (§4.3e). The notes above that name `dec` predate
+  this. `(- N 1)` takes its place everywhere.
 - 2026-12-02, trait parameters (§4.4a): still open, but
   the functional dependencies design (now 7.5.1.10) decided that if
   traits take value parameters, `given` treats them like type parameters,
   so a trait can tie a number to a type without associated constants.
+  Settled 2026-12-03: they do (§4.4a).
