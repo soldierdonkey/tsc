@@ -23,6 +23,8 @@ What gets its own scope:
 - lint commands (spec 4.7): `;!` and `;!!` with their level (`allow`, `warn`, `deny`), lint name and an optional bound argument
 - comments: header numbers and titles, numbered rules, `[5.5.3]` rule tags, `(2.4.2)` references, `(todo)`, `why:` / `why?:`, `hypothetical:`, the outcomes `returns`, `type:`, `prints:` (and its `;  : line` continuations), `warning:`, `error:`, `panics:`, and the category after an outcome (`error: type_mismatch, ...`)
 
+Bound trait names (`[Shape T]` after `with` or in an impl header) are `entity.name.type.bound.trait.tsc`, and the name in a definition's type header (`(struct [Pair A B] ...)`, `(enum [...] ...)`, `(type [...] = ...)`) is `entity.name.type.header.<struct|enum|type>.tsc`. The generic name at the head of an applied type (`List` in `[List T]`, `Pair` in `[Pair i32 string]`, but not `[i32]` or `[T -> f64]`) is `entity.name.type.applied.tsc`. The repo's `.vscode/settings.json` colours bounds in a darker green and headers and applied types in a slightly different green, with the selectors `entity.name.type.bound`, `entity.name.type.header` and `entity.name.type.applied`.
+
 Optional: to style headers and annotations, add this to your user `settings.json`:
 
 ```json
