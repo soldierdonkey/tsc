@@ -19,7 +19,7 @@ const alt = (words) => [...words].sort((a, b) => b.length - a.length).map(esc).j
 
 // 2.2
 const KEYWORDS = [
-  "do", "fn", "forall", "with", "define", "let", "if", "when", "unless",
+  "do", "fn", "forall", "with", "given", "define", "let", "if", "when", "unless",
   "struct", "enum", "type", "trait", "impl", "match", "next", "loop", "recur", "for",
   "mod", "export",
 ];
@@ -395,7 +395,7 @@ const grammar = {
       })),
     },
 
-    // (trait [Name T U] with [Bound]... entries...) (7.5.1, 7.5.5)
+    // (trait [Name T U] given T with [Bound]... entries...) (7.5.1, 7.5.5)
     "trait-decl": {
       begin: `(\\()\\s*(trait)${E}\\s*(?:(\\[)\\s*(${ID})((?:\\s+${ID})*)\\s*(\\])|(${ID}))?`,
       beginCaptures: {
@@ -412,6 +412,7 @@ const grammar = {
       name: "meta.definition.trait.tsc",
       patterns: [
         { include: "#comment" },
+        { include: "#given-clause" },
         { include: "#with-clause" },
         { include: "#method-entry" },
         { include: "#value" },
@@ -444,6 +445,18 @@ const grammar = {
         1: { name: "entity.name.function.method.tsc" },
         2: { name: "punctuation.separator.type.tsc" },
       },
+    },
+
+    // given L R: a trait's inputs (7.5.1.10); ends at with, or at the first
+    // entry, whose name is followed by : or = (7.5.1.11)
+    "given-clause": {
+      begin: `${B}(given)${E}`,
+      beginCaptures: { 1: { name: "keyword.control.tsc" } },
+      end: `(?=${B}with${E}|[^\\s;A-Za-z_]|${ID}\\s*(?::(?!:)|=(?![=>])))`,
+      patterns: [
+        { include: "#comment" },
+        { match: ID, name: "entity.name.type.parameter.tsc" },
+      ],
     },
 
     // with [Bound] [Bound]...: the bounds of a forall list, or a trait's

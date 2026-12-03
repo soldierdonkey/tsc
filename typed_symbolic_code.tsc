@@ -203,7 +203,7 @@ circle :: Shape      ; warning: no whitespace around ::                   [1.2.1
 ;    radix literal is always an integer literal.
 ; 3. A float literal is digits, a ., and more digits, optionally preceded by
 ;    -. A . needs digits on both sides, so 5. and .5 are errors.
-;    why?: . already joins names and reads list elements (2.3), so a . with
+;    why: . already joins names and reads list elements (2.3), so a . with
 ;    a digit on one side only would have two readings
 ; 4. A decimal literal may end in an exponent: e, an optional + or -, and
 ;    one or more digits. A literal with an exponent is a float literal, even
@@ -233,7 +233,7 @@ circle :: Shape      ; warning: no whitespace around ::                   [1.2.1
 ;    only when it is outside the type's range. It is rounded once, from its
 ;    exact decimal value: 0.1_f128 is the f128 nearest to one tenth, not the
 ;    f64 0.1 widened.
-;    why?: a literal never silently means another number; wrap (8.6.4)
+;    why: a literal never silently means another number; wrap (8.6.4)
 ;    wraps on purpose
 ; 10. A decimal integer, or the part of a float before the ., that starts
 ;     with 0 and has more digits after it is a warning (lint leading_zero,
@@ -345,7 +345,7 @@ true  ; type: bool  [1.3.2.1]
 ; 4. \0 is never the start of a longer escape: "\01" is a null char
 ;    followed by 1.
 ; 5. Any other escape is an error.
-;    why?: a mistyped escape is caught, and a new escape can be added later
+;    why: a mistyped escape is caught, and a new escape can be added later
 ;    without changing what existing code means
 ; 6. Every escape works in every kind of literal, even where it is not
 ;    needed, such as \$ in a simple string.
@@ -480,6 +480,7 @@ do      ; a block (5.3)
 fn      ; a function value (5.4)
 forall  ; the type parameters of a generic function or impl (7.3, 7.5.3)
 with    ; starts the bounds of a forall list (7.5.4), or a trait's supertraits (7.5.5)
+given   ; the inputs of a trait with a functional dependency (7.5.1)
 define  ; a global binding (4.2)
 let     ; a local binding (4.3)
 if      ; a two-way choice (5.5), and the start of a guard (5.7.1)
@@ -589,7 +590,7 @@ circle::origin.x                 ; reads field x of circle::origin              
 ;    shown. The brackets around a macro call follow the type of its
 ;    expansion. Code passed to a macro keeps the brackets it was written
 ;    with, and they are checked as usual.
-;    why?: brackets are for the reader of the source. A macro's template
+;    why: brackets are for the reader of the source. A macro's template
 ;    cannot know the types of its forms, since they depend on the code
 ;    passed in, and a bracket never changes what code does, so the
 ;    compiler can supply it
@@ -632,7 +633,7 @@ make_adder               ; type: [u32 -> [u32 -> u32]], written bare            
 ;    warns (lint declaration_value, 4.7.3): as the last item of a do, a
 ;    branch of an if, the body of a when, unless, fn or loop, an arm value,
 ;    or an argument.
-;    why?: only a do item that is not last can be followed by something
+;    why: only a do item that is not last can be followed by something
 ;    that reads the binding (4.1.3), so a used () marks a binding nothing
 ;    can read
 
@@ -806,7 +807,7 @@ string  ; text, written "like this" (1.3.4)
 ; 6. A fixed-size type gives the same results on every target. Where the
 ;    hardware lacks a type, the compiler emulates it in software, which is
 ;    slower. Most hardware lacks f128, and none has f256.
-;    why?: a program's results do not depend on the machine it runs on
+;    why: a program's results do not depend on the machine it runs on
 ; 7. ubig and ibig are the big types. A ubig holds any integer from 0 up,
 ;    and an ibig any integer. Each grows to fit its value, so an ibig never
 ;    overflows, and a ubig overflows only below 0, like any unsigned type.
@@ -819,7 +820,7 @@ string  ; text, written "like this" (1.3.4)
 ;    buffer shrinks to twice the result's length, so the value fills it
 ;    half way. When an operand is not used again (9.2), the result is
 ;    written into that operand's buffer. Running out of memory panics (8.9).
-;    why?: a loop that grows one value, such as a factorial, takes linear
+;    why: a loop that grows one value, such as a factorial, takes linear
 ;    time overall, instead of copying the value at every step. Shrinking
 ;    at a quarter, not at a half, leaves room on both sides, so a value
 ;    that moves back and forth across a boundary does not reallocate each
@@ -828,7 +829,7 @@ string  ; text, written "like this" (1.3.4)
 ;    memory address on the target: 32 or 64 bits. A usize holds 0 to
 ;    2^W - 1, and an isize holds -2^(W-1) to 2^(W-1) - 1, in two's
 ;    complement. They are meant for sizes, counts and offsets in memory.
-;    why?: they match what the machine uses to address memory, so they
+;    why: they match what the machine uses to address memory, so they
 ;    need no conversion there
 ; 10. The size types are the only numerical types whose range depends on
 ;     the target. The compiler checks them against the narrowest width, 32
@@ -836,7 +837,7 @@ string  ; text, written "like this" (1.3.4)
 ;     accepts a conversion only when it widens on every target (8.6.2).
 ;     Arithmetic, overflow and wrap (8.6.4) use the target's own width, so
 ;     a result past 32 bits can differ between targets.
-;     why?: a program that compiles for one target compiles for every
+;     why: a program that compiles for one target compiles for every
 ;     target; only values past 32 bits are not portable
 ; Floats of any precision are not built in. They will likely come from
 ; the standard library (11.8.5) or a specific custom math library.
@@ -880,7 +881,7 @@ Never  ; a type with no values
 ; 5. Code that can only run after a Never expression is unreachable, and
 ;    warns (lint unreachable, 4.7.3). In a do (5.3), every item after an
 ;    item of type Never is unreachable.
-;    why?: unreachable code never runs, so it is usually a mistake, such as
+;    why: unreachable code never runs, so it is usually a mistake, such as
 ;    a panic left in by accident
 
 ()                  ; type: Unit                                  [3.2.1]
@@ -1011,7 +1012,7 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 ;    contain itself through any of them, and the walk of rule 2 stops
 ;    there. This list is written out for now. It will be expressed more
 ;    generally later, so that a program's own containers can count too
-;    (11.7.15).
+;    (11.7.14).
 ;    - Cost: List and Map are committed to keeping their contents off the
 ;      inline value.
 ; 5. An enum such as Option is inline (3.6.4), so [Option [Tree T]] inside
@@ -2511,7 +2512,7 @@ t.first                             ; returns: 1                                
 ;    why: a generic body is checked once, before T is known (7.5.4.4), and
 ;    whether 300 fits a T is known only for each T
 ; Refining these rules is open (11.5.5). Sugar that relaxes them may come
-; later (11.7.13).
+; later (11.7.12).
 
 (let small : u8 = 200)             ; 200 is a u8, from the annotation              [5.1.1.2]
 (+ small 1)                        ; error: T is u8 from small but i32 from 1; write 1_u8  [5.1.1.3]
@@ -3346,7 +3347,7 @@ _
 ;    name.field needs none, since the type of name is already known.
 ;    Constructors and accessors need all of their type arguments, even
 ;    where a generic function could leave them out (7.4.4). Whether they
-;    should follow the same rule is open (11.7.14).
+;    should follow the same rule is open (11.7.13).
 ; 5. A type may refer to itself, directly or through other types, as long
 ;    as it never does so at a bigger type. A recursive group is a set of
 ;    types that mention each other. Build a graph with one node for each
@@ -3475,29 +3476,39 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;    never changes silently
 ;    A generic constructor or accessor still needs all of its type
 ;    arguments wherever it is used (7.2.3, 7.2.4). Whether they should
-;    follow this rule too is open (11.7.14).
+;    follow this rule too is open (11.7.13).
 ; 5. Type arguments may only follow an identifier or a qualified name, as .
 ;    may (2.3.4). Any other value must be bound to a name first.
 ; 6. Patterns take no type arguments. A pattern gets its types from the
 ;    value it is matched against.
-; 7. A type parameter that is not given is settled by the call's arguments
-;    and by nothing else. The type expected where the call appears never
+; 7. A type parameter that is not given is settled by the call's arguments,
+;    directly or through a functional dependency (7.5.1.10), and by
+;    nothing else. The type expected where the call appears never
 ;    settles it, even when that type is written: an annotation, a declared
 ;    parameter type, a fn's output type.
 ;    why: a call's types always follow from what is written in the call,
 ;    with no rule for working a type out from its surroundings
+;    A dependency keeps this: an output follows from the arguments' types
+;    through an impl, and that impl's module is always in the caller's
+;    search scope (7.5.6.4), so it never depends on where the call is.
+;    - Cost: a reader finds an output's type by finding the impl, not by
+;      reading the call alone.
 ;    A written type still reaches a literal (5.1.1.2), so
 ;    (let n : u8 = 200) compiles, while (let e : [List u8] = (list)) does
-;    not. Closing that gap is sugar for later (11.7.13).
-; 8. A type parameter that the arguments cannot settle must be given. That
-;    covers a parameter that appears only in the output type, as in parse,
-;    zero and the casts (8.6.1), list with no arguments (8.7.1.3), and a
-;    trait parameter that a method does not mention (7.5.2.5). A generic
+;    not. Closing that gap is sugar for later (11.7.12).
+; 8. A type parameter that neither the arguments nor a functional
+;    dependency (7.5.1.10) can settle must be given. That covers a
+;    parameter that appears only in the output type, as in parse, zero
+;    and the casts (8.6.1), list with no arguments (8.7.1.3), and a trait
+;    parameter that a method does not mention (7.5.2.5). A generic
 ;    function used as a value, not called, has no arguments, so it needs
-;    all of its type arguments: + [u32], first_or [i32].
+;    every type argument that no dependency settles: + [u32],
+;    first_or [i32], and unbox [[Box u8]], whose T the box settles.
 ; 9. A given type argument and an argument that disagree are an error. Two
 ;    arguments that settle one type parameter differently are an error
-;    that names both. Nothing is widened to make them agree (3.1.3).
+;    that names both. Nothing is widened to make them agree (3.1.3). An
+;    output may be given too, and one that disagrees with the impl that
+;    settles it is an error (7.5.7.6).
 ; 10. An unsuffixed literal argument takes its parameter's type only when
 ;     that type is written: in the signature, or by a type argument at the
 ;     call (5.1.1.2). When the parameter's type is a type parameter that
@@ -3508,7 +3519,7 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;     as T = [List T]. The error points at the argument that settled it.
 ;     While types come from arguments only (rule 7), every argument's type
 ;     is already known, so this cannot come up yet. The rule is stated so
-;     that it is in place if rule 7 is ever relaxed (11.7.13).
+;     that it is in place if rule 7 is ever relaxed (11.7.12).
 ;    why?: every type in a call follows from the call itself: its type
 ;    arguments and the types of its arguments. A reader never has to look
 ;    at where the call is used
@@ -3569,6 +3580,7 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
 
 ;; 7.5.1 trait declarations
 (trait <Trait Header> <Trait Entry>...) -> Unit
+(trait <Trait Header> given <Identifier> <Identifier>... <Trait Entry>...) -> Unit  ; with a functional dependency (rule 10)
 (trait <Trait Header> with <Bound> <Bound>... <Trait Entry>...) -> Unit  ; with supertraits (7.5.5)
 ; 1. trait declares a trait and its methods. It may only appear at the top
 ;    level, like struct and enum, and it can be exported (9.6).
@@ -3578,7 +3590,12 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
 ;    why: a bound is a full trait application (7.5.4.1), so every parameter
 ;    needs a name; it also fits 7.1.1
 ; 3. The body holds only methods, and each method has exactly one entry.
-;    There are no constants and no associated types.
+;    There are no constants and no associated types. A type that the
+;    other parameters decide is a parameter of its own, an output
+;    (rule 10).
+;    why: every type the checker handles stays a plain type. There is no
+;    projection, such as "the output of this trait at these types", to
+;    work out before two types can be compared, and no bound form for one
 ; 4. name : <Method Type> is a required method: every impl must supply it
 ;    (7.5.3.3).
 ; 5. name = {fn ...} is an auto-implemented method: a method with a body,
@@ -3604,6 +3621,32 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
 ;    this later breaks nothing.
 ; 9. A trait with no methods is allowed. It is useful with supertraits
 ;    (7.5.5.6), or as a promise stated in its laws (4.6.2.12).
+; 10. A trait may name its inputs: given after the header, then some of its
+;     parameters. Its other parameters are its outputs. The inputs decide
+;     the outputs: for any input types, a whole program holds at most one
+;     impl (7.5.6.3), so at most one set of outputs. This is a functional
+;     dependency. In a trait with no given, every parameter is an input.
+;     why: a parameter that appears only in a method's output is otherwise
+;     settled only by a type argument (7.4.8), so every call would write
+;     it. With given, lookup settles it from the inputs (7.5.7.6)
+;     why given: the header already names every parameter, so naming the
+;     inputs is enough to mark the outputs. It reads as "Out given L R"
+;     A trait author adds given only where one answer is meant. The casts
+;     do not use it: one source type has many targets (8.6).
+; 11. Each name after given is a parameter of the header, named once. given
+;     names at least one parameter and leaves at least one out. The inputs
+;     come first in the header, and the outputs after them. A trait has at
+;     most one given. The list ends at with or at the first entry: an
+;     entry's name is followed by : or =, and a name after given never is.
+;     why: naming every parameter means the same as no given, and naming
+;     none would allow one impl in the whole program
+;     why outputs last: callers write the inputs first (7.5.2.3) and never
+;     need an output, so an output never stands before a parameter that a
+;     call gives (7.4.4)
+;     Allowing several givens later breaks no program.
+; 12. With supertraits, given comes first, then with (7.5.5.1).
+;     why: given describes the header's own parameters, so it sits next to
+;     the header
 
 (trait [Shape T]
     area : [T -> f64]                                    ; a required method  [7.5.1.4]
@@ -3622,6 +3665,16 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
 (struct Shape |n : u32|)           ; error: Shape is already bound, as a trait  [7.5.1.7]
 {fn [forall Shape] |x : Shape -> Shape| x}  ; error: Shape is a trait; a type parameter cannot hide it  [7.5.1.7]
 (let shapes = (list [Shape]))      ; error: Shape is a trait, not a type  [7.5.1.8]
+(trait [Mix L R Out] given L R
+    mix : [L R -> Out])            ; L and R are inputs, and Out is an output  [7.5.1.10]
+(trait [Blend Out L R] given L R
+    blend : [L R -> Out])          ; error: the output Out comes before the inputs  [7.5.1.11]
+(trait [Same A B] given A B
+    same : [A -> B])               ; error: given names every parameter  [7.5.1.11]
+(trait [Tint L R Out] given L L
+    tint : [L R -> Out])           ; error: L is named twice after given  [7.5.1.11]
+(trait [Paint L R Out] with [Show L] given L R
+    paint : [L R -> Out])          ; error: given comes before with  [7.5.1.12]
 
 ;; 7.5.2 methods
 ; 1. A trait's method is a top-level name of the trait's module. It belongs
@@ -3736,6 +3789,31 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    why: lookup and the overlap check (7.5.6.3) unify types, and unifying
 ;    under a forall list is not defined. Allowing it later only accepts
 ;    more programs
+; 10. In an impl of a trait with given (7.5.1.10), every type parameter in
+;     the header's output positions must be covered: it appears in the
+;     header's input positions, or in an output position of one of the
+;     impl's bounds. A bound that covers a parameter decides it, and its
+;     inputs must be strictly smaller in total size (7.5.7.2) than the
+;     header's inputs. The check is at the impl, in its own module, like
+;     7.5.7.1.
+;     why: an impl that leaves an output free claims an answer for every
+;     type, and the inputs would no longer decide the outputs
+;     why smaller: each step that decides an output shrinks the inputs, so
+;     every chain of such steps ends (7.5.7.4)
+;     - Cost: an output can still grow, as [Pair U U] does. It stays
+;       finite, but an error that names it can be long.
+; 11. An impl's input parameters are the type parameters in its header's
+;     input positions; in a trait without given, every position is an
+;     input. A bound's input positions use only the impl's input
+;     parameters. A parameter that a bound decides (rule 10) appears in
+;     the other bounds only in their output positions. So an impl's bounds
+;     never chain, as a function's may (7.5.4.9).
+;     why: every goal's inputs are then built from pieces of the starting
+;     goal's inputs and the concrete types written in bounds, so 7.5.7.4
+;     holds, measured on inputs. The impl decides its outputs, so
+;     constraining an output is the job of its methods, not of a bound
+;     - Cost: an impl cannot bound its own output, as with [Show U].
+;       Relaxing this later only accepts more programs.
 
 (impl [Shape Circle]
     area = {fn |c : Circle -> f64| (* 3.14 (* c.r c.r))})  ; double_area comes from the trait  [7.5.3.3]
@@ -3797,6 +3875,23 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (impl [geo::Solid Square]
     geo::volume = {fn |_ : Square -> f64| 0.0})  ; error: impl entries name methods bare  [7.5.3.2]
 (geo::volume (Circle r = 2.0))                   ; returns: 0.0; qualified at the call  [7.5.2.7]
+; with Mix from 7.5.1
+(impl [Mix Circle Square Circle]
+    mix = {fn |c : Circle s : Square -> Circle| (Circle r = (+ c.r s.side))})
+(mix (Circle r = 1.0) (Square side = 2.0))
+    ; returns: (Circle r = 3.0); Out is Circle, from the impl's header  [7.5.7.6]
+(mix [Circle] [Square] [Circle] (Circle r = 1.0) (Square side = 2.0))
+    ; returns: (Circle r = 3.0); an output may be given  [7.4.9]
+(mix [Circle] [Square] [Square] (Circle r = 1.0) (Square side = 2.0))
+    ; error: Out is Square as given, but the impl [Mix Circle Square Circle] gives Circle  [7.4.9]
+(impl [forall T] [Mix [List T] [List T] [List T]] ...)  ; ok: T is in the inputs     [7.5.3.10]
+(impl [forall T] [Mix Square Square T] ...)             ; error: nothing decides T  [7.5.3.10]
+(impl [forall T U with [Mix T T U]] [Mix [Option T] [Option T] [Option U]] ...)
+    ; ok: the bound decides U, and its inputs (2) are smaller than the header's (4)  [7.5.3.10]
+(impl [forall T U with [Mix [List T] T U]] [Mix [Option T] T [Option U]] ...)
+    ; error: the bound decides U, but its inputs (3) are not smaller than the header's (3)  [7.5.3.10]
+(impl [forall T U with [Mix T T U] [Show U]] [Mix [Box T] [Box T] [Box U]] ...)
+    ; error: [Show U] takes U, which a bound decides, as an input  [7.5.3.11]
 
 ;; 7.5.4 bounds
 [forall <Identifier> <Identifier>... with <Bound> <Bound>...]
@@ -3807,7 +3902,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    why: one form covers traits with one parameter and with several, and
 ;    no trait parameter is privileged as a subject
 ;    The one-parameter case is wordy. Sugar for it may come later
-;    (11.7.13).
+;    (11.7.12).
 ; 2. A bound may name concrete types, and any type parameter in scope: its
 ;    own forall list's or an enclosing one's (7.1.2). Every bound must name
 ;    at least one type parameter. A bound with none says nothing about the
@@ -3823,18 +3918,36 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ; 5. At each call, the type arguments, given or settled (7.4), are put
 ;    into the bounds, and each resulting goal must be proved by impl
 ;    lookup (7.5.7). The error points at the type argument, or at the
-;    argument that settled it.
+;    argument that settled it. A goal on a trait with given may have
+;    outputs that nothing has settled yet. Lookup settles them (7.5.7.6),
+;    bound by bound in the order of rule 9.
 ; 6. Inside a generic body, a goal over its type parameters is proved by
 ;    the bounds in scope. So a generic with [Shape T] may call another
 ;    generic that requires [Shape T]. An inner generic's bound that names
 ;    an outer parameter is proved the same way, from the outer forall
-;    list's bounds, since the outer parameter is still abstract there.
+;    list's bounds, since the outer parameter is still abstract there. A
+;    bound in scope also settles the outputs of a goal with the same
+;    inputs: with [Mix T T U] in scope, the goal [Mix T T _] has U as its
+;    output.
 ; 7. Duplicate bounds are allowed: with [Shape T] [Shape T] means the same
 ;    as with [Shape T]. So is a bound that another bound already implies
-;    through a supertrait (7.5.5.4).
+;    through a supertrait (7.5.5.4). Two bounds with the same inputs and
+;    different outputs are an error, also when one of them is implied
+;    through a supertrait: [Mix T T U] and [Mix T T V] say that U and V
+;    are one type, so they are one parameter.
 ; 8. A function type with a forall list of its own cannot appear in a
 ;    bound (7.5.3.9), and a bounded type parameter cannot be settled as
 ;    one.
+; 9. A function's bounds settle outputs (7.5.1.10) in the order they are
+;    written. A type parameter that appears in none of the function's
+;    parameter types, and that a bound has in an output position, is
+;    settled by the first such bound. Only bounds after that one may use
+;    it in their input positions. The check is at the declaration. An
+;    impl's bounds do not chain (7.5.3.11).
+;    why: the forall list reads top to bottom, as declaration order is use
+;    order (7.5.2.3), and a bad chain is an error where it is written.
+;    Settling in any order later only accepts more programs
+;    - Cost: the author orders the bounds.
 
 (define total_area = {fn [forall T with [Shape T]] |a : T b : T -> f64|
     (+ (area a) (area b))})                         ; area is covered by [Shape T]  [7.5.4.4]
@@ -3861,12 +3974,22 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ; hypothetical: Add is a prelude trait (8.2)
 {fn [forall T with [Add T]] |a : T b : T -> T| (+ a b)}  ; + is covered by [Add T]  [7.5.4.4]
 {fn [forall T] |a : T b : T -> T| (+ a b)}               ; error: no [Add T] bound  [7.5.4.4]
+; with Mix from 7.5.1
+{fn [forall T U with [Mix T T U]] |a : T b : T -> U| (mix a b)}
+    ; the goal [Mix T T _] takes U from the bound in scope  [7.5.4.6]
+{fn [forall T U V with [Mix T T U] [Mix U U V]] |a : T -> V| (mix (mix a a) (mix a a))}
+    ; ok: the first bound settles U before the second uses it  [7.5.4.9]
+{fn [forall T U V with [Mix U U V] [Mix T T U]] |a : T -> V| ...}
+    ; error: [Mix U U V] needs U, which [Mix T T U] settles later; swap them  [7.5.4.9]
+{fn [forall T U V with [Mix T T U] [Mix T T V]] |a : T -> V| ...}
+    ; error: two bounds with the inputs T T; U and V are one type  [7.5.4.7]
 
 ;; 7.5.5 supertraits
 (trait <Trait Header> with <Bound> <Bound>... <Trait Entry>...) -> Unit
-; 1. A trait may list supertraits after its header: with, then bounds
-;    (7.5.4.1). The list ends at the first entry. A bound is a [ ] form and
-;    an entry starts with a method's name, so the two cannot be confused.
+; 1. A trait may list supertraits after its header, and after its given
+;    list if it has one (7.5.1.12): with, then bounds (7.5.4.1). The list
+;    ends at the first entry. A bound is a [ ] form and an entry starts
+;    with a method's name, so the two cannot be confused.
 ; 2. A supertrait bound names only the trait's own parameters, bare:
 ;    [Shape T] is allowed. [Shape [List T]], [Shape u8] and parameters that
 ;    are not the trait's are errors.
@@ -3926,10 +4049,16 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;       uncovered when it appears bare, as T, and covered when it is an
 ;       argument of another type, as in [List T].
 ;    For a trait with one parameter, this is "the trait's module or the
-;    type's module".
+;    type's module". For a trait with given (7.5.1.10), Ai must be an
+;    input: a type that appears only in an output position licenses no
+;    impl.
 ;    why: for any one impl, at most one module besides the trait's can
 ;    satisfy the rule, so two modules cannot write the same impl without
 ;    one of them seeing the other
+;    why inputs: otherwise two modules that never see each other could
+;    each write an impl for the same inputs, such as [Mix f64 f64 Meters]
+;    and [Mix f64 f64 Feet], and a call's output would depend on its
+;    imports
 ; 2. A type the module defines is a struct or enum declared in it, with any
 ;    type arguments. A built-in generic type is never local to a module,
 ;    and neither is a function type, even when it mentions the module's
@@ -3943,15 +4072,18 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ; 3. Two impls of one trait may not overlap. They overlap when their
 ;    headers unify, with each impl's type parameters renamed apart and all
 ;    positions unified together, and the bounds of both impls could hold
-;    at once for the unified types. There is no specialization: no impl
-;    wins over another.
+;    at once for the unified types. For a trait with given (7.5.1.10),
+;    only the input positions are unified: two impls overlap whatever
+;    their outputs. There is no specialization: no impl wins over another.
+;    why inputs: two impls with the same inputs would give two outputs,
+;    and lookup could settle neither
 ; 4. A module finds impls, and checks overlap, in itself and in every
 ;    module it can reach by following mod forms (9.4), internal modules
 ;    included (9.5). This is the module's search scope.
 ;    why: by rule 1, an impl lives in its trait's module or in the module
-;    of a type in its header. A call that needs the impl involves the
-;    trait and every one of those types, so the impl's module is always
-;    among the caller's transitive imports
+;    of a type in its header's inputs. A call that needs the impl involves
+;    the trait and every one of those types, so the impl's module is
+;    always among the caller's transitive imports
 ; 5. Whether the bounds of two impls could hold at once is judged by the
 ;    impls in the checking module's search scope, with supertraits added
 ;    (7.5.5.4).
@@ -3960,12 +4092,14 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    Adding an impl can therefore make two other impls overlap. The error
 ;    is reported in each module whose search scope holds all three. Impls
 ;    that only a missing impl keeps apart warn before that (7.5.8).
-; 6. Two impls with the same header always overlap. So a program holds at
-;    most one impl for each trait and tuple of types, even across modules.
+; 6. Two impls with the same header always overlap, and so do two impls of
+;    a trait with given that have the same inputs. So a program holds at
+;    most one impl for each trait and tuple of input types, even across
+;    modules.
 
 ; in a module units, which defines (struct Meters |n : f64|) and imports a
-; module conv that defines Convert and Show. Each impl is read alone, as if
-; it were the only one in the program:
+; module conv that defines Convert, Show and Mix (7.5.1). Each impl is read
+; alone, as if it were the only one in the program:
 (impl [conv::Convert Meters u32] ...)                  ; ok: Meters is local                        [7.5.6.1]
 (impl [conv::Convert f64 Meters] ...)                  ; ok: f64 holds no type parameter            [7.5.6.1]
 (impl [forall T] [conv::Convert Meters T] ...)         ; ok: Meters comes before T                  [7.5.6.1]
@@ -3975,6 +4109,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (impl [conv::Show [Meters -> u8]] ...)                 ; error: [Meters -> u8] is not a local type  [7.5.6.2]
 (struct Gauge |read : [Meters -> u8]|)
 (impl [conv::Show Gauge] ...)                          ; ok: the function is wrapped in a local struct  [7.5.6.2]
+(impl [conv::Mix Meters f64 Meters] ...)               ; ok: Meters is an input                     [7.5.6.1]
+(impl [conv::Mix f64 f64 Meters] ...)                  ; error: Meters is only an output            [7.5.6.1]
 ; in one module, with the traits and impls of 7.5.1 to 7.5.5:
 (impl [forall T] [Marker [Option T]])
 (impl [Marker [Option u8]])        ; error: overlaps the impl above at [Option u8]  [7.5.6.3]
@@ -3987,6 +4123,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
     ; hold; warning: latent overlap (7.5.8)  [7.5.6.3, 7.5.6.5]
 (impl [Shape Handler] ...)         ; adding this makes the two impls above overlap: an error  [7.5.6.5]
 (impl [Shape Circle] ...)          ; error: Circle already has a Shape impl         [7.5.6.6]
+(impl [Mix Circle Square Square] ...)
+    ; error: overlaps [Mix Circle Square Circle] (7.5.3) on the inputs  [7.5.6.3]
 ; conv::widen defines Convert, and holds (impl [Convert f64 meters::Meters] ...)
 ; geo::area imports conv::widen, and defines
 ;   (define total = {fn [forall T with [widen::Convert f64 T]] |xs : [List T] -> f64| ...})
@@ -4004,10 +4142,16 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    a. no type parameter appears more times in the bound than in the
 ;       header; and
 ;    b. the bound is no bigger than the header (rule 2).
+;    For a trait with given (7.5.1.10), only input positions count, on
+;    both sides: a bound's inputs are compared with the header's inputs,
+;    and no output is counted. Every position of a trait without given is
+;    an input.
 ;    The check is made at the impl, in its own module, and the error is at
 ;    the impl.
 ;    why a: otherwise filling T in with a big type makes the bound grow,
 ;    though it looks small
+;    why inputs: an output gives a bound no room to grow its inputs, and a
+;    bound's outputs are never looked up
 ; 2. Size counts 1 for every type name and for every occurrence of a type
 ;    parameter. Built-in type names (u8, List, Map, string, Box) count the
 ;    same as any other. A function type counts 1, plus the sizes of its
@@ -4024,7 +4168,11 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ; 3. A lookup keeps a stack of the goals it is proving. A new goal that
 ;    exactly matches one already on the stack is an error: the goal depends
 ;    on itself. Type parameters that are still abstract count as distinct
-;    named types for this comparison.
+;    named types for this comparison. For a trait with given (7.5.1.10),
+;    goals are compared by their inputs only.
+;    why inputs: a goal's outputs are unknown while it is on the stack.
+;    Counted as fresh names, no goal would ever repeat. Equal inputs decide
+;    equal outputs, so they are the same goal
 ;    why: an impl is a proof that needs its bounds proved first, and a
 ;    cycle never reaches an impl without bounds. An impl that vouches for
 ;    itself then never holds, instead of holding for every type and looping
@@ -4033,18 +4181,30 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    (7.5.6.6) and there is no backtracking, so every goal on a cycle fails
 ;    from any starting point
 ;    Letting a repeat succeed when the cycle follows the structure of a
-;    type is a possible later step (11.7.12). It would only accept more
+;    type is a possible later step (11.7.11). It would only accept more
 ;    programs.
 ; 4. With rules 1 and 3, every lookup finishes. No goal in a lookup is
 ;    bigger than the starting goal, and goals are built only from the type
 ;    names in the starting goal and the concrete types written in impl
 ;    bounds. That is finitely many goals, so a chain that never repeats
 ;    must end. Neither rule is enough alone.
+;    For a trait with given, the same holds of the inputs, which are all
+;    that rules 1 and 3 look at: an impl's bounds take only its input
+;    parameters as inputs (7.5.3.11), and a bound that decides an output
+;    has smaller inputs still (7.5.3.10).
 ; 5. The repeat error appears where the goal is needed, which may be in
 ;    another module than the impls, since each impl alone passes rule 1.
 ;    Impls for types that refer to each other avoid it by bounding the type
 ;    parameters, not the types: an impl may use itself and the other impls
 ;    in its body. The error's wording is open (11.7.9).
+; 6. For a trait with given (7.5.1.10), a goal's outputs may still be
+;    unknown, as in [Mix Circle Square _]. Lookup matches it against impl
+;    headers on the input positions only. The impl that matches proves the
+;    bounds that decide its outputs (7.5.3.10), and its header then gives
+;    the goal's outputs. An output the goal already has must be the same
+;    type, or it is an error (7.4.9).
+;    why: it settles an output with no new kind of trait member, and the
+;    one impl for the inputs (7.5.6.6) gives one answer
 
 (struct [Crate T] |item : T|)
 (impl [forall T with [Show T]] [Show [Crate T]] ...)
@@ -4073,8 +4233,9 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
     ; and Twig's impl takes that to [Show T]. Nothing repeats  [7.5.7.5]
 
 ;; 7.5.8 latent overlap
-; 1. Two impls whose headers unify, and that are kept apart only because
-;    some bound does not hold (7.5.6.3), are a warning. There are two
+; 1. Two impls whose headers unify, in the input positions only for a
+;    trait with given (7.5.6.3), and that are kept apart only because
+;    some bound does not hold, are a warning. There are two
 ;    lints (4.7.3):
 ;    - latent_overlap: at least one goal that keeps them apart has no type
 ;      parameter, so adding one concrete impl would make them overlap.
@@ -4092,7 +4253,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    failing bound down to a goal with no impl at all. Each step names the
 ;    impl whose bound led to it. For each final goal, the warning says
 ;    where that impl could be written: by the orphan rule (7.5.6.1), the
-;    trait's module or the module of a type in the goal. For
+;    trait's module or the module of a type in the goal's inputs. For
 ;    latent_overlap_generic, the warning lists the goals that would all
 ;    have to hold for one type, and the chain under each where one exists.
 ;    The wording is open (11.7.9).
@@ -4257,6 +4418,15 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    Whether min, max and clamp move to Ord (8.3.5) is open (11.7.7). Every
 ;    impl on an integer type follows rule 4 on division and rule 8 on
 ;    overflow, and each trait's doc says so.
+;    Each operator's trait has one parameter: + is [T T -> T], with both
+;    operands and the result one type. Arithmetic over mixed types, such
+;    as a vector times a number, uses prelude traits with given
+;    (7.5.1.10), each under its own name, such as scale. Which ones exist
+;    is open (11.7.7).
+;    why: (+ [u32] x 1), + [u32] as a value, the literal rule (7.4.10) and
+;    the mismatch errors stay as they are, and libraries still share one
+;    name for each common mixed operation
+;    - Cost: (* v 2.0) is never possible, and the prelude grows.
 ; 8. On the integer types, a result that does not fit the type panics with
 ;    kind overflow, in every build, a release build included. This covers
 ;    +, - and *, and also neg and abs of the most negative value, pow, and
@@ -4352,7 +4522,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    or enum has == only from a hand-written impl. Whether a type can get
 ;    one automatically is open (11.7.8). No function type has ==, so
 ;    comparing functions is a compile error.
-;    why?: whether two functions are equal cannot be decided in general
+;    why: whether two functions are equal cannot be decided in general
 ;    why: tests compare canonical text (4.6.9.7, 8.9.6), so no type needs
 ;    == just to be tested
 ; 3. NaN is not equal to NaN, and every ordering comparison that involves
@@ -4361,7 +4531,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    cast, to_string, or turning it into canonical text (8.10). It never
 ;    propagates, so only quiet NaNs reach a comparison.
 ;    When the check runs is open (11.7.7).
-;    why?: this follows IEEE 754 floating point
+;    why: this follows IEEE 754 floating point
 ; 4. <, >, <= and >= work on numerical types only. Whether string, char
 ;    and bool get them is open (11.3.2, 11.7.7).
 ; 5. These are methods of prelude traits (8.1.3, todo). The working design
@@ -4650,16 +4820,22 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 (unbox <Value [Box T]>) -> T
 ; 1. box puts a value on the heap and returns a [Box T] that refers to it
 ;    (3.7, 9.2.5). Its type is [[forall T] T -> [Box T]].
-; 2. unbox returns the value inside a box. Its type is
-;    [[forall T] [Box T] -> T]. Anything in the value that is on the heap,
-;    such as a list or another box, is shared, not copied.
-; 3. Both are plain generic functions, not trait methods, so their type
-;    arguments may be left out when the argument settles T (7.4.4). box and
-;    unbox are built-in names, so no program can take them (4.1.7).
-;    why: a trait over the box type could not name the type inside the box
-;    without associated types (7.5.1.3). With two parameters, the inner
-;    type would appear only in the output, so every call would have to
-;    give it (7.4.8)
+; 2. unbox returns the value inside a box. Anything in the value that is
+;    on the heap, such as a list or another box, is shared, not copied.
+;    unbox is the method of the prelude trait Unwrap, declared as if by:
+;      (trait [Unwrap B T] given B
+;          unbox : [B -> T])
+;      (impl [forall T] [Unwrap [Box T] T] ...)
+;    So for a box, unbox is a [[Box T] -> T]. T is Unwrap's output
+;    (7.5.1.10), settled by the box's type. Unwrap is a working name
+;    (11.7.7).
+;    why: any container a program defines can implement Unwrap and share
+;    the box's method
+; 3. box is a plain generic function, not a trait method, so its type
+;    argument may be left out when the argument settles T (7.4.4). unbox
+;    needs none either: the argument settles B, and B settles T. box is a
+;    built-in name and unbox a prelude name, so no program can take them
+;    (4.1.7).
 ; 4. A pattern can also read through a box (6.6).
 ; 5. Copying a box, by binding it, passing it or copying a field with
 ;    ..source (4.4.4), copies the pointer. Both copies share the value
@@ -4680,6 +4856,11 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 (let c = b)                  ; c and b share one allocation, unobservably       [8.8.5]
 (== b (box 5_u8))            ; returns: true: the contents are equal            [8.8.6]
 (let leaf = (box Tree.Leaf [u8]))  ; with Tree from 3.7; leaf : [Box [Tree u8]]  [8.8.1]
+; hypothetical: Unwrap is a prelude trait (8.8.2)
+(struct [Jar T] |item : T|)
+(impl [forall T] [Unwrap [Jar T] T]
+    unbox = {fn |j : [Jar T] -> T| j.item})
+(unbox (Jar [u8] item = 3))  ; returns: 3; T is u8, settled from [Jar u8]       [8.8.2]
 
 ;;; 8.9 output and failure
 (print <Value string>) -> Unit
@@ -5096,7 +5277,7 @@ Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>             
 ;    <file>:<line>: panic (<kind>): <message>, and the program exits with
 ;    code 101. The line's layout is a placeholder until the wording of
 ;    reports is settled (11.1.1).
-;    why?: 101 keeps a panic apart from the failure codes a program may
+;    why: 101 keeps a panic apart from the failure codes a program may
 ;    choose later. A program cannot choose its own exit code yet (11.8.2)
 ; Most examples in this file leave main out (0.3.1).
 
@@ -5199,9 +5380,9 @@ Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>             
 ; 7. A prefix is not a value. It can only appear on the left of ::.
 ; 8. Two mod forms that bind the same prefix are an error, and so is
 ;    importing the same path twice.
-;    why?: a prefix always ends in the module's real name, so searching for
+;    why: a prefix always ends in the module's real name, so searching for
 ;    c::item finds every use, and searching for a::b::c finds every importer
-;    why?: the default is the last segment, not the last two, because
+;    why: the default is the last segment, not the last two, because
 ;    collisions are rare, and internal (9.5.1) would make many two-segment
 ;    prefixes read internal::x
 ; 9. A prefix may not have the name of a define, struct, enum, type alias,
@@ -5243,7 +5424,7 @@ Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>             
 ;    is an error. The error names every module in the cycle.
 ; 5. Because of 3, the entry module cannot import other files at the project
 ;    root. Every module except the entry module lives in a directory.
-;    why?: dependencies point down or across, never sideways within one
+;    why: dependencies point down or across, never sideways within one
 ;    directory, and a directory's internal modules stay private to it
 
 ; in src/geometry/shapes.tsc:
@@ -5360,7 +5541,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;       too (7.5.2.1), and names only its own doc.
 ;    A path that names none of these is an error. An impl has no name, so
 ;    its doc runs only under the path of its module or a directory above.
-;    why?: paths are already how a program names modules and their items,
+;    why: paths are already how a program names modules and their items,
 ;    so one item's examples can run without the rest of its module
 ; 2. A path is never ambiguous. A segment after a directory is a module or
 ;    a directory, and the two never share a name (9.3.3). A segment after a
@@ -5810,6 +5991,10 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    - Which traits do Unit, Never, bool, char, string, [List T],
 ;      [Option T], [Result T E] and [Map K V] implement? Does a Map's key
 ;      need Eq, or a hash trait?
+;    - Mixed-type traits with given (8.2.7): which does the prelude hold,
+;      and under what names? The seed is [Scale V S Out] given V S, with
+;      the method scale, as in (scale v 2.0) with [Scale Vec2 f64 Vec2].
+;      Unwrap (8.8.2) is a working name.
 ;    - Named so far, with their declarations todo: Canonical, whose method
 ;      is canonical (8.10.1), ToString, whose method is to_string (8.6.6),
 ;      PartialEq (8.3.5), and bineq's trait (8.3.6). bineq's trait has no
@@ -5823,7 +6008,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;      with a derive form, trait by trait. A type that wants its own impl
 ;      writes it and does not derive that trait. Deriving a trait and also
 ;      writing its impl is an overlap error (7.5.6.3).
-;      why?: under the overlap rule, a hand-written impl can take the place
+;      why: under the overlap rule, a hand-written impl can take the place
 ;      of an automatic one only if the automatic one is opt-in
 ;    - An automatic impl takes one bound for each type parameter of the
 ;      type, not one for each field: the automatic impl for [Tree T] is
@@ -5891,12 +6076,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 10. One impl over a function type covers one number of parameters
 ;     (7.5.3.8), so a trait meant for every function needs an impl for
 ;     each. Variadic generics (item 6) would be the general fix.
-; 11. Output-only trait parameters. Without associated types (7.5.1.3), a
-;     parameter that appears only in a method's output is settled only by
-;     a type argument (7.4.8). That is fine for the casts. It would make
-;     an operator over mixed types, such as [Add L R Out], need [Out] on
-;     every call. Leaning: operators stay [T T -> T].
-; 12. (later) Should a repeated goal succeed when the cycle follows the
+; 11. (later) Should a repeated goal succeed when the cycle follows the
 ;     structure of a type (7.5.7.3)? That would let hand-written bounds
 ;     name types that refer to each other. It only turns errors into valid
 ;     programs, so it can be done at any time. It needs these rules with
@@ -5914,7 +6094,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;     size rule would have to be relaxed for automatic impls too. Inferred
 ;     bounds (item 8) get most of the same benefit without changing either
 ;     rule.
-; 13. (later) Sugar. Today everything the arguments cannot settle is
+; 12. (later) Sugar. Today everything the arguments cannot settle is
 ;     written (7.4.7, 7.4.10). Each item below would only shorten that. It
 ;     should only turn errors into valid programs, and never change what a
 ;     valid program means:
@@ -5930,16 +6110,16 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;       parameter can be given alone (7.4.4)
 ;     Not on this list: (- a) as sugar for (neg a), which is ruled out
 ;     (8.2.2).
-; 14. Should a generic constructor or accessor also be allowed to leave out
+; 13. Should a generic constructor or accessor also be allowed to leave out
 ;     the type arguments that its arguments settle, as a generic function
 ;     may (7.4.4)? Today (Option.Some value = 5) and (Pair.first p) are
 ;     errors (3.6.3, 7.2.3, 7.2.4). A variant with no fields, such as
 ;     Option.None, and a Result.Ok, whose E no argument settles, would
 ;     still need theirs.
-; 15. The indirection list of 3.7.4 is written out. It should become a
+; 14. The indirection list of 3.7.4 is written out. It should become a
 ;     general rule, such as a marker trait on the types that count, so
 ;     that a program's own containers can count too. The same definition
-;     would serve as the "component" of item 12.
+;     would serve as the "component" of item 11.
 ;;; 11.8 programs
 ; 1. Input and output beyond print, such as reading input or files. (old
 ;    todo)
@@ -6001,7 +6181,8 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    (8.3.5).
 ; 5. 8.6: Multiply and Widen are prelude traits (8.2.7, 8.6.8).
 ; 6. 8.7.2: len exists (11.7.4).
-; 7. 8.10 and 9.9: Canonical is a prelude trait (8.10.1), in three
+; 7. 8.8: Unwrap is a prelude trait (8.8.2).
+; 8. 8.10 and 9.9: Canonical is a prelude trait (8.10.1), in three
 ;    examples.
 ; Every example that calls an operator or another built-in function of
 ; section 8 also assumes the prelude's traits (0.3.5). Those are not
