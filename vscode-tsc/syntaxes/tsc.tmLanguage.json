@@ -459,6 +459,9 @@
           "include": "#forall"
         },
         {
+          "include": "#type-application"
+        },
+        {
           "include": "#type-bracket"
         },
         {
@@ -559,7 +562,7 @@
               "name": "punctuation.definition.type.begin.tsc"
             },
             "4": {
-              "name": "entity.name.type.struct.tsc"
+              "name": "entity.name.type.header.struct.tsc"
             },
             "5": {
               "patterns": [
@@ -602,7 +605,7 @@
               "name": "punctuation.definition.type.begin.tsc"
             },
             "4": {
-              "name": "entity.name.type.enum.tsc"
+              "name": "entity.name.type.header.enum.tsc"
             },
             "5": {
               "patterns": [
@@ -658,7 +661,7 @@
               "name": "punctuation.definition.type.begin.tsc"
             },
             "4": {
-              "name": "entity.name.type.type.tsc"
+              "name": "entity.name.type.header.type.tsc"
             },
             "5": {
               "patterns": [
@@ -824,7 +827,7 @@
           ]
         },
         "3": {
-          "name": "entity.name.type.trait.tsc"
+          "name": "entity.name.type.bound.trait.tsc"
         }
       },
       "end": "\\]",
@@ -1211,6 +1214,41 @@
         }
       ]
     },
+    "type-application": {
+      "begin": "(\\[)\\s*((?:[a-z_][A-Za-z0-9_]*::)*)(?!forall(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_]))([A-Za-z_][A-Za-z0-9_]*)(?=\\s+(?!->|\\])(?:[^\\[\\]-]|-(?!>)|(\\[(?:[^\\[\\]]|\\g<4>)*\\]))*\\])",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.type.begin.tsc"
+        },
+        "2": {
+          "patterns": [
+            {
+              "match": "[a-z_][A-Za-z0-9_]*",
+              "name": "entity.name.namespace.tsc"
+            },
+            {
+              "match": "::",
+              "name": "punctuation.separator.namespace.tsc"
+            }
+          ]
+        },
+        "3": {
+          "name": "entity.name.type.applied.tsc"
+        }
+      },
+      "end": "\\]",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.type.end.tsc"
+        }
+      },
+      "name": "meta.type.tsc",
+      "patterns": [
+        {
+          "include": "#type"
+        }
+      ]
+    },
     "type-bracket": {
       "begin": "\\[",
       "end": "\\]",
@@ -1238,6 +1276,9 @@
         },
         {
           "include": "#forall"
+        },
+        {
+          "include": "#type-application"
         },
         {
           "include": "#type-bracket"

@@ -1,0 +1,9 @@
+{
+    "editor.tokenColorCustomizations": {
+        "textMateRules": [
+            { "scope": "entity.name.type.bound", "settings": { "foreground": "#4DAF63" } },
+            { "scope": "entity.name.type.header", "settings": { "foreground": "#4DB48F" } },
+            { "scope": "entity.name.type.applied", "settings": { "foreground": "#4DB48F" } }
+        ]
+    }
+}

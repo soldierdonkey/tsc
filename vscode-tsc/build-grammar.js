@@ -320,6 +320,7 @@ const grammar = {
         { include: "#paren" },
         { include: "#brace" },
         { include: "#forall" },
+        { include: "#type-application" },
         { include: "#type-bracket" },
         { include: "#category" },
         { include: "#signature" },
@@ -371,7 +372,8 @@ const grammar = {
           1: { name: "punctuation.section.parens.begin.tsc" },
           2: { name: "keyword.control.tsc" },
           3: { name: "punctuation.definition.type.begin.tsc" },
-          4: { name: `entity.name.type.${kw}.tsc` },
+          // the name in a type header (7.2)
+          4: { name: `entity.name.type.header.${kw}.tsc` },
           5: { patterns: [{ match: ID, name: "entity.name.type.parameter.tsc" }] },
           6: { name: "punctuation.definition.type.end.tsc" },
           7: { name: `entity.name.type.${kw}.tsc` },
@@ -464,7 +466,7 @@ const grammar = {
             { match: "::", name: "punctuation.separator.namespace.tsc" },
           ],
         },
-        3: { name: "entity.name.type.trait.tsc" },
+        3: { name: "entity.name.type.bound.trait.tsc" },
       },
       end: "\\]",
       endCaptures: { 0: { name: "punctuation.definition.type.end.tsc" } },
@@ -635,6 +637,29 @@ const grammar = {
         { match: "\\.\\.\\.", name: "keyword.operator.repetition.notation.tsc" },
       ],
     },
+    // [List T], [Pair i32 string]: a generic type given its type arguments
+    // (7.2.2). The head is followed by at least one type, and no -> at the
+    // bracket's own level (so [T -> f64] is a function type). Group 4 is the
+    // recursive bracket.
+    "type-application": {
+      begin:
+        `(\\[)\\s*((?:[a-z_][A-Za-z0-9_]*::)*)(?!forall${E})(${ID})` +
+        `(?=\\s+(?!->|\\])(?:[^\\[\\]-]|-(?!>)|(\\[(?:[^\\[\\]]|\\g<4>)*\\]))*\\])`,
+      beginCaptures: {
+        1: { name: "punctuation.definition.type.begin.tsc" },
+        2: {
+          patterns: [
+            { match: "[a-z_][A-Za-z0-9_]*", name: "entity.name.namespace.tsc" },
+            { match: "::", name: "punctuation.separator.namespace.tsc" },
+          ],
+        },
+        3: { name: "entity.name.type.applied.tsc" },
+      },
+      end: "\\]",
+      endCaptures: { 0: { name: "punctuation.definition.type.end.tsc" } },
+      name: "meta.type.tsc",
+      patterns: [{ include: "#type" }],
+    },
     "type-bracket": {
       begin: "\\[",
       end: "\\]",
@@ -647,6 +672,7 @@ const grammar = {
       patterns: [
         { include: "#comment" },
         { include: "#forall" },
+        { include: "#type-application" },
         { include: "#type-bracket" },
         { include: "#category" },
         { match: "->", name: "storage.type.function.arrow.tsc" },
