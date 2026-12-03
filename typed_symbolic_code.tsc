@@ -368,8 +368,8 @@ true  ; type: bool  [1.3.2.1]
 "costs \$5"          ; returns: "costs $5"; \$ works though it is not needed       [1.3.5.6]
 
 ;;; 1.4 naming conventions
-; 1. PascalCase names types, enum variants, constructors and traits (7.5):
-;    Employee, Weapon.Bow, Shape.
+; 1. PascalCase names types, enum variants, constructors, traits (7.5)
+;    and value parameters (7.6.1): Employee, Weapon.Bow, Shape, N.
 ; 2. snake_case names values and functions: add_one, person_1.
 ; 3. SCREAMING_SNAKE_CASE names constants. A constant is a define whose type
 ;    is a primitive type (3.1): PI, SOME_NUMBER.
@@ -558,9 +558,13 @@ circle::origin.x                 ; reads field x of circle::origin              
 ()  ; an expression whose value is not a function (2.4.2)
 {}  ; an expression whose value is a function (2.4.2)
 []  ; a type, a type header (7.2), a forall list (7.3), a type argument (7.4),
-    ; or a trait header, bound or impl header (7.5)
+    ; a value argument (7.6.2), or a trait header, bound or impl header (7.5)
 ||  ; a signature or a field list (2.5.2)
 ; 1. [ ] never wrap an expression, and ( ) and { } never wrap a type.
+;    Value parameters make two exceptions, both read at compile time
+;    only: a value argument may be one expression, as in [(+ N 1)]
+;    (7.6.2.1), and a value parameter is declared with its kind, as in
+;    (N : usize) (7.6.1.1).
 ; 2. Bars pair up within one level of brackets. A | | pair inside a nested
 ;    { } belongs to the form inside those braces, which is how a fn can
 ;    appear inside a signature (2.6.3).
@@ -568,6 +572,8 @@ circle::origin.x                 ; reads field x of circle::origin              
 (let xs : [List u32] = (list [u32] 1 2))  ; types in [ ], a value in ( )        [2.4.1.1]
 (let xs : (List u32) = (list [u32] 1 2))  ; error: a type must be in [ ]          [2.4.1.1]
 [list 1 2]                                ; error: [ ] cannot wrap an expression  [2.4.1.1]
+{fn [forall (N : usize)] |-> usize| (value_of [(+ N 1)])}
+    ; ( ) inside [ ]: a value parameter's declaration and a value argument  [2.4.1.1]
 {fn |f : [u32 -> u32] = {fn |y : u32 -> u32| y} -> u32| (f 1)}
                                     ; two bar pairs, kept apart by { }  [2.4.1.2]
 
@@ -653,13 +659,16 @@ make_adder               ; type: [u32 -> [u32 -> u32]], written bare            
 <Definition>     ; <Identifier> <Fields>?: a struct, or an enum variant
 <Binding>        ; <Identifier> = <Value>: a value given to a field or parameter by name
 <Constructor T>  ; (<Callee T> <Binding>...): builds a struct or variant value of type T
-<Type Header>    ; [<Identifier> <Identifier> <Identifier>...]: a generic type and its parameters
-<Forall>         ; [forall <Identifier> <Identifier>...], or
-                 ; [forall <Identifier> <Identifier>... with <Bound> <Bound>...]: the type
+<Type Header>    ; [<Identifier> <Parameter Name> <Parameter Name>...]: a generic type and its parameters
+<Parameter Name> ; <Identifier>, a type parameter, or (<Identifier> : <Kind>), a value parameter (7.6.1)
+<Kind>           ; usize or bool: the type of a value parameter's value (7.6.1.2)
+<Forall>         ; [forall <Parameter Name> <Parameter Name>...], or
+                 ; [forall <Parameter Name> <Parameter Name>... with <Bound> <Bound>...]: the
                  ; parameters of a generic function or impl, and their bounds (7.5.4)
 <Bound>          ; [<Identifier> <Type> <Type>...]: a trait applied to types (7.5.4)
-<Type Argument>  ; [<Type>]: one type given to a generic name (7.4)
-<Trait Header>   ; [<Identifier> <Identifier> <Identifier>...]: a trait and its parameters (7.5.1)
+<Type Argument>  ; [<Type>] or [<Value Argument>]: one type or value given to a generic name (7.4)
+<Value Argument> ; a literal, a value parameter, or one expression over them (7.6.2)
+<Trait Header>   ; [<Identifier> <Parameter Name> <Parameter Name>...]: a trait and its parameters (7.5.1)
 <Method Type>    ; a function type whose last parameters may be written <Type> = _ (7.5.2.8)
 <Trait Entry>    ; <Identifier> : <Method Type>, a required method, or
                  ; <Identifier> = <Value F>, an auto-implemented one (7.5.1)
@@ -671,6 +680,8 @@ make_adder               ; type: [u32 -> [u32 -> u32]], written bare            
 ; 3. A <Type Header>, a <Trait Header> and a <Bound> are written alike. What
 ;    one is follows from where it stands: after struct, enum or type, after
 ;    trait, or after with and at the head of an impl.
+; 4. Wherever a <Type> fills a type parameter, in a bracketed type, a bound
+;    or an impl header, a <Value Argument> fills a value parameter (7.6.2).
 
 {fn |x : u32 -> u32| x}   ; |x : u32 -> u32| is a <Signature>                           [2.5.2.1]
 {fn |x : u32| x}          ; error: fn needs a <Signature>, and |x : u32| has no output  [2.5.2.1]
@@ -835,6 +846,7 @@ string  ; text, written "like this" (1.3.4)
 ;     the target. The compiler checks them against the narrowest width, 32
 ;     bits: a literal of a size type must fit in 32 bits (1.3.1.9), and as
 ;     accepts a conversion only when it widens on every target (8.6.2).
+;     A value argument of kind usize is checked at 32 bits too (7.6.4.1).
 ;     Arithmetic, overflow and wrap (8.6.4) use the target's own width, so
 ;     a result past 32 bits can differ between targets.
 ;     why: a program that compiles for one target compiles for every
@@ -1080,8 +1092,9 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 ;    (5.4.1.4) keeps it.
 ; 7. Two top-level names may not be the same. This covers define, struct,
 ;    enum, type aliases (4.8), trait, the methods of every trait (7.5.2.1),
-;    prefixes (9.4) and the built-in names of sections 3 and 8, which
-;    include the names of the prelude (11.8.5).
+;    prefixes (9.4), the built-in bounds Lt and Le (7.6.5), and the
+;    built-in names of sections 3 and 8, which include the names of the
+;    prelude (11.8.5).
 ; 8. A local binding that hides a top-level or built-in name is a warning
 ;    (lint shadowing, 4.7.3). This includes a trait's method. A pattern
 ;    never hides one: a top-level name in a pattern compares (6.2.2). A
@@ -2324,6 +2337,10 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;                           type parameter (7.5.8.1)
 ;   latent_overlap_generic  two impls kept apart only by goals over type
 ;                           parameters (7.5.8.1)
+;   literal_bound           Le for a lower literal limit, or Lt for an upper
+;                           one (7.6.5.5)
+;   simplifiable_value      a value argument the bounds in scope could
+;                           simplify (7.6.6.6)
 ;   constant_overflow       an expression of constants that is sure to
 ;                           overflow (8.2.8)
 ;   explicit_default_prefix a prefix written out when it is the default
@@ -2374,7 +2391,8 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;    (4.1.7), named in PascalCase (1.4.1), and an existing type for 7.1.3.
 ;    A local named like an alias warns (4.1.8; lint shadowing).
 ; 3. In the header [Name T U...], T U... are the alias's type parameters.
-;    They follow 7.1, and no bounds may be written in the header (7.2.6).
+;    It may declare value parameters too (7.6.1). They follow 7.1, and no
+;    bounds may be written in the header (7.2.6).
 ;    Each must appear in the expansion. One that does not is an error.
 ;    One may appear more than once.
 ;    why: type arguments are always written, never worked out from an
@@ -2430,6 +2448,10 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;     m::Grid. An exported alias may not expand to a private type, trait or
 ;     alias, and an exported item may not mention a private alias (9.6.6).
 ;     Its doc follows 4.6.13.
+; 12. A use whose expansion puts one value expression inside another is
+;     flattened, as a call's result is (7.6.3.2). One that cannot be
+;     flattened is an error, since an alias has its expansion's errors
+;     (rule 1).
 
 ; with Pair from 7.2 and Show from 7.5.1:
 (type Grid = [List [List u8]])
@@ -2475,6 +2497,12 @@ t.first                             ; returns: 1                                
 (let g : Grid = (list [List u8]))
 (let n : u8 = g)
     ; error: expected u8, found Grid (= [List [List u8]])  [4.8.10]
+; with Dial from 7.6.1:
+(type [Over (N : usize)] = [Dial (+ N 1)])
+{fn [forall (M : usize)] |d : [Over (+ M 1)] -> [Dial (+ M 2)]| d}
+    ; ok: [Over (+ M 1)] expands to [Dial (+ (+ M 1) 1)], which flattens  [4.8.12]
+{fn [forall (M : usize)] |d : [Over (max M 2)] -> usize| 0}
+    ; error: (+ (max M 2) 1) cannot be one expression  [4.8.12]
 
 ;;;; 5 expressions
 
@@ -3317,6 +3345,9 @@ _
 ;    defined, a type alias (4.8) included. The error suggests the type's first letter, or its name with
 ;    the suffix Type: E or EmployeeType for Employee.
 ; 4. A type parameter may not have the name of a trait either (7.5.1.7).
+; 5. A forall list, type header or trait header may also declare value
+;    parameters, whose arguments are values, not types (7.6). Rules 1 to 4
+;    apply to their names.
 ; A forall list may bound its type parameters by traits. That is how a
 ; generic function requires an operation such as + (7.5.4).
 
@@ -3357,6 +3388,8 @@ _
 ;      to the member's parameter i;
 ;    - a parameter X nested inside argument i, as in [List X], adds an
 ;      expanding edge from X to the member's parameter i.
+;    A value parameter inside an expression, as in (+ X 1) or (- X 1), is
+;    nested, whatever the operator (7.6.2).
 ;    A cycle that contains an expanding edge is an error. An argument with
 ;    no type parameter in it adds no edge. The same check applies to
 ;    generic functions that call themselves (7.3.8).
@@ -3401,6 +3434,8 @@ Pair.first                               ; type: [[forall A B] [Pair A B] -> A] 
     Flat |value : T|
     Deep |inner : [Box [Nest [List T]]]|)
     ; error: T becomes [List T] here, so the edge T -> T expands  [7.2.5]
+(struct [Links (N : usize)] |next : [Option [Box [Links (+ N 1)]]]|)
+    ; error: N becomes (+ N 1) here, so the edge N -> N expands  [7.2.5]
 
 ;;; 7.3 generic functions
 {fn <Identifier>? <Forall> <Signature> <Value T>} -> [<Forall> <Type>... -> <Type>]
@@ -3418,16 +3453,19 @@ Pair.first                               ; type: [[forall A B] [Pair A B] -> A] 
 ;    parameters must implement (7.5.4). The bounds are part of the
 ;    function's type.
 ; 6. The body is checked once, where the function is written, against its
-;    bounds. It is never checked again for each call (7.5.4.4).
-; 7. Generics are monomorphized: each distinct set of type arguments a
-;    function is used with gets its own compiled copy, and every trait
+;    bounds. It is never checked again for each call (7.5.4.4). The one
+;    exception is an overflow of + over value parameters, found at the call
+;    that makes the numbers concrete (7.6.4.4).
+; 7. Generics are monomorphized: each distinct set of type and value
+;    arguments a function is used with gets its own compiled copy, and every trait
 ;    method the body calls resolves to an impl at compile time (7.5.3).
 ;    There are no runtime dictionaries.
 ; 8. A generic function may not call itself, directly or through other
 ;    generic functions, at ever bigger types: that would need infinitely
 ;    many copies. The check is the graph of 7.2.5, built from a group of
 ;    generic functions that call each other, with each call in place of a
-;    mention, using the call's settled type arguments (7.4). A call in a
+;    mention, using the call's settled type and value arguments (7.4). A
+;    call in a
 ;    branch that never runs still counts.
 
 (define first_or = {fn [forall T] |xs : [List T] fallback : T -> T|
@@ -3465,8 +3503,9 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ; 2. In the callee position, this is a call: (first_or [i32] xs 0) calls
 ;    first_or [i32]. A [ ] directly after a name belongs to that name, so in
 ;    (combine [i32] 2 3 + [i32]) the second [i32] belongs to +.
-; 3. Each [ ] holds exactly one type: [u32], [List i32], [u32 -> u32]. A
-;    bracketed type with no arguments is that type, so [u32] is u32.
+; 3. Each [ ] holds exactly one type or one value argument (7.6.2): [u32],
+;    [List i32], [u32 -> u32], [4]. A bracketed type with no arguments is
+;    that type, so [u32] is u32.
 ; 4. A call of a generic function may leave type arguments out. The ones it
 ;    writes fill the forall list from the left, and the call's arguments
 ;    settle the rest. To give a later parameter, a call gives every
@@ -3496,6 +3535,10 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;    A written type still reaches a literal (5.1.1.2), so
 ;    (let n : u8 = 200) compiles, while (let e : [List u8] = (list)) does
 ;    not. Closing that gap is sugar for later (11.7.12).
+;    A value parameter (7.6) is settled the same way: by a bare N in a
+;    parameter's type, or through a dependency. An argument never settles
+;    it through an expression: 4 against (+ N 1) is solving, not matching.
+;    The call gives N instead, as in (f [3] xs).
 ; 8. A type parameter that neither the arguments nor a functional
 ;    dependency (7.5.1.10) can settle must be given. That covers a
 ;    parameter that appears only in the output type, as in parse, zero
@@ -3592,7 +3635,9 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
 ; 3. The body holds only methods, and each method has exactly one entry.
 ;    There are no constants and no associated types. A type that the
 ;    other parameters decide is a parameter of its own, an output
-;    (rule 10).
+;    (rule 10). So is a number: a header may declare value parameters
+;    (7.6.1), and each may be an input or an output, as a type parameter
+;    may, under the same rules (7.5.3.10, 7.5.6, 7.5.7.6).
 ;    why: every type the checker handles stays a plain type. There is no
 ;    projection, such as "the output of this trait at these types", to
 ;    work out before two types can be compared, and no bound form for one
@@ -3675,6 +3720,10 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
     tint : [L R -> Out])           ; error: L is named twice after given  [7.5.1.11]
 (trait [Paint L R Out] with [Show L] given L R
     paint : [L R -> Out])          ; error: given comes before with  [7.5.1.12]
+(trait [Width T (Bits : usize)] given T)
+(impl [Width u16 16])
+{fn [forall T (Bits : usize) with [Width T Bits]] |_ : T -> usize| (value_of [Bits])}
+    ; Bits is an output, settled from T by lookup  [7.5.1.3, 7.5.7.6]
 
 ;; 7.5.2 methods
 ; 1. A trait's method is a top-level name of the trait's module. It belongs
@@ -3814,6 +3863,14 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;     constraining an output is the job of its methods, not of a bound
 ;     - Cost: an impl cannot bound its own output, as with [Show U].
 ;       Relaxing this later only accepts more programs.
+; 12. Value parameters (7.6) follow rules 6, 10 and 11 as type parameters
+;     do. An impl header's input positions hold only literals and value
+;     parameters, never an expression (7.6.2.6). Its output positions may
+;     hold expressions, and every parameter in them is covered (rule 10).
+;     A - there needs the impl's own bound (7.6.4.2).
+;     why: lookup matches inputs only (7.5.7.6). An output is read off the
+;     impl, never matched, so an expression there asks lookup to solve
+;     nothing
 
 (impl [Shape Circle]
     area = {fn |c : Circle -> f64| (* 3.14 (* c.r c.r))})  ; double_area comes from the trait  [7.5.3.3]
@@ -3892,6 +3949,15 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
     ; error: the bound decides U, but its inputs (3) are not smaller than the header's (3)  [7.5.3.10]
 (impl [forall T U with [Mix T T U] [Show U]] [Mix [Box T] [Box T] [Box U]] ...)
     ; error: [Show U] takes U, which a bound decides, as an input  [7.5.3.11]
+; with Dial from 7.6.1:
+(trait [Concat A B Out] given A B
+    concat : [A B -> Out])
+(impl [forall (N : usize) (M : usize)] [Concat [Dial N] [Dial M] [Dial (+ N M)]] ...)
+    ; ok: an output may hold an expression  [7.5.3.12]
+(impl [forall (N : usize)] [Concat [Dial (+ N 1)] [Dial N] [Dial N]] ...)
+    ; error: an input holds no expression  [7.5.3.12]
+(impl [forall (N : usize) (M : usize)] [Concat [Dial N] [Dial M] [Dial (- N M)]] ...)
+    ; error: (- N M) may underflow; add [Le M N]  [7.5.3.12, 7.6.4.2]
 
 ;; 7.5.4 bounds
 [forall <Identifier> <Identifier>... with <Bound> <Bound>...]
@@ -3905,8 +3971,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    (11.7.12).
 ; 2. A bound may name concrete types, and any type parameter in scope: its
 ;    own forall list's or an enclosing one's (7.1.2). Every bound must name
-;    at least one type parameter. A bound with none says nothing about the
-;    generic, so it is an error.
+;    at least one type or value parameter (7.6). A bound with none says
+;    nothing about the generic, so it is an error.
 ; 3. Only functions and impls take bounds. The header of a struct or enum
 ;    (7.2) takes none, so a type cannot require a trait of its parameters.
 ;    Every function that needs the trait states the bound itself. Allowing
@@ -3948,6 +4014,12 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    order (7.5.2.3), and a bad chain is an error where it is written.
 ;    Settling in any order later only accepts more programs
 ;    - Cost: the author orders the bounds.
+; 10. Value parameters (7.6) follow rules 5 to 9 as type parameters do. A
+;     bound's value arguments are literals and value parameters, never
+;     expressions (7.6.2.6). The built-in bounds Lt and Le are proved by
+;     the compiler, not by lookup (7.6.6).
+;     why: lookup and the overlap check then see only literals and
+;     parameters. Relaxing this later breaks nothing
 
 (define total_area = {fn [forall T with [Shape T]] |a : T b : T -> f64|
     (+ (area a) (area b))})                         ; area is covered by [Shape T]  [7.5.4.4]
@@ -3983,6 +4055,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
     ; error: [Mix U U V] needs U, which [Mix T T U] settles later; swap them  [7.5.4.9]
 {fn [forall T U V with [Mix T T U] [Mix T T V]] |a : T -> V| ...}
     ; error: two bounds with the inputs T T; U and V are one type  [7.5.4.7]
+{fn [forall (N : usize) (M : usize) with [Le (+ N M) 64]] |-> usize| (value_of [N])}
+    ; error: a bound holds no expression  [7.5.4.10]
 
 ;; 7.5.5 supertraits
 (trait <Trait Header> with <Bound> <Bound>... <Trait Entry>...) -> Unit
@@ -3992,7 +4066,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    with a method's name, so the two cannot be confused.
 ; 2. A supertrait bound names only the trait's own parameters, bare:
 ;    [Shape T] is allowed. [Shape [List T]], [Shape u8] and parameters that
-;    are not the trait's are errors.
+;    are not the trait's are errors. The built-in bounds Lt and Le may also
+;    take literals (7.6.5.4).
 ;    why: a supertrait goal is then never bigger than the goal that implied
 ;    it, so the size rule (7.5.7.1) needs no extra case. Relaxing this
 ;    later breaks nothing
@@ -4047,7 +4122,9 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    b. some Ai is a type the module defines, and no Aj before it contains
 ;       an uncovered type parameter of the impl. A type parameter is
 ;       uncovered when it appears bare, as T, and covered when it is an
-;       argument of another type, as in [List T].
+;       argument of another type, as in [List T]. A value parameter is
+;       never uncovered, and a value literal is never a type the module
+;       defines: no module defines a number (7.6).
 ;    For a trait with one parameter, this is "the trait's module or the
 ;    type's module". For a trait with given (7.5.1.10), Ai must be an
 ;    input: a type that appears only in an output position licenses no
@@ -4075,6 +4152,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    at once for the unified types. For a trait with given (7.5.1.10),
 ;    only the input positions are unified: two impls overlap whatever
 ;    their outputs. There is no specialization: no impl wins over another.
+;    Whether Lt and Le bounds could hold at once is decided by 7.6.6.7.
 ;    why inputs: two impls with the same inputs would give two outputs,
 ;    and lookup could settle neither
 ; 4. A module finds impls, and checks overlap, in itself and in every
@@ -4158,7 +4236,9 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    parameter types and its output type: [u8 -> T] has size 3, and [-> T]
 ;    size 2. For a trait with several parameters, size is totalled across
 ;    all positions: [Convert [List T] u8] has size 3. The trait's name is
-;    not counted.
+;    not counted. A value literal and a value parameter count 1 each. An
+;    expression has no size: it appears only in an impl's outputs, which
+;    are not counted (7.5.3.12).
 ;    why: every name counts at least 1, so there are finitely many goals of
 ;    any given size. If Box or a function type were free, a lookup could go
 ;    from [C T] to [C [Box T]] to [C [Box [Box T]]] forever, without a goal
@@ -4247,6 +4327,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    why two lints: the generic case fires on nearly every pair of blanket
 ;    impls with different bounds. A module can silence it alone, and keep
 ;    the concrete case
+;    Lt and Le never keep impls apart this way: no impl can make them hold
+;    (7.6.6.7).
 ; 2. The warning names both impls, the types where their headers meet, and
 ;    every chain that keeps them apart, in full. A chain starts at a bound
 ;    of one of the impls that fails at the meeting types, and follows each
@@ -4314,6 +4396,311 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
     ; warning: the impls overlap as soon as one type has both Shape and
     ; Show (latent_overlap_generic)  [7.5.8.1]
 
+;;; 7.6 value parameters
+; A value parameter takes a value instead of a type, so a type can carry a
+; number or a flag, such as the length of an array. Its value is always
+; known at compile time. Examples marked hypothetical use [Array T N], an
+; array of N items of type T, which is not designed yet (11.3.5).
+
+;; 7.6.1 declaration
+(<Identifier> : <Kind>)  ; a value parameter, in a type header, forall list or trait header
+; 1. A type header (7.2), a forall list (7.3) or a trait header (7.5.1) may
+;    declare value parameters beside its type parameters: (N : usize) or
+;    (B : bool). A value parameter's argument is a value, and the type of
+;    that value is the parameter's kind. A bare name is always a type
+;    parameter.
+;    why: the kind is written even where only one could fit, so adding a
+;    kind later changes no program (11.3.9)
+;    why: a reader of the header can tell a number from a type without
+;    reading the body
+; 2. The kinds are usize and bool. Any other type after : is an error.
+;    why: usize is the type of sizes and counts (3.1.9), which is what a
+;    number in a type is, and bool covers flags
+; 3. A value parameter is named in PascalCase (1.4.1), and 7.1.2 to 7.1.4
+;    apply to its name.
+; 4. Value and type parameters may be mixed in any order. Declaration order
+;    is still use order (7.4.4, 7.5.2.3), so an author puts first the
+;    parameters that callers write.
+; 5. A value parameter is not a value. It appears only in value arguments
+;    (7.6.2), and a body reads it with value_of (8.1.7).
+;    why: a value parameter then stays inside [ ], and its arithmetic is
+;    done at compile time, never at run time
+
+(struct [Dial (Max : usize)] |reading : usize|)  ; Max is a value parameter of kind usize  [7.6.1.1]
+(struct [Gate (Open : bool)] |name : string|)    ; a value parameter of kind bool          [7.6.1.1]
+(struct [Tank (Size : u32)] |level : u32|)
+    ; error: u32 is not a kind; the kinds are usize and bool  [7.6.1.2]
+(struct [Rack (cap : usize)] |level : usize|)
+    ; warning: value parameters are PascalCase  [7.6.1.3]
+(struct [Meter (Cap : usize) T] |level : T|)  ; ok: value and type parameters in any order  [7.6.1.4]
+{fn [forall (N : usize)] |_ : [Dial N] -> usize| (value_of [N])}  ; reads N's value  [7.6.1.5]
+{fn [forall (N : usize)] |_ : [Dial N] -> usize| N}
+    ; error: N is not a value; write (value_of [N])  [7.6.1.5]
+
+;; 7.6.2 value arguments
+<Value Argument>  ; a literal, a value parameter, or (<Operator> <Operand> <Operand>...)
+; 1. A value argument fills a value parameter. It is written in [ ], like a
+;    type argument (7.4): [4], [true], [N], [(+ N 1)]. It is one of:
+;    - a literal of the parameter's kind, with no suffix: the kind fixes
+;      the literal's type, so [16_usize] is an error;
+;    - a value parameter in scope, of the same kind;
+;    - one expression: an operator applied to literals and value
+;      parameters.
+; 2. The operators are fixed:
+;      (+ A B...)    (min A B...)    (max A B...)    (- A B)    on usize
+;      (and A B...)  (or A B...)     (not A)                    on bool
+;    +, min, max, and and or take two or more operands, - takes two, and
+;    not takes one. A program cannot add an operator.
+;    why: each operator is a law the compiler uses to compare types and to
+;    prove bounds (7.6.6). +, min and max never shrink when an operand
+;    grows, so bounds carry through them simply
+; 3. An operand is a literal or a value parameter, never an expression:
+;    (+ (+ N M) L) is an error. Write (+ N M L).
+;    why: every number in a type is one step from parameters a reader can
+;    see, and comparing two numbers needs no algebra (7.6.3)
+;    - Cost: a number such as N + (min M L) needs a parameter of its own.
+; 4. Inside a value argument, the operators are syntax, not names. A local
+;    that hides a built-in name (4.1.8), such as min, never changes what a
+;    type means.
+;    why: a type means the same in every scope
+; 5. Each value argument is a literal, a parameter or one expression on its
+;    own, so a type may hold several expressions: [Grid T (+ N 1) (max M 2)].
+; 6. An expression may appear in a type in a signature or a field, in a
+;    type argument, and in an impl header's output positions (7.5.3.12). A
+;    bound and an impl header's input positions hold only literals and
+;    value parameters (7.5.4.10).
+; 7. A type where a value parameter is expected, a value where a type
+;    parameter is expected, or a value of the wrong kind is an error that
+;    names what was expected and what was found. Where a fix is likely,
+;    such as two arguments swapped, the error suggests it.
+
+; hypothetical: [Array T N] is an array of N items (11.3.5), in the rest of 7.6
+(define append = {fn [forall T (N : usize) (M : usize)]
+    |a : [Array T N] b : [Array T M] -> [Array T (+ N M)]| ...})
+    ; the output's length is one expression  [7.6.2.1]
+(define head = {fn [forall T (N : usize) with [Lt 0 N]] |xs : [Array T N] -> T| ...})
+(define rest = {fn [forall T (N : usize) with [Lt 0 N]]
+    |xs : [Array T N] -> [Array T (- N 1)]| ...})
+(define zip = {fn [forall A B (N : usize)]
+    |xs : [Array A N] ys : [Array B N] -> [Array [Pair A B] N]| ...})
+    ; one N: the two lengths are equal  [7.6.2.1]
+{fn [forall (N : usize) (M : usize) (L : usize)] |xs : [Array u8 (+ N M L)] -> u8| ...}
+    ; ok: + takes several operands  [7.6.2.2]
+{fn [forall (N : usize) (M : usize) (L : usize)] |xs : [Array u8 (+ (+ N M) L)] -> u8| ...}
+    ; error: an operand cannot be an expression; write (+ N M L)  [7.6.2.3]
+{fn |xs : [Array u8 16_usize] -> u8| ...}
+    ; error: a value argument's literal takes no suffix  [7.6.2.1]
+{fn [forall (A : bool) (B : bool)] |g : [Gate (and A B)] -> string| g.name}  ; ok  [7.6.2.2]
+{fn [forall (A : bool) (B : bool)] |g : [Gate (min A B)] -> string| g.name}
+    ; error: min takes usize operands; write (and A B)  [7.6.2.2]
+{fn |m : [Meter u8 4] -> u8| m.level}
+    ; error: Cap expects a usize value, found the type u8; did you mean [Meter 4 u8]?  [7.6.2.7]
+{fn |_ : [Dial u8] -> usize| 0}    ; error: Max expects a usize value, found the type u8  [7.6.2.7]
+{fn |_ : [Dial true] -> usize| 0}  ; error: Max expects a usize value, found a bool        [7.6.2.7]
+
+;; 7.6.3 equal value arguments
+; 1. Two value arguments are equal when their normal forms are the same.
+;    Bounds play no part. To reach the normal form:
+;    - literals fold: an expression of literals is its value, and the
+;      literals among an operator's operands fold into one: (+ N 2 3) is
+;      (+ N 5), and (min N 3 5) is (min N 3);
+;    - repeated operands of min, max, and and or merge: (min N N M) is
+;      (min N M). (+ N N) stays;
+;    - an operand that changes nothing goes, and one that decides the
+;      result becomes it: (+ N 0), (- N 0), (max N 0), (and B true) and
+;      (or B false) are N or B. (min N 0) and (- N N) are 0, (and B false)
+;      is false, and (or B true) is true. An operator left with one
+;      operand is that operand, so (min N N) is N;
+;    - the operands of +, min, max, and and or are sorted, literals first,
+;      then names in alphabetical order.
+;    why: one number has one form, so the order of operands never leaks
+;    into an API, and a type means the same in every scope
+;    why bounds play no part: with [Le M N], (max N M) is N, and the code
+;    should say N (7.6.6.6)
+; 2. Filling in parameters can put one expression inside another: at a
+;    call (7.4), in an alias's expansion (4.8.12), or in an impl's output
+;    read off at lookup (7.5.3.12). The result is flattened when it fits in
+;    one expression, then put in normal form:
+;    - the same operator merges: (+ (+ N M) L) is (+ N M L), and likewise
+;      for min, max, and and or;
+;    - literal offsets combine: (- (+ N M 1) 1) is (+ N M), (+ (- N 1) 1)
+;      is N, and (- (- N 1) 1) is (- N 2);
+;    - (not (not B)) is B.
+;    Anything still nested is an error where the parameters are filled in.
+;    Written value arguments never nest (7.6.2.3).
+;    why: chained calls work in generic code, and every result can still
+;    be written in a signature
+;    - Cost: N + M - 1 is not one expression, so (rest (append xs ys)) is
+;      an error in generic code. Relaxing this later only accepts more
+;      programs.
+
+{fn [forall (N : usize) (M : usize)] |xs : [Array u8 (+ N M)] -> [Array u8 (+ M N)]| xs}
+    ; ok: (+ N M) and (+ M N) have one normal form  [7.6.3.1]
+{fn |xs : [Array u8 (+ 2 3)] -> [Array u8 5]| xs}                 ; ok  [7.6.3.1]
+{fn [forall (N : usize)] |xs : [Array u8 (max N 0)] -> [Array u8 N]| xs}  ; ok  [7.6.3.1]
+{fn [forall (N : usize) (M : usize) with [Le M N]] |xs : [Array u8 (max N M)] -> [Array u8 N]| xs}
+    ; error: [Array u8 (max N M)] is not [Array u8 N]; warning: (max N M) is N here  [7.6.3.1, 7.6.6.6]
+{fn [forall T (N : usize) (M : usize) (L : usize)]
+    |a : [Array T N] b : [Array T M] c : [Array T L] -> [Array T (+ N M L)]|
+    (append (append a b) c)}
+    ; ok: (+ (+ N M) L) flattens to (+ N M L)  [7.6.3.2]
+{fn [forall T (N : usize)] |xs : [Array T N] x : [Array T 1] -> [Array T N]|
+    (rest (append xs x))}
+    ; ok: [Lt 0 (+ N 1)] holds, and (- (+ N 1) 1) flattens to N  [7.6.3.2]
+{fn [forall T (N : usize) (M : usize) with [Lt 0 N]] |xs : [Array T N] ys : [Array T M] -> T|
+    (head (rest (append xs ys)))}
+    ; error: rest gives (- (+ N M) 1), which cannot be one expression  [7.6.3.2]
+
+;; 7.6.4 overflow and underflow
+; 1. A value argument whose value does not fit its kind is a compile
+;    error. A usize kind holds 0 to 2^32 - 1 on every target (3.1.10), so
+;    (value_of [N]) always fits a usize.
+;    why: at run time an overflow panics (8.2.8). A value argument is
+;    always known at compile time, so the same fault is an error
+; 2. In generic code, (- A B) is an error unless the facts in scope prove
+;    [Le B A] (7.6.6). The error suggests that bound, in its preferred
+;    spelling (7.6.5.5): [Le M N] for (- N M), and [Lt 0 N] for (- N 1).
+;    why: a fault in the callee is reported in the callee (7.3.6), and the
+;    bound states what every caller must give
+; 3. A type header takes no bounds (7.5.4.3), so a field cannot use - on a
+;    value parameter. A type that needs a smaller number takes it as a
+;    parameter of its own.
+;    Allowing bounds in type headers later would let fields use -, and
+;    breaks nothing.
+; 4. + needs no bound. A sum that does not fit is an error at the call
+;    that makes the numbers concrete, with a trace through the generic
+;    calls between. This is the one exception to 7.3.6. An expression in
+;    an impl's output (7.5.3.12) or in value_of (8.1.7) overflows the same
+;    way.
+;    why: a usize starts at 0, close to every real number, and ends far
+;    above every real one. Going down is the risky direction, and going up
+;    is not
+;    - Cost: an error can appear in a caller's code for an expression in
+;      the callee.
+
+{fn |xs : [Array u8 (- 2 5)] -> u8| ...}          ; error: (- 2 5) underflows  [7.6.4.1]
+{fn [forall T (N : usize)] |xs : [Array T N] -> [Array T (- N 1)]| ...}
+    ; error: (- N 1) may underflow; add [Lt 0 N]  [7.6.4.2]
+(struct [Shorter (N : usize)] |xs : [Array u8 (- N 1)]|)
+    ; error: a type header has no bounds, so (- N 1) cannot be proved  [7.6.4.3]
+; with big : [Array u8 4294967295]
+(append big big)
+    ; error: (+ N M) overflows at N = M = 4294967295, in append  [7.6.4.4]
+
+;; 7.6.5 Lt and Le
+[Lt <Value Argument> <Value Argument>]  ; holds when the first is less than the second
+[Le <Value Argument> <Value Argument>]  ; holds when the first is less than or equal to the second
+; 1. [Lt A B] holds when A < B, and [Le A B] when A <= B. They are built-in
+;    bounds, written in a forall list like any bound (7.5.4). Each argument
+;    is a usize literal or a usize value parameter. A bool is an error.
+;    Both arguments are inputs.
+; 2. The compiler decides them (7.6.6). They have no methods, and a program
+;    writes no impl of them. Lt and Le are top-level names that no program
+;    may take (4.1.7).
+;    why: an impl for every pair of numbers cannot be written, and a
+;    program's impl could claim that 5 < 3
+; 3. There is no equality bound, and no Gt or Ge. Two numbers that must be
+;    equal are one parameter. [Gt N M] is written [Lt M N], and [Ge N M]
+;    is written [Le M N].
+;    why: one meaning gets one spelling. A bound that N = M says nothing
+;    that one name does not say better, as with outputs (7.5.4.7)
+; 4. A trait may list Lt and Le as supertraits (7.5.5), over literals and
+;    its own value parameters. An impl must prove them (7.5.5.3), and a
+;    bound on the trait implies them (7.5.5.4).
+;    why: 7.5.5.2 keeps lookup goals small, and Lt and Le are never looked
+;    up. With given, a trait that settles a number can promise something
+;    about it, so its callers need not
+; 5. A bound with one literal has a preferred spelling: Lt for a lower
+;    limit, as in [Lt 0 N], and Le for an upper limit, as in [Le N 64].
+;    The other spelling warns (lint literal_bound, 4.7.3) and suggests the
+;    preferred one.
+;    why: one meaning gets one spelling, and each preferred form reads as
+;    meant: more than 0, at most 64
+
+{fn [forall (N : usize) with [Lt 0 N]] |_ : [Dial N] -> usize| (value_of [(- N 1)])}
+    ; ok: [Lt 0 N] proves (- N 1) safe  [7.6.5.1, 7.6.4.2]
+{fn [forall (A : bool) (B : bool) with [Lt A B]] |g : [Gate A] -> string| g.name}
+    ; error: Lt takes usize arguments  [7.6.5.1]
+(impl [Lt 5 3])                  ; error: Lt is built in; a program writes no impl of it  [7.6.5.2]
+{fn [forall (N : usize) (M : usize) with [Gt N M]] |_ : [Dial N] -> usize| 0}
+    ; error: there is no Gt; write [Lt M N]  [7.6.5.3]
+(trait [NonEmpty T (N : usize)] given T with [Lt 0 N]
+    items : [T -> [Array u8 N]])
+(impl [NonEmpty string 16] ...)  ; ok: [Lt 0 16] holds                 [7.6.5.4]
+(impl [NonEmpty bool 0] ...)     ; error: [Lt 0 0] does not hold       [7.6.5.4]
+{fn [forall T (N : usize) with [NonEmpty T N]] |t : T -> u8| (head (items t))}
+    ; ok: [NonEmpty T N] implies [Lt 0 N]  [7.6.5.4]
+{fn [forall (N : usize) with [Le 1 N]] |_ : [Dial N] -> usize| 0}
+    ; warning: write [Lt 0 N]  [7.6.5.5]
+{fn [forall (N : usize) with [Lt N 65]] |_ : [Dial N] -> usize| 0}
+    ; warning: write [Le N 64]  [7.6.5.5]
+
+;; 7.6.6 what bounds prove
+; 1. The facts in scope are the Lt and Le bounds of every forall list in
+;    scope, with those implied through supertraits (7.5.5.4). The compiler
+;    derives from them by these rules only, and rejects what they do not
+;    prove:
+;    a. A bound between two atoms, literals or parameters, is a difference
+;       constraint, A + c <= B. [Lt A B] gives [Le A B], and facts chain
+;       transitively, as paths in a graph.
+;    b. Each usize parameter has an interval: its kind's range, narrowed
+;       by the literal facts about it.
+;    c. A goal over an expression is broken down by its operator. (+ N c)
+;       and (- N c) are N with an offset. (+ N M...) is at least each
+;       operand. (min N M...) is at most each operand, and at least c when
+;       every operand is. max is the reverse. (- N M) is at most N.
+;    d. Each expression has an interval. + adds the lower ends and the
+;       upper ends. min takes the lowest of each, and max the highest.
+;       (- N M) runs from lo N - hi M, at least 0, to hi N - lo M. A
+;       literal is an interval of one point. A sum past 2^32 - 1 is capped
+;       there.
+;    why: it is decidable and cheap, and this list is complete, so a
+;    reader can predict what is proved
+;    - Cost: a true fact outside these rules is not proved.
+; 2. At a call, the callee's Lt and Le bounds, with the call's value
+;    arguments filled in, are goals. A concrete goal is computed. Any other
+;    is proved from the facts in scope by rule 1.
+; 3. A test at run time adds no fact. Both branches of an if are checked
+;    (5.5.3), so (if (> (value_of [N]) 0) (head xs) d) does not prove
+;    [Lt 0 N] for (head xs). How to branch on a bound at compile time is
+;    open (11.3.10).
+; 4. Bounds that rule 1 proves cannot all hold, such as [Lt N N], or
+;    [Lt 5 N] with [Le N 3], are an error at the declaration.
+;    why: nothing can make Lt or Le hold later (7.6.5.2), so the function
+;    could never be called
+; 5. Bounds from which rule 1 derives that two parameters are equal, such
+;    as [Le N M] with [Le M N], or that a parameter is one literal, are an
+;    error that says to use one parameter or the literal (7.6.5.3).
+; 6. An expression that the facts in scope could simplify, such as
+;    (max N M) with [Le M N], warns (lint simplifiable_value, 4.7.3) and
+;    suggests the simpler form. It is still a different type (7.6.3.1).
+; 7. Two impls kept apart by Lt and Le bounds that rule 1 proves cannot
+;    all hold do not overlap (7.5.6.3). Where rule 1 cannot prove it, they
+;    overlap. No impl can make Lt or Le hold, so they never warn as latent
+;    overlap (7.5.8). For a trait with given, only inputs unify, so the
+;    ranges must be on inputs.
+
+{fn [forall T (N : usize) with [Lt 1 N]] |xs : [Array T N] -> [Array T (- N 2)]| ...}
+    ; ok: [Lt 1 N] gives [Le 2 N]  [7.6.6.1]
+{fn [forall T (N : usize) (M : usize) with [Lt 0 N]] |xs : [Array T N] ys : [Array T M] -> T|
+    (head (append xs ys))}
+    ; ok: [Lt 0 (+ N M)] follows from [Lt 0 N]  [7.6.6.1, 7.6.6.2]
+(define small = {fn [forall (K : usize) with [Le K 64]] |_ : [Dial K] -> usize| (value_of [K])})
+{fn [forall (N : usize) (M : usize) with [Le N 32] [Le M 32]] |d : [Dial (+ N M)] -> usize|
+    (small d)}
+    ; ok: (+ N M) is in [0, 64], by intervals  [7.6.6.1]
+{fn [forall T (N : usize)] |xs : [Array T N] d : T -> T|
+    (if (> (value_of [N]) 0) (head xs) d)}
+    ; error: [Lt 0 N] is not proved; the test adds no fact  [7.6.6.3]
+{fn [forall (N : usize) with [Lt 5 N] [Le N 3]] |_ : [Dial N] -> usize| 0}
+    ; error: the bounds cannot all hold  [7.6.6.4]
+{fn [forall (N : usize) (M : usize) with [Le N M] [Le M N]] |_ : [Dial N] -> usize| 0}
+    ; error: the bounds make N and M equal; use one parameter  [7.6.6.5]
+(trait [Fits T] fits : [T -> bool])
+(impl [forall (N : usize) with [Le N 7]] [Fits [Dial N]] ...)
+(impl [forall (N : usize) with [Lt 7 N]] [Fits [Dial N]] ...)
+    ; ok: the bounds cannot both hold, so the impls do not overlap  [7.6.6.7]
+
 ;;;; 8 built-ins
 
 ;;; 8.1 functions and special forms
@@ -4346,6 +4733,16 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ; 6. A program cannot take a built-in name for a method of its own
 ;    (7.5.2.6). It gives its own types an operator by implementing the
 ;    operator's trait.
+; 7. value_of reads a value parameter (7.6): (value_of [N]) is N's value,
+;    a usize or a bool by N's kind. Its argument is a value argument
+;    (7.6.2), so it may also be a literal or one expression, which is
+;    computed at compile time (7.6.4). Its type cannot be written, since
+;    it would need a forall over kinds, so it is a special built-in, like
+;    list (rule 4). It is still a function: once its argument is given, it
+;    can be passed, as value_of [N].
+;    why: a type argument becomes a value the same way in zero [T] and the
+;    casts (7.4.8). A value parameter stays inside [ ], and an expression
+;    in it is never runtime arithmetic
 
 (define add_u32 = + [u32])     ; add_u32 : [u32 u32 -> u32]                    [8.1.3]
 (define join = + [string])     ; + as string concatenation                     [8.1.3]
@@ -4366,6 +4763,12 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (impl [Add Vec2]
     + = {fn |a : Vec2 b : Vec2 -> Vec2| (Vec2 x = (+ a.x b.x) y = (+ a.y b.y))})
 (+ (Vec2 x = 1.0 y = 2.0) (Vec2 x = 3.0 y = 4.0))  ; returns: (Vec2 x = 4.0 y = 6.0)       [8.1.6]
+; with Dial from 7.6.1:
+(define dial_max = {fn [forall (N : usize)] |_ : [Dial N] -> usize| (value_of [N])})
+(dial_max (Dial [10] reading = 3))  ; returns: 10                                [8.1.7]
+(value_of [(+ 2 3)])                ; returns: 5; computed at compile time       [8.1.7]
+value_of [4]                        ; type: [-> usize]; given, not called        [8.1.7]
+(value_of [u8])                     ; error: u8 is a type, not a value argument  [8.1.7]
 
 ;;; 8.2 arithmetic
 (+ a b)        ; addition; numerical types and string
@@ -5087,6 +5490,8 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ; 9. A fancy string (5.1.2), though a function, is written as its backtick
 ;    literal, escaped as in rule 4 with ` as its quote, never as in 8.10.3.
 ;    why: the literal rebuilds the value, and renumbering never changes it
+; 10. A value argument is written in its normal form (7.6.3.1), so
+;     (+ N M) and (+ M N) give the same text, and [(+ 2 3)] gives [5].
 
 5_u8                ; returns: 5                                   [8.10.2.1]
 (+ 0.1 0.2)         ; returns: 0.30000000000000004                 [8.10.2.2]
@@ -5101,6 +5506,7 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 jane                ; returns: (Employee name = "jane" age = 22 dept = "unknown" salary = 2.5)
                     ; dept is written though it is the default  [8.10.2.5]
 `hi ${name}`        ; returns: `hi ${name}`                        [8.10.2.9]
+(Dial [(+ 2 3)] reading = 1)  ; returns: (Dial [5] reading = 1); with Dial from 7.6.1  [8.10.2.10]
 
 ;; 8.10.3 the text of functions
 ; 1. A function value's text is <fn, its path (rules 2 to 8), one [...]
@@ -5896,12 +6302,22 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    is settled with it, listing entries by their keys' text (8.10.2.8).
 ; 4. Is a struct with no fields allowed, such as (struct Empty)? Is its value
 ;    written Empty or (Empty)? Its canonical text follows (8.10.2.8).
-; 5. (speculative) Should types take numbers as well as types, as in a
-;    fixed-length [Array T N]? It would allow sizes in user types and
-;    integers of any fixed width, such as [u 24]. Nothing needs it yet.
+; 5. Value parameters are in place (7.6). What is built on them is not:
+;    - Fixed-length arrays, [Array T N]: their constructors, indexing and
+;      canonical text, whether arr.3 is checked against N at compile time
+;      (3.4.2.2), and how generic code takes one apart, such as through a
+;      conversion to a List (7.6.6.3). An array is stored inline, not
+;      through indirection (3.7.4), so [Array [Tree T] 2] inside Tree is
+;      an error. The examples of 7.6 that use it are hypothetical.
+;    - Integers of any fixed width, such as [u 24] and [i N]: whether they
+;      are wanted, widening between them through Lt (8.6.2), sums as impl
+;      outputs such as [u (max N M)] (7.5.3.12), and whether u8 becomes an
+;      alias of [u 8].
 ; 6. Should list indices, and len once it exists, be usize instead of u32
 ;    (3.4.1.2, 8.7.2)? A u32 index caps a list at 2^32 elements; a usize
-;    index matches the memory the list can fill.
+;    index matches the memory the list can fill. It is decided beside
+;    array indexing (item 5), so an array's length and its indices share a
+;    type.
 ; 7. Size types (3.1.10):
 ;    - Should a size type literal be checked against the target's width
 ;      instead of 32 bits, so 5000000000_usize compiles for 64-bit targets?
@@ -5910,6 +6326,16 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 8. Should a function value keep its defaults in its type when it is
 ;    passed around? Today a function type does not record them (3.3.8),
 ;    and = _ is for a trait's required methods only (7.5.2.8).
+; 9. Should value parameters have other kinds than usize and bool
+;    (7.6.1.2), such as other integer types, char, or kinds a program
+;    declares from its enums? A signed kind needs its own design: with
+;    room on both sides of 0, the reason + needs no bound (7.6.4.4) does
+;    not hold.
+; 10. Should a branch be chosen at compile time by whether a bound holds,
+;     with the bound added in that branch, as in
+;     (if_bound [Lt 0 N] (head xs) d)? A runtime test adds no fact
+;     (7.6.6.3). It is likely wanted for any bound, not only Lt and Le:
+;     a generic function could take a faster path when T is a float.
 
 ;;; 11.4 declarations
 ; 1. In (Employee ..source ...), must ..source come first? May it appear
@@ -6184,6 +6610,8 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 7. 8.8: Unwrap is a prelude trait (8.8.2).
 ; 8. 8.10 and 9.9: Canonical is a prelude trait (8.10.1), in three
 ;    examples.
+; 9. 7.6: [Array T N] is a built-in array of N items of type T (11.3.5),
+;    in every example from 7.6.2 on that names it.
 ; Every example that calls an operator or another built-in function of
 ; section 8 also assumes the prelude's traits (0.3.5). Those are not
 ; marked, and not listed here.

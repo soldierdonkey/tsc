@@ -1,6 +1,6 @@
 # Value parameters
 
-Types take only types today. Open question 11.3.6 asks whether they should
+Types take only types today. Open question 11.3.5 asks whether they should
 take numbers too, as in a fixed-length `[Array T N]`. These notes record
 the decided shape: **value parameters** of kind `usize` or `bool`, declared
 `(N : usize)` beside type parameters, with a very closed set of built-in
@@ -43,7 +43,7 @@ Settled 2026-12-01 to 2026-12-03. Change them here if the plan changes.
 | Width (§4.1c) | A usize kind overflows at 32 bits on every target, as usize literals do (3.1.10). |
 | Arity (§4.3c) | `+`, `min` and `max` are variadic (two or more operands). `-` is binary. |
 | Integers of any width (§4.8b) | Designed in a separate plan, `docs/int_widths.md` (to write). |
-| Indices (§4.8c) | Decided in `docs/arrays.md`, beside array indexing (11.3.7). |
+| Indices (§4.8c) | Decided in `docs/arrays.md`, beside array indexing (11.3.6). |
 | Several expressions (§4.3b) | Each value argument is independently a literal, a parameter or one expression. |
 | No dec (§4.3e) | There is no `dec`. Write `(- N 1)`. |
 | Recursion graph (§4.4e) | A value parameter inside any expression adds an expanding edge (7.2.5, 7.3.8). |
@@ -158,7 +158,7 @@ declared in a forall list (7.3), a type header (7.2) or a trait header
 - [x] `usize` and `bool` are the kinds available by default.
   - Why usize: it is the type for sizes, counts and offsets (3.1.9), which
     is what a length in a type is. It matches indices if they move to usize
-    (11.3.7), so an array's length and its indices share a type. One
+    (11.3.6), so an array's length and its indices share a type. One
     numeric kind means a literal in a type needs no suffix.
   - Why bool: a flag in a type, such as whether a buffer may grow, needs
     no number.
@@ -254,7 +254,7 @@ declared in a forall list (7.3), a type header (7.2) or a trait header
 
 Every question these edits depend on is settled.
 
-- 11.3.6 "Should types take numbers as well as types..." closes: value
+- 11.3.5 "Should types take numbers as well as types..." closes: value
   parameters of kind usize and bool, as decided here. 11.3 gains an item
   for more kinds (§4.7), and one for branching at compile time on
   whether a bound holds, for any bound, not only on value parameters
@@ -853,7 +853,7 @@ over abstract parameters may fail only for some arguments.
   they are wanted, widening between them through `[Lt N M]` (8.6.2), sums
   as impl outputs such as `[u (max N M)]` (§4.3a), and whether `u8`
   becomes an alias of `[u 8]` (4.8).
-- [x] **c. Indices.** Whether list indices move to usize (11.3.7) is
+- [x] **c. Indices.** Whether list indices move to usize (11.3.6) is
   decided in `docs/arrays.md`, beside array indexing, so the two share a
   type.
 
@@ -905,7 +905,7 @@ Every question in §4 is settled. Arrays and `[u N]` continue in
 
 ## Notes
 
-- 2026-12-01, value parameters: considered leaving 11.3.6 speculative,
+- 2026-12-01, value parameters: considered leaving 11.3.5 speculative,
   relations only (a `[Sum N M K]` bound), unrestricted arithmetic, and a
   closed set of single-level expressions. Chose the closed set: `append`
   can return `[Array T (+ N M)]` without a third parameter, and nothing
@@ -997,3 +997,8 @@ Every question in §4 is settled. Arrays and `[u N]` continue in
   exception to 7.5.5.2. Chose literals: 7.5.5.2 protects lookup, which
   Lt and Le never enter, and a trait can then guarantee facts about the
   numbers it settles.
+- 2026-12-03, into the spec: written into `typed_symbolic_code.tsc` as
+  a new entry 7.6, with the edits §3 lists. The spec numbered the
+  questions one lower than these notes did, so the notes now say 11.3.5
+  for value parameters and 11.3.6 for indices. `(not (not B))` flattens
+  to B (§4.3f), following "flattened when it fits one expression".
