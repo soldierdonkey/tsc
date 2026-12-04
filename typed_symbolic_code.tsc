@@ -686,7 +686,7 @@ make_adder               ; type: [u32 -> [u32 -> u32]], written bare            
 {fn |x : u32 -> u32| x}   ; |x : u32 -> u32| is a <Signature>                           [2.5.2.1]
 {fn |x : u32| x}          ; error: fn needs a <Signature>, and |x : u32| has no output  [2.5.2.1]
 (struct Point |x : i32 y : i32|)  ; |x : i32 y : i32| is a <Fields>                     [2.5.2.1]
-(struct Pair |x : i32 -> i32|)  ; error: struct takes a <Fields>, which has no output   [2.5.2.1]
+(struct Step |x : i32 -> i32|)  ; error: struct takes a <Fields>, which has no output   [2.5.2.1]
 (define E : f64 = 2.718)  ; f64 is read as a <Type>                                     [2.5.2.2]
 (trait [Shape T] area : [T -> f64])  ; [Shape T] is a <Trait Header>                    [2.5.2.3]
 {fn [forall T with [Shape T]] |s : T -> f64| (area s)}  ; [Shape T] is a <Bound>        [2.5.2.3]
@@ -1005,9 +1005,9 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 ;    type.
 ; 5. Array is built in, and so are its functions (8.7): array, fill, build
 ;    and to_array build one; a literal index (3.5.2), at and get read it;
-;    head, rest, take, drop and append take it apart and join it; set and
-;    set_at replace an item; map, fold and zip work on every item; and
-;    to_list turns it into a list. An array pattern matches one (6.5).
+;    head, rest, take, drop, split and append take it apart and join it;
+;    set and set_at replace an item; map, fold and zip work on every item;
+;    and to_list turns it into a list. An array pattern matches one (6.5).
 ;    why: generic code cannot recurse on N (7.2.5, 7.3.8), so it can take
 ;    an array apart only through functions the compiler gives it
 ; 6. A concrete array type over 64 KiB warns (lint large_array, 4.7.3),
@@ -1156,6 +1156,56 @@ none.0  ; error: 0 is not less than 0; none is empty    [3.5.2.2]
 (let t = (Tree.Node [u8] left = leaf value = 1_u8 right = leaf))  ; t : [Tree u8]      [3.8.1]
 (let l : [Tree u8] = leaf)             ; error: leaf is a [Box [Tree u8]], not a [Tree u8]  [3.8.3]
 (unbox leaf)                           ; returns: Tree.Leaf [u8]                       [3.8.1]
+
+;;; 3.9 Pair
+[Pair A B]  ; an A and a B, held together
+; Pair is a built-in generic struct (4.4, 7.2), and pair a built-in
+; function that builds one. Both are defined as if by:
+(struct [Pair A B] |first : A second : B|)
+(define pair = {fn [forall A B] |a : A b : B -> [Pair A B]| (Pair [A] [B] first = a second = b)})
+; 1. Like any generic struct, a pair is built with its type arguments and
+;    one binding per field (4.4.2, 7.2.3), read with p.first or Pair.first
+;    (4.4.3, 7.2.4), copied with .. (4.4.4), and matched by a constructor
+;    pattern (6.4).
+; 2. Pair holds two values that have no better names, such as the two
+;    results of one function (3.3.2). Two values whose parts mean
+;    something read better as a struct of their own, whose field names say
+;    what each part is. Only Pair is built in: three or more values take a
+;    struct. Longer built-in product types wait on variadics (11.7.6).
+;    why: one shared type lets libraries pass pairs to each other, and
+;    lets the prelude return two things, as split does (8.7.7)
+;    why: first and second say only the order, which is all a pair knows
+;    - Cost: no program can define a top-level Pair or pair (4.1.7), and a
+;      local named pair warns (4.1.8).
+; 3. pair is a generic function, so its arguments settle A and B (7.4.4).
+;    A constructor's fields do not (7.2.3); whether they should is open
+;    (11.7.13).
+;    why: a short way to build a pair under the rules as they stand
+; 4. Like any struct, a pair holds its parts inline. It is not
+;    indirection, so a type that contains itself through one needs a Box
+;    (3.8.5).
+; 5. A pair has == when both of its types do (8.3.2). Whether pairs, like
+;    the other containers, can be ordered is open (11.7.7). Its canonical
+;    text is a struct's (8.10.2.5), with no path, since Pair is built in
+;    (8.10.2.6).
+
+(define div_rem = {fn |a : u32 b : u32 -> [Pair u32 u32]| (pair (/ a b) (% a b))})
+(div_rem 7 2)                       ; returns: (Pair [u32] [u32] first = 3 second = 1)  [3.9.2, 3.9.5]
+(let p = (pair 1 "one"))            ; p : [Pair i32 string]                             [3.9.3]
+(pair [u8] 1 "one")                 ; type: [Pair u8 string]; [u8] gives A, so 1 is a u8  [3.9.3]
+(Pair [i32] [string] first = 1 second = "one")  ; the same value as p, built in full    [3.9.1]
+(Pair first = 1 second = "one")     ; error: Pair needs its type arguments; write (pair 1 "one")  [3.9.3]
+p.first                             ; returns: 1                                        [3.9.1]
+(Pair.second [i32] [string] p)      ; returns: "one"                                    [3.9.1]
+(match p
+    (Pair first = n second = _) => n)  ; returns: 1  [3.9.1]
+(== p (pair 1 "one"))               ; returns: true                                     [3.9.5]
+(let q = (pair 1 {fn |-> u8| 0}))   ; q : [Pair i32 [-> u8]]
+(== q q)                            ; error: [-> u8] has no ==, so q's type has none    [3.9.5]
+(struct [Knot T] |value : T next : [Pair u8 [Knot T]]|)
+    ; error: Knot contains itself through Pair without a Box;
+    ; write [Pair u8 [Box [Knot T]]]  [3.9.4]
+(struct Pair |x : i32 y : i32|)     ; error: Pair is a built-in name (3.9)              [4.1.7]
 
 ;;;; 4 declarations
 
@@ -2273,12 +2323,12 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;    why: an exported alias can appear in public signatures (9.6.6), so it
 ;    is documented like any type, and its header reads like a struct's
 
-; with Pair from 7.2:
+; with Couple from 7.2:
 ;: Two values of one type.
 ;: type T: the type of both values
-(type [Twin T] = [Pair T T])    ; a type entry for T                   [4.6.13.1]
+(type [Twin T] = [Couple T T])    ; a type entry for T                 [4.6.13.1]
 ;: Two values of one type.
-(type [Double T] = [Pair T T])  ; error: T is not documented           [4.6.13.1]
+(type [Double T] = [Couple T T])  ; error: T is not documented         [4.6.13.1]
 ;: A grid of cells, row by row.
 ;: field rows: the rows
 (type Grid = [List [List u8]])  ; error: a type alias takes no field entry  [4.6.13.1]
@@ -2546,32 +2596,32 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;     flattened is an error, since an alias has its expansion's errors
 ;     (rule 1).
 
-; with Pair from 7.2 and Show from 7.5.1:
+; with Couple from 7.2 and Show from 7.5.1:
 (type Grid = [List [List u8]])
 (type Handler = [u8 string -> bool])
 (type [Res T] = [Result T string])
 (type Byte = u8)
 (define rows : Grid = (list [List u8] (list [u8] 1 2)))
 (define count = {fn |g : [List [List u8]] -> u32| 0})
-(count rows)                        ; returns: 0; Grid is [List [List u8]]           [4.8.1]
+(count rows)                        ; returns: 0; Grid is [List [List u8]]             [4.8.1]
 (let r : [Res u32] = (Result.Ok [u32] [string] value = 1))  ; r : [Result u32 string]  [4.8.4]
-(let s : Res = r)                   ; error: Res takes one type argument             [4.8.4]
-(type L = List)                     ; error: List needs its type argument            [4.8.4]
-(do (type Local = u8) ())           ; error: type only appears at the top level      [4.8.2]
-(type grid_row = [List u8])         ; warning: types are PascalCase                  [4.8.2]
-(type [Tag T] = u32)                ; error: T is not used in the expansion of Tag   [4.8.3]
-(type [Twin T] = [Pair T T])        ; T appears twice; [Twin i32] is [Pair i32 i32]  [4.8.3]
+(let s : Res = r)                   ; error: Res takes one type argument               [4.8.4]
+(type L = List)                     ; error: List needs its type argument              [4.8.4]
+(do (type Local = u8) ())           ; error: type only appears at the top level        [4.8.2]
+(type grid_row = [List u8])         ; warning: types are PascalCase                    [4.8.2]
+(type [Tag T] = u32)                ; error: T is not used in the expansion of Tag     [4.8.3]
+(type [Twin T] = [Couple T T])      ; T appears twice; [Twin i32] is [Couple i32 i32]  [4.8.3]
 (type Endo = [[forall T] T -> T])
-(define same : Endo = {fn [forall T] |x : T -> T| x})  ; same : [[forall T] T -> T]  [4.8.5]
-(type [Lift A] = [[forall A] A -> A])  ; error: A is already a type parameter here   [4.8.5]
+(define same : Endo = {fn [forall T] |x : T -> T| x})  ; same : [[forall T] T -> T]    [4.8.5]
+(type [Lift A] = [[forall A] A -> A])  ; error: A is already a type parameter here     [4.8.5]
 (impl [Show Endo] ...)
     ; error: Endo is [[forall T] T -> T], which cannot be in an impl header  [4.8.5]
-(type Ring = [List Ring])           ; error: Ring reaches itself                     [4.8.6]
+(type Ring = [List Ring])           ; error: Ring reaches itself                       [4.8.6]
 (type Ping = [Option Pong])
-(type Pong = [Box Ping])            ; error: Ping and Pong reach each other          [4.8.6]
-(let t : [Twin i32] = (Pair [i32] [i32] first = 1 second = 2))  ; ok                [4.8.7]
-(Twin [i32] first = 1 second = 2)   ; error: Twin is a type alias; write Pair        [4.8.7]
-(Twin.first [i32] t)                ; error: Twin is a type alias; write Pair.first  [4.8.7]
+(type Pong = [Box Ping])            ; error: Ping and Pong reach each other            [4.8.6]
+(let t : [Twin i32] = (Couple [i32] [i32] first = 1 second = 2))  ; ok                 [4.8.7]
+(Twin [i32] first = 1 second = 2)   ; error: Twin is a type alias; write Couple        [4.8.7]
+(Twin.first [i32] t)                ; error: Twin is a type alias; write Couple.first  [4.8.7]
 t.first                             ; returns: 1                                     [4.8.7]
 (type [Wrap T] = [List T])
 (enum [Nest T]
@@ -3493,13 +3543,15 @@ _
 (enum <Type Header> <Definition>...) -> Unit
 ; 1. In the header [Name T U...], Name is the new generic type and T U...
 ;    are its type parameters. They can be used as types in every field.
-; 2. A generic type is used by giving it type arguments: [Pair i32 string].
+; 2. A generic type is used by giving it type arguments:
+;    [Couple i32 string].
 ; 3. When a generic value is built, its type arguments are written after
-;    the constructor's name (7.4): (Pair [i32] [string] first = 1 ...). A
+;    the constructor's name (7.4): (Couple [i32] [string] first = 1 ...). A
 ;    variant with no fields takes them too: Option.None [string].
-; 4. A generic struct's accessors are generic functions: Pair.first has type
-;    [[forall A B] [Pair A B] -> A], so a call gives its type arguments.
-;    name.field needs none, since the type of name is already known.
+; 4. A generic struct's accessors are generic functions: Couple.first has
+;    type [[forall A B] [Couple A B] -> A], so a call gives its type
+;    arguments. name.field needs none, since the type of name is already
+;    known.
 ;    Constructors and accessors need all of their type arguments, even
 ;    where a generic function could leave them out (7.4.4). Whether they
 ;    should follow the same rule is open (11.7.13).
@@ -3523,21 +3575,21 @@ _
 ; 6. Whether a type may contain itself without a Box is a separate rule
 ;    (3.8.2). No bounds may be written in a type header (7.5.4.3).
 
-(struct [Pair A B] |
+(struct [Couple A B] |
     first  : A
     second : B|)  ; A and B are used as field types  [7.2.1]
-(let p : [Pair i32 string] = (Pair [i32] [string] first = 1 second = "one"))
-                                         ; the type [Pair i32 string], built with [i32] [string]  [7.2.2, 7.2.3]
-(Pair [u8] [string] first = 1 second = "one")  ; type: [Pair u8 string]; 1 is a u8 (5.1.1.2)  [7.2.3]
-(Pair first = 1 second = "one")          ; error: Pair needs its type arguments A and B      [7.2.3]
-(Pair [i32] first = 1 second = "one")    ; error: Pair takes two type arguments              [7.2.3]
+(let p : [Couple i32 string] = (Couple [i32] [string] first = 1 second = "one"))
+                                         ; the type [Couple i32 string], built with [i32] [string]  [7.2.2, 7.2.3]
+(Couple [u8] [string] first = 1 second = "one")  ; type: [Couple u8 string]; 1 is a u8 (5.1.1.2)  [7.2.3]
+(Couple first = 1 second = "one")        ; error: Couple needs its type arguments A and B    [7.2.3]
+(Couple [i32] first = 1 second = "one")  ; error: Couple takes two type arguments            [7.2.3]
 p.second                                 ; returns: "one"                                    [7.2.1]
-(let q : [Pair i32] = p)                 ; error: Pair takes two type arguments              [7.2.2]
+(let q : [Couple i32] = p)               ; error: Couple takes two type arguments            [7.2.2]
 (let none_yet = Option.None [string])    ; none_yet : [Option string]                        [7.2.3]
 (let not_yet : [Option string] = Option.None)  ; error: Option.None needs its type argument  [7.2.3]
-(Pair.first [i32] [string] p)            ; returns: 1                                        [7.2.4]
-Pair.first                               ; type: [[forall A B] [Pair A B] -> A]              [7.2.4]
-(Pair.first p)                           ; error: Pair.first needs its type arguments        [7.2.4]
+(Couple.first [i32] [string] p)          ; returns: 1                                        [7.2.4]
+Couple.first                             ; type: [[forall A B] [Couple A B] -> A]            [7.2.4]
+(Couple.first p)                         ; error: Couple.first needs its type arguments      [7.2.4]
 (enum [Either L R]
     Left  |value : L|
     Right |value : R|)  ; a generic enum  [7.2.1]
@@ -3607,8 +3659,8 @@ first_or                                     ; type: [[forall T] [List T] T -> T
 (apply [i32] [bool] 3 {fn |n : i32 -> bool| (> n 2)})  ; returns: true; T is i32, U is bool  [7.3.3]
 (apply [Employee] [string] jane Employee.name)
     ; returns: "jane"; an accessor is a function (4.4.3)  [7.3.1]
-(define pair_up = {fn [forall A B] |a : A b : B -> [Pair A B]| (Pair [A] [B] first = a second = b)})
-(pair_up [i32] [string] 1 "one")             ; type: [Pair i32 string]                      [7.3.1]
+(define pair_up = {fn [forall A B] |a : A b : B -> [Couple A B]| (Couple [A] [B] first = a second = b)})
+(pair_up [i32] [string] 1 "one")             ; type: [Couple i32 string]                    [7.3.1]
 (trait [Shape T] area : [T -> f64])
 (define total_area = {fn [forall T with [Shape T]] |a : T b : T -> f64| (+ (area a) (area b))})
 total_area                                   ; type: [[forall T with [Shape T]] T T -> f64]  [7.3.5]
@@ -3701,8 +3753,8 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
 (let first_num = first_or [i32])   ; a generic function, passed as a value     [7.4.1]
 (let first_any = first_or)         ; error: nothing settles T; write first_or [T]  [7.4.8]
 (pair_up [i32] [string] 1 "one")   ; two type arguments, in forall order      [7.4.1]
-(pair_up 1 "one")                  ; type: [Pair i32 string]; A and B settled by the arguments  [7.4.4]
-(pair_up [i64] 1 "one")            ; type: [Pair i64 string]; A is given, so the 1 is an i64  [7.4.4, 7.4.10]
+(pair_up 1 "one")                  ; type: [Couple i32 string]; A and B settled by the arguments  [7.4.4]
+(pair_up [i64] 1 "one")            ; type: [Couple i64 string]; A is given, so the 1 is an i64  [7.4.4, 7.4.10]
 (let n : i32 = 1)
 (pair_up [i64] n "one")            ; error: A is i64, but the argument n is an i32  [7.4.9]
 (pair_up [i32] [string] [bool] 1 "one")  ; error: pair_up takes two type arguments  [7.4.4]
@@ -3905,8 +3957,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
     ; convert : [[forall To From with [Convert To From]] From -> To]; the
     ; target comes first, so a call can give it alone  [7.5.2.2, 7.5.2.3]
 (trait [Tagged T]
-    tag : [[forall U] T U -> [Pair T U]])
-    ; with Pair from 7.2; tag's forall list is [forall T U with [Tagged T]]  [7.5.2.4]
+    tag : [[forall U] T U -> [Couple T U]])
+    ; with Couple from 7.2; tag's forall list is [forall T U with [Tagged T]]  [7.5.2.4]
 (trait [Named T]
     type_name : [-> string])  ; type_name does not mention T, so every call gives it (7.5.3)  [7.5.2.5]
 (trait [VecAdd T]
@@ -3973,7 +4025,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;     type, and the inputs would no longer decide the outputs
 ;     why smaller: each step that decides an output shrinks the inputs, so
 ;     every chain of such steps ends (7.5.7.4)
-;     - Cost: an output can still grow, as [Pair U U] does. It stays
+;     - Cost: an output can still grow, as [Couple U U] does. It stays
 ;       finite, but an error that names it can be long.
 ; 11. An impl's input parameters are the type parameters in its header's
 ;     input positions; in a trait without given, every position is an
@@ -4417,7 +4469,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
     ; ok: the bound and the header both have size 2  [7.5.7.1]
 (impl [forall T with [Show [Crate [Crate T]]]] [Shape [Crate T]] ...)
     ; error: the bound (3) is bigger than the header (2)  [7.5.7.1]
-(impl [forall T with [Show [Pair T T]]] [Named [Crate T]] ...)
+(impl [forall T with [Show [Couple T T]]] [Named [Crate T]] ...)
     ; error: T appears twice in the bound, once in the header  [7.5.7.1]
 (impl [forall T with [Show [-> T]]] [Arity [Crate T]] ...)
     ; ok: [-> T] has size 2, and so does [Crate T]  [7.5.7.2]
@@ -5041,13 +5093,15 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ; 1. Both operands have the same type, and the result is a bool.
 ; 2. == is the method of PartialEq (rule 5), and works on the types that
 ;    implement it. The built-in types do, with [List T], [Array T N],
-;    [Option T], [Result T E] and [Box T] bounded on their type arguments,
-;    as in [forall T with [PartialEq T]] [PartialEq [List T]]. An array's
-;    impl covers every length: [forall T (N : usize) with [PartialEq T]]
-;    [PartialEq [Array T N]]. A program's struct
-;    or enum has == only from a hand-written impl. Whether a type can get
-;    one automatically is open (11.7.8). No function type has ==, so
-;    comparing functions is a compile error.
+;    [Option T], [Result T E], [Pair A B] and [Box T] bounded on their type
+;    arguments, as in [forall T with [PartialEq T]] [PartialEq [List T]].
+;    A pair's impl bounds both of its types:
+;    [forall A B with [PartialEq A] [PartialEq B]] [PartialEq [Pair A B]]
+;    (3.9.5). An array's impl covers every length:
+;    [forall T (N : usize) with [PartialEq T]] [PartialEq [Array T N]]. A
+;    program's struct or enum has == only from a hand-written impl.
+;    Whether a type can get one automatically is open (11.7.8). No
+;    function type has ==, so comparing functions is a compile error.
 ;    why: whether two functions are equal cannot be decided in general
 ;    why: tests compare canonical text (4.6.9.7, 8.9.6), so no type needs
 ;    == just to be tested
@@ -5428,10 +5482,10 @@ get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       
 ;    [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [Array T (+ N M)]].
 ;    It needs no bound (7.6.4.4).
 ; 3. Generic code cannot recurse on N (7.2.5, 7.3.8). These functions,
-;    take and drop (8.7.7) and those of 8.7.9 are how it takes arrays apart
-;    and joins them. Each output's length is one expression, so chained
-;    calls flatten (7.6.3.2), within the limit there: (rest (append xs ys))
-;    needs (- (+ N M) 1), which take and drop avoid.
+;    take, drop and split (8.7.7) and those of 8.7.9 are how it takes
+;    arrays apart and joins them. Each output's length is one expression,
+;    so chained calls flatten (7.6.3.2), within the limit there:
+;    (rest (append xs ys)) needs (- (+ N M) 1), which take and drop avoid.
 
 (head (array 1 2 3))            ; returns: 1                          [8.7.6.1]
 (rest (array 1 2 3))            ; returns: (array 2 3)                [8.7.6.1]
@@ -5440,25 +5494,36 @@ get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       
 {fn [forall T (N : usize)] |xs : [Array T N] -> T| (head xs)}
     ; error: [Lt 0 N] is not proved  [8.7.6.1]
 
-;; 8.7.7 take and drop
+;; 8.7.7 take, drop and split
 (take [N] [M] <Value [Array T (+ N M)]>) -> [Array T N]
 (drop [N] [M] <Value [Array T (+ N M)]>) -> [Array T M]
+(split [N] [M] <Value [Array T (+ N M)]>) -> [Pair [Array T N] [Array T M]]
 ; 1. take returns the first N items of an array of N + M items, and drop
 ;    the last M. Their types are
 ;    [[forall (N : usize) (M : usize) T] [Array T (+ N M)] -> [Array T N]]
 ;    and the same with [Array T M] as the output.
 ; 2. The input's length is an expression, which never settles N or M
 ;    (7.4.7), so a call gives both, and the array's type must then equal
-;    [Array T (+ N M)] (7.6.3). Neither needs a bound.
-;    why: the call names where it cuts, each output's length is a bare
-;    parameter, and a program that wants both halves calls both, so no
-;    pair type is needed
+;    [Array T (+ N M)] (7.6.3). None of the three needs a bound.
+;    why: the call names where it cuts, and each output's length is a bare
+;    parameter
+; 3. split returns both parts at once, as a pair (3.9): first the first N
+;    items, then the last M. Its type is
+;    [[forall (N : usize) (M : usize) T] [Array T (+ N M)] -> [Pair [Array T N] [Array T M]]].
+;    (split [N] [M] a) holds the same arrays as (take [N] [M] a) and
+;    (drop [N] [M] a).
+;    why: a program that wants both halves makes one call
 
 (let five = (array 1 2 3 4 5))
 (take [2] [3] five)  ; returns: (array 1 2)    [8.7.7.1]
 (drop [2] [3] five)  ; returns: (array 3 4 5)  [8.7.7.1]
 (take [2] [2] five)  ; error: five is an [Array i32 5], not an [Array i32 4]  [8.7.7.2]
 (take five)          ; error: nothing settles N or M; write (take [N] [M] five)    [8.7.7.2]
+(split [2] [3] five)
+    ; returns: (Pair [Array i32 2] [Array i32 3] first = (array 1 2) second = (array 3 4 5))  [8.7.7.3]
+(match (split [2] [3] five)
+    (Pair first = front second = back) => (append back front))
+    ; returns: (array 3 4 5 1 2)  [8.7.7.3]
 {fn [forall T (N : usize) with [Lt 0 N]] |xs : [Array T N] -> [Array T (- N 1)]|
     (drop [1] [(- N 1)] xs)}
     ; ok: (+ 1 (- N 1)) flattens to N, and [Lt 0 N] proves (- N 1)  [8.7.7.2]
@@ -5506,9 +5571,10 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 ; 3. zip calls f on the two items at each index of two containers, and
 ;    returns the results. For an [Array A N], an [Array B N] and an
 ;    f : [A B -> C], that is an [Array C N]. Arrays of different lengths
-;    have no impl, so zipping them is a compile error. A program that
-;    wants pairs passes an f that builds its own pair type.
-;    why: no pair type is built in, and an f covers pairs and the rest
+;    have no impl, so zipping them is a compile error. Passing pair (3.9)
+;    as f gives pairs.
+;    why: an f covers pairs and every other way to combine two items, so
+;    zip needs no second form
 ; 4. They are the methods of prelude traits, declared as if by:
 ;      (trait [MapItems C F Out] given C F
 ;          map : [C F -> Out])
@@ -5531,9 +5597,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 (fold xs 0 + [i32])                               ; returns: 6                 [8.7.9.2]
 (zip xs (array 4 5 6) + [i32])                    ; returns: (array 5 7 9)     [8.7.9.3]
 (zip xs (array 4 5) + [i32])                      ; error: no Zip impl takes arrays of lengths 3 and 2  [8.7.9.3]
-; with Pair from 7.2:
-(zip xs (array "a" "b" "c") {fn |n : i32 s : string -> [Pair i32 string]|
-    (Pair [i32] [string] first = n second = s)})  ; type: [Array [Pair i32 string] 3]  [8.7.9.3]
+(zip xs (array "a" "b" "c") pair [i32] [string])  ; type: [Array [Pair i32 string] 3]  [8.7.9.3]
 
 ;;; 8.8 boxes
 (box <Value T>) -> [Box T]
@@ -5880,7 +5944,7 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;    A field accessor (4.4.3) is written as code writes it, with type
 ;    arguments for a generic struct:
 ;      <fn m::Employee.dept [m::Employee -> string]>
-;      <fn m::Pair.first [u8] [string] [[m::Pair u8 string] -> u8]>
+;      <fn m::Couple.first [u8] [string] [[m::Couple u8 string] -> u8]>
 ;    The text of a constructor waits on whether one can be a value
 ;    (11.4.2).
 ; 8. The text describes the value, not the name it was reached through:
@@ -6317,7 +6381,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;   +8
 ;   0 passed, 1 failed
 ; the wording of a report is open (11.1.1)  [9.8.5]
-; with an impl of Canonical whose text is "(Pair 1 2", under tsc test:
+; with an impl of Canonical whose text is "(Couple 1 2", under tsc test:
 ;   the first example that produces the text fails: canonical_text, ( is
 ;   never closed  [9.8.7]
 
@@ -6621,6 +6685,8 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 2. Can chars be compared with <? (char is not numerical: 1.3.3.4.)
 ; 3. How is a [Map K V] built, read and matched? (todo) Its canonical text
 ;    is settled with it, listing entries by their keys' text (8.10.2.8).
+;    So is whether an entry is a [Pair K V] (3.9), or a struct of its own
+;    with key and value fields.
 ; 4. Is a struct with no fields allowed, such as (struct Empty)? Is its value
 ;    written Empty or (Empty)? Its canonical text follows (8.10.2.8).
 ; 5. Size types (3.1.10):
@@ -6675,10 +6741,10 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    and how are floats turned into integers? Facts for the rest: f64 holds
 ;    every i32 exactly, f128 every i64 and u64, and f256 every i128 and
 ;    u128, but not every i256.
-; 3. What text does to_string produce for containers, a box included, and
-;    for structs and enums (8.6.6)? In terms of impls: which ToString impls
-;    the built-in containers have, and what an automatic impl (item 8)
-;    would produce for a struct or enum.
+; 3. What text does to_string produce for containers, a box and a pair
+;    included, and for structs and enums (8.6.6)? In terms of impls:
+;    which ToString impls the built-in containers have, and what an
+;    automatic impl (item 8) would produce for a struct or enum.
 ; 4. Which list operations exist: len, push, filter, set? (len is used
 ;    hypothetically in 8.7.2.) Lists get impls of the traits of map and
 ;    fold (8.7.9) here, and of zip, with a rule for lists of different
@@ -6690,6 +6756,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    the function receiving it gives them? Its parameter would need a type
 ;    such as [[forall T] T -> T]. Today every use needs them (7.4.8).
 ; 6. Are variadic functions allowed? Will the useer be allowed to define their own?
+;    Built-in product types longer than Pair wait on them (3.9.2).
 ; 7. The prelude's traits. (todo) Section 7.5 defines how traits work. The
 ;    built-in traits themselves, and their impls for the built-in types,
 ;    are not designed yet (8.1.3). Open:
@@ -6726,8 +6793,10 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;      methods of shared traits too? contains and the like would need a
 ;      bound.
 ;    - Which traits do Unit, Never, bool, char, string, [List T],
-;      [Option T], [Result T E] and [Map K V] implement? Does a Map's key
-;      need Eq, or a hash trait?
+;      [Option T], [Result T E], [Pair A B] and [Map K V] implement? Does a
+;      Map's key need Eq, or a hash trait? Do the containers and pairs get
+;      <, as a lexicographic order, when their items have it (8.3.4,
+;      3.9.5)?
 ;    - Mixed-type traits with given (8.2.7): which does the prelude hold,
 ;      and under what names? The seed is [Scale V S Out] given V S, with
 ;      the method scale, as in (scale v 2.0) with [Scale Vec2 f64 Vec2].
@@ -6850,9 +6919,9 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 13. Should a generic constructor or accessor also be allowed to leave out
 ;     the type arguments that its arguments settle, as a generic function
 ;     may (7.4.4)? Today (Option.Some value = 5) and (Pair.first p) are
-;     errors (3.7.3, 7.2.3, 7.2.4). A variant with no fields, such as
-;     Option.None, and a Result.Ok, whose E no argument settles, would
-;     still need theirs.
+;     errors (3.7.3, 3.9.1, 7.2.3, 7.2.4). A variant with no fields, such
+;     as Option.None, and a Result.Ok, whose E no argument settles, would
+;     still need theirs. Meanwhile pair builds a Pair in short (3.9.3).
 ; 14. The indirection list of 3.8.4 is written out. It should become a
 ;     general rule, such as a marker trait on the types that count, so
 ;     that a program's own containers can count too. The same definition
@@ -6883,7 +6952,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    plus qualified modules. Core names come in automatically. Specialized
 ;    structures live under std:: and need mod:
 ;      unqualified:  primitives, Unit, Never, List, Array, Option,
-;                    Result, the built-ins of section 8
+;                    Result, Pair and pair, the built-ins of section 8
 ;      qualified:    (mod std::collections::hash_map), then
 ;                    hash_map::HashMap; likewise rb_tree, deque, sets,
 ;                    and I/O beyond print (11.8.1)

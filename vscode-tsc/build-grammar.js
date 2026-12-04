@@ -25,7 +25,7 @@ const KEYWORDS = [
 ];
 // 8.1.2: called like functions, but never values
 const SPECIAL_FORMS = ["print", "panic", "assert", "assert_eq", "debug", "canonical_of"];
-// 8.2 - 8.10: built-in functions with names
+// 3.9, 8.2 - 8.10: built-in functions with names
 const BUILTINS = [
   "pow", "powf", "abs", "neg", "zero", "one", "min", "max", "clamp",
   "not", "and", "or", "xor",
@@ -33,7 +33,8 @@ const BUILTINS = [
   "as", "try_as", "wrap", "parse", "to_string", "bineq", "canonical",
   "list", "get", "box", "unbox",
   "array", "fill", "build", "to_list", "to_array", "head", "rest", "append",
-  "take", "drop", "at", "set", "set_at", "map", "fold", "zip",
+  "take", "drop", "split", "at", "set", "set_at", "map", "fold", "zip",
+  "pair",
 ];
 // 8.2, 8.3: built-in operators
 const OPERATORS = ["==", "<=", ">=", "+", "-", "*", "/", "%", "<", ">"];
@@ -43,8 +44,8 @@ const PRIMITIVES = [
   "i8", "i16", "i32", "i64", "i128", "i256", "ibig", "isize",
   "f32", "f64", "f128", "f256",
   "bool", "char", "string"];
-// 3.2, 3.4 - 3.8, 8.6.9
-const BUILTIN_TYPES = ["Unit", "Never", "List", "Array", "Map", "Option", "Result", "Box", "ParseError"];
+// 3.2, 3.4 - 3.9, 8.6.9
+const BUILTIN_TYPES = ["Unit", "Never", "List", "Array", "Map", "Option", "Result", "Box", "Pair", "ParseError"];
 // 1.3.2
 const BOOLEANS = ["true", "false"];
 // 2.5: categories used in general forms; anything else after <Category is a type
