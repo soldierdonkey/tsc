@@ -5,6 +5,7 @@ Value parameters are in the spec (7.6). The type that motivated them,
 yet. Spec 11.3.5 lists it as open, and the examples of 7.6 that use it
 are hypothetical. These notes settle what an array is, how it is built,
 read and taken apart, and whether list indices move to usize (11.3.6).
+Every question in §4 is settled; the Decisions table sums them up.
 
 A plain number, such as 3.4.2, is a section of the spec,
 `typed_symbolic_code.tsc`. A number with §, such as §2, is a section of
@@ -17,6 +18,35 @@ Contents:
 - §3 What changes in the spec
 - §4 Questions, most consequential first
 - §5 Constraints on arrays
+
+## Decisions
+
+Settled on 2026-12-04. Change them here if the plan changes.
+
+| Topic | Decision |
+|-------|----------|
+| Built in (§4.1a) | `[Array T N]` is a built-in type, as List is. The compiler knows its layout, N items of T in a row, and its core functions are built-ins. Conveniences may be prelude code over them. |
+| Index type (§4.4a) | usize for lists and arrays. 3.4.1.2, `get` (8.7.2), `ParseError.at` (8.6.9) and every u32 index example change. 11.3.6 closes. |
+| Zero length (§4.1b) | `[Array T 0]` is allowed and has exactly one value. Generic array functions need `[Lt 0 N]` only to read an item. |
+| Shared operations (§4.1c) | Operations on both List and Array (`get`, `len`, `map`, ...) are methods of prelude traits with built-in impls for each, as `unbox` is of Unwrap (8.8.2). Trait names are working names (11.7.7). `get` becomes a method of one, so 8.7.2 changes. |
+| Structural built-ins (§4.3a) | `head`, `rest`, `append` and `split`, with the types in §4.3a. `split` takes both lengths as value arguments: `(split [2] [3] a)`. `head` and `rest` may be prelude code over `split`. No `last` or `init` for now. |
+| Through a List (§4.3b) | A fallback. `(to_list a)` gives a `[List T]` for list-only code. Whole-array work uses array-native operations that keep N (§4.3c). |
+| Array-native operations (§4.3c) | `map`, `fold` and `zip`, as array impls of §4.1c traits. Their list impls come with 11.7.4. `zip_with` and an indexed `map` can come later as prelude code. |
+| First or default (§4.3d) | No `first_or`. A defaulting read is the open question of §4.5b, and a branch on a bound is 11.3.10. |
+| Literal index (§4.5a) | `a.K` on an array needs `[Lt K N]`: computed for a concrete N, proved from the facts in scope (7.6.6) for a generic one, else a compile error. It returns T and never panics. |
+| Patterns (§4.7a) | `(array p...)` with `..` as list patterns have (6.5): `..` binds nothing. The fixed items must fit N (`[Le k N]`), computed or proved (7.6.6), else a compile error, never a failed match. No pattern binds a sub-array; use `split`. |
+| From items (§4.2a) | `(array 1 2 3)`, a special built-in like `list` (8.7.1). N is the argument count. `(array [u8])` is the empty one. |
+| Filled (§4.2b) | `(fill [N] x)` gives `[Array T N]`. |
+| Computed (§4.2c) | `(build [N] f)` with `f : [usize -> T]` gives `[Array T N]`. `fill` may be prelude code over it. |
+| From a list (§4.2d) | `(to_array [N] xs)` gives `[Option [Array T N]]`, Option.None when the length is not N. |
+| Runtime read (§4.5b) | `(get a i)` returning `[Option T]` is the only runtime read. Whether lists and arrays get a panicking or defaulting read becomes an open question in 11.7. |
+| Value-argument index (§4.5c) | `(at [I] a)` returns T, needing `[Lt I N]`, computed or proved (7.6.6). |
+| Replace one item (§4.6a) | `(set a i x)` with a usize index returns `[Option [Array T N]]`, as `get`. `(set_at [I] a x)` returns `[Array T N]`, needing `[Lt I N]`, as `at`. |
+| Impls (§4.8b) | Those List has: PartialEq, Eq and Canonical, each bounded on T and generic over every N, as `[forall T (N : usize) with [PartialEq T]] [PartialEq [Array T N]]`. |
+| Spec placement (§3) | A new 3.5 Array, beside List. Map becomes 3.6, Option and Result 3.7, Box 3.8, and every reference to them is renumbered. |
+| Size limit (§4.9a) | A warning (lint large_array, 4.7.3) where a concrete array type is over 64 KiB, suggesting a Box (3.7.1). No hard limit. |
+| Uninhabited (§4.10a) | `[Array X N]` has a value if X does or N is 0. A generic N is assumed to allow one, as type parameters are. |
+| Canonical text (§4.8a) | As code writes it (8.10.2.5): `(array 1 2 3)`, and `(array [u8])` for the empty one. |
 
 ---
 
@@ -56,7 +86,7 @@ An array puts the length in the type:
     |xs : [Array A N] ys : [Array B N] -> [Array [Pair A B] N]| ...}
     ; the lengths are equal, by the type
 (let rgb : [Array u8 3] = ...)
-rgb.1                    ; checked against 3 at compile time?
+rgb.1                    ; checked against 3 at compile time (§4.5a)
 ```
 
 It also stores its items inline, with no heap buffer, so a small array
@@ -66,15 +96,27 @@ inside a struct costs no allocation.
 
 ## 3. What changes in the spec
 
-Depends on §4. Expected:
+Numbers below are today's. Expected:
 
-- A new entry in section 3 for the type, beside List (3.4).
-- 3.7.5 and 3.7.6 gain arrays: inline like Option, and the uninhabited
-  check (§4.10).
-- Section 8 gains the array functions (§4.2, §4.3, §4.6).
-- Section 6 gains array patterns, if any (§4.7).
-- 8.10.2 gains the canonical text of an array (§4.8).
+- A new 3.5 Array, beside List (3.4). Map becomes 3.6, Option and Result
+  3.7, and Box 3.8, and every reference to 3.5 to 3.7 is renumbered.
+- 3.7.5 and 3.7.6 (3.8.5 and 3.8.6 after renumbering) gain arrays:
+  inline like Option, and the uninhabited check (§4.10).
+- Section 8 gains the array functions and the prelude traits shared
+  with lists (§4.1c, §4.2, §4.3, §4.5, §4.6).
+- Section 6 gains array patterns, beside list patterns (§4.7).
+- 8.10.2 gains the canonical text of an array, and 8.3.2 and 8.10.1.4
+  its impls (§4.8).
+- 4.7.3 gains the lint large_array (§4.9).
+- 8.7.2: `get` becomes a method of a prelude trait with impls for List
+  and Array (§4.1c).
+- 3.4.2 gains arrays: a literal index on an array is checked against N
+  at compile time and never panics (§4.5a).
+- 3.4.1.2, 8.7.2 and 8.6.9 change their index type from u32 to usize,
+  and so does every example that indexes with a u32 (§4.4).
 - 11.3.5 loses its array item, and 11.3.6 closes (§4.4).
+- 11.7 gains an open question: should lists and arrays have a panicking
+  or defaulting read beside `get` (§4.5b)?
 - 11.9.9 goes: the 7.6 examples stop being hypothetical.
 
 ---
@@ -86,46 +128,54 @@ would be to change later.
 
 ### 4.1 What an array is
 
-- [ ] **a. Built in or library.** Is `[Array T N]` a built-in type, as
-  List is, or a library type built on something smaller?
-  - Built in: the compiler knows its layout, N items of T in a row. Its
-    functions are built-ins, so they can do what generic code cannot
-    (§4.3).
-  - Library: it would need a primitive for "N items inline", which is the
-    same thing under another name, plus a way for library code to take it
-    apart that this language lacks (§1).
+- [x] **a. Built in.** `[Array T N]` is a built-in type, as List is. The
+  compiler knows its layout, N items of T in a row. Its core functions are
+  built-ins, so they can do what generic code cannot (§4.3).
+  Conveniences may be prelude code over them.
 
   ```
-  [Array u8 16]        ; either way, the type is written the same
+  [Array u8 16]        ; known to the compiler
   ```
-- [ ] **b. Zero length.** Is `[Array T 0]` allowed? It has exactly one
-  value, and generic code over N meets it anyway. Forbidding it would need
-  `[Lt 0 N]` on every generic array function.
+- [x] **b. Zero length is allowed.** `[Array T 0]` has exactly one value.
+  Generic array functions need `[Lt 0 N]` only to read an item, so
+  `append`, `map` and `split` work for every N, an empty half included.
+
+- [x] **c. Shared operations through traits.** An operation that both
+  List and Array have, such as `get`, `len` or `map`, is a method of a
+  prelude trait with a built-in impl for each, as `unbox` is a method of
+  Unwrap (8.8.2). A program's own containers can implement them too.
+  `get` stops being a plain generic function (8.7.2). The traits' names
+  are working names (11.7.7).
+
+  ```
+  (trait [Get C T] given C  get : [C usize -> [Option T]])
+  (impl [forall T] [Get [List T] T] ...)
+  (impl [forall T (N : usize)] [Get [Array T N] T] ...)
+  (trait [Map C F R] given C F  map : [C F -> R])
+  (impl [forall T U (N : usize)] [Map [Array T N] [T -> U] [Array U N]] ...)
+  ```
 
 ### 4.2 Building an array
 
-- [ ] **a. From items.** How is an array written out? Options:
-  - `(array 1 2 3)`, a special built-in like list (8.7.1): N is the count
-    of arguments, so `[Array i32 3]`. `(array [u8])` is the empty one.
-  - list syntax with an annotation: `(let a : [Array i32 3] = (list 1 2 3))`.
-    That breaks 7.4.7: an annotation never settles a type.
-- [ ] **b. Filled.** How is an array of N copies written, where N may be a
-  parameter? `(fill [N] x)` gives `[Array T N]`. With a literal,
-  `(fill [4] 0)`.
-- [ ] **c. Computed.** Is there an array built from its index,
-  `(build [N] {fn |i : usize -> T| ...})`? It is the general form, and
-  `fill` is a case of it.
-- [ ] **d. From a list.** `(to_array [N] xs)` returns
-  `[Option [Array T N]]`, Option.None when the length is not N. Is it
-  wanted, and under what name?
+- [x] **a. From items: `(array 1 2 3)`.** A special built-in like list
+  (8.7.1): N is the count of arguments, so `[Array i32 3]`. `(array [u8])`
+  is the empty one. It cannot be passed as a value (8.1.4).
+- [x] **b. Filled: `(fill [N] x)`.** It gives `[Array T N]`, where N may
+  be a parameter. With a literal, `(fill [4] 0)`.
+- [x] **c. Computed: `(build [N] f)`.** With `f : [usize -> T]`, as
+  `(build [N] {fn |i : usize -> T| ...})`. It is the general form, and
+  `fill` may be prelude code over it.
+- [x] **d. From a list: `(to_array [N] xs)`.** It returns
+  `[Option [Array T N]]`, Option.None when the length is not N. It is the
+  explicit way back from a list (constraint 3), the mirror of `to_list`.
 
 ### 4.3 Taking an array apart in generic code
 
 Generic code cannot recurse on N (§1), so every way to take an array apart
 is a built-in or goes through a List.
 
-- [ ] **a. Which structural built-ins exist?** Candidates, with their
-  types:
+- [x] **a. Structural built-ins: head, rest, append, split.** With
+  these types:
 
   ```
   head   [forall T (N : usize) with [Lt 0 N]] [Array T N] -> T
@@ -135,82 +185,122 @@ is a built-in or goes through a List.
   ```
 
   `split` takes `(+ N M)` in an input. That is settling through an
-  expression (7.4.7), so its call would give N and M: `(split [2] [3] a)`.
-- [ ] **b. Through a List.** `(to_list a)` gives a `[List T]`, so any list
-  code works on an array, at the cost of a heap buffer and the length in
-  the type. Is this the main way, or a fallback?
-- [ ] **c. Map and fold.** `(map a f)` keeps N: `[Array U N]`. A fold
-  needs no length in its output. Do these come with arrays, or with the
-  list operations (11.7.4)?
-- [ ] **d. "First or default".** A built-in `first_or`, or nothing beyond
-  `(get a 0)` (§4.5)? It is the case 7.6.6.3 shows cannot be written
-  generically.
+  expression (7.4.7), so its call gives N and M: `(split [2] [3] a)`. It
+  cuts anywhere, and avoids the chain that fails with `rest` (7.6.3.2).
+  `head` and `rest` keep the examples of 7.6 valid, and may be prelude
+  code over `split` and a literal index (§4.1a). `last` and `init` can
+  come later as prelude code.
+- [x] **b. Through a List is a fallback.** `(to_list a)` gives a
+  `[List T]`, so any list code works on an array, at the cost of a heap
+  buffer and the length in the type. Whole-array work goes through
+  array-native operations that keep N (§4.3c), through the traits of
+  §4.1c.
+- [x] **c. Array-native operations: map, fold, zip.** They come with
+  arrays, as array impls of the §4.1c traits (§4.3b). Their list impls
+  come with the list operations (11.7.4).
+
+  ```
+  (map a f)               ; [Array U N]
+  (fold a 0 {fn |acc x -> ...| ...})   ; U, no length
+  (zip xs ys)             ; [Array [Pair A B] N], as in 7.6
+  ```
+
+  `zip_with` and an indexed `map` can come later as prelude code over
+  these and `build` (§4.2c).
+- [x] **d. No `first_or`.** It is the case 7.6.6.3 shows cannot be
+  written generically. A defaulting read is the open question of §4.5b,
+  and choosing a branch by a bound at compile time is 11.3.10.
 
 ### 4.4 Index type
 
-- [ ] **a. usize or u32 for indices (11.3.6).** Lists index by u32 today
-  (3.4.1.2), and `get`'s index is a u32 (8.7.2). An array's length is a
-  usize (7.6.1.2).
-  - usize for both: an array's length and its indices share a type, and a
-    list can fill the memory. `get`, `ParseError.at` (8.6.9) and every
-    `1_u32` index change.
-  - u32 for both: no change to lists, but `(value_of [N])` is a usize, so
-    comparing an index with an array's length needs a cast.
-  - usize for arrays, u32 for lists: no change to lists, and two index
-    types in the language.
+- [x] **a. usize for every index (11.3.6).** Lists and arrays both index
+  by usize. An array's length, its indices and `(value_of [N])` share a
+  type, and a list can fill the memory. Lists indexed by u32 until now
+  (3.4.1.2), so `get` (8.7.2), `ParseError.at` (8.6.9) and every `1_u32`
+  index change.
+
+  ```
+  (get xs i)                        ; i : usize, for a list or an array
+  (if (< i (value_of [N])) ...)     ; i : usize, no cast
+  ```
 
 ### 4.5 Reading an item
 
-- [ ] **a. Literal index.** Is `a.3` checked against N at compile time,
-  an error instead of the panic of 3.4.2.2? With a generic N, `a.0` would
-  need `[Lt 0 N]` in scope.
+- [x] **a. A literal index is checked at compile time.** `a.K` needs
+  `[Lt K N]`: computed for a concrete N, and proved from the facts in
+  scope (7.6.6.2) for a generic one. Otherwise it is a compile error, not
+  the panic of 3.4.2.2. It returns T and never panics.
 
   ```
   (let rgb : [Array u8 3] = (array 1 2 3))
-  rgb.3                ; error: 3 is not less than 3?
+  rgb.2                ; returns: 3
+  rgb.3                ; error: 3 is not less than 3
   {fn [forall (N : usize)] |a : [Array u8 N] -> u8| a.0}
-      ; error: [Lt 0 N] is not proved?
+      ; error: [Lt 0 N] is not proved
+  {fn [forall (N : usize) with [Lt 0 N]] |a : [Array u8 N] -> u8| a.0}   ; ok
   ```
-- [ ] **b. Runtime index.** `(get a i)` returning `[Option T]`, as for
-  lists. Is that the only runtime read?
-- [ ] **c. Index as a value argument.** `(at [I] a)` with I a value
-  parameter and `[Lt I N]` proved, so it never fails. Wanted, or does the
-  literal index of a. cover it?
+- [x] **b. Runtime index: `get` only.** `(get a i)` through the Get
+  trait (§4.1c), with a usize index, returns `[Option T]`, as for lists.
+  It is the only runtime read. Whether lists and arrays should also have
+  a panicking or defaulting read, such as `(get_or a i d)`, becomes an
+  open question in 11.7.
+- [x] **c. Index as a value argument: `(at [I] a)`.** With I a value
+  parameter and `[Lt I N]` computed or proved (7.6.6), it returns T and
+  never fails. It is the total read for a generic index, which a literal
+  index cannot be.
+
+  ```
+  {fn [forall T (N : usize) (I : usize) with [Lt I N]] |a : [Array T N] -> T|
+      (at [I] a)}
+  ```
 
 ### 4.6 Changing an item
 
-- [ ] **a. Replace one item.** Values are immutable (4.1.1). Is there
-  `(set a i x)`, returning a new array, and with what index (§4.4, §4.5)?
-  A literal or value-argument index can be checked at compile time, and
-  a runtime one returns an Option or panics.
+- [x] **a. Replace one item: `set` and `set_at`.** Values are immutable
+  (4.1.1), so each returns a new array. They mirror the reads:
+  `(set a i x)` with a runtime usize index returns `[Option [Array T N]]`,
+  Option.None when i is out of range, as `get` does. `(set_at [I] a x)`
+  returns `[Array T N]`, needing `[Lt I N]`, as `at` does. Neither panics.
 
 ### 4.7 Patterns
 
-- [ ] **a. Array patterns.** Is there an array pattern, as list has (6.5)?
-  `(array a b c)` would match exactly an `[Array T 3]`, so a match on a
-  concrete length is exhaustive. Does a `..` form exist, and what length
-  does its rest get?
+- [x] **a. Array patterns, as list patterns.** `(array p...)` matches
+  an array item by item, and `..` matches zero or more items and binds
+  nothing, with the rules of 6.5. The pattern's k fixed items must fit,
+  `[Le k N]`: computed for a concrete N, proved (7.6.6) for a generic
+  one, and otherwise a compile error. A length never makes an array
+  pattern fail at run time. Without `..`, `(array a b c)` matches exactly
+  an `[Array T 3]`. No pattern binds a sub-array; `split` does that
+  (§4.3a).
+
+  ```
+  (match rgb (array 255 _ _) => "red-ish"  (array _ ..) => "other")   ; exhaustive
+  {fn [forall (N : usize) with [Lt 1 N]] |a : [Array u8 N] -> u8|
+      (let (array x y ..) = a) (+ x y)}                              ; ok: [Le 2 N] proved
+  (let (array a b c d) = rgb)         ; error: 4 items, rgb has 3
+  ```
 
 ### 4.8 Text and traits
 
-- [ ] **a. Canonical text.** `(array 1 2 3)`, with `(array [u8])` for the
-  empty one, so the text rebuilds the value (8.10.2.5)? It depends on
-  §4.2a.
-- [ ] **b. Built-in impls.** Which prelude traits does `[Array T N]`
-  implement, and under what bounds? Likely PartialEq, Eq and Canonical
-  when T does, as generic impls over every N.
+- [x] **a. Canonical text: `(array 1 2 3)`.** As code writes it
+  (8.10.2.5), with `(array [u8])` for the empty one, so the text rebuilds
+  the value.
+- [x] **b. Built-in impls: those List has.** PartialEq, Eq and Canonical,
+  each bounded on T and generic over every N (8.3.2, 8.10.1.4):
+  `[forall T (N : usize) with [PartialEq T]] [PartialEq [Array T N]]`.
 
 ### 4.9 Large arrays
 
-- [ ] **a. Size limits.** An array is inline, so `[Array u8 1000000]` in
-  a let is a megabyte inline. Is there a limit, a lint, or nothing? A Box
-  around it puts it on the heap (3.7.1).
+- [x] **a. A lint over 64 KiB.** An array is inline, so
+  `[Array u8 1000000]` in a let is a megabyte inline. A concrete array
+  type over 64 KiB is a warning (lint large_array, 4.7.3) that suggests a
+  Box, which puts it on the heap (3.7.1). There is no hard limit.
 
 ### 4.10 Uninhabited types
 
-- [ ] **a. The check of 3.7.6.** `[Array X 0]` always has a value.
-  `[Array X N]` has one if X does, or if N is 0. For a generic N, is it
-  assumed to have a value, as type parameters are?
+- [x] **a. The check of 3.7.6.** `[Array X 0]` always has a value.
+  `[Array X N]` has one if X does, or if N is 0. A generic N is assumed
+  to allow one, as type parameters are, since it may be 0 (§4.1b).
 
 ---
 
@@ -234,3 +324,38 @@ Whatever is decided must keep:
 
 - 2026-12-03, plan created from `docs/value_parameters.md` §4.8a and
   §4.8c, with spec 11.3.5 and 11.3.6.
+- 2026-12-04, §4.1a: built in, not a library type over an "N items
+  inline" primitive. The primitive would be the array under another name,
+  and library code would need a way to take it apart that the language
+  lacks (§1).
+- 2026-12-04, §4.4a: usize for lists and arrays, not u32 for both or
+  usize for arrays only. One index type that matches `(value_of [N])`
+  with no cast, and a list is not capped at 2^32 items. The spec is the
+  only code to change.
+- 2026-12-04, §4.1b: zero length allowed, not forbidden. Forbidding it
+  would put `[Lt 0 N]` on every generic array function and its callers,
+  and a type header has no bounds, so a field could not enforce it.
+- 2026-12-04, §4.1c (inferred): operations shared by List and Array are
+  prelude trait methods, not separate names per container or special
+  built-ins that cannot be passed. Traits are already how built-ins span
+  types (Add, Unwrap), and `given` with value-parameter outputs covers
+  `map`.
+- 2026-12-04, §4.3a: head, rest, append and split, not split and append
+  alone, the 7.6 set alone, or with last and init too. `split` is the
+  general cut and avoids the 7.6.3.2 chain failure, and head, rest and
+  append keep 7.6 as written. last and init can be added later.
+- 2026-12-04, §4.3b: lists are a fallback, not the main way. Going
+  through a list loses N at the first transform, and getting it back
+  costs an Option, which undoes §2.
+- 2026-12-04, §4.5a: a literal index is always checked at compile time,
+  not a panic as for lists, nor checked only for a concrete N. It is the
+  payoff of N in the type, and 7.6.6 already gives the proofs.
+- 2026-12-04, §4.7a: array patterns as list patterns, with the length
+  checked at compile time. Not exact length only, not a `..` that binds
+  a sub-array, and not no patterns. It needs nothing new to learn, never
+  makes a length expression, and `split` already binds sub-arrays. A
+  binding `..` can be added later.
+- 2026-12-04, §4.3c: map, fold and zip, not map and fold alone, nor with
+  zip_with and an indexed map too. Generic code cannot write any of the
+  three itself (zip cannot be built from `get`, which returns an Option),
+  and zip is the motivating example of §2.
