@@ -5,7 +5,8 @@ Value parameters are in the spec (7.6). The type that motivated them,
 yet. Spec 11.3.5 lists it as open, and the examples of 7.6 that use it
 are hypothetical. These notes settle what an array is, how it is built,
 read and taken apart, and whether list indices move to usize (11.3.6).
-Every question in §4 is settled; the Decisions table sums them up.
+Every question in §4 is settled; the Decisions table sums them up. The
+design is in the spec as of 2026-12-04: 3.5, 6.5 and 8.7.
 
 A plain number, such as 3.4.2, is a section of the spec,
 `typed_symbolic_code.tsc`. A number with §, such as §2, is a section of
@@ -29,12 +30,12 @@ Settled on 2026-12-04. Change them here if the plan changes.
 | Index type (§4.4a) | usize for lists and arrays. 3.4.1.2, `get` (8.7.2), `ParseError.at` (8.6.9) and every u32 index example change. 11.3.6 closes. |
 | Zero length (§4.1b) | `[Array T 0]` is allowed and has exactly one value. Generic array functions need `[Lt 0 N]` only to read an item. |
 | Shared operations (§4.1c) | Operations on both List and Array (`get`, `len`, `map`, ...) are methods of prelude traits with built-in impls for each, as `unbox` is of Unwrap (8.8.2). Trait names are working names (11.7.7). `get` becomes a method of one, so 8.7.2 changes. |
-| Structural built-ins (§4.3a) | `head`, `rest`, `append` and `split`, with the types in §4.3a. `split` takes both lengths as value arguments: `(split [2] [3] a)`. `head` and `rest` may be prelude code over `split`. No `last` or `init` for now. |
+| Structural built-ins (§4.3a) | `head`, `rest`, `append`, `take` and `drop`, with the types in §4.3a. `take` and `drop` take both lengths as value arguments: `(take [2] [3] a)`. No `split`, since no pair type is built in. No `last` or `init` for now. |
 | Through a List (§4.3b) | A fallback. `(to_list a)` gives a `[List T]` for list-only code. Whole-array work uses array-native operations that keep N (§4.3c). |
-| Array-native operations (§4.3c) | `map`, `fold` and `zip`, as array impls of §4.1c traits. Their list impls come with 11.7.4. `zip_with` and an indexed `map` can come later as prelude code. |
+| Array-native operations (§4.3c) | `map`, `fold` and `zip`, as array impls of §4.1c traits (MapItems, Fold, Zip; working names). `zip` takes a function, `(zip xs ys f)`, since no pair type is built in. Their list impls come with 11.7.4. An indexed `map` can come later as prelude code. |
 | First or default (§4.3d) | No `first_or`. A defaulting read is the open question of §4.5b, and a branch on a bound is 11.3.10. |
 | Literal index (§4.5a) | `a.K` on an array needs `[Lt K N]`: computed for a concrete N, proved from the facts in scope (7.6.6) for a generic one, else a compile error. It returns T and never panics. |
-| Patterns (§4.7a) | `(array p...)` with `..` as list patterns have (6.5): `..` binds nothing. The fixed items must fit N (`[Le k N]`), computed or proved (7.6.6), else a compile error, never a failed match. No pattern binds a sub-array; use `split`. |
+| Patterns (§4.7a) | `(array p...)` with `..` as list patterns have (6.5): `..` binds nothing. The fixed items must fit N (`[Le k N]`), computed or proved (7.6.6), else a compile error, never a failed match. No pattern binds a sub-array; use `take` and `drop`. |
 | From items (§4.2a) | `(array 1 2 3)`, a special built-in like `list` (8.7.1). N is the argument count. `(array [u8])` is the empty one. |
 | Filled (§4.2b) | `(fill [N] x)` gives `[Array T N]`. |
 | Computed (§4.2c) | `(build [N] f)` with `f : [usize -> T]` gives `[Array T N]`. `fill` may be prelude code over it. |
@@ -43,7 +44,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
 | Value-argument index (§4.5c) | `(at [I] a)` returns T, needing `[Lt I N]`, computed or proved (7.6.6). |
 | Replace one item (§4.6a) | `(set a i x)` with a usize index returns `[Option [Array T N]]`, as `get`. `(set_at [I] a x)` returns `[Array T N]`, needing `[Lt I N]`, as `at`. |
 | Impls (§4.8b) | Those List has: PartialEq, Eq and Canonical, each bounded on T and generic over every N, as `[forall T (N : usize) with [PartialEq T]] [PartialEq [Array T N]]`. |
-| Spec placement (§3) | A new 3.5 Array, beside List. Map becomes 3.6, Option and Result 3.7, Box 3.8, and every reference to them is renumbered. |
+| Spec placement (§3) | A new 3.5 Array, beside List. Map becomes 3.6, Option and Result 3.7, Box 3.8, and every reference to them is renumbered. Patterns join 6.5 ("list and array patterns") and the functions join 8.7 ("lists and arrays"), so sections 6 and 8 keep their numbers. |
 | Size limit (§4.9a) | A warning (lint large_array, 4.7.3) where a concrete array type is over 64 KiB, suggesting a Box (3.7.1). No hard limit. |
 | Uninhabited (§4.10a) | `[Array X N]` has a value if X does or N is 0. A generic N is assumed to allow one, as type parameters are. |
 | Canonical text (§4.8a) | As code writes it (8.10.2.5): `(array 1 2 3)`, and `(array [u8])` for the empty one. |
@@ -138,7 +139,8 @@ would be to change later.
   ```
 - [x] **b. Zero length is allowed.** `[Array T 0]` has exactly one value.
   Generic array functions need `[Lt 0 N]` only to read an item, so
-  `append`, `map` and `split` work for every N, an empty half included.
+  `append`, `map`, `take` and `drop` work for every N, an empty half
+  included.
 
 - [x] **c. Shared operations through traits.** An operation that both
   List and Array have, such as `get`, `len` or `map`, is a method of a
@@ -174,39 +176,45 @@ would be to change later.
 Generic code cannot recurse on N (§1), so every way to take an array apart
 is a built-in or goes through a List.
 
-- [x] **a. Structural built-ins: head, rest, append, split.** With
+- [x] **a. Structural built-ins: head, rest, append, take, drop.** With
   these types:
 
   ```
   head   [forall T (N : usize) with [Lt 0 N]] [Array T N] -> T
   rest   [forall T (N : usize) with [Lt 0 N]] [Array T N] -> [Array T (- N 1)]
   append [forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [Array T (+ N M)]
-  split  [forall T (N : usize) (M : usize)] [Array T (+ N M)] -> [Pair [Array T N] [Array T M]]
+  take   [forall (N : usize) (M : usize) T] [Array T (+ N M)] -> [Array T N]
+  drop   [forall (N : usize) (M : usize) T] [Array T (+ N M)] -> [Array T M]
   ```
 
-  `split` takes `(+ N M)` in an input. That is settling through an
-  expression (7.4.7), so its call gives N and M: `(split [2] [3] a)`. It
-  cuts anywhere, and avoids the chain that fails with `rest` (7.6.3.2).
-  `head` and `rest` keep the examples of 7.6 valid, and may be prelude
-  code over `split` and a literal index (§4.1a). `last` and `init` can
-  come later as prelude code.
+  `take` and `drop` take `(+ N M)` in an input. That is settling through
+  an expression (7.4.7), so a call gives N and M, first in the forall
+  list: `(take [2] [3] a)`. They cut anywhere, and avoid the chain that
+  fails with `rest` (7.6.3.2). They replace the `split` first decided,
+  which returned a pair, because no pair type is built in (`Pair` is a
+  program struct in the 7.2 examples). `head` and `rest` keep the
+  examples of 7.6 valid. `last` and `init` can come later as prelude
+  code.
 - [x] **b. Through a List is a fallback.** `(to_list a)` gives a
   `[List T]`, so any list code works on an array, at the cost of a heap
   buffer and the length in the type. Whole-array work goes through
   array-native operations that keep N (§4.3c), through the traits of
   §4.1c.
 - [x] **c. Array-native operations: map, fold, zip.** They come with
-  arrays, as array impls of the §4.1c traits (§4.3b). Their list impls
-  come with the list operations (11.7.4).
+  arrays, as array impls of the §4.1c traits (§4.3b), with the working
+  names MapItems, Fold and Zip. The trait of `map` cannot be named Map,
+  the type of 3.6. Their list impls come with the list operations
+  (11.7.4).
 
   ```
   (map a f)               ; [Array U N]
-  (fold a 0 {fn |acc x -> ...| ...})   ; U, no length
-  (zip xs ys)             ; [Array [Pair A B] N], as in 7.6
+  (fold a 0 + [i32])      ; U, no length
+  (zip xs ys f)           ; f : [A B -> C], gives [Array C N]
   ```
 
-  `zip_with` and an indexed `map` can come later as prelude code over
-  these and `build` (§4.2c).
+  `zip` takes a function, since no pair type is built in; a program that
+  wants pairs passes one that builds its own. An indexed `map` can come
+  later as prelude code over these and `build` (§4.2c).
 - [x] **d. No `first_or`.** It is the case 7.6.6.3 shows cannot be
   written generically. A defaulting read is the open question of §4.5b,
   and choosing a branch by a bound at compile time is 11.3.10.
@@ -232,7 +240,7 @@ is a built-in or goes through a List.
   the panic of 3.4.2.2. It returns T and never panics.
 
   ```
-  (let rgb : [Array u8 3] = (array 1 2 3))
+  (let rgb = (array [u8] 1 2 3))
   rgb.2                ; returns: 3
   rgb.3                ; error: 3 is not less than 3
   {fn [forall (N : usize)] |a : [Array u8 N] -> u8| a.0}
@@ -270,14 +278,14 @@ is a built-in or goes through a List.
   `[Le k N]`: computed for a concrete N, proved (7.6.6) for a generic
   one, and otherwise a compile error. A length never makes an array
   pattern fail at run time. Without `..`, `(array a b c)` matches exactly
-  an `[Array T 3]`. No pattern binds a sub-array; `split` does that
-  (§4.3a).
+  an `[Array T 3]`. No pattern binds a sub-array; `take` and `drop` do
+  that (§4.3a).
 
   ```
   (match rgb (array 255 _ _) => "red-ish"  (array _ ..) => "other")   ; exhaustive
   {fn [forall (N : usize) with [Lt 1 N]] |a : [Array u8 N] -> u8|
-      (let (array x y ..) = a) (+ x y)}                              ; ok: [Le 2 N] proved
-  (let (array a b c d) = rgb)         ; error: 4 items, rgb has 3
+      (match a (array x y ..) => (+ x y))}                           ; ok: [Le 2 N] proved
+  (match rgb (array a b c d) => a)    ; error: 4 items, rgb has 3
   ```
 
 ### 4.8 Text and traits
@@ -359,3 +367,15 @@ Whatever is decided must keep:
   zip_with and an indexed map too. Generic code cannot write any of the
   three itself (zip cannot be built from `get`, which returns an Option),
   and zip is the motivating example of §2.
+- 2026-12-04, into the spec: new entry 3.5 Array (old 3.5 to 3.7
+  renumbered to 3.6 to 3.8), array patterns in 6.5, the functions in 8.7
+  "lists and arrays" (8.7.3 to 8.7.9), with matching edits in 2.3.3,
+  3.4, 3.8.4 to 3.8.6, 4.7.3, 7.6, 8.1.4, 8.3.2, 8.6.9, 8.10, 11.3, 11.7,
+  11.8.5 and 11.9, and the index type moved to usize throughout. While
+  writing it, `split` and the pair-returning `zip` met a gap: no pair
+  type is built in. Considered a built-in Pair and deferring both; chose
+  `take` and `drop`, and a `zip` that takes a function, which need no new
+  type. 10.5's own `fold` is renamed `fold_list`, since `fold` is now a
+  prelude name. 11.3.6 closed, so 11.3.7 to 11.3.10 became 11.3.6 to
+  11.3.9; 11.7.15 is the new open question on panicking or defaulting
+  reads.

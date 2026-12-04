@@ -527,9 +527,9 @@ _   ; the wildcard pattern (6.1), a let or parameter that binds nothing (4.1.10)
 ; 2. name.field, where name is bound to a struct, reads that field (4.4.3);
 ;    where name is bound to an enum, reads a field shared by all its
 ;    variants (4.5.3).
-; 3. name.N, where name is bound to a list and N is an integer literal, reads
-;    element N (3.4.2). Digits after a . are always an index, never part of
-;    a float literal: grid.0.1 is (grid.0).1.
+; 3. name.N, where name is bound to a list or an array and N is an integer
+;    literal, reads element N (3.4.2, 3.5.2). Digits after a . are always an
+;    index, never part of a float literal: grid.0.1 is (grid.0).1.
 ; 4. The left side of . must be an identifier or a qualified name. For any
 ;    other value, call an accessor function (4.4.3) or get (8.7.2).
 ; 5. :: binds tighter than ., so it is read first. A prefix followed by an
@@ -923,11 +923,11 @@ Never  ; a type with no values
 ;    neither ever runs in a release build (9.9.2).
 ; 7. A function value is a fixed size, whatever its type: it refers to its
 ;    body and the values it keeps alive (9.2.2). So a function type counts
-;    as indirection (3.7.4).
+;    as indirection (3.8.4).
 ; 8. A function type does not record which parameters have defaults. Only a
 ;    required method's type in a trait may mark a parameter optional
 ;    (7.5.2.8). Whether a function value should keep its defaults in its
-;    type is open (11.3.8).
+;    type is open (11.3.7).
 
 [u32 u32 -> u32]                ; two u32 parameters, a u32 output                           [3.3.1]
 [u32 -> [u32 -> u32]]           ; returns: a function                                        [3.3.1]
@@ -948,14 +948,14 @@ Never  ; a type with no values
 ;; 3.4.1 the type
 [List T]  ; an ordered list of values of type T
 ; 1. All elements of a list have the same type T.
-; 2. Indices are u32 and start at 0.
+; 2. Indices are usize and start at 0, as an array's are (3.5.1.4).
 ; 3. list builds a list (8.7.1), and get reads an element safely (8.7.2).
 
 (let numbers : [List i32] = (list 1 2 3))  ; three i32s                          [3.4.1.1]
 (list 1 "two")   ; error: an i32 and a string in one list                        [3.4.1.1]
 (get numbers 0)  ; returns: (Option.Some [i32] value = 1); index 0 is the first  [3.4.1.2]
 (let j : i32 = 1)
-(get numbers j)  ; error: j is an i32, and an index is a u32                    [3.4.1.2]
+(get numbers j)  ; error: j is an i32, and an index is a usize                  [3.4.1.2]
 (get numbers 2)  ; returns: (Option.Some [i32] value = 3)                       [3.4.1.3]
 
 ;; 3.4.2 literal indexing
@@ -963,23 +963,99 @@ Never  ; a type with no values
 ;    to a list and N is an integer literal, returns element N.
 ; 2. If N is out of range, name.N panics.
 ; 3. N must be a literal. For any other index, use get (8.7.2).
+; 4. On an array, name.N is checked against the array's length when the
+;    program compiles, so it never panics (3.5.2).
 
 numbers.0        ; returns: 1                                                   [3.4.2.1]
 numbers.2        ; returns: 3                                                   [3.4.2.1]
 numbers.3        ; panics: index out of range                                   [3.4.2.2]
-(let i : u32 = 1)
+(let i : usize = 1)
 numbers.i        ; error: numbers.i is field access, and a list has no field i  [3.4.2.3]
 (get numbers i)  ; returns: (Option.Some [i32] value = 2)                       [3.4.2.3]
 (list 7 8 9).0   ; error: . must follow an identifier (2.3.4)                   [3.4.2.1]
 
-;;; 3.5 Map (todo)
+;;; 3.5 Array
+
+;; 3.5.1 the type
+[Array T N]  ; N items of type T, stored inline
+; 1. Array is a built-in generic type, as if declared [Array T (N : usize)]:
+;    a type parameter T and a value parameter N of kind usize (7.6.1).
+;    All of its items have type T.
+; 2. N is the array's length, and it is part of the type: [Array u8 3]
+;    and [Array u8 4] are different types. N may be 0. An [Array T 0] has
+;    exactly one value, the empty array.
+;    why: generic code over N then needs [Lt 0 N] only to read an item,
+;    and a type header has no bounds (7.6.4.3), so a field could not
+;    forbid 0 anyway
+; 3. An array keeps its items inline, one after another, with no heap
+;    buffer. An [Array T N] is N times the size of a T. It is not
+;    indirection (3.8.4), so a type may not contain itself through an
+;    array (3.8.5).
+;    why: a small array inside a struct costs no allocation
+; 4. Indices are usize and start at 0, as a list's are (3.4.1.2). The
+;    length is (value_of [N]) (8.1.7), so an index and the length share a
+;    type.
+; 5. Array is built in, and so are its functions (8.7): array, fill, build
+;    and to_array build one; a literal index (3.5.2), at and get read it;
+;    head, rest, take, drop and append take it apart and join it; set and
+;    set_at replace an item; map, fold and zip work on every item; and
+;    to_list turns it into a list. An array pattern matches one (6.5).
+;    why: generic code cannot recurse on N (7.2.5, 7.3.8), so it can take
+;    an array apart only through functions the compiler gives it
+; 6. A concrete array type over 64 KiB warns (lint large_array, 4.7.3),
+;    and the warning suggests a Box around it (3.8.1). There is no hard
+;    limit.
+;    why: an inline array that large sits wherever its value does, so a
+;    megabyte in a let is a megabyte on the stack; a Box puts it on the
+;    heap
+; 7. Nothing turns a list into an array, or an array into a list, without
+;    a call (3.1.3): to_list and to_array (8.7.5).
+
+(let rgb = (array [u8] 255 128 0))           ; rgb : [Array u8 3]                     [3.5.1.1]
+(let none = (array [u8]))                    ; none : [Array u8 0], the empty array   [3.5.1.2]
+(let four : [Array u8 4] = rgb)              ; error: rgb is an [Array u8 3], not an [Array u8 4]  [3.5.1.2]
+(struct Pixel |rgb : [Array u8 3] alpha : u8|)  ; four bytes inline, no allocation   [3.5.1.3]
+(struct [Trie T] |value : T kids : [Array [Trie T] 2]|)
+    ; error: Trie contains itself through Array without a Box;
+    ; write [Array [Box [Trie T]] 2]  [3.5.1.3, 3.8.5]
+(define length = {fn [forall T (N : usize)] |_ : [Array T N] -> usize| (value_of [N])})
+(length rgb)                                 ; returns: 3, a usize, as an index is    [3.5.1.4]
+(let table : [Array u8 1000000] = (fill [1000000] 0_u8))
+    ; warning: large_array, a megabyte inline; write [Box [Array u8 1000000]]  [3.5.1.6]
+(let l : [List u8] = rgb)                    ; error: rgb is an array; write (to_list rgb)  [3.5.1.7]
+
+;; 3.5.2 literal indexing
+; 1. name.N, where name is bound to an array and N is an integer literal,
+;    returns item N, as for a list (3.4.2.1).
+; 2. N must be less than the array's length: [Lt N Len] must hold, where
+;    Len is the length in the array's type. It is computed when the length
+;    is concrete, and proved from the facts in scope when it is a value
+;    parameter, as a call's bounds are (7.6.6.2). Otherwise name.N is a
+;    compile error. A literal index on an array never panics.
+;    why: the length is in the type, so a wrong index is known before the
+;    program runs, and this is what the length in the type is for
+; 3. For an index that is a value parameter, use at. For an index known
+;    only at run time, use get (8.7.8, 8.7.2).
+
+rgb.0   ; returns: 255                                  [3.5.2.1]
+rgb.2   ; returns: 0                                    [3.5.2.1]
+rgb.3   ; error: 3 is not less than 3, rgb's length     [3.5.2.2]
+none.0  ; error: 0 is not less than 0; none is empty    [3.5.2.2]
+{fn [forall (N : usize)] |a : [Array u8 N] -> u8| a.0}
+    ; error: [Lt 0 N] is not proved  [3.5.2.2]
+{fn [forall (N : usize) with [Lt 0 N]] |a : [Array u8 N] -> u8| a.0}
+    ; ok: the bound proves it  [3.5.2.2]
+{fn [forall (N : usize) with [Lt 1 N]] |a : [Array u8 N] -> u8| (+ a.0 a.1)}
+    ; ok: [Lt 1 N] gives [Lt 0 N] too  [3.5.2.2]
+
+;;; 3.6 Map (todo)
 [Map K V]  ; a map from keys of type K to values of type V
 ; Maps cannot be built or read yet (11.3.3).
 ; 1. A Map keeps its contents on the heap in a buffer, as a List keeps its
 ;    elements (3.1.8). So a [Map K V] is a fixed size whatever K and V are,
-;    and counts as indirection (3.7.4).
+;    and counts as indirection (3.8.4).
 
-;;; 3.6 Option and Result
+;;; 3.7 Option and Result
 [Option T]    ; either a T or nothing
 [Result T E]  ; either a success T or an error E
 ; Both are built-in generic enums (4.5, 7.2), defined as if by:
@@ -993,17 +1069,17 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 ;    Result.Error takes both T and E, even though it holds only one of them.
 ; 4. Like any enum, they hold their fields inline: an Option.Some is as big
 ;    as its value. They are not indirection, so a type that contains itself
-;    through one of them needs a Box (3.7.5).
+;    through one of them needs a Box (3.8.5).
 
-(Option.Some [i32] value = 5)                     ; type: [Option i32]                         [3.6.3]
-(let nothing : [Option i32] = Option.None [i32])  ; no parentheses                             [3.6.2]
+(Option.Some [i32] value = 5)                     ; type: [Option i32]                         [3.7.3]
+(let nothing : [Option i32] = Option.None [i32])  ; no parentheses                             [3.7.2]
 (let failed = (Result.Error [u32] [string] error = "bad input"))
-                                                  ; failed : [Result u32 string]               [3.6.3]
-(Some [i32] value = 5)                            ; error: write Option.Some                   [3.6.1]
-(Option.None [i32])                               ; error: Option.None is not a function       [3.6.2]
-(Option.Some value = 5)                           ; error: Option.Some needs its type argument  [3.6.3]
+                                                  ; failed : [Result u32 string]               [3.7.3]
+(Some [i32] value = 5)                            ; error: write Option.Some                   [3.7.1]
+(Option.None [i32])                               ; error: Option.None is not a function       [3.7.2]
+(Option.Some value = 5)                           ; error: Option.Some needs its type argument  [3.7.3]
 
-;;; 3.7 Box
+;;; 3.8 Box
 [Box T]  ; a T stored on the heap, behind a pointer
 ; 1. Box is a built-in generic type. A [Box T] is built with box and read
 ;    with unbox (8.8), or with a box pattern (6.6). It is one pointer in
@@ -1020,16 +1096,19 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 ;    unbox it, or match it with a box pattern.
 ;    why?: seeing through would be an implicit conversion (3.1.3)
 ; 4. Box, List, Map and function types are indirection. Each is a fixed
-;    size whatever its parameters are (3.4, 3.5.1, 3.3.7), so a type may
+;    size whatever its parameters are (3.4, 3.6.1, 3.3.7), so a type may
 ;    contain itself through any of them, and the walk of rule 2 stops
 ;    there. This list is written out for now. It will be expressed more
 ;    generally later, so that a program's own containers can count too
-;    (11.7.14).
+;    (11.7.14). An array is not indirection: it holds its items inline
+;    (3.5.1.3).
 ;    - Cost: List and Map are committed to keeping their contents off the
 ;      inline value.
-; 5. An enum such as Option is inline (3.6.4), so [Option [Tree T]] inside
+; 5. An enum such as Option is inline (3.7.4), so [Option [Tree T]] inside
 ;    Tree is an error. The error suggests [Option [Box [Tree T]]]. A
-;    program's own [Maybe T] behaves exactly like Option.
+;    program's own [Maybe T] behaves exactly like Option. An array is
+;    inline too (3.5.1.3), so [Array [Tree T] 2] inside Tree is an error,
+;    and the error suggests [Array [Box [Tree T]] 2].
 ; 6. A type with no finite value is a warning (lint uninhabited, 4.7.3).
 ;    The check, repeated until nothing changes: a struct can have a value
 ;    if all its fields can, and an enum if some variant's fields all can.
@@ -1037,6 +1116,9 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 ;    bool, char and string always do, and Never never does. [List X] and
 ;    [Map K V] always do (the empty one), as do [Option X] (None) and
 ;    function types (a body can panic). [Box X] has one only if X does.
+;    [Array X N] has one if X does or N is 0. An N that is a value
+;    parameter is assumed to allow one, as a type parameter is, since it
+;    may be 0.
 ;    why: values are acyclic (9.2.3), so a type whose every value needs
 ;    another value of the same type can never be built; that is a mistake,
 ;    cheap to find
@@ -1047,23 +1129,25 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 
 (enum [Tree T]
     Leaf
-    Node |left : [Box [Tree T]] value : T right : [Box [Tree T]]|)  ; ok: through Box  [3.7.2]
-(struct Loop |next : Loop|)  ; error: Loop contains itself without a Box               [3.7.2]
+    Node |left : [Box [Tree T]] value : T right : [Box [Tree T]]|)  ; ok: through Box  [3.8.2]
+(struct Loop |next : Loop|)  ; error: Loop contains itself without a Box               [3.8.2]
 (struct Ping |pong : Pong|)
-(struct Pong |ping : Ping|)  ; error: Ping contains itself through Pong without a Box  [3.7.2]
-(struct [Rose T] |value : T kids : [List [Rose T]]|)  ; ok: List is indirection         [3.7.4]
-(struct Stream |head : u8 next : [-> Stream]|)        ; ok: a lazy stream               [3.7.4]
-(struct [Forest T] |trees : [List [Box [Tree T]]]|)   ; ok, but the Box is not needed   [3.7.4]
+(struct Pong |ping : Ping|)  ; error: Ping contains itself through Pong without a Box  [3.8.2]
+(struct [Rose T] |value : T kids : [List [Rose T]]|)  ; ok: List is indirection         [3.8.4]
+(struct Stream |head : u8 next : [-> Stream]|)        ; ok: a lazy stream               [3.8.4]
+(struct [Forest T] |trees : [List [Box [Tree T]]]|)   ; ok, but the Box is not needed   [3.8.4]
 (struct [Link T] |value : T next : [Option [Link T]]|)
     ; error: Link contains itself through Option without a Box;
-    ; write [Option [Box [Link T]]]  [3.7.5]
-(struct [Chain T] |value : T next : [Option [Box [Chain T]]]|)  ; ok                   [3.7.5]
-(struct Spiral |next : [Box Spiral]|)  ; warning: Spiral has no finite value           [3.7.6]
-(struct Bush |kids : [List Bush]|)     ; ok: the empty list ends it                    [3.7.6]
-(let leaf = (box Tree.Leaf [u8]))      ; leaf : [Box [Tree u8]]                        [3.7.1]
-(let t = (Tree.Node [u8] left = leaf value = 1_u8 right = leaf))  ; t : [Tree u8]      [3.7.1]
-(let l : [Tree u8] = leaf)             ; error: leaf is a [Box [Tree u8]], not a [Tree u8]  [3.7.3]
-(unbox leaf)                           ; returns: Tree.Leaf [u8]                       [3.7.1]
+    ; write [Option [Box [Link T]]]  [3.8.5]
+(struct [Chain T] |value : T next : [Option [Box [Chain T]]]|)  ; ok                   [3.8.5]
+(struct Spiral |next : [Box Spiral]|)  ; warning: Spiral has no finite value           [3.8.6]
+(struct Bush |kids : [List Bush]|)     ; ok: the empty list ends it                    [3.8.6]
+(struct Husk |none : [Array Never 2]|) ; warning: Husk has no finite value             [3.8.6]
+(struct Pod |none : [Array Never 0]|)  ; ok: the empty array is a value                [3.8.6]
+(let leaf = (box Tree.Leaf [u8]))      ; leaf : [Box [Tree u8]]                        [3.8.1]
+(let t = (Tree.Node [u8] left = leaf value = 1_u8 right = leaf))  ; t : [Tree u8]      [3.8.1]
+(let l : [Tree u8] = leaf)             ; error: leaf is a [Box [Tree u8]], not a [Tree u8]  [3.8.3]
+(unbox leaf)                           ; returns: Tree.Leaf [u8]                       [3.8.1]
 
 ;;;; 4 declarations
 
@@ -2137,7 +2221,7 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;: panics: when i is past the end of xs
 ;: example main:
 ;:   (item_at [i32] (list 4 5 6) 1)  ; returns: 5
-(define item_at = {fn [forall T] |xs : [List T] i : u32 -> T|
+(define item_at = {fn [forall T] |xs : [List T] i : usize -> T|
     (match (get xs i)
         (Option.Some value = x) => x
         ^Option.None            => (panic "index past the end"))})
@@ -2321,7 +2405,8 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;   discarded_value         a discarded value that is not Unit or Never
 ;                           (3.2.2)
 ;   unreachable             code after a Never expression (3.2.5)
-;   uninhabited             a type with no finite value (3.7.6)
+;   large_array             a concrete array type over 64 KiB (3.5.1.6)
+;   uninhabited             a type with no finite value (3.8.6)
 ;   shadowing               a local that hides a top-level name, a built-in
 ;                           or prelude name, a prefix or a trait method
 ;                           (4.1.8, 5.4.1.6, 7.5.2.7, 9.4.9, 11.8.5)
@@ -2423,7 +2508,7 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;    - Allowing constructors through an alias later would only turn errors
 ;      into valid programs.
 ; 8. Every check that looks at a type's structure looks at its expansion:
-;    sizes (3.7.2), recursive groups (7.2.5), the orphan rule and overlap
+;    sizes (3.8.2), recursive groups (7.2.5), the orphan rule and overlap
 ;    (7.5.6). An alias adds no node, edge or indirection of its own. It is
 ;    never a type the module defines (7.5.6.2), and an impl header written
 ;    with an alias is the same header as one written with its expansion
@@ -2526,7 +2611,7 @@ t.first                             ; returns: 1                                
 ;    parameter type is a type parameter that the call does not give
 ;    (7.4.10): a literal never takes its type from the other arguments. In
 ;    (+ x 1) with x : u8, the 1 is an i32, so the call is an error. A
-;    parameter whose type is written in the signature, such as get's u32
+;    parameter whose type is written in the signature, such as get's usize
 ;    index, is covered by rule 2.
 ;    why?: a literal's type is always written in the code or fixed, never
 ;    worked out from its neighbors
@@ -2546,7 +2631,7 @@ t.first                             ; returns: 1                                
 (+ small 1)                        ; error: T is u8 from small but i32 from 1; write 1_u8  [5.1.1.3]
 (+ small 1_u8)                     ; returns: 201, a u8                            [5.1.1.1]
 (+ [u8] small 1)                   ; returns: 201; [u8] makes + take u8s (7.4)     [5.1.1.2]
-(get (list 4 5) 1)                 ; the 1 is a u32: get's index is written as u32  [5.1.1.2]
+(get (list 4 5) 1)                 ; the 1 is a usize: get's index is written as usize  [5.1.1.2]
 (let ratio : f32 = 0.5)            ; 0.5 is an f32                                 [5.1.1.2]
 (let chosen : u8 = (if true 1 2))  ; 1 and 2 are u8s, through the if               [5.1.1.2]
 (define wide = {fn |-> u64| 7})    ; 7 is a u64, the fn's output type              [5.1.1.2]
@@ -3196,8 +3281,9 @@ _
     ^Weapon.Fist => "fist"
     _            => "armed")  ; returns: "fist"; Weapon has no ==, and needs none  [6.4.5]
 
-;;; 6.5 list patterns
+;;; 6.5 list and array patterns
 (list <Pattern>...)
+(array <Pattern>...)
 ; 1. (list p...) matches a list whose elements match the patterns, in order.
 ;    Without .., the list must have exactly as many elements as there are
 ;    patterns.
@@ -3205,6 +3291,21 @@ _
 ; 3. .. may appear more than once, as long as no binding sits between two
 ;    of them.
 ;    why: otherwise which element the binding refers to is ambiguous
+; 4. (array p...) matches an array (3.5) by the same rules, item by item,
+;    with .. as in rules 2 and 3.
+; 5. An array's length is in its type, so whether an array pattern fits
+;    is known when the program compiles. Without .., the pattern has
+;    exactly as many items as the array. With .., the k patterns outside
+;    the .. must fit: [Le k N] for an [Array T N], computed for a concrete
+;    N and proved from the facts in scope for a generic one (7.6.6). A
+;    pattern that does not fit is a compile error. So a length never makes
+;    an array pattern fail to match; only its items can.
+;    why: an array pattern that could never match is a mistake the type
+;    already shows
+; 6. No pattern binds part of an array as an array: .. binds nothing. take
+;    and drop do that (8.7.7).
+;    why: a .. that bound the rest would give it a length such as (- N 2),
+;    and patterns would start making value expressions
 
 (let numbers : [List i32] = (list 1 2 3))
 (match numbers
@@ -3228,15 +3329,30 @@ _
     (list a .. b .. c) => b
     _                  => 0)
     ; error: b sits between two .., so the element it binds is ambiguous  [6.5.3]
+(match (array [u8] 255 0 0)
+    (array 255 _ _) => "red"
+    (array _ ..)    => "other")  ; returns: "red"; exhaustive with no final _  [6.5.4, 6.5.5]
+(match (array 1 2 3)
+    (array a _ c) => (+ a c))    ; returns: 4; one arm is exhaustive  [6.5.5]
+(match (array 1 2 3)
+    (array a b) => (+ a b))      ; error: 2 items, and the array has 3  [6.5.5]
+{fn [forall (N : usize) with [Lt 1 N]] |xs : [Array i32 N] -> i32|
+    (match xs
+        (array a b ..) => (+ a b))}
+    ; ok: [Lt 1 N] gives [Le 2 N], so the two items fit  [6.5.5]
+{fn [forall (N : usize)] |xs : [Array i32 N] -> i32|
+    (match xs
+        (array a ..) => a)}
+    ; error: [Le 1 N] is not proved; N may be 0  [6.5.5]
 
 ;;; 6.6 box patterns
 (box <Pattern T>)
-; 1. (box p) matches a [Box T] (3.7) when the value inside the box matches
+; 1. (box p) matches a [Box T] (3.8) when the value inside the box matches
 ;    p. It mirrors (box x), which builds a box (8.8), as a constructor
 ;    pattern mirrors building (6.4.2).
 ; 2. It takes exactly one pattern, in a fixed place, not name = pattern.
-; 3. Box patterns nest: inside a constructor pattern, a list pattern or
-;    another box pattern, and around any pattern.
+; 3. Box patterns nest: inside a constructor pattern, a list or array
+;    pattern or another box pattern, and around any pattern.
 ; 4. A pattern (box ...) is always a box pattern, never a constructor
 ;    pattern (6.4). A constructor pattern names a struct or a qualified
 ;    variant, which are capitalized (1.4.1), and box is a built-in name
@@ -3250,7 +3366,7 @@ _
 ;    why: unbox needs no rule of its own; the pattern is what lets
 ;    patterns nest through boxes, which every recursive type needs
 
-; with Tree from 3.7
+; with Tree from 3.8
 (let leaf = (box Tree.Leaf [u8]))
 (let t = (Tree.Node [u8] left = leaf value = 1_u8 right = leaf))
 (match t
@@ -3297,8 +3413,8 @@ _
 ; 2. The pinned name must already be bound outside the pattern: a local, a
 ;    top-level or built-in name, or a variant with no fields, written in
 ;    full. Pinning anything else is an error.
-; 3. Since a pin binds nothing, it may sit between two .. in a list pattern
-;    (6.5.3).
+; 3. Since a pin binds nothing, it may sit between two .. in a list or
+;    array pattern (6.5.3).
 ; 4. The name before @ always binds (6.7), so it cannot be pinned.
 ;    why?: with ^, a pattern's meaning is visible from the pattern alone.
 ;    Adding a define or a let elsewhere never turns a binding into a
@@ -3397,7 +3513,7 @@ _
 ;    types. A type, and everything it contains, then involves only finitely
 ;    many distinct types, so walking its structure always finishes
 ; 6. Whether a type may contain itself without a Box is a separate rule
-;    (3.7.2). No bounds may be written in a type header (7.5.4.3).
+;    (3.8.2). No bounds may be written in a type header (7.5.4.3).
 
 (struct [Pair A B] |
     first  : A
@@ -3425,7 +3541,7 @@ Pair.first                               ; type: [[forall A B] [Pair A B] -> A] 
 (let tree = (Tree.Node [i32]
     left = (box Tree.Leaf [i32])
     value = 5
-    right = (box Tree.Leaf [i32])))  ; the children are boxed (3.7)  [7.2.3]
+    right = (box Tree.Leaf [i32])))  ; the children are boxed (3.8)  [7.2.3]
 (struct [Flip A B] |swap : [Option [Box [Flip B A]]]|)
     ; ok: A -> B -> A, and no edge expands  [7.2.5]
 (struct [Mixed A B] |kid : [Option [Box [Mixed [List u8] A]]]|)
@@ -3598,7 +3714,7 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
 (+ x 1)                      ; error: T is u32 from x but i32 from 1; write 1_u32          [7.4.10]
 (+ x 1_u32)                  ; returns: 8                                                  [7.4.10]
 (+ [u32] x 1)                ; returns: 8; [u32] makes the 1 a u32                         [7.4.10]
-(get (list 4 5) 1)           ; returns: (Option.Some [i32] value = 5); the index is written as u32  [7.4.10]
+(get (list 4 5) 1)           ; returns: (Option.Some [i32] value = 5); the index is written as usize  [7.4.10]
 (let empty = (list [u8]))    ; empty : [List u8]                                           [7.4.8]
 (let none_yet : [List u8] = (list))
     ; error: nothing settles T; the annotation does not count; write (list [u8])  [7.4.7]
@@ -3886,9 +4002,9 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
     show = {fn |c : Circle -> string| (`circle of radius ${r}` (to_string c.r))})
 (impl [forall T with [Show T]] [Show [List T]]
     show = {fn |xs : [List T] -> string|
-        (loop |i : u32 = 0 out : string = "" -> string|
+        (loop |i : usize = 0 out : string = "" -> string|
             (match (get xs i)
-                (Option.Some value = x) => (recur i = (+ i 1_u32) out = (+ out (show x)))
+                (Option.Some value = x) => (recur i = (+ i 1_usize) out = (+ out (show x)))
                 ^Option.None            => out))})
     ; a generic impl: a list can be shown when its items can  [7.5.3.5]
 (show (list (Circle r = 1.0) (Circle r = 2.0)))
@@ -4399,8 +4515,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;;; 7.6 value parameters
 ; A value parameter takes a value instead of a type, so a type can carry a
 ; number or a flag, such as the length of an array. Its value is always
-; known at compile time. Examples marked hypothetical use [Array T N], an
-; array of N items of type T, which is not designed yet (11.3.5).
+; known at compile time. Examples use [Array T N], an array of N items of
+; type T (3.5).
 
 ;; 7.6.1 declaration
 (<Identifier> : <Kind>)  ; a value parameter, in a type header, forall list or trait header
@@ -4410,7 +4526,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    that value is the parameter's kind. A bare name is always a type
 ;    parameter.
 ;    why: the kind is written even where only one could fit, so adding a
-;    kind later changes no program (11.3.9)
+;    kind later changes no program (11.3.8)
 ;    why: a reader of the header can tell a number from a type without
 ;    reading the body
 ; 2. The kinds are usize and bool. Any other type after : is an error.
@@ -4474,15 +4590,12 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    names what was expected and what was found. Where a fix is likely,
 ;    such as two arguments swapped, the error suggests it.
 
-; hypothetical: [Array T N] is an array of N items (11.3.5), in the rest of 7.6
-(define append = {fn [forall T (N : usize) (M : usize)]
-    |a : [Array T N] b : [Array T M] -> [Array T (+ N M)]| ...})
-    ; the output's length is one expression  [7.6.2.1]
-(define head = {fn [forall T (N : usize) with [Lt 0 N]] |xs : [Array T N] -> T| ...})
-(define rest = {fn [forall T (N : usize) with [Lt 0 N]]
-    |xs : [Array T N] -> [Array T (- N 1)]| ...})
-(define zip = {fn [forall A B (N : usize)]
-    |xs : [Array A N] ys : [Array B N] -> [Array [Pair A B] N]| ...})
+; [Array T N] is an array of N items (3.5). The rest of 7.6 uses its
+; built-ins append, head and rest (8.7.6).
+append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [Array T (+ N M)]]
+        ; the output's length is one expression  [7.6.2.1]
+(define same_length = {fn [forall A B (N : usize)] |xs : [Array A N] ys : [Array B N] -> usize|
+    (value_of [N])})
     ; one N: the two lengths are equal  [7.6.2.1]
 {fn [forall (N : usize) (M : usize) (L : usize)] |xs : [Array u8 (+ N M L)] -> u8| ...}
     ; ok: + takes several operands  [7.6.2.2]
@@ -4536,7 +4649,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 
 {fn [forall (N : usize) (M : usize)] |xs : [Array u8 (+ N M)] -> [Array u8 (+ M N)]| xs}
     ; ok: (+ N M) and (+ M N) have one normal form  [7.6.3.1]
-{fn |xs : [Array u8 (+ 2 3)] -> [Array u8 5]| xs}                 ; ok  [7.6.3.1]
+{fn |xs : [Array u8 (+ 2 3)] -> [Array u8 5]| xs}                         ; ok  [7.6.3.1]
 {fn [forall (N : usize)] |xs : [Array u8 (max N 0)] -> [Array u8 N]| xs}  ; ok  [7.6.3.1]
 {fn [forall (N : usize) (M : usize) with [Le M N]] |xs : [Array u8 (max N M)] -> [Array u8 N]| xs}
     ; error: [Array u8 (max N M)] is not [Array u8 N]; warning: (max N M) is N here  [7.6.3.1, 7.6.6.6]
@@ -4663,7 +4776,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ; 3. A test at run time adds no fact. Both branches of an if are checked
 ;    (5.5.3), so (if (> (value_of [N]) 0) (head xs) d) does not prove
 ;    [Lt 0 N] for (head xs). How to branch on a bound at compile time is
-;    open (11.3.10).
+;    open (11.3.9).
 ; 4. Bounds that rule 1 proves cannot all hold, such as [Lt N N], or
 ;    [Lt 5 N] with [Le N 3], are an error at the declaration.
 ;    why: nothing can make Lt or Le hold later (7.6.5.2), so the function
@@ -4725,9 +4838,9 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    +, and lists the types that implement them. Passing such a function
 ;    as a value needs type arguments, because it is generic (7.4.8):
 ;    + [u32].
-; 4. list takes any number of arguments, so it has no single function type
-;    and cannot be passed as a value. Wrap it in a fn instead. It is a
-;    special built-in, not a trait method (8.7.1).
+; 4. list and array take any number of arguments, so neither has a single
+;    function type, and neither can be passed as a value. Wrap one in a fn
+;    instead. They are special built-ins, not trait methods (8.7.1, 8.7.3).
 ; 5. The casts take their target type as a type argument: (as [i64] x)
 ;    (7.4.8, 8.6).
 ; 6. A program cannot take a built-in name for a method of its own
@@ -4901,9 +5014,9 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (clamp 5.0 (/ 0.0 0.0) 10.0)  ; returns: nan                            [8.2.5]
 ; hypothetical: Add and Zero are prelude traits (8.2.7)
 (define sum_of = {fn [forall T with [Add T] [Zero T]] |xs : [List T] -> T|
-    (loop |i : u32 = 0 total : T = (zero [T]) -> T|
+    (loop |i : usize = 0 total : T = (zero [T]) -> T|
         (match (get xs i)
-            (Option.Some value = x) => (recur i = (+ i 1_u32) total = (+ total x))
+            (Option.Some value = x) => (recur i = (+ i 1_usize) total = (+ total x))
             ^Option.None            => total))})  ; the body's 0 is (zero [T])  [8.2.6]
 (sum_of (list 1.5 2.5))  ; returns: 4.0; T is f64                       [8.2.6]
 ; hypothetical: Add is a prelude trait (8.2.7)
@@ -4919,9 +5032,11 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (bineq a b)  ; the same binary representation
 ; 1. Both operands have the same type, and the result is a bool.
 ; 2. == is the method of PartialEq (rule 5), and works on the types that
-;    implement it. The built-in types do, with [List T], [Option T],
-;    [Result T E] and [Box T] bounded on their type arguments, as in
-;    [forall T with [PartialEq T]] [PartialEq [List T]]. A program's struct
+;    implement it. The built-in types do, with [List T], [Array T N],
+;    [Option T], [Result T E] and [Box T] bounded on their type arguments,
+;    as in [forall T with [PartialEq T]] [PartialEq [List T]]. An array's
+;    impl covers every length: [forall T (N : usize) with [PartialEq T]]
+;    [PartialEq [Array T N]]. A program's struct
 ;    or enum has == only from a hand-written impl. Whether a type can get
 ;    one automatically is open (11.7.8). No function type has ==, so
 ;    comparing functions is a compile error.
@@ -4976,6 +5091,8 @@ value_of [4]                        ; type: [-> usize]; given, not called       
     == = {fn |a : Point b : Point -> bool| (and (== a.x b.x) (== a.y b.y))})
 (== (Point x = 1 y = 2) (Point x = 1 y = 2))  ; returns: true                          [8.3.2]
 (== (list 1 2) (list 1 2))                    ; returns: true                          [8.3.2]
+(== (array 1 2) (array 1 2))                  ; returns: true                          [8.3.2]
+(== (array 1 2) (array 1 2 3))                ; error: an [Array i32 2] and an [Array i32 3]  [8.3.1]
 (== (Size wide = 1) (Size wide = 1))          ; error: Size has no PartialEq impl      [8.3.2]
 (== Weapon.Fist Weapon.Fist)                  ; error: Weapon has no PartialEq impl    [8.3.2]
 (match weapon
@@ -5108,7 +5225,7 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;    and whether a program may add Widen impls for its own types, is open
 ;    (11.7.2, 11.7.7).
 ; 9. ParseError is a built-in enum, defined as if by:
-;      (enum ParseError Empty Invalid |at : u32| OutOfRange)
+;      (enum ParseError Empty Invalid |at : usize| OutOfRange)
 ;    - Empty: the string is empty.
 ;    - Invalid: the character at position at, counted in characters from
 ;      0, cannot be read there. A type suffix is Invalid at its _.
@@ -5120,7 +5237,7 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;    why: a program can match on why a parse failed and report where,
 ;    and its text holds no message wording for tests to depend on. Display
 ;    text is the program's to choose, as for any enum
-;    - at is a u32, as list indices are, and changes with them (11.3.6).
+;    - at is a usize, as list indices are (3.4.1.2).
 
 (let n : u32 = 7)
 (let m : u64 = n)                 ; error: nothing converts implicitly; write (as [u64] n)       [8.6.1]
@@ -5177,7 +5294,7 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (tenfold 7_u8)                    ; returns: 70; T is u8, through the identity impl              [8.6.7]
 (tenfold 7_i8)                    ; error: i8 has no [Widen i8 u8] impl                          [8.6.7]
 
-;;; 8.7 lists
+;;; 8.7 lists and arrays
 
 ;; 8.7.1 list
 (list <Value T>...) -> [List T]
@@ -5201,28 +5318,220 @@ value_of [4]                        ; type: [-> usize]; given, not called       
     ; error: list has no arguments, so it needs [T]; the annotation does not count (7.4.7)  [8.7.1.3]
 
 ;; 8.7.2 get
-(get <Value [List T]> <Value u32>) -> [Option T]
-; 1. get returns (Option.Some [T] value = x) when x is the element at the
+(get <Value C> <Value usize>) -> [Option T]  ; C is a [List T] or an [Array T N]
+; 1. get returns (Option.Some [T] value = x) when x is the item at the
 ;    index, and Option.None [T] when the index is out of range.
-; 2. The index can be any u32 value, not just a literal (compare 3.4.2).
-;    get is a plain generic function, not a trait method. Its type is
-;    [[forall T] [List T] u32 -> [Option T]]. The index is written as u32
-;    there, so an unsuffixed literal index is a u32 (5.1.1.2).
+; 2. The index can be any usize value, not just a literal (compare 3.4.2
+;    and 3.5.2). It is written as usize in get's type, so an unsuffixed
+;    literal index is a usize (5.1.1.2).
+; 3. get is the method of the prelude trait Get, declared as if by:
+;      (trait [Get C T] given C
+;          get : [C usize -> [Option T]])
+;      (impl [forall T] [Get [List T] T] ...)
+;      (impl [forall T (N : usize)] [Get [Array T N] T] ...)
+;    So for a list, get is a [[List T] usize -> [Option T]]. T is Get's
+;    output (7.5.1.10), settled by the container's type. Get is a working
+;    name (11.7.7).
+;    why: lists and arrays share one name, generic code can read either,
+;    and a program's own containers can implement Get too, as they can
+;    Unwrap (8.8.2)
+; 4. get is the only read that takes an index known only at run time.
+;    Whether lists and arrays should also have a read that panics, or one
+;    that takes a default, is open (11.7.15).
 
 (let numbers : [List i32] = (list 1 2 3))
-(get numbers 1)              ; returns: (Option.Some [i32] value = 2)       [8.7.2.1]
-(get numbers 5)              ; returns: Option.None [i32]: 5 is out of range  [8.7.2.1]
-(get numbers (+ [u32] 1 1))  ; returns: (Option.Some [i32] value = 3)       [8.7.2.2]
-(get numbers (+ 1 1))        ; error: (+ 1 1) is an i32, not a u32           [8.7.2.2]
-get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8.7.2.2]
+(get numbers 1)                ; returns: (Option.Some [i32] value = 2)         [8.7.2.1]
+(get numbers 5)                ; returns: Option.None [i32]: 5 is out of range  [8.7.2.1]
+(get numbers (+ [usize] 1 1))  ; returns: (Option.Some [i32] value = 3)         [8.7.2.2]
+(get numbers (+ 1 1))          ; error: (+ 1 1) is an i32, not a usize          [8.7.2.2]
+(get (array 4 5 6) 2)          ; returns: (Option.Some [i32] value = 6)         [8.7.2.3]
+get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       [8.7.2.3]
+(define read = get)            ; error: nothing settles C; write get [C]        [8.7.2.3]
 ; hypothetical: len is not defined yet (11.7.4)
 (len numbers)  ; returns: 3
+
+;; 8.7.3 array
+(array <Value T>...) -> [Array T N]
+(array [T] <Value T>...) -> [Array T N]
+; 1. array returns an array of its arguments, in order (3.5). N is the
+;    number of arguments.
+; 2. array works as list does (8.7.1.2 to 8.7.1.4): it takes any number of
+;    arguments, cannot be passed as a value, and is a special built-in.
+;    (array [T]) is the empty [Array T 0], and needs its type argument for
+;    the same reason.
+; 3. An annotation never settles T or N (7.4.7). N always comes from the
+;    count of arguments.
+
+(array 1 2 3)                 ; type: [Array i32 3]                     [8.7.3.1]
+(array [u8] 255 0 0)          ; type: [Array u8 3]; [u8] makes them u8s  [8.7.3.2]
+(let none = (array [u8]))     ; none : [Array u8 0]                     [8.7.3.2]
+(let none_yet : [Array u8 0] = (array))
+    ; error: array has no arguments, so it needs [T]; the annotation does not count (7.4.7)  [8.7.3.3]
+(define make = array)         ; error: array cannot be passed as a value  [8.7.3.2]
+
+;; 8.7.4 fill and build
+(fill [N] <Value T>) -> [Array T N]
+(build [N] <Value [usize -> T]>) -> [Array T N]
+; 1. fill returns an array of N copies of its value. Its type is
+;    [[forall (N : usize) T] T -> [Array T N]]. Nothing settles N, so a
+;    call gives it (7.4.8), and N comes first so that it can (7.4.4):
+;    (fill [4] 0). build, to_array, take, drop, at and set_at put their
+;    value parameters first for the same reason.
+; 2. build calls f with each index from 0 up to N - 1, in order, and
+;    returns the results as an array. Its type is
+;    [[forall (N : usize) T] [usize -> T] -> [Array T N]].
+; 3. N may be a literal, a value parameter or one expression (7.6.2), so
+;    generic code builds an array of any length it can name. fill and
+;    build are plain generic functions.
+
+(fill [4] 0)                                   ; returns: (array 0 0 0 0)  [8.7.4.1]
+(fill 0)                                       ; error: nothing settles N; write (fill [N] 0)  [8.7.4.1]
+(build [4] {fn |i : usize -> usize| (* i i)})  ; returns: (array 0 1 4 9)  [8.7.4.2]
+(define blank = {fn [forall (N : usize)] |-> [Array u8 N]| (fill [N] 0_u8)})
+(blank [3])                                    ; returns: (array 0 0 0)    [8.7.4.3]
+
+;; 8.7.5 to_list and to_array
+(to_list <Value [Array T N]>) -> [List T]
+(to_array [N] <Value [List T]>) -> [Option [Array T N]]
+; 1. to_list returns a list of an array's items, in order. Its type is
+;    [[forall T (N : usize)] [Array T N] -> [List T]]. The list keeps its
+;    items on the heap (3.4), and its type no longer holds the length.
+; 2. to_array returns the list's items as an array when the list has
+;    exactly N items, and Option.None otherwise. Its type is
+;    [[forall (N : usize) T] [List T] -> [Option [Array T N]]].
+; 3. They are the only conversions between lists and arrays (3.5.1.7).
+;    Work on a whole array goes through the functions of 8.7.6 to 8.7.9,
+;    which keep N. A list is the way to reach code written for lists.
+
+(to_list (array 1 2 3))      ; returns: (list 1 2 3)                                       [8.7.5.1]
+(to_array [3] (list 1 2 3))  ; returns: (Option.Some [Array i32 3] value = (array 1 2 3))  [8.7.5.2]
+(to_array [2] (list 1 2 3))  ; returns: Option.None [Array i32 2]                          [8.7.5.2]
+
+;; 8.7.6 head, rest and append
+(head <Value [Array T N]>) -> T
+(rest <Value [Array T N]>) -> [Array T (- N 1)]
+(append <Value [Array T N]> <Value [Array T M]>) -> [Array T (+ N M)]
+; 1. head returns an array's first item, and rest the array without it.
+;    Their types are [[forall T (N : usize) with [Lt 0 N]] [Array T N] -> T]
+;    and [[forall T (N : usize) with [Lt 0 N]] [Array T N] -> [Array T (- N 1)]].
+;    The bound is computed or proved like any other (7.6.6.2).
+; 2. append returns the items of its first array, then those of its
+;    second. Its type is
+;    [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [Array T (+ N M)]].
+;    It needs no bound (7.6.4.4).
+; 3. Generic code cannot recurse on N (7.2.5, 7.3.8). These functions,
+;    take and drop (8.7.7) and those of 8.7.9 are how it takes arrays apart
+;    and joins them. Each output's length is one expression, so chained
+;    calls flatten (7.6.3.2), within the limit there: (rest (append xs ys))
+;    needs (- (+ N M) 1), which take and drop avoid.
+
+(head (array 1 2 3))            ; returns: 1                          [8.7.6.1]
+(rest (array 1 2 3))            ; returns: (array 2 3)                [8.7.6.1]
+(head (array [u8]))             ; error: [Lt 0 0] does not hold       [8.7.6.1]
+(append (array 1 2) (array 3))  ; returns: (array 1 2 3)              [8.7.6.2]
+{fn [forall T (N : usize)] |xs : [Array T N] -> T| (head xs)}
+    ; error: [Lt 0 N] is not proved  [8.7.6.1]
+
+;; 8.7.7 take and drop
+(take [N] [M] <Value [Array T (+ N M)]>) -> [Array T N]
+(drop [N] [M] <Value [Array T (+ N M)]>) -> [Array T M]
+; 1. take returns the first N items of an array of N + M items, and drop
+;    the last M. Their types are
+;    [[forall (N : usize) (M : usize) T] [Array T (+ N M)] -> [Array T N]]
+;    and the same with [Array T M] as the output.
+; 2. The input's length is an expression, which never settles N or M
+;    (7.4.7), so a call gives both, and the array's type must then equal
+;    [Array T (+ N M)] (7.6.3). Neither needs a bound.
+;    why: the call names where it cuts, each output's length is a bare
+;    parameter, and a program that wants both halves calls both, so no
+;    pair type is needed
+
+(let five = (array 1 2 3 4 5))
+(take [2] [3] five)  ; returns: (array 1 2)    [8.7.7.1]
+(drop [2] [3] five)  ; returns: (array 3 4 5)  [8.7.7.1]
+(take [2] [2] five)  ; error: five is an [Array i32 5], not an [Array i32 4]  [8.7.7.2]
+(take five)          ; error: nothing settles N or M; write (take [N] [M] five)    [8.7.7.2]
+{fn [forall T (N : usize) with [Lt 0 N]] |xs : [Array T N] -> [Array T (- N 1)]|
+    (drop [1] [(- N 1)] xs)}
+    ; ok: (+ 1 (- N 1)) flattens to N, and [Lt 0 N] proves (- N 1)  [8.7.7.2]
+
+;; 8.7.8 at, set and set_at
+(at [I] <Value [Array T N]>) -> T
+(set <Value [Array T N]> <Value usize> <Value T>) -> [Option [Array T N]]
+(set_at [I] <Value [Array T N]> <Value T>) -> [Array T N]
+; 1. at returns item I, where I is a value argument. Its type is
+;    [[forall (I : usize) T (N : usize) with [Lt I N]] [Array T N] -> T].
+;    The bound is computed or proved like any other (7.6.6.2), so at never
+;    fails. It reads at an index that is a value parameter, which a literal
+;    index (3.5.2) cannot be.
+; 2. Values are immutable (4.1.1), so set and set_at return a new array:
+;    the same items, with the one at the index replaced.
+; 3. set takes an index known only at run time. It returns the new array
+;    in Option.Some, or Option.None when the index is out of range, as get
+;    does (8.7.2). Its type is
+;    [[forall T (N : usize)] [Array T N] usize T -> [Option [Array T N]]].
+; 4. set_at takes its index as a value argument, under [Lt I N], so it
+;    never fails. Its type is
+;    [[forall (I : usize) T (N : usize) with [Lt I N]] [Array T N] T -> [Array T N]].
+; 5. None of them panics.
+
+(let rgb = (array [u8] 255 128 0))
+(at [1] rgb)           ; returns: 128                        [8.7.8.1]
+(at [3] rgb)           ; error: [Lt 3 3] does not hold       [8.7.8.1]
+{fn [forall T (I : usize) (N : usize) with [Lt I N]] |a : [Array T N] -> T| (at [I] a)}
+    ; ok: the bound is in scope  [8.7.8.1]
+(set rgb 2 64_u8)      ; returns: (Option.Some [Array u8 3] value = (array 255 128 64))  [8.7.8.3]
+(set rgb 5 64_u8)      ; returns: Option.None [Array u8 3]   [8.7.8.3]
+(set_at [0] rgb 0_u8)  ; returns: (array 0 128 0)            [8.7.8.4]
+rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
+
+;; 8.7.9 map, fold and zip
+(map <Value C> <Value F>) -> Out
+(fold <Value C> <Value U> <Value [U T -> U]>) -> U
+(zip <Value A> <Value B> <Value F>) -> Out
+; 1. map calls f on each item, in order, and returns the results in a
+;    container of the same shape. For an [Array T N] and an f : [T -> U],
+;    that is an [Array U N]: the length stays in the type.
+; 2. fold calls step with the value so far, starting from init, and each
+;    item in order, and returns the last result, or init when there are no
+;    items. Its output holds no length.
+; 3. zip calls f on the two items at each index of two containers, and
+;    returns the results. For an [Array A N], an [Array B N] and an
+;    f : [A B -> C], that is an [Array C N]. Arrays of different lengths
+;    have no impl, so zipping them is a compile error. A program that
+;    wants pairs passes an f that builds its own pair type.
+;    why: no pair type is built in, and an f covers pairs and the rest
+; 4. They are the methods of prelude traits, declared as if by:
+;      (trait [MapItems C F Out] given C F
+;          map : [C F -> Out])
+;      (trait [Fold C T] given C
+;          fold : [[forall U] C U [U T -> U] -> U])
+;      (trait [Zip A B F Out] given A B F
+;          zip : [A B F -> Out])
+;      (impl [forall T U (N : usize)] [MapItems [Array T N] [T -> U] [Array U N]] ...)
+;      (impl [forall T (N : usize)] [Fold [Array T N] T] ...)
+;      (impl [forall A B C (N : usize)] [Zip [Array A N] [Array B N] [A B -> C] [Array C N]] ...)
+;    MapItems, Fold and Zip are working names (11.7.7). map's trait cannot
+;    be named Map, the type of 3.6. Lists get impls when the list
+;    operations are designed (11.7.4).
+;    why: one name for each operation on every container, as get has
+;    (8.7.2.3)
+
+(let xs = (array 1 2 3))
+(map xs {fn |x : i32 -> i32| (* x 10)})           ; returns: (array 10 20 30)  [8.7.9.1]
+(map xs to_string [i32])                          ; type: [Array string 3]     [8.7.9.1]
+(fold xs 0 + [i32])                               ; returns: 6                 [8.7.9.2]
+(zip xs (array 4 5 6) + [i32])                    ; returns: (array 5 7 9)     [8.7.9.3]
+(zip xs (array 4 5) + [i32])                      ; error: no Zip impl takes arrays of lengths 3 and 2  [8.7.9.3]
+; with Pair from 7.2:
+(zip xs (array "a" "b" "c") {fn |n : i32 s : string -> [Pair i32 string]|
+    (Pair [i32] [string] first = n second = s)})  ; type: [Array [Pair i32 string] 3]  [8.7.9.3]
 
 ;;; 8.8 boxes
 (box <Value T>) -> [Box T]
 (unbox <Value [Box T]>) -> T
 ; 1. box puts a value on the heap and returns a [Box T] that refers to it
-;    (3.7, 9.2.5). Its type is [[forall T] T -> [Box T]].
+;    (3.8, 9.2.5). Its type is [[forall T] T -> [Box T]].
 ; 2. unbox returns the value inside a box. Anything in the value that is
 ;    on the heap, such as a list or another box, is shared, not copied.
 ;    unbox is the method of the prelude trait Unwrap, declared as if by:
@@ -5258,7 +5567,7 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 (+ (unbox b) 1_u8)           ; returns: 6                                       [8.8.2]
 (let c = b)                  ; c and b share one allocation, unobservably       [8.8.5]
 (== b (box 5_u8))            ; returns: true: the contents are equal            [8.8.6]
-(let leaf = (box Tree.Leaf [u8]))  ; with Tree from 3.7; leaf : [Box [Tree u8]]  [8.8.1]
+(let leaf = (box Tree.Leaf [u8]))  ; with Tree from 3.8; leaf : [Box [Tree u8]]  [8.8.1]
 ; hypothetical: Unwrap is a prelude trait (8.8.2)
 (struct [Jar T] |item : T|)
 (impl [forall T] [Unwrap [Jar T] T]
@@ -5378,9 +5687,10 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ;    none: a magic Employee with a Date field uses Date's impl for that
 ;    field. ToString is never used (8.6.6).
 ; 4. The built-in impls cover the numbers, bool, char, string and Unit,
-;    every function type (8.10.3.11), and [List T], [Option T],
-;    [Result T E] and [Box T], each bounded on its type arguments, as in
-;    [forall T with [Canonical T]] [Canonical [List T]]. [Map K V] gets
+;    every function type (8.10.3.11), and [List T], [Array T N],
+;    [Option T], [Result T E] and [Box T], each bounded on its type
+;    arguments, as in [forall T with [Canonical T]] [Canonical [List T]].
+;    An array's impl covers every length N. [Map K V] gets
 ;    one when it is designed (11.3.3). A container whose type arguments
 ;    lack impls uses magic, and its parts still use their own impls.
 ;    why: the bound keeps meaning that the type chose its form, and the
@@ -5457,10 +5767,11 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 ;    the surrounding quote, \n, \t, \r, \0 and the other control chars are
 ;    escaped, the other control chars as \u{H} with lower-case hex digits
 ;    (1.3.5). Everything else is written as it is.
-; 5. A struct, a variant, a list and a box are written as code would write
-;    them:
+; 5. A struct, a variant, a list, an array and a box are written as code
+;    would write them:
 ;    - type arguments exactly where code requires them: on every generic
-;      constructor (7.2.3), and on an empty list
+;      constructor (7.2.3), and on an empty list or array
+;    - an array as (array ...) around its items (8.7.3)
 ;    - every field, in declaration order, including fields left at their
 ;      defaults
 ;    - a box as (box ...) around its contents
@@ -5501,6 +5812,8 @@ get                          ; type: [[forall T] [List T] u32 -> [Option T]]  [8
 "tab\there \u{E9}"  ; returns: "tab\there é"                       [8.10.2.4]
 '\x41'              ; returns: 'A'                                 [8.10.2.4]
 (list [u8])         ; returns: (list [u8]); empty, so it needs [u8]  [8.10.2.5]
+(fill [3] 7_u8)     ; returns: (array 7 7 7)                       [8.10.2.5]
+(array [u8])        ; returns: (array [u8]); empty, so it needs [u8]  [8.10.2.5]
 (try_as [u8] 300)   ; returns: Option.None [u8]                    [8.10.2.5]
 (box 5)             ; returns: (box 5)                             [8.10.2.5]
 jane                ; returns: (Employee name = "jane" age = 22 dept = "unknown" salary = 2.5)
@@ -5729,7 +6042,7 @@ Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>             
 (define is_even = {fn |n : u32 -> bool| (if (== n 0_u32) true (is_odd (- n 1_u32)))})
 (define is_odd = {fn |n : u32 -> bool| (if (== n 0_u32) false (is_even (- n 1_u32)))})
     ; each refers to the other directly, so there is no counted cycle  [9.2.4]
-; with Tree from 3.7
+; with Tree from 3.8
 (define bump_leaf = {fn |b : [Box [Tree u8]] -> [Box [Tree u8]]|
     (match b
         (box (Tree.Node left = l value = v right = r)) =>
@@ -6088,10 +6401,10 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;: example main:
 ;:   (sum (list 3 4 5))  ; returns: 12
 (define sum = {fn |xs : [List i32] -> i32|
-    (loop |i : u32 = 0 total : i32 = 0 -> i32|
+    (loop |i : usize = 0 total : i32 = 0 -> i32|
         (match (get xs i)
             (Option.Some value = x) => (recur
-                i = (+ i 1_u32)
+                i = (+ i 1_usize)
                 total = (+ total x))              ; in tail position, so a jump  [5.9.7]
             ^Option.None            => total))})  ; past the end of xs           [8.7.2.1]
 ;: Prints the sums of two lists.
@@ -6234,11 +6547,11 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;: init itself when xs is empty
 ;: panics: when step panics
 ;: example main:
-;:   (fold [i32] [i32] (list 1 2 3) 0 + [i32])  ; returns: 6
-(define fold = {fn [forall T U] |xs : [List T] init : U step : [U T -> U] -> U|
-    (loop |i : u32 = 0 acc : U = init -> U|
+;:   (fold_list [i32] [i32] (list 1 2 3) 0 + [i32])  ; returns: 6
+(define fold_list = {fn [forall T U] |xs : [List T] init : U step : [U T -> U] -> U|
+    (loop |i : usize = 0 acc : U = init -> U|
         (match (get xs i)
-            (Option.Some value = x) => (recur i = (+ i 1_u32) acc = (step acc x))
+            (Option.Some value = x) => (recur i = (+ i 1_usize) acc = (step acc x))
             ^Option.None            => acc))})
 ;: Prints the results of four folds and one composed function.
 ;: returns: ()
@@ -6250,10 +6563,10 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;:           ;       : 12
 (define main = {fn |-> Unit| (do
     (let numbers : [List i32] = (list 1 2 3 4))
-    (print (to_string (fold [i32] [i32] numbers 0 + [i32])))    ; prints: 10               [7.4.2]
-    (print (to_string (fold [i32] [i32] numbers 1 * [i32])))    ; prints: 24
-    (print (to_string (fold [i32] [i32] numbers 0 max [i32])))  ; prints: 4
-    (print (fold [string] [string] (list "a" "b" "c") "" + [string]))
+    (print (to_string (fold_list [i32] [i32] numbers 0 + [i32])))    ; prints: 10          [7.4.2]
+    (print (to_string (fold_list [i32] [i32] numbers 1 * [i32])))    ; prints: 24
+    (print (to_string (fold_list [i32] [i32] numbers 0 max [i32])))  ; prints: 4
+    (print (fold_list [string] [string] (list "a" "b" "c") "" + [string]))
                                                     ; + as string concatenation; prints: abc  [8.1.3]
     (let inc_then_double = {compose [u32] [u32] [u32]
         {make_adder 1}
@@ -6302,40 +6615,29 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    is settled with it, listing entries by their keys' text (8.10.2.8).
 ; 4. Is a struct with no fields allowed, such as (struct Empty)? Is its value
 ;    written Empty or (Empty)? Its canonical text follows (8.10.2.8).
-; 5. Value parameters are in place (7.6). What is built on them is not:
-;    - Fixed-length arrays, [Array T N]: their constructors, indexing and
-;      canonical text, whether arr.3 is checked against N at compile time
-;      (3.4.2.2), and how generic code takes one apart, such as through a
-;      conversion to a List (7.6.6.3). An array is stored inline, not
-;      through indirection (3.7.4), so [Array [Tree T] 2] inside Tree is
-;      an error. The examples of 7.6 that use it are hypothetical.
-;    - Integers of any fixed width, such as [u 24] and [i N]: whether they
-;      are wanted, widening between them through Lt (8.6.2), sums as impl
-;      outputs such as [u (max N M)] (7.5.3.12), and whether u8 becomes an
-;      alias of [u 8].
-; 6. Should list indices, and len once it exists, be usize instead of u32
-;    (3.4.1.2, 8.7.2)? A u32 index caps a list at 2^32 elements; a usize
-;    index matches the memory the list can fill. It is decided beside
-;    array indexing (item 5), so an array's length and its indices share a
-;    type.
-; 7. Size types (3.1.10):
+; 5. Value parameters are in place (7.6), and arrays use them (3.5).
+;    Integers of any fixed width, such as [u 24] and [i N], are not: whether
+;    they are wanted, widening between them through Lt (8.6.2), sums as
+;    impl outputs such as [u (max N M)] (7.5.3.12), and whether u8 becomes
+;    an alias of [u 8].
+; 6. Size types (3.1.10):
 ;    - Should a size type literal be checked against the target's width
 ;      instead of 32 bits, so 5000000000_usize compiles for 64-bit targets?
 ;    - Are 16-bit targets supported? That would lower the floor to 16 bits.
 ;    - Should there be a way to ask for the target's width in code?
-; 8. Should a function value keep its defaults in its type when it is
+; 7. Should a function value keep its defaults in its type when it is
 ;    passed around? Today a function type does not record them (3.3.8),
 ;    and = _ is for a trait's required methods only (7.5.2.8).
-; 9. Should value parameters have other kinds than usize and bool
+; 8. Should value parameters have other kinds than usize and bool
 ;    (7.6.1.2), such as other integer types, char, or kinds a program
 ;    declares from its enums? A signed kind needs its own design: with
 ;    room on both sides of 0, the reason + needs no bound (7.6.4.4) does
 ;    not hold.
-; 10. Should a branch be chosen at compile time by whether a bound holds,
-;     with the bound added in that branch, as in
-;     (if_bound [Lt 0 N] (head xs) d)? A runtime test adds no fact
-;     (7.6.6.3). It is likely wanted for any bound, not only Lt and Le:
-;     a generic function could take a faster path when T is a float.
+; 9. Should a branch be chosen at compile time by whether a bound holds,
+;    with the bound added in that branch, as in
+;    (if_bound [Lt 0 N] (head xs) d)? A runtime test adds no fact
+;    (7.6.6.3). It is likely wanted for any bound, not only Lt and Le:
+;    a generic function could take a faster path when T is a float.
 
 ;;; 11.4 declarations
 ; 1. In (Employee ..source ...), must ..source come first? May it appear
@@ -6374,10 +6676,13 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    for structs and enums (8.6.6)? In terms of impls: which ToString impls
 ;    the built-in containers have, and what an automatic impl (item 8)
 ;    would produce for a struct or enum.
-; 4. Which list operations exist: len, push, map, filter, fold? (len is used
-;    hypothetically in 8.7.2.) Does get work on strings or maps? On a
-;    string, do len and get count UTF-8 bytes or chars (1.3.4.5)? Counting
-;    chars makes both take time proportional to the string's length.
+; 4. Which list operations exist: len, push, filter, set? (len is used
+;    hypothetically in 8.7.2.) Lists get impls of the traits of map and
+;    fold (8.7.9) here, and of zip, with a rule for lists of different
+;    lengths. Does an array get len, as prelude code over value_of
+;    (8.1.7)? Does get work on strings or maps? On a string, do len and
+;    get count UTF-8 bytes or chars (1.3.4.5)? Counting chars makes both
+;    take time proportional to the string's length.
 ; 5. May a generic function be passed without its type arguments, so that
 ;    the function receiving it gives them? Its parameter would need a type
 ;    such as [[forall T] T -> T]. Today every use needs them (7.4.8).
@@ -6412,8 +6717,11 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;      impls for its own types, or does as stay limited to primitive types
 ;      (3.1.3)? The orphan rule (7.5.6.1) already limits them to its own
 ;      types.
-;    - Lists (8.7): do len and the other list operations (item 4) become
-;      plain generics, like get? contains and the like would need a bound.
+;    - Lists and arrays (8.7): get, map, fold and zip are methods of the
+;      prelude traits Get, MapItems, Fold and Zip (8.7.2.3, 8.7.9.4), with
+;      working names. Do len and the other list operations (item 4) become
+;      methods of shared traits too? contains and the like would need a
+;      bound.
 ;    - Which traits do Unit, Never, bool, char, string, [List T],
 ;      [Option T], [Result T E] and [Map K V] implement? Does a Map's key
 ;      need Eq, or a hash trait?
@@ -6491,7 +6799,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;      supertrait, or the whole chain from the bound that needed it?
 ;    - the expanding-cycle error (7.2.5, 7.3.8): where it points, and
 ;      whether it lists the whole cycle of parameters
-;    - "contains itself without a Box" (3.7.2): should it list the path of
+;    - "contains itself without a Box" (3.8.2): should it list the path of
 ;      fields that leads back to the type?
 ;    - a repeated goal (7.5.7.3). Leaning: the full chain, each step
 ;      naming the impl whose bound led to it, with a hint to bound the
@@ -6508,7 +6816,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;     programs, so it can be done at any time. It needs these rules with
 ;     it: only a cycle whose every step goes from a type to one of its own
 ;     components succeeds (a field type, or the parameter of an
-;     indirection type, 3.7.4); a supertrait is proved without assuming
+;     indirection type, 3.8.4); a supertrait is proved without assuming
 ;     the impl's own header; a bound equal to its own header is an error;
 ;     and there are still no associated types. Without them, an impl could
 ;     vouch for itself, and a supertrait could be implied with no impl
@@ -6539,13 +6847,17 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 13. Should a generic constructor or accessor also be allowed to leave out
 ;     the type arguments that its arguments settle, as a generic function
 ;     may (7.4.4)? Today (Option.Some value = 5) and (Pair.first p) are
-;     errors (3.6.3, 7.2.3, 7.2.4). A variant with no fields, such as
+;     errors (3.7.3, 7.2.3, 7.2.4). A variant with no fields, such as
 ;     Option.None, and a Result.Ok, whose E no argument settles, would
 ;     still need theirs.
-; 14. The indirection list of 3.7.4 is written out. It should become a
+; 14. The indirection list of 3.8.4 is written out. It should become a
 ;     general rule, such as a marker trait on the types that count, so
 ;     that a program's own containers can count too. The same definition
 ;     would serve as the "component" of item 11.
+; 15. Should lists and arrays have a read beside get (8.7.2.4) that panics
+;     when the index is out of range, or one that takes a default, such as
+;     (get_or xs i d)? get returns an Option today, and a literal index on
+;     an array never fails (3.5.2).
 ;;; 11.8 programs
 ; 1. Input and output beyond print, such as reading input or files. (old
 ;    todo)
@@ -6567,8 +6879,8 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 5. The standard library. (todo) Settled: a small unqualified prelude,
 ;    plus qualified modules. Core names come in automatically. Specialized
 ;    structures live under std:: and need mod:
-;      unqualified:  primitives, Unit, Never, List, Option, Result, the
-;                    built-ins of section 8
+;      unqualified:  primitives, Unit, Never, List, Array, Option,
+;                    Result, the built-ins of section 8
 ;      qualified:    (mod std::collections::hash_map), then
 ;                    hash_map::HashMap; likewise rb_tree, deque, sets,
 ;                    and I/O beyond print (11.8.1)
@@ -6582,7 +6894,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;      to be defended. Moving a name across the line later breaks
 ;      programs.
 ;    Open:
-;    - Is [Map K V] (3.5) in the prelude, or does it move to std::?
+;    - Is [Map K V] (3.6) in the prelude, or does it move to std::?
 ;    - Is std a reserved first segment, so a project cannot have a std/
 ;      directory? Do 9.5's sibling and internal rules apply inside std?
 ;    - Is the prelude a real module, std::prelude, that can also be written
@@ -6610,8 +6922,6 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 7. 8.8: Unwrap is a prelude trait (8.8.2).
 ; 8. 8.10 and 9.9: Canonical is a prelude trait (8.10.1), in three
 ;    examples.
-; 9. 7.6: [Array T N] is a built-in array of N items of type T (11.3.5),
-;    in every example from 7.6.2 on that names it.
 ; Every example that calls an operator or another built-in function of
 ; section 8 also assumes the prelude's traits (0.3.5). Those are not
 ; marked, and not listed here.
