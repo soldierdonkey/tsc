@@ -4548,7 +4548,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
     ; error: u32 is not a kind; the kinds are usize and bool  [7.6.1.2]
 (struct [Rack (cap : usize)] |level : usize|)
     ; warning: value parameters are PascalCase  [7.6.1.3]
-(struct [Meter (Cap : usize) T] |level : T|)  ; ok: value and type parameters in any order  [7.6.1.4]
+(struct [Meter (Cap : usize) T] |level : T|)                      ; ok: value and type parameters in any order  [7.6.1.4]
 {fn [forall (N : usize)] |_ : [Dial N] -> usize| (value_of [N])}  ; reads N's value  [7.6.1.5]
 {fn [forall (N : usize)] |_ : [Dial N] -> usize| N}
     ; error: N is not a value; write (value_of [N])  [7.6.1.5]
@@ -5804,21 +5804,21 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 ; 10. A value argument is written in its normal form (7.6.3.1), so
 ;     (+ N M) and (+ M N) give the same text, and [(+ 2 3)] gives [5].
 
-5_u8                ; returns: 5                                   [8.10.2.1]
-(+ 0.1 0.2)         ; returns: 0.30000000000000004                 [8.10.2.2]
-100000.0            ; returns: 100000.0                            [8.10.2.2]
-0.00001             ; returns: 1e-05                               [8.10.2.2]
--0.0                ; returns: -0.0                                [8.10.2.2]
-"tab\there \u{E9}"  ; returns: "tab\there é"                       [8.10.2.4]
-'\x41'              ; returns: 'A'                                 [8.10.2.4]
-(list [u8])         ; returns: (list [u8]); empty, so it needs [u8]  [8.10.2.5]
-(fill [3] 7_u8)     ; returns: (array 7 7 7)                       [8.10.2.5]
-(array [u8])        ; returns: (array [u8]); empty, so it needs [u8]  [8.10.2.5]
-(try_as [u8] 300)   ; returns: Option.None [u8]                    [8.10.2.5]
-(box 5)             ; returns: (box 5)                             [8.10.2.5]
-jane                ; returns: (Employee name = "jane" age = 22 dept = "unknown" salary = 2.5)
-                    ; dept is written though it is the default  [8.10.2.5]
-`hi ${name}`        ; returns: `hi ${name}`                        [8.10.2.9]
+5_u8                          ; returns: 5                                   [8.10.2.1]
+(+ 0.1 0.2)                   ; returns: 0.30000000000000004                 [8.10.2.2]
+100000.0                      ; returns: 100000.0                            [8.10.2.2]
+0.00001                       ; returns: 1e-05                               [8.10.2.2]
+-0.0                          ; returns: -0.0                                [8.10.2.2]
+"tab\there \u{E9}"            ; returns: "tab\there é"                       [8.10.2.4]
+'\x41'                        ; returns: 'A'                                 [8.10.2.4]
+(list [u8])                   ; returns: (list [u8]); empty, so it needs [u8]  [8.10.2.5]
+(fill [3] 7_u8)               ; returns: (array 7 7 7)                       [8.10.2.5]
+(array [u8])                  ; returns: (array [u8]); empty, so it needs [u8]  [8.10.2.5]
+(try_as [u8] 300)             ; returns: Option.None [u8]                    [8.10.2.5]
+(box 5)                       ; returns: (box 5)                             [8.10.2.5]
+jane                          ; returns: (Employee name = "jane" age = 22 dept = "unknown" salary = 2.5)
+                              ; dept is written though it is the default  [8.10.2.5]
+`hi ${name}`                  ; returns: `hi ${name}`                        [8.10.2.9]
 (Dial [(+ 2 3)] reading = 1)  ; returns: (Dial [5] reading = 1); with Dial from 7.6.1  [8.10.2.10]
 
 ;; 8.10.3 the text of functions
