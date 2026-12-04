@@ -853,6 +853,14 @@ string  ; text, written "like this" (1.3.4)
 ;     target; only values past 32 bits are not portable
 ; Floats of any precision are not built in. They will likely come from
 ; the standard library (11.8.5) or a specific custom math library.
+; Integers of any fixed width, such as [u 24] or [u N], are not part of the
+; language either. An exact width is a struct around a wider type, masked by
+; hand, and wrap (8.6.4) or a range check enforces its limit.
+; why: without fields packed to the bit, a [u 5] would take a whole byte,
+; so registers and file formats would still be packed by hand. What is
+; left does not pay for a width checked outside type headers (7.5.4.3), a
+; second spelling of u8, an open-ended list of literal suffixes, and a
+; built-in name i that every loop index would hide
 
 (let count : u32 = 3)                 ; u32 is primitive, so lowercase               [3.1.1]
 (+ 2.5 1.5)                           ; f64 is numerical; returns: 4.0               [3.1.2]
@@ -927,7 +935,7 @@ Never  ; a type with no values
 ; 8. A function type does not record which parameters have defaults. Only a
 ;    required method's type in a trait may mark a parameter optional
 ;    (7.5.2.8). Whether a function value should keep its defaults in its
-;    type is open (11.3.7).
+;    type is open (11.3.6).
 
 [u32 u32 -> u32]                ; two u32 parameters, a u32 output                           [3.3.1]
 [u32 -> [u32 -> u32]]           ; returns: a function                                        [3.3.1]
@@ -4526,7 +4534,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    that value is the parameter's kind. A bare name is always a type
 ;    parameter.
 ;    why: the kind is written even where only one could fit, so adding a
-;    kind later changes no program (11.3.8)
+;    kind later changes no program (11.3.7)
 ;    why: a reader of the header can tell a number from a type without
 ;    reading the body
 ; 2. The kinds are usize and bool. Any other type after : is an error.
@@ -4776,7 +4784,7 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ; 3. A test at run time adds no fact. Both branches of an if are checked
 ;    (5.5.3), so (if (> (value_of [N]) 0) (head xs) d) does not prove
 ;    [Lt 0 N] for (head xs). How to branch on a bound at compile time is
-;    open (11.3.9).
+;    open (11.3.8).
 ; 4. Bounds that rule 1 proves cannot all hold, such as [Lt N N], or
 ;    [Lt 5 N] with [Le N 3], are an error at the declaration.
 ;    why: nothing can make Lt or Le hold later (7.6.5.2), so the function
@@ -6615,25 +6623,20 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    is settled with it, listing entries by their keys' text (8.10.2.8).
 ; 4. Is a struct with no fields allowed, such as (struct Empty)? Is its value
 ;    written Empty or (Empty)? Its canonical text follows (8.10.2.8).
-; 5. Value parameters are in place (7.6), and arrays use them (3.5).
-;    Integers of any fixed width, such as [u 24] and [i N], are not: whether
-;    they are wanted, widening between them through Lt (8.6.2), sums as
-;    impl outputs such as [u (max N M)] (7.5.3.12), and whether u8 becomes
-;    an alias of [u 8].
-; 6. Size types (3.1.10):
+; 5. Size types (3.1.10):
 ;    - Should a size type literal be checked against the target's width
 ;      instead of 32 bits, so 5000000000_usize compiles for 64-bit targets?
 ;    - Are 16-bit targets supported? That would lower the floor to 16 bits.
 ;    - Should there be a way to ask for the target's width in code?
-; 7. Should a function value keep its defaults in its type when it is
+; 6. Should a function value keep its defaults in its type when it is
 ;    passed around? Today a function type does not record them (3.3.8),
 ;    and = _ is for a trait's required methods only (7.5.2.8).
-; 8. Should value parameters have other kinds than usize and bool
+; 7. Should value parameters have other kinds than usize and bool
 ;    (7.6.1.2), such as other integer types, char, or kinds a program
 ;    declares from its enums? A signed kind needs its own design: with
 ;    room on both sides of 0, the reason + needs no bound (7.6.4.4) does
 ;    not hold.
-; 9. Should a branch be chosen at compile time by whether a bound holds,
+; 8. Should a branch be chosen at compile time by whether a bound holds,
 ;    with the bound added in that branch, as in
 ;    (if_bound [Lt 0 N] (head xs) d)? A runtime test adds no fact
 ;    (7.6.6.3). It is likely wanted for any bound, not only Lt and Le:
