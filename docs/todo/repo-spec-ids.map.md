@@ -94,263 +94,263 @@ Headers: 177. Cited rules: 672. Cited lettered items: 0.
 | 1.5.11 | rule | 5 | #doc_columns | Every line of one doc (4.6.1) starts its ;: in the same column. For a |
 | 2 | header | 1 | #grammar | grammar |
 | 2.1 | header | 5 | #token_classes | token classes |
-| 2.1.1 | rule | 2 |  | Every token belongs to exactly one of these classes. |
-| 2.1.2 | rule | 2 |  | A qualified name such as Weapon.Bow is two or more identifiers joined |
+| 2.1.1 | rule | 2 | #one_class_per_token | Every token belongs to exactly one of these classes. |
+| 2.1.2 | rule | 2 | #qualified_name_tokens | A qualified name such as Weapon.Bow is two or more identifiers joined |
 | 2.2 | header | 6 | #keywords | keywords |
-| 2.2.1 | rule | 6 |  | Keywords are reserved and are not values. A keyword cannot be bound, |
-| 2.2.2 | rule | 4 |  | The built-ins print, panic, assert, assert_eq, debug and canonical_of |
+| 2.2.1 | rule | 6 | #keywords_reserved | Keywords are reserved and are not values. A keyword cannot be bound, |
+| 2.2.2 | rule | 4 | #special_forms | The built-ins print, panic, assert, assert_eq, debug and canonical_of |
 | 2.3 | header | 5 | #punctuation | punctuation |
-| 2.3.1 | rule | 5 |  | A . between two identifiers forms a qualified name: Weapon.Bow, |
-| 2.3.2 | rule | 2 |  | name.field, where name is bound to a struct, reads that field (4.4.3); |
-| 2.3.3 | rule | 4 |  | name.N, where name is bound to a list or an array and N is an integer |
-| 2.3.4 | rule | 9 |  | The left side of . must be an identifier or a qualified name, and so |
-| 2.3.5 | rule | 3 |  | :: binds tighter than ., so it is read first. A prefix followed by an |
-| 2.3.7 | rule | 2 |  | @ has two meanings, which never meet. In a pattern it follows a name |
+| 2.3.1 | rule | 5 | #qualified_names | A . between two identifiers forms a qualified name: Weapon.Bow, |
+| 2.3.2 | rule | 2 | #dot_field | name.field, where name is bound to a struct, reads that field (4.4.3); |
+| 2.3.3 | rule | 4 | #dot_index | name.N, where name is bound to a list or an array and N is an integer |
+| 2.3.4 | rule | 9 | #dot_left_side | The left side of . must be an identifier or a qualified name, and so |
+| 2.3.5 | rule | 3 | #path_binds_tighter | :: binds tighter than ., so it is read first. A prefix followed by an |
+| 2.3.7 | rule | 2 | #at_sign | @ has two meanings, which never meet. In a pattern it follows a name |
 | 2.4 | header | 5 | #delimiters | delimiters |
-| 2.4.1 | header | 1 | #what_each_delimiter_wraps | what each delimiter wraps |
-| 2.4.1.1 | rule | 6 |  | [ ] never wrap an expression, and ( ) and { } never wrap a type. |
-| 2.4.1.2 | rule | 5 |  | Bars pair up within one level of brackets. A \| \| pair inside a nested |
-| 2.4.2 | header | 13 | #vs | ( ) versus { } |
-| 2.4.2.1 | rule | 7 |  | A form is written in { } when its value is a function, and in ( ) |
-| 2.4.2.2 | rule | 7 |  | What counts is the type known at that point in the code. A value whose |
-| 2.4.2.3 | rule | 5 |  | Using the wrong bracket is a compile error. |
-| 2.4.2.4 | rule | 4 |  | {f} calls f with no arguments and expects a function back. It does not |
-| 2.4.2.5 | rule | 5 |  | fn always produces a function, so it is always written {fn ...}. |
-| 2.4.2.6 | rule | 7 |  | Rules 1 to 5 apply to code as it is written. When macros come |
+| 2.4.1 | header | 1 | #delimiter_contents | what each delimiter wraps |
+| 2.4.1.1 | rule | 6 | #brackets_wrap_types | [ ] never wrap an expression, and ( ) and { } never wrap a type. |
+| 2.4.1.2 | rule | 5 | #bar_pairing | Bars pair up within one level of brackets. A \| \| pair inside a nested |
+| 2.4.2 | header | 13 | #parens_vs_braces | ( ) versus { } |
+| 2.4.2.1 | rule | 7 | #braces_for_functions | A form is written in { } when its value is a function, and in ( ) |
+| 2.4.2.2 | rule | 7 | #bracket_by_known_type | What counts is the type known at that point in the code. A value whose |
+| 2.4.2.3 | rule | 5 | #wrong_bracket | Using the wrong bracket is a compile error. |
+| 2.4.2.4 | rule | 4 | #brace_calls | {f} calls f with no arguments and expects a function back. It does not |
+| 2.4.2.5 | rule | 5 | #fn_in_braces | fn always produces a function, so it is always written {fn ...}. |
+| 2.4.2.6 | rule | 7 | #generated_forms_bracket | Rules 1 to 5 apply to code as it is written. When macros come |
 | 2.5 | header | 8 | #syntactic_categories | syntactic categories |
 | 2.5.1 | header | 1 | #values_and_expressions | values and expressions |
-| 2.5.1.1 | rule | 2 |  | Every <Declaration> returns Unit, so it is an <Expression Unit> and a |
-| 2.5.1.2 | rule | 6 |  | Both function values and other values are <Value T>s. An identifier |
-| 2.5.1.3 | rule | 8 |  | A <Declaration>'s () is meant to be discarded. Using it as a value |
-| 2.5.2 | header | 4 | #types_parameters_and_fields | types, parameters and fields |
-| 2.5.2.1 | rule | 7 |  | A <Signature> always has an output type after ->. A bar list with no -> |
-| 2.5.2.2 | rule | 3 |  | A type identifier is read as a <Type> wherever a type is expected, |
-| 2.5.2.3 | rule | 3 |  | A <Type Header>, a <Trait Header> and a <Bound> are written alike. What |
+| 2.5.1.1 | rule | 2 | #declarations_return_unit | Every <Declaration> returns Unit, so it is an <Expression Unit> and a |
+| 2.5.1.2 | rule | 6 | #function_values_are_values | Both function values and other values are <Value T>s. An identifier |
+| 2.5.1.3 | rule | 8 | #declaration_value | A <Declaration>'s () is meant to be discarded. Using it as a value |
+| 2.5.2 | header | 4 | #types_parameters_fields | types, parameters and fields |
+| 2.5.2.1 | rule | 7 | #signature_output | A <Signature> always has an output type after ->. A bar list with no -> |
+| 2.5.2.2 | rule | 3 | #type_identifiers | A type identifier is read as a <Type> wherever a type is expected, |
+| 2.5.2.3 | rule | 3 | #headers_and_bounds_alike | A <Type Header>, a <Trait Header> and a <Bound> are written alike. What |
 | 2.5.3 | header | 1 | #arms_and_patterns | arms and patterns |
 | 2.6 | header | 5 | #worked_breakdowns | worked breakdowns |
-| 2.6.1 | header | 2 | #a_constant_definition | a constant definition |
-| 2.6.2 | header | 1 | #an_anonymous_function | an anonymous function |
-| 2.6.3 | header | 3 | #a_function_valued_default | a function-valued default |
-| 2.6.4 | header | 1 | #a_match_arm | a match arm |
-| 2.6.5 | header | 1 | #a_loop | a loop |
-| 2.6.6 | header | 1 | #a_generic_function | a generic function |
-| 2.6.7 | header | 1 | #a_call_with_type_arguments | a call with type arguments |
+| 2.6.1 | header | 2 | #breakdown_constant | a constant definition |
+| 2.6.2 | header | 1 | #breakdown_anonymous_fn | an anonymous function |
+| 2.6.3 | header | 3 | #breakdown_fn_default | a function-valued default |
+| 2.6.4 | header | 1 | #breakdown_match_arm | a match arm |
+| 2.6.5 | header | 1 | #breakdown_loop | a loop |
+| 2.6.6 | header | 1 | #breakdown_generic_fn | a generic function |
+| 2.6.7 | header | 1 | #breakdown_type_arguments | a call with type arguments |
 | 3 | header | 3 | #types | types |
 | 3.1 | header | 3 | #primitive_types | primitive types |
-| 3.1.1 | rule | 2 |  | Primitive type names are lowercase. |
-| 3.1.2 | rule | 6 |  | The integer and float types are the numerical types. bool and char are |
-| 3.1.3 | rule | 9 |  | There are no implicit conversions. A value changes type only through an |
-| 3.1.4 | rule | 5 |  | u8 to u256 and i8 to i256 are the fixed-size integer types. A u type |
-| 3.1.5 | rule | 5 |  | f32 to f256 are the fixed-size float types: the IEEE 754 binary32, |
-| 3.1.7 | rule | 5 |  | ubig and ibig are the big types. A ubig holds any integer from 0 up, |
-| 3.1.8 | rule | 4 |  | A big type value's size is not known at compile time. Its digits sit |
-| 3.1.9 | rule | 5 |  | usize and isize are the size types. Their width W is the width of a |
-| 3.1.10 | rule | 8 |  | The size types are the only numerical types whose range depends on |
+| 3.1.1 | rule | 2 | #primitive_names_lowercase | Primitive type names are lowercase. |
+| 3.1.2 | rule | 6 | #numerical_types | The integer and float types are the numerical types. bool and char are |
+| 3.1.3 | rule | 9 | #no_implicit_conversions | There are no implicit conversions. A value changes type only through an |
+| 3.1.4 | rule | 5 | #fixed_size_integers | u8 to u256 and i8 to i256 are the fixed-size integer types. A u type |
+| 3.1.5 | rule | 5 | #fixed_size_floats | f32 to f256 are the fixed-size float types: the IEEE 754 binary32, |
+| 3.1.7 | rule | 5 | #big_types | ubig and ibig are the big types. A ubig holds any integer from 0 up, |
+| 3.1.8 | rule | 4 | #big_values_on_heap | A big type value's size is not known at compile time. Its digits sit |
+| 3.1.9 | rule | 5 | #size_types | usize and isize are the size types. Their width W is the width of a |
+| 3.1.10 | rule | 8 | #size_types_checked_at_32 | The size types are the only numerical types whose range depends on |
 | 3.2 | header | 5 | #unit_and_never | Unit and Never |
-| 3.2.1 | rule | 3 |  | () is the value of an empty expression, such as (do) (5.3). |
-| 3.2.2 | rule | 6 |  | Discarding a Unit or Never value never warns. Discarding a value of |
-| 3.2.3 | rule | 2 |  | No expression of type Never produces a value. panic returns Never |
-| 3.2.4 | rule | 4 |  | A Never value fits wherever a value of any other type is expected: |
-| 3.2.5 | rule | 4 |  | Code that can only run after a Never expression is unreachable, and |
+| 3.2.1 | rule | 3 | #unit_value | () is the value of an empty expression, such as (do) (5.3). |
+| 3.2.2 | rule | 6 | #discarded_value | Discarding a Unit or Never value never warns. Discarding a value of |
+| 3.2.3 | rule | 2 | #never_has_no_value | No expression of type Never produces a value. panic returns Never |
+| 3.2.4 | rule | 4 | #never_fits_anywhere | A Never value fits wherever a value of any other type is expected: |
+| 3.2.5 | rule | 4 | #unreachable | Code that can only run after a Never expression is unreachable, and |
 | 3.3 | header | 2 | #function_types | function types |
-| 3.3.1 | rule | 6 |  | A bracketed type whose outermost level contains -> is a function type. |
-| 3.3.2 | rule | 3 |  | A function has exactly one output type. |
-| 3.3.3 | rule | 2 |  | A value of a function type is produced in { } (2.4.2). |
-| 3.3.4 | rule | 2 |  | [-> Unit] takes nothing and returns Unit. It is the emptiest function |
-| 3.3.5 | rule | 2 |  | The type of a generic function starts with its forall list: |
-| 3.3.6 | rule | 7 |  | Function values cannot be compared: no function type has ==, and none |
-| 3.3.7 | rule | 2 |  | A function value is a fixed size, whatever its type: it refers to its |
-| 3.3.8 | rule | 6 |  | A function type does not record which parameters have defaults. Only a |
-| 3.3.9 | rule | 4 |  | A function type does not record parameter names, nor which parameters |
+| 3.3.1 | rule | 6 | #function_type_syntax | A bracketed type whose outermost level contains -> is a function type. |
+| 3.3.2 | rule | 3 | #one_output_type | A function has exactly one output type. |
+| 3.3.3 | rule | 2 | #function_values_in_braces | A value of a function type is produced in { } (2.4.2). |
+| 3.3.4 | rule | 2 | #emptiest_function_type | [-> Unit] takes nothing and returns Unit. It is the emptiest function |
+| 3.3.5 | rule | 2 | #generic_function_type | The type of a generic function starts with its forall list: |
+| 3.3.6 | rule | 7 | #functions_not_comparable | Function values cannot be compared: no function type has ==, and none |
+| 3.3.7 | rule | 2 | #function_value_size | A function value is a fixed size, whatever its type: it refers to its |
+| 3.3.8 | rule | 6 | #function_types_no_defaults | A function type does not record which parameters have defaults. Only a |
+| 3.3.9 | rule | 4 | #function_types_no_names | A function type does not record parameter names, nor which parameters |
 | 3.4 | header | 5 | #list | List |
-| 3.4.1 | header | 1 | #the_type | the type |
-| 3.4.1.1 | rule | 3 |  | All elements of a list have the same type T. |
-| 3.4.1.2 | rule | 6 |  | Indices are usize and start at 0, as an array's are (3.5.1.4). |
-| 3.4.1.3 | rule | 2 |  | list builds a list (8.7.1), and get reads an element safely (8.7.2). |
-| 3.4.2 | header | 4 | #literal_indexing | literal indexing |
-| 3.4.2.1 | rule | 4 |  | name.N, where name is bound to a list and N is an integer literal, |
-| 3.4.2.2 | rule | 3 |  | If N is out of range, name.N panics. |
-| 3.4.2.3 | rule | 3 |  | N must be a literal. For any other index, use get (8.7.2). |
+| 3.4.1 | header | 1 | #list_type | the type |
+| 3.4.1.1 | rule | 3 | #list_elements_same_type | All elements of a list have the same type T. |
+| 3.4.1.2 | rule | 6 | #list_indices | Indices are usize and start at 0, as an array's are (3.5.1.4). |
+| 3.4.1.3 | rule | 2 | #list_building | list builds a list (8.7.1), and get reads an element safely (8.7.2). |
+| 3.4.2 | header | 4 | #list_literal_indexing | literal indexing |
+| 3.4.2.1 | rule | 4 | #list_dot_index | name.N, where name is bound to a list and N is an integer literal, |
+| 3.4.2.2 | rule | 3 | #list_index_panics | If N is out of range, name.N panics. |
+| 3.4.2.3 | rule | 3 | #list_index_literal | N must be a literal. For any other index, use get (8.7.2). |
 | 3.5 | header | 7 | #array | Array |
-| 3.5.1 | header | 1 | #the_type | the type |
-| 3.5.1.1 | rule | 2 |  | Array is a built-in generic type, as if declared [Array T (N : usize)]: |
-| 3.5.1.2 | rule | 3 |  | N is the array's length, and it is part of the type: [Array u8 3] |
-| 3.5.1.3 | rule | 5 |  | An array keeps its items inline, one after another, with no heap |
-| 3.5.1.4 | rule | 4 |  | Indices are usize and start at 0, as a list's are (3.4.1.2). The |
-| 3.5.1.6 | rule | 3 |  | A concrete array type over 64 KiB warns (lint large_array, 4.7.3), |
-| 3.5.1.7 | rule | 3 |  | Nothing turns a list into an array, or an array into a list, without |
-| 3.5.2 | header | 7 | #literal_indexing | literal indexing |
-| 3.5.2.1 | rule | 3 |  | name.N, where name is bound to an array and N is an integer literal, |
-| 3.5.2.2 | rule | 6 |  | N must be less than the array's length: [Lt N Len] must hold, where |
+| 3.5.1 | header | 1 | #array_type | the type |
+| 3.5.1.1 | rule | 2 | #array_parameters | Array is a built-in generic type, as if declared [Array T (N : usize)]: |
+| 3.5.1.2 | rule | 3 | #array_length_in_type | N is the array's length, and it is part of the type: [Array u8 3] |
+| 3.5.1.3 | rule | 5 | #arrays_inline | An array keeps its items inline, one after another, with no heap |
+| 3.5.1.4 | rule | 4 | #array_indices | Indices are usize and start at 0, as a list's are (3.4.1.2). The |
+| 3.5.1.6 | rule | 3 | #large_array | A concrete array type over 64 KiB warns (lint large_array, 4.7.3), |
+| 3.5.1.7 | rule | 3 | #list_array_conversion | Nothing turns a list into an array, or an array into a list, without |
+| 3.5.2 | header | 7 | #array_literal_indexing | literal indexing |
+| 3.5.2.1 | rule | 3 | #array_dot_index | name.N, where name is bound to an array and N is an integer literal, |
+| 3.5.2.2 | rule | 6 | #array_index_bound | N must be less than the array's length: [Lt N Len] must hold, where |
 | 3.6 | header | 3 | #map | Map (todo) |
-| 3.6.1 | rule | 2 |  | A Map keeps its contents on the heap in a buffer, as a List keeps its |
+| 3.6.1 | rule | 2 | #map_on_heap | A Map keeps its contents on the heap in a buffer, as a List keeps its |
 | 3.7 | header | 1 | #option_and_result | Option and Result |
-| 3.7.1 | rule | 2 |  | Their variants are qualified like any other: Option.Some, Option.None, |
-| 3.7.2 | rule | 3 |  | Option.None has no fields, so its constructor has no parameters |
-| 3.7.3 | rule | 7 |  | Like any generic constructor, they leave out the type arguments their |
-| 3.7.4 | rule | 6 |  | Option.Some's field is positional (5.2.6), so (Option.Some 5) is |
+| 3.7.1 | rule | 2 | #option_result_variants | Their variants are qualified like any other: Option.Some, Option.None, |
+| 3.7.2 | rule | 3 | #option_none_constructor | Option.None has no fields, so its constructor has no parameters |
+| 3.7.3 | rule | 7 | #option_type_arguments | Like any generic constructor, they leave out the type arguments their |
+| 3.7.4 | rule | 6 | #option_some_positional | Option.Some's field is positional (5.2.6), so (Option.Some 5) is |
 | 3.8 | header | 8 | #box | Box |
-| 3.8.1 | rule | 5 |  | Box is a built-in generic type. A [Box T] is built with box and read |
-| 3.8.2 | rule | 8 |  | Every type has a fixed size, so a type may not contain itself inline. |
-| 3.8.3 | rule | 2 |  | A reading never sees through a box by itself. A [Box T] is not a T: |
-| 3.8.4 | rule | 11 |  | Box, List, Map and function types are indirection. Each is a fixed |
-| 3.8.5 | rule | 7 |  | An enum such as Option is inline (3.7.4), so [Option [Tree T]] inside |
-| 3.8.6 | rule | 6 |  | A type with no finite value is a warning (lint uninhabited, 4.7.3). |
+| 3.8.1 | rule | 5 | #box_type | Box is a built-in generic type. A [Box T] is built with box and read |
+| 3.8.2 | rule | 8 | #no_inline_recursion | Every type has a fixed size, so a type may not contain itself inline. |
+| 3.8.3 | rule | 2 | #box_not_transparent | A reading never sees through a box by itself. A [Box T] is not a T: |
+| 3.8.4 | rule | 11 | #indirection | Box, List, Map and function types are indirection. Each is a fixed |
+| 3.8.5 | rule | 7 | #enums_inline | An enum such as Option is inline (3.7.4), so [Option [Tree T]] inside |
+| 3.8.6 | rule | 6 | #uninhabited | A type with no finite value is a warning (lint uninhabited, 4.7.3). |
 | 3.9 | header | 7 | #pair | Pair |
-| 3.9.1 | rule | 5 |  | Like any generic struct, a pair is built by calling its constructor |
-| 3.9.2 | rule | 4 |  | Pair holds two values that have no better names, such as the two |
-| 3.9.3 | rule | 4 |  | Both fields are positional (5.2.6), and they settle A and B (7.4.4), |
-| 3.9.4 | rule | 2 |  | Like any struct, a pair holds its parts inline. It is not |
-| 3.9.5 | rule | 6 |  | A pair has == when both of its types do (8.3.2). Whether pairs, like |
+| 3.9.1 | rule | 5 | #pair_is_a_struct | Like any generic struct, a pair is built by calling its constructor |
+| 3.9.2 | rule | 4 | #when_to_use_pair | Pair holds two values that have no better names, such as the two |
+| 3.9.3 | rule | 4 | #pair_fields_positional | Both fields are positional (5.2.6), and they settle A and B (7.4.4), |
+| 3.9.4 | rule | 2 | #pair_inline | Like any struct, a pair holds its parts inline. It is not |
+| 3.9.5 | rule | 6 | #pair_equality | A pair has == when both of its types do (8.3.2). Whether pairs, like |
 | 4 | header | 1 | #declarations | declarations |
 | 4.1 | header | 4 | #bindings_and_scope | bindings and scope |
-| 4.1.1 | rule | 5 |  | A binding gives a name to a value. Bindings are immutable: nothing in |
-| 4.1.2 | rule | 4 |  | define binds in the global scope. Global definitions are |
-| 4.1.3 | rule | 10 |  | let binds inside the form that directly contains it. Its name is |
-| 4.1.4 | rule | 2 |  | When a block ends, the names it bound go out of scope, and their values |
-| 4.1.5 | rule | 11 |  | A local binding may reuse the name of any local binding in scope, in |
-| 4.1.6 | rule | 3 |  | Shadowing changes no binding. The shadowed one is unreachable by name |
-| 4.1.7 | rule | 18 |  | Two top-level names may not be the same. This covers define, struct, |
-| 4.1.8 | rule | 16 |  | A local binding that hides a top-level or built-in name is a warning |
-| 4.1.9 | rule | 6 |  | No binding, top-level or local, may take the name of a keyword (2.2) |
-| 4.1.10 | rule | 16 |  | A local binding that is never read warns (lint unused_binding, |
-| 4.1.11 | rule | 8 |  | define, struct, enum, type (4.8), trait, impl (7.5), mod (9.4) and |
+| 4.1.1 | rule | 5 | #bindings_immutable | A binding gives a name to a value. Bindings are immutable: nothing in |
+| 4.1.2 | rule | 4 | #global_scope | define binds in the global scope. Global definitions are |
+| 4.1.3 | rule | 10 | #let_scope | let binds inside the form that directly contains it. Its name is |
+| 4.1.4 | rule | 2 | #end_of_scope | When a block ends, the names it bound go out of scope, and their values |
+| 4.1.5 | rule | 11 | #shadowing_allowed | A local binding may reuse the name of any local binding in scope, in |
+| 4.1.6 | rule | 3 | #shadowing_changes_nothing | Shadowing changes no binding. The shadowed one is unreachable by name |
+| 4.1.7 | rule | 18 | #unique_top_level_names | Two top-level names may not be the same. This covers define, struct, |
+| 4.1.8 | rule | 16 | #shadowing | A local binding that hides a top-level or built-in name is a warning |
+| 4.1.9 | rule | 6 | #reserved_names | No binding, top-level or local, may take the name of a keyword (2.2) |
+| 4.1.10 | rule | 16 | #unused_binding | A local binding that is never read warns (lint unused_binding, |
+| 4.1.11 | rule | 8 | #top_level_only | define, struct, enum, type (4.8), trait, impl (7.5), mod (9.4) and |
 | 4.2 | header | 4 | #define | define |
-| 4.2.1 | rule | 2 |  | define binds a name in the global scope. |
-| 4.2.2 | rule | 9 |  | The annotation may be left out. The name then has its value's type, |
-| 4.2.3 | rule | 3 |  | Defines without annotations may not need each other's types in a cycle, |
-| 4.2.4 | rule | 5 |  | Every define's value is evaluated once, before main runs. A define is |
-| 4.2.5 | rule | 3 |  | A define's value may have side effects: it may print, debug or panic. |
-| 4.2.6 | rule | 6 |  | To find what a define uses, the compiler follows every top-level name |
+| 4.2.1 | rule | 2 | #define_binds_globally | define binds a name in the global scope. |
+| 4.2.2 | rule | 9 | #annotation_optional | The annotation may be left out. The name then has its value's type, |
+| 4.2.3 | rule | 3 | #annotation_cycles | Defines without annotations may not need each other's types in a cycle, |
+| 4.2.4 | rule | 5 | #define_evaluation_order | Every define's value is evaluated once, before main runs. A define is |
+| 4.2.5 | rule | 3 | #define_side_effects | A define's value may have side effects: it may print, debug or panic. |
+| 4.2.6 | rule | 6 | #define_dependencies | To find what a define uses, the compiler follows every top-level name |
 | 4.3 | header | 4 | #let | let |
-| 4.3.1 | rule | 2 |  | let binds a name for the rest of the form that directly contains it |
-| 4.3.2 | rule | 5 |  | As with define, the annotation may be left out (4.2.2). |
-| 4.3.3 | rule | 2 |  | let may shadow an earlier binding (4.1.5). |
+| 4.3.1 | rule | 2 | #let_binds_locally | let binds a name for the rest of the form that directly contains it |
+| 4.3.2 | rule | 5 | #let_annotation | As with define, the annotation may be left out (4.2.2). |
+| 4.3.3 | rule | 2 | #let_shadows | let may shadow an earlier binding (4.1.5). |
 | 4.4 | header | 4 | #struct | struct |
-| 4.4.1 | header | 3 | #definition | definition |
-| 4.4.1.1 | rule | 2 |  | A struct is a product type: each value holds all of its fields. |
-| 4.4.1.2 | rule | 2 |  | The definition's <Identifier> becomes a type, and the name of that |
-| 4.4.1.3 | rule | 5 |  | Every field is a named <Parameter>, and may have a default value. |
-| 4.4.1.4 | rule | 7 |  | A field is name-only unless the separator @ says otherwise (5.2.6): |
-| 4.4.2 | header | 8 | #construction | construction |
-| 4.4.2.1 | rule | 2 |  | A struct's name is its constructor: a function whose parameters are |
-| 4.4.2.2 | rule | 8 |  | A field is bound by name, and bindings may come in any order. A field |
-| 4.4.2.3 | rule | 3 |  | A field with a default may be left out, and then takes its default |
-| 4.4.2.4 | rule | 7 |  | It is a compile error to leave out a field that has no default, to bind |
-| 4.4.2.5 | rule | 9 |  | The constructor is a function value, like any other (5.2.8): Employee |
-| 4.4.3 | header | 9 | #field_access | field access |
-| 4.4.3.1 | rule | 4 |  | Every field F of a struct S has an accessor function S.F of type |
-| 4.4.3.2 | rule | 5 |  | name.F reads field F of the struct bound to name. For a value that is |
-| 4.4.3.3 | rule | 3 |  | An accessor's one parameter has no name, so a call binds it by |
+| 4.4.1 | header | 3 | #struct_definition | definition |
+| 4.4.1.1 | rule | 2 | #struct_is_product | A struct is a product type: each value holds all of its fields. |
+| 4.4.1.2 | rule | 2 | #struct_name | The definition's <Identifier> becomes a type, and the name of that |
+| 4.4.1.3 | rule | 5 | #struct_fields | Every field is a named <Parameter>, and may have a default value. |
+| 4.4.1.4 | rule | 7 | #name_only_fields | A field is name-only unless the separator @ says otherwise (5.2.6): |
+| 4.4.2 | header | 8 | #struct_construction | construction |
+| 4.4.2.1 | rule | 2 | #struct_constructor | A struct's name is its constructor: a function whose parameters are |
+| 4.4.2.2 | rule | 8 | #field_binding | A field is bound by name, and bindings may come in any order. A field |
+| 4.4.2.3 | rule | 3 | #field_defaults | A field with a default may be left out, and then takes its default |
+| 4.4.2.4 | rule | 7 | #field_binding_errors | It is a compile error to leave out a field that has no default, to bind |
+| 4.4.2.5 | rule | 9 | #constructor_is_function | The constructor is a function value, like any other (5.2.8): Employee |
+| 4.4.3 | header | 9 | #struct_field_access | field access |
+| 4.4.3.1 | rule | 4 | #accessor_functions | Every field F of a struct S has an accessor function S.F of type |
+| 4.4.3.2 | rule | 5 | #dot_field_read | name.F reads field F of the struct bound to name. For a value that is |
+| 4.4.3.3 | rule | 3 | #accessor_positional | An accessor's one parameter has no name, so a call binds it by |
 | 4.4.4 | header | 9 | #copying_fields | copying fields |
-| 4.4.4.1 | rule | 6 |  | ..source copies every field of source, which is a value of the same |
-| 4.4.4.2 | rule | 4 |  | A binding after ..source replaces the copied value of that field. |
-| 4.4.4.3 | rule | 4 |  | Only bindings follow ..source. A positional argument, before it or |
+| 4.4.4.1 | rule | 6 | #copy_source | ..source copies every field of source, which is a value of the same |
+| 4.4.4.2 | rule | 4 | #copy_override | A binding after ..source replaces the copied value of that field. |
+| 4.4.4.3 | rule | 4 | #copy_only_bindings | Only bindings follow ..source. A positional argument, before it or |
 | 4.5 | header | 6 | #enum | enum |
-| 4.5.1 | header | 2 | #definition | definition |
-| 4.5.1.1 | rule | 2 |  | An enum is a sum type: each value is exactly one of its variants. |
-| 4.5.1.2 | rule | 2 |  | The <Identifier> becomes a type. Each <Definition> becomes a variant, |
-| 4.5.1.3 | rule | 4 |  | A variant's fields follow the struct rules (4.4.1.3, 4.4.1.4): every |
-| 4.5.1.4 | rule | 3 |  | A variant with no fields is a constructor with no parameters, like any |
-| 4.5.2 | header | 4 | #construction | construction |
-| 4.5.2.1 | rule | 7 |  | A variant is built like a struct (4.4.2), with the qualified name |
-| 4.5.2.2 | rule | 6 |  | A variant with no fields is built by calling it with no arguments: |
-| 4.5.2.3 | rule | 3 |  | A variant's name is always qualified with its enum's name. |
-| 4.5.2.4 | rule | 9 |  | A variant with no fields written without a call, where calling it |
-| 4.5.3 | header | 2 | #field_access | field access |
-| 4.5.3.1 | rule | 2 |  | A field F that every variant of an enum E has, with the same type T, |
-| 4.5.3.2 | rule | 2 |  | name.F reads the shared field F of the enum value bound to name, |
-| 4.5.3.3 | rule | 2 |  | A field that is missing from some variant, or has different types in |
-| 4.5.3.4 | rule | 2 |  | The rest of the field access rules are those of 4.4.3. |
+| 4.5.1 | header | 2 | #enum_definition | definition |
+| 4.5.1.1 | rule | 2 | #enum_is_sum | An enum is a sum type: each value is exactly one of its variants. |
+| 4.5.1.2 | rule | 2 | #enum_variants | The <Identifier> becomes a type. Each <Definition> becomes a variant, |
+| 4.5.1.3 | rule | 4 | #variant_fields | A variant's fields follow the struct rules (4.4.1.3, 4.4.1.4): every |
+| 4.5.1.4 | rule | 3 | #fieldless_variant | A variant with no fields is a constructor with no parameters, like any |
+| 4.5.2 | header | 4 | #enum_construction | construction |
+| 4.5.2.1 | rule | 7 | #variant_constructor | A variant is built like a struct (4.4.2), with the qualified name |
+| 4.5.2.2 | rule | 6 | #fieldless_variant_call | A variant with no fields is built by calling it with no arguments: |
+| 4.5.2.3 | rule | 3 | #variants_qualified | A variant's name is always qualified with its enum's name. |
+| 4.5.2.4 | rule | 9 | #uncalled_variant | A variant with no fields written without a call, where calling it |
+| 4.5.3 | header | 2 | #enum_field_access | field access |
+| 4.5.3.1 | rule | 2 | #shared_fields | A field F that every variant of an enum E has, with the same type T, |
+| 4.5.3.2 | rule | 2 | #shared_field_read | name.F reads the shared field F of the enum value bound to name, |
+| 4.5.3.3 | rule | 2 | #unshared_fields | A field that is missing from some variant, or has different types in |
+| 4.5.3.4 | rule | 2 | #enum_access_like_struct | The rest of the field access rules are those of 4.4.3. |
 | 4.6 | header | 7 | #doc_comments | doc comments |
-| 4.6.1 | header | 6 | #attachment | attachment |
-| 4.6.1.1 | rule | 2 |  | A doc is one or more ;: lines with nothing else between them. |
-| 4.6.1.2 | rule | 2 |  | A doc on the lines directly above a top-level define, struct, enum, |
-| 4.6.1.3 | rule | 6 |  | A field or variant on a line of its own may be documented in place: |
-| 4.6.1.4 | rule | 2 |  | In one struct, or in one enum, the in-place docs are either all above |
-| 4.6.1.5 | rule | 3 |  | A field that shares its line with other fields is documented by a |
-| 4.6.1.6 | rule | 2 |  | Any field or variant may be documented by an entry instead of in |
-| 4.6.1.7 | rule | 6 |  | A doc that documents nothing is an error: one above a let, an export, |
-| 4.6.2 | header | 5 | #entries | entries |
-| 4.6.2.1 | rule | 4 |  | A doc starts with its summary, the text before its first entry. The |
-| 4.6.2.4 | rule | 3 |  | param x: describes the parameter x. param 1: describes the first |
-| 4.6.2.5 | rule | 3 |  | default x: describes what leaving out the parameter or field x means. |
-| 4.6.2.8 | rule | 4 |  | panics: describes when a function panics (8.9). A function doc with |
-| 4.6.2.9 | rule | 2 |  | example main:, example:, example main compile: and example compile: |
-| 4.6.2.10 | rule | 5 |  | field x: describes the field x. In an enum's doc, the field x of the |
-| 4.6.2.11 | rule | 2 |  | variant V: describes the variant V. |
-| 4.6.2.12 | rule | 4 |  | law: states a property that every impl of a trait must keep, such as |
-| 4.6.2.13 | rule | 2 |  | No summary or entry may be empty. An example entry needs at least one |
-| 4.6.2.15 | rule | 2 |  | Entries come in this order: type, law:, param and default, variant |
-| 4.6.2.16 | rule | 4 |  | An entry that names something that does not exist, or a word that |
-| 4.6.2.17 | rule | 5 |  | The text of a summary or entry is plain text, not Markdown. Text |
-| 4.6.3 | header | 8 | #what_a_doc_needs | what a doc needs |
-| 4.6.3.1 | rule | 17 |  | Every doc needs a summary (4.6.2.1), and an entry for each part of |
-| 4.6.3.2 | rule | 2 |  | A doc in place is a doc like any other, for the field, variant or |
-| 4.6.3.3 | rule | 2 |  | Every doc may have examples (4.6.6). |
-| 4.6.3.4 | rule | 7 |  | What a doc documents decides which other entries it needs or allows: |
-| 4.6.4 | header | 6 | #function_defines | function defines |
-| 4.6.4.1 | rule | 2 |  | A define whose type is a function type is a function define, and any |
-| 4.6.4.2 | rule | 3 |  | When the define's value is not a fn literal, its parameters have no |
-| 4.6.4.3 | rule | 2 |  | returns: is required even when the output type is Unit. Write |
-| 4.6.4.4 | rule | 2 |  | The compiler does not check panics: against the body. It is the |
-| 4.6.4.5 | rule | 3 |  | A parameter of function type is documented by its param entry alone, |
-| 4.6.5 | header | 4 | #traits_and_impls | traits and impls |
-| 4.6.5.1 | rule | 2 |  | Every method in a trait's body needs a doc, in place (4.6.1.3). It is |
-| 4.6.5.2 | rule | 4 |  | A required method has no fn, so its parameters go by position: |
-| 4.6.5.3 | rule | 3 |  | The default entry of a parameter that the trait marks optional says |
-| 4.6.5.5 | rule | 5 |  | An impl's doc is optional, and an impl with no doc gets no warning |
-| 4.6.5.6 | rule | 5 |  | A doc on a method inside an impl is optional too. It takes no type, |
-| 4.6.6 | header | 18 | #examples | examples |
-| 4.6.6.1 | rule | 2 |  | An example is the code on the lines after an example entry, up to the |
-| 4.6.6.2 | rule | 4 |  | The example entry says where the code goes, and whether it runs: |
-| 4.6.6.3 | rule | 4 |  | Each example is a program of its own. Every top-level name of the |
-| 4.6.6.4 | rule | 2 |  | A trailing comment on a line of an example states outcomes when it |
-| 4.6.6.5 | rule | 4 |  | Where outcomes may go: |
-| 4.6.6.6 | rule | 5 |  | The first word after error:, warning: or panics: is the outcome's |
-| 4.6.6.7 | rule | 7 |  | returns: X is checked as text. X is written as an expression, but is |
-| 4.6.6.8 | rule | 5 |  | prints: X checks all of the item's output, one line of output per |
-| 4.6.6.9 | rule | 3 |  | Every error in an example must be stated by an error: on its line. A |
-| 4.6.6.10 | rule | 4 |  | Examples are checked in two steps: |
-| 4.6.6.11 | rule | 2 |  | Before its first line, an example evaluates the top-level defines it |
-| 4.6.6.12 | rule | 2 |  | type: T and name : T are checked as types, not as text: T matches |
-| 4.6.7 | header | 1 | #missing_and_incomplete_docs | missing and incomplete docs |
-| 4.6.7.1 | rule | 7 |  | A define, struct, enum, type alias or trait with no doc at all, on it |
-| 4.6.7.2 | rule | 3 |  | Once any of its docs is there, the declaration must be documented in |
-| 4.6.8 | header | 2 | #style | style |
-| 4.6.8.5 | rule | 3 |  | panics: lists each cause as a "when ..." clause, separated by ;. A |
-| 4.6.8.7 | rule | 3 |  | Bad input is a Result.Error, documented under errors:. A panic is for |
+| 4.6.1 | header | 6 | #doc_attachment | attachment |
+| 4.6.1.1 | rule | 2 | #doc_lines | A doc is one or more ;: lines with nothing else between them. |
+| 4.6.1.2 | rule | 2 | #doc_above_declaration | A doc on the lines directly above a top-level define, struct, enum, |
+| 4.6.1.3 | rule | 6 | #doc_in_place | A field or variant on a line of its own may be documented in place: |
+| 4.6.1.4 | rule | 2 | #in_place_docs_one_side | In one struct, or in one enum, the in-place docs are either all above |
+| 4.6.1.5 | rule | 3 | #shared_line_fields | A field that shares its line with other fields is documented by a |
+| 4.6.1.6 | rule | 2 | #documented_once | Any field or variant may be documented by an entry instead of in |
+| 4.6.1.7 | rule | 6 | #doc_documents_nothing | A doc that documents nothing is an error: one above a let, an export, |
+| 4.6.2 | header | 5 | #doc_entries | entries |
+| 4.6.2.1 | rule | 4 | #doc_summary | A doc starts with its summary, the text before its first entry. The |
+| 4.6.2.4 | rule | 3 | #param_entry | param x: describes the parameter x. param 1: describes the first |
+| 4.6.2.5 | rule | 3 | #default_entry | default x: describes what leaving out the parameter or field x means. |
+| 4.6.2.8 | rule | 4 | #panics_entry | panics: describes when a function panics (8.9). A function doc with |
+| 4.6.2.9 | rule | 2 | #example_entries | example main:, example:, example main compile: and example compile: |
+| 4.6.2.10 | rule | 5 | #field_entry | field x: describes the field x. In an enum's doc, the field x of the |
+| 4.6.2.11 | rule | 2 | #variant_entry | variant V: describes the variant V. |
+| 4.6.2.12 | rule | 4 | #law_entry | law: states a property that every impl of a trait must keep, such as |
+| 4.6.2.13 | rule | 2 | #no_empty_entries | No summary or entry may be empty. An example entry needs at least one |
+| 4.6.2.15 | rule | 2 | #entry_order | Entries come in this order: type, law:, param and default, variant |
+| 4.6.2.16 | rule | 4 | #entry_must_apply | An entry that names something that does not exist, or a word that |
+| 4.6.2.17 | rule | 5 | #code_spans | The text of a summary or entry is plain text, not Markdown. Text |
+| 4.6.3 | header | 8 | #doc_needs | what a doc needs |
+| 4.6.3.1 | rule | 17 | #doc_covers_parts | Every doc needs a summary (4.6.2.1), and an entry for each part of |
+| 4.6.3.2 | rule | 2 | #in_place_doc_needs | A doc in place is a doc like any other, for the field, variant or |
+| 4.6.3.3 | rule | 2 | #examples_optional | Every doc may have examples (4.6.6). |
+| 4.6.3.4 | rule | 7 | #doc_needs_by_kind | What a doc documents decides which other entries it needs or allows: |
+| 4.6.4 | header | 6 | #function_docs | function defines |
+| 4.6.4.1 | rule | 2 | #function_define | A define whose type is a function type is a function define, and any |
+| 4.6.4.2 | rule | 3 | #positional_param_entries | When the define's value is not a fn literal, its parameters have no |
+| 4.6.4.3 | rule | 2 | #returns_unit | returns: is required even when the output type is Unit. Write |
+| 4.6.4.4 | rule | 2 | #panics_unchecked | The compiler does not check panics: against the body. It is the |
+| 4.6.4.5 | rule | 3 | #function_parameter_docs | A parameter of function type is documented by its param entry alone, |
+| 4.6.5 | header | 4 | #trait_docs | traits and impls |
+| 4.6.5.1 | rule | 2 | #method_docs | Every method in a trait's body needs a doc, in place (4.6.1.3). It is |
+| 4.6.5.2 | rule | 4 | #required_method_docs | A required method has no fn, so its parameters go by position: |
+| 4.6.5.3 | rule | 3 | #optional_parameter_default | The default entry of a parameter that the trait marks optional says |
+| 4.6.5.5 | rule | 5 | #impl_docs | An impl's doc is optional, and an impl with no doc gets no warning |
+| 4.6.5.6 | rule | 5 | #impl_method_docs | A doc on a method inside an impl is optional too. It takes no type, |
+| 4.6.6 | header | 18 | #doc_examples | examples |
+| 4.6.6.1 | rule | 2 | #example_code | An example is the code on the lines after an example entry, up to the |
+| 4.6.6.2 | rule | 4 | #example_kinds | The example entry says where the code goes, and whether it runs: |
+| 4.6.6.3 | rule | 4 | #example_scope | Each example is a program of its own. Every top-level name of the |
+| 4.6.6.4 | rule | 2 | #outcome_words | A trailing comment on a line of an example states outcomes when it |
+| 4.6.6.5 | rule | 4 | #outcome_placement | Where outcomes may go: |
+| 4.6.6.6 | rule | 5 | #outcome_category | The first word after error:, warning: or panics: is the outcome's |
+| 4.6.6.7 | rule | 7 | #returns_as_text | returns: X is checked as text. X is written as an expression, but is |
+| 4.6.6.8 | rule | 5 | #prints_check | prints: X checks all of the item's output, one line of output per |
+| 4.6.6.9 | rule | 3 | #errors_stated | Every error in an example must be stated by an error: on its line. A |
+| 4.6.6.10 | rule | 4 | #example_checking | Examples are checked in two steps: |
+| 4.6.6.11 | rule | 2 | #example_define_order | Before its first line, an example evaluates the top-level defines it |
+| 4.6.6.12 | rule | 2 | #type_outcomes | type: T and name : T are checked as types, not as text: T matches |
+| 4.6.7 | header | 1 | #doc_completeness | missing and incomplete docs |
+| 4.6.7.1 | rule | 7 | #missing_doc | A define, struct, enum, type alias or trait with no doc at all, on it |
+| 4.6.7.2 | rule | 3 | #complete_docs | Once any of its docs is there, the declaration must be documented in |
+| 4.6.8 | header | 2 | #doc_style | style |
+| 4.6.8.5 | rule | 3 | #panics_style | panics: lists each cause as a "when ..." clause, separated by ;. A |
+| 4.6.8.7 | rule | 3 | #errors_vs_panics | Bad input is a Result.Error, documented under errors:. A panic is for |
 | 4.6.9 | header | 4 | #module_docs | module docs |
-| 4.6.9.2 | rule | 4 |  | A module doc comes before the module's first form and before every |
-| 4.6.9.3 | rule | 2 |  | A module doc follows 4.6.2 and 4.6.3 with ;:: in place of ;:. A |
-| 4.6.9.4 | rule | 2 |  | A module with no module doc is a warning (lint missing_doc, 4.7.3). |
+| 4.6.9.2 | rule | 4 | #module_doc_placement | A module doc comes before the module's first form and before every |
+| 4.6.9.3 | rule | 2 | #module_doc_contents | A module doc follows 4.6.2 and 4.6.3 with ;:: in place of ;:. A |
+| 4.6.9.4 | rule | 2 | #missing_module_doc | A module with no module doc is a warning (lint missing_doc, 4.7.3). |
 | 4.7 | header | 13 | #lint_commands | lint commands |
-| 4.7.1 | header | 4 | #form_and_attachment | form and attachment |
-| 4.7.1.2 | rule | 2 |  | An item is anything a doc can attach to: a define, struct, enum, type |
-| 4.7.1.3 | rule | 6 |  | When an item has a doc and lint commands, the doc comes first. The ;! |
-| 4.7.1.4 | rule | 2 |  | A ;! applies to every warning inside its item: in a define's body, a |
-| 4.7.1.5 | rule | 4 |  | A ;!! comment is a lint command for the whole module. It never |
-| 4.7.1.8 | rule | 2 |  | An unknown lint is an error, and so is an argument that does not |
-| 4.7.2 | header | 1 | #which_command_applies | which command applies |
-| 4.7.2.1 | rule | 4 |  | The closest command wins. A ;! on an item beats a ;!! in the module, |
-| 4.7.2.2 | rule | 2 |  | Two commands for one lint at the same place are an error. |
-| 4.7.2.3 | rule | 4 |  | An unused lint command is a warning (lint unused_lint). A ;!! is |
-| 4.7.2.5 | rule | 3 |  | Every warning names its lint in its message, as in |
-| 4.7.2.6 | rule | 5 |  | A lint may be a subset of another: each of its warnings belongs to the |
-| 4.7.3 | header | 36 | #the_lints | the lints |
-| 4.7.3.4 | rule | 4 |  | debug_use is a subset of release_only_error (4.7.2.6): a debug call's |
+| 4.7.1 | header | 4 | #lint_command_form | form and attachment |
+| 4.7.1.2 | rule | 2 | #lint_items | An item is anything a doc can attach to: a define, struct, enum, type |
+| 4.7.1.3 | rule | 6 | #lint_after_doc | When an item has a doc and lint commands, the doc comes first. The ;! |
+| 4.7.1.4 | rule | 2 | #lint_item_scope | A ;! applies to every warning inside its item: in a define's body, a |
+| 4.7.1.5 | rule | 4 | #module_lint_commands | A ;!! comment is a lint command for the whole module. It never |
+| 4.7.1.8 | rule | 2 | #unknown_lint | An unknown lint is an error, and so is an argument that does not |
+| 4.7.2 | header | 1 | #lint_precedence | which command applies |
+| 4.7.2.1 | rule | 4 | #closest_command_wins | The closest command wins. A ;! on an item beats a ;!! in the module, |
+| 4.7.2.2 | rule | 2 | #conflicting_commands | Two commands for one lint at the same place are an error. |
+| 4.7.2.3 | rule | 4 | #unused_lint | An unused lint command is a warning (lint unused_lint). A ;!! is |
+| 4.7.2.5 | rule | 3 | #warnings_name_lints | Every warning names its lint in its message, as in |
+| 4.7.2.6 | rule | 5 | #lint_subsets | A lint may be a subset of another: each of its warnings belongs to the |
+| 4.7.3 | header | 36 | #lints | the lints |
+| 4.7.3.4 | rule | 4 | #debug_use | debug_use is a subset of release_only_error (4.7.2.6): a debug call's |
 | 4.8 | header | 10 | #type_aliases | type aliases |
-| 4.8.1 | rule | 8 |  | A type alias gives a name to a type, its expansion: the <Type> after |
-| 4.8.2 | rule | 2 |  | An alias is a top-level name (4.1.7), named in PascalCase (1.4.1), |
-| 4.8.3 | rule | 3 |  | In the header [Name T U...], T U... are the alias's type parameters. |
-| 4.8.4 | rule | 4 |  | A generic alias is used like a generic type (7.2.2), with all of its |
-| 4.8.5 | rule | 5 |  | The expansion may be any <Type>, a generic function type with its own |
-| 4.8.6 | rule | 4 |  | An alias whose expansion reaches itself, directly or through other |
-| 4.8.7 | rule | 6 |  | An alias is only a <Type>. It is not a value, a constructor, an |
-| 4.8.8 | rule | 5 |  | Every check that looks at a type's structure looks at its expansion: |
-| 4.8.9 | rule | 6 |  | Canonical text writes every alias as its expansion (8.10.2.6). A |
-| 4.8.10 | rule | 3 |  | An error message, a doc or a tool shows a type as the code wrote it, |
-| 4.8.12 | rule | 4 |  | A use whose expansion puts one value expression inside another is |
+| 4.8.1 | rule | 8 | #alias_is_expansion | A type alias gives a name to a type, its expansion: the <Type> after |
+| 4.8.2 | rule | 2 | #alias_naming | An alias is a top-level name (4.1.7), named in PascalCase (1.4.1), |
+| 4.8.3 | rule | 3 | #alias_parameters | In the header [Name T U...], T U... are the alias's type parameters. |
+| 4.8.4 | rule | 4 | #generic_alias_use | A generic alias is used like a generic type (7.2.2), with all of its |
+| 4.8.5 | rule | 5 | #alias_expansion | The expansion may be any <Type>, a generic function type with its own |
+| 4.8.6 | rule | 4 | #recursive_alias | An alias whose expansion reaches itself, directly or through other |
+| 4.8.7 | rule | 6 | #alias_only_a_type | An alias is only a <Type>. It is not a value, a constructor, an |
+| 4.8.8 | rule | 5 | #structure_checks_expand | Every check that looks at a type's structure looks at its expansion: |
+| 4.8.9 | rule | 6 | #alias_canonical_text | Canonical text writes every alias as its expansion (8.10.2.6). A |
+| 4.8.10 | rule | 3 | #alias_display | An error message, a doc or a tool shows a type as the code wrote it, |
+| 4.8.12 | rule | 4 | #alias_value_flattening | A use whose expansion puts one value expression inside another is |
 | 5 | header | 1 | #expressions | expressions |
 | 5.1 | header | 1 | #literals | literals |
 | 5.1.1 | header | 9 | #number_literals | number literals |
