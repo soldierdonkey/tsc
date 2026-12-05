@@ -38,7 +38,7 @@
 ;    Earlier examples in the same entry are in scope.
 ;    The examples of an entry that are not top level read as items of one
 ;    do, which is main's body. A bare let example is therefore a do item,
-;    not a top-level let (4.3.3).
+;    not a top-level let (4.1.11).
 ;    Warnings that come only from an example being a fragment are not
 ;    shown: a binding that no later example reads (4.1.10), or a
 ;    declaration that ends the fragment (2.5.1.3).
@@ -1293,6 +1293,11 @@ p.first                             ; returns: 1                                
 ;       have a default. No binding can name it (5.2.5, 5.9.3), so in a
 ;       loop it keeps its value unless a recur gives it by position
 ;       (5.9.2).
+; 11. define, struct, enum, type (4.8), trait, impl (7.5), mod (9.4) and
+;     export (9.6) may only appear at the top level. let may not appear
+;     there: use define.
+;     why: a top-level define can be exported and used before the line it
+;     is on, so a top-level let would only add an ordering constraint
 
 (define is_even = {fn |n : u32 -> bool| (if (== n 0_u32) true (is_odd (- n 1_u32)))})
 (define is_odd = {fn |n : u32 -> bool| (if (== n 0_u32) false (is_even (- n 1_u32)))})
@@ -1355,8 +1360,7 @@ p.first                             ; returns: 1                                
 ;;; 4.2 define
 (define <Annotated T> = <Value T>) -> Unit
 (define <Identifier> = <Value T>) -> Unit
-; 1. define binds a name in the global scope. It may only appear at the top
-;    level.
+; 1. define binds a name in the global scope.
 ; 2. The annotation may be left out. The name then has its value's type,
 ;    which is worked out from the value itself.
 ;    why?: a value's type never depends on where the value is used: a
@@ -1398,7 +1402,7 @@ p.first                             ; returns: 1                                
 ;      counts. The fix is to move it out of the define's value.
 
 (define SOME_NUMBER : u32 = (+ [u32] 2 5))  ; returns: (); SOME_NUMBER is global           [4.2.1]
-(do (define X : u32 = 1) X)                 ; error: define only appears at the top level  [4.2.1]
+(do (define X : u32 = 1) X)                 ; error: define only appears at the top level  [4.1.11]
 (define E = 2.718)                          ; E : f64, from the literal                    [4.2.2]
 (define add = {fn |x : u32 y : u32 -> u32| (+ x y)})  ; add : [u32 u32 -> u32]             [4.2.2]
 ; an annotation is allowed even where it could be left out  [4.2.2]
@@ -1430,10 +1434,7 @@ p.first                             ; returns: 1                                
 ; 1. let binds a name for the rest of the form that directly contains it
 ;    (4.1.3).
 ; 2. As with define, the annotation may be left out (4.2.2).
-; 3. let may not appear at the top level: use define.
-;    why: a top-level define can be exported and used before the line it is
-;    on, so a top-level let would only add an ordering constraint
-; 4. let may shadow an earlier binding (4.1.5).
+; 3. let may shadow an earlier binding (4.1.5).
 
 (do
     (let some_other_number : u32 = (+ [u32] 2 5))  ; annotated           [4.3.1]
@@ -1441,8 +1442,8 @@ p.first                             ; returns: 1                                
     (let inc = {fn |x : u32 -> u32| (+ x 1_u32)})  ; inc : [u32 -> u32]  [4.3.2]
     (inc some_other_number))                       ; returns: 8
 (do (let doubled = (* 2 3)) doubled)  ; returns: 6; doubled : i32                [4.3.2]
-(do (let s = "hi") (let s = (+ s "!")) s)  ; returns: "hi!"                      [4.3.4]
-(let top_level_number : u32 = 7)      ; error: let may not appear at the top level; use define  [4.3.3]
+(do (let s = "hi") (let s = (+ s "!")) s)  ; returns: "hi!"                      [4.3.3]
+(let top_level_number : u32 = 7)      ; error: let may not appear at the top level; use define  [4.1.11]
 
 ;;; 4.4 struct
 
@@ -1453,8 +1454,7 @@ p.first                             ; returns: 1                                
 ; 2. The definition's <Identifier> becomes a type, and the name of that
 ;    type's constructor.
 ; 3. Every field is a named <Parameter>, and may have a default value.
-; 4. struct may only appear at the top level.
-; 5. A field is name-only unless the separator @ says otherwise (5.2.6):
+; 4. A field is name-only unless the separator @ says otherwise (5.2.6):
 ;    the fields before an @ may also be bound by position. A field list
 ;    with no @ reads as if @ came first, so every field is name-only.
 ;    why: a struct's fields usually mean something, and a name says which
@@ -1475,9 +1475,9 @@ p.first                             ; returns: 1                                
     legendary : bool|)
 (struct Point |x : i32 y : i32|)  ; every Point holds both an x and a y  [4.4.1.1]
 (struct Range |start : i32 stop : i32 @ step : i32 = 1|)
-    ; start and stop may be bound by position; step only by name  [4.4.1.5]
+    ; start and stop may be bound by position; step only by name  [4.4.1.4]
 (struct Bad |i32 string|)         ; error: every field needs a name      [4.4.1.3]
-(do (struct Local |x : i32|) ())  ; error: struct only appears at the top level  [4.4.1.4]
+(do (struct Local |x : i32|) ())  ; error: struct only appears at the top level  [4.1.11]
 
 ;; 4.4.2 construction
 (<Identifier> <Value>... <Binding>...) -> T
@@ -1485,7 +1485,7 @@ p.first                             ; returns: 1                                
 ;    the struct's fields, in declaration order. A struct value is built by
 ;    calling it (5.2), with one argument per field.
 ; 2. A field is bound by name, and bindings may come in any order. A field
-;    before @ (4.4.1.5) may also be bound by position. Positional
+;    before @ (4.4.1.4) may also be bound by position. Positional
 ;    arguments come first, then bindings (5.2.5).
 ; 3. A field with a default may be left out, and then takes its default
 ;    (5.2.3).
@@ -1516,7 +1516,7 @@ p.first                             ; returns: 1                                
     damage = 12.0
     legendary = true
     name = "Excalibur"))  ; not in definition order, which is fine  [4.4.2.2]
-(Point 1 2)                       ; error: Point's fields are name-only (4.4.1.5)       [4.4.2.4]
+(Point 1 2)                       ; error: Point's fields are name-only (4.4.1.4)       [4.4.2.4]
 (Employee name = "max" age = 30)  ; error: salary has no default                        [4.4.2.4]
 (Employee name = "max" name = "m" age = 30 salary = 1.0)  ; error: name is bound twice  [4.4.2.4]
 (Point x = 1 y = 2 z = 3)         ; error: Point has no field z                         [4.4.2.4]
@@ -1599,12 +1599,11 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 ; 1. An enum is a sum type: each value is exactly one of its variants.
 ; 2. The <Identifier> becomes a type. Each <Definition> becomes a variant,
 ;    named Enum.Variant.
-; 3. A variant's fields follow the struct rules (4.4.1.3, 4.4.1.5): every
+; 3. A variant's fields follow the struct rules (4.4.1.3, 4.4.1.4): every
 ;    field is named, may have a default, and is name-only unless @ says
 ;    otherwise.
 ; 4. A variant with no fields is a constructor with no parameters, like any
 ;    other variant: Weapon.Fist is a [-> Weapon] (4.5.2.2).
-; 5. enum may only appear at the top level.
 
 (enum Weapon
     Sword |sword : Sword|
@@ -1618,7 +1617,7 @@ bob.salary                                   ; returns: 2.5, copied from jane   
     Silence)  ; a variant field with a default  [4.5.1.3]
 (enum Broken
     Wrapped |f64|)  ; error: the field needs a name  [4.5.1.3]
-(do (enum Local A B) ())  ; error: enum only appears at the top level  [4.5.1.5]
+(do (enum Local A B) ())  ; error: enum only appears at the top level  [4.1.11]
 
 ;; 4.5.2 construction
 (<Identifier>.<Identifier> <Value>... <Binding>...) -> T
@@ -2645,9 +2644,9 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;    - Cost: (type UserId = u32) does not keep other u32 values out. No
 ;      lint points this out, since the code cannot show whether a distinct
 ;      type was wanted. A struct gives one.
-; 2. type may only appear at the top level. An alias is a top-level name
-;    (4.1.7), named in PascalCase (1.4.1), and an existing type for 7.1.3.
-;    A local named like an alias warns (4.1.8; lint shadowing).
+; 2. An alias is a top-level name (4.1.7), named in PascalCase (1.4.1),
+;    and an existing type for 7.1.3. A local named like an alias warns
+;    (4.1.8; lint shadowing).
 ; 3. In the header [Name T U...], T U... are the alias's type parameters.
 ;    It may declare value parameters too (7.6.1). Its parameters follow
 ;    7.1, and no bounds may be written in the header (7.2.6).
@@ -2721,7 +2720,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 (let r : [Res u32] = (Result.Ok [u32] [string] value = 1))  ; r : [Result u32 string]  [4.8.4]
 (let s : Res = r)                   ; error: Res takes one type argument               [4.8.4]
 (type L = List)                     ; error: List needs its type argument              [4.8.4]
-(do (type Local = u8) ())           ; error: type only appears at the top level        [4.8.2]
+(do (type Local = u8) ())           ; error: type only appears at the top level        [4.1.11]
 (type grid_row = [List u8])         ; warning: types are PascalCase                    [4.8.2]
 (type [Tag T] = u32)                ; error: T is not used in the expansion of Tag     [4.8.3]
 (type [Twin T] = [Couple T T])      ; T appears twice; [Twin i32] is [Couple i32 i32]  [4.8.3]
@@ -2881,7 +2880,7 @@ t.first                             ; returns: 1                                
 ;    position or by name, and those after it by name only. With no @, a
 ;    signature reads as if @ came last, so every parameter is positional,
 ;    and a field list as if @ came first, so every field is name-only
-;    (4.4.1.5). A for's bars are a loop's signature (5.10.2).
+;    (4.4.1.4). A for's bars are a loop's signature (5.10.2).
 ;    why: the author decides where order is part of the API. A flag or
 ;    a long parameter list can require its names, and every program
 ;    written without @ keeps its meaning
@@ -4042,8 +4041,7 @@ Option.Some [i32]            ; type: [i32 -> [Option i32]]                      
 (trait <Trait Header> <Trait Entry>...) -> Unit
 (trait <Trait Header> given <Identifier> <Identifier>... <Trait Entry>...) -> Unit  ; with a functional dependency (rule 10)
 (trait <Trait Header> with <Bound> <Bound>... <Trait Entry>...) -> Unit  ; with supertraits (7.5.5)
-; 1. trait declares a trait and its methods. It may only appear at the top
-;    level, like struct and enum, and it can be exported (9.6).
+; 1. trait declares a trait and its methods. It can be exported (9.6).
 ; 2. In the header [Name T U...], Name is the new trait and T U... are its
 ;    type parameters: the types an impl is written for. Every parameter is
 ;    named. There is no implicit Self.
@@ -4133,7 +4131,7 @@ Option.Some [i32]            ; type: [i32 -> [Option i32]]                      
     twice = {fn |x : T -> T| x})   ; error: twice has two entries  [7.5.1.3]
 (trait Plain
     plain : [f64 -> f64])          ; error: a trait needs a header with its type parameters  [7.5.1.2]
-(do (trait [Local T]) ())          ; error: trait only appears at the top level  [7.5.1.1]
+(do (trait [Local T]) ())          ; error: trait only appears at the top level  [4.1.11]
 (struct Shape |n : u32|)           ; error: Shape is already bound, as a trait  [7.5.1.7]
 {fn [forall Shape] |x : Shape -> Shape| x}  ; error: Shape is a trait; a type parameter cannot hide it  [7.5.1.7]
 (let shapes = (list [Shape]))      ; error: Shape is a trait, not a type  [7.5.1.8]
@@ -4228,7 +4226,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (impl <Forall> <Bound> <Impl Entry>...) -> Unit  ; a generic impl
 ; 1. impl implements a trait for the types in its header. The header is
 ;    written like a bound (7.5.4.1): the trait, then one type for each of
-;    its parameters. impl may only appear at the top level.
+;    its parameters.
 ; 2. Each entry is name = {fn ...}, and gives one of the trait's methods
 ;    for those types. The name is written bare, never qualified, even when
 ;    the trait comes from another module: the header already names the
@@ -6405,8 +6403,8 @@ Option.Some [u8]
 (mod <Suffix> = <Path>) -> Unit
 <Path>    ; <Identifier>, or <Path>::<Identifier>: a module's path (9.3.2)
 <Suffix>  ; one or more trailing segments of the <Path> on the right of =
-; 1. mod may only appear at the top level. Like define, its place in the file
-;    does not matter (4.1.2).
+; 1. As with define, the place of a mod in the file does not matter
+;    (4.1.2).
 ; 2. A path always starts at the project root. There are no relative paths.
 ; 3. (mod a::b::c) binds the prefix c, the path's last segment. It is the
 ;    same as (mod c = a::b::c).
@@ -6485,8 +6483,7 @@ Option.Some [u8]
 
 ;;; 9.6 export
 (export <Identifier> <Identifier>...) -> Unit
-; 1. export may only appear at the top level, anywhere in the file, any
-;    number of times.
+; 1. export may appear anywhere in the file, any number of times.
 ; 2. Each identifier must name a define, struct, enum, type alias or trait
 ;    of this module.
 ; 3. Exporting a struct exports its type, constructor and fields. Exporting
