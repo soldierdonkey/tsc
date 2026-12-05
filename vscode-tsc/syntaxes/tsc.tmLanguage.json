@@ -993,7 +993,7 @@
           "name": "keyword.other.special-form.tsc"
         },
         {
-          "match": "(?<![A-Za-z0-9_.:])(?:to_string|canonical|to_array|bit_not|bit_and|bit_xor|to_list|bit_or|try_as|append|set_at|clamp|parse|bineq|unbox|array|build|split|powf|zero|wrap|list|fill|head|rest|take|drop|fold|pair|pow|abs|neg|one|min|max|not|and|xor|shl|shr|get|box|set|map|zip|or|as|at)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
+          "match": "(?<![A-Za-z0-9_.:])(?:to_string|canonical|to_array|bit_not|bit_and|bit_xor|to_list|bit_or|try_as|append|set_at|clamp|parse|bineq|unbox|array|build|split|powf|zero|wrap|list|fill|head|rest|take|drop|fold|pow|abs|neg|one|min|max|not|and|xor|shl|shr|get|box|set|map|zip|or|as|at)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
           "name": "support.function.builtin.tsc"
         },
         {
@@ -1133,7 +1133,7 @@
           "name": "keyword.other.special-form.tsc"
         },
         {
-          "match": "(?<![A-Za-z0-9_.:])(?:to_string|canonical|to_array|bit_not|bit_and|bit_xor|to_list|bit_or|try_as|append|set_at|clamp|parse|bineq|unbox|array|build|split|powf|zero|wrap|list|fill|head|rest|take|drop|fold|pair|pow|abs|neg|one|min|max|not|and|xor|shl|shr|get|box|set|map|zip|or|as|at)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
+          "match": "(?<![A-Za-z0-9_.:])(?:to_string|canonical|to_array|bit_not|bit_and|bit_xor|to_list|bit_or|try_as|append|set_at|clamp|parse|bineq|unbox|array|build|split|powf|zero|wrap|list|fill|head|rest|take|drop|fold|pow|abs|neg|one|min|max|not|and|xor|shl|shr|get|box|set|map|zip|or|as|at)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
           "name": "support.function.builtin.tsc"
         },
         {
@@ -1368,7 +1368,7 @@
       ]
     },
     "category": {
-      "begin": "(<)(Type Argument|Field Pattern|Trait Header|Declaration|Application|Type Header|Constructor|Box Pattern|Method Type|Trait Entry|Expression|Definition|Identifier|Impl Entry|Annotated|Parameter|Signature|Argument|Special|Binding|Pattern|Literal|Callee|Fields|Forall|Suffix|Value|Guard|Bound|Level|Type|Path|Name|Lint|Pin|Arm)(?![A-Za-z])",
+      "begin": "(<)(Type Argument|Field Pattern|Trait Header|Declaration|Application|Type Header|Box Pattern|Method Type|Trait Entry|Expression|Definition|Identifier|Impl Entry|Annotated|Parameter|Signature|Argument|Special|Binding|Pattern|Literal|Callee|Fields|Forall|Suffix|Value|Guard|Bound|Level|Type|Path|Name|Lint|Pin|Arm)(?![A-Za-z])",
       "beginCaptures": {
         "1": {
           "name": "punctuation.definition.tag.begin.tsc"
@@ -1426,6 +1426,10 @@
               ]
             }
           }
+        },
+        {
+          "match": "@",
+          "name": "punctuation.separator.parameters.tsc"
         },
         {
           "match": "(->)\\s*((?:[a-z_][A-Za-z0-9_]*::)*[A-Za-z_][A-Za-z0-9_]*)?",

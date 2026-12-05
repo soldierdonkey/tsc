@@ -241,7 +241,7 @@ circle :: Shape      ; warning: no whitespace around ::                   [1.2.1
 ;     why: in C and several languages that copy it, 010 is octal for 8; the
 ;     warning catches numbers written with that habit. Octal is written
 ;     0o10.
-; Refining these rules is open (11.5.5).
+; Refining these rules is open (11.5.4).
 
 42           ; an integer literal                                  [1.3.1.1]
 -7           ; an integer literal                                  [1.3.1.1]
@@ -408,7 +408,9 @@ true  ; type: bool  [1.3.2.1]
 ;    below it: {fn |...|, (do, (match subject, (loop |...|.
 ; 5. A form spread over lines puts one item on each line: each item of a
 ;    do, each arm of a match, each variant of an enum, each binding of a
-;    constructor or a recur, each entry of a trait or an impl (7.5).
+;    call or a recur, each field of a struct, each entry of a trait or an
+;    impl (7.5). The separator @ of a bar list (5.2.6) takes a line of its
+;    own, at the indent of the parameters around it.
 ; 6. Closers stack at the end of the last line. A closer never starts a
 ;    line.
 ; 7. An arm too long for one line breaks after =>. Its value goes on the
@@ -441,6 +443,13 @@ true  ; type: bool  [1.3.2.1]
 (struct Account |
     owner   : string
     balance : i64|)  ; every field's : in one column  [1.5.9]
+(struct Span |
+    start : i32
+    stop  : i32
+    @
+    step  : i32 = 1|)  ; @ on a line of its own  [1.5.5]
+; on one line, the same fields read |start : i32 stop : i32 @ step : i32 = 1|:
+; one space on each side of @, and none between @ and a bar  [1.5.1]
 (define area = {fn |shape : Shape -> i32|
     (match shape
         (Shape.Square side = s)           => (* s s)
@@ -516,7 +525,8 @@ export  ; exports a define, enum, struct or trait (9.6)
 =>  ; separates a match arm's pattern from its value (5.7.1)
 _   ; the wildcard pattern (6.1), a let or parameter that binds nothing (4.1.10),
     ; and the mark of an optional parameter in a trait (7.5.2.8)
-@   ; binds a whole value in a pattern (6.7)
+@   ; binds a whole value in a pattern (6.7), or separates positional
+    ; parameters from name-only ones in a bar list (5.2.6)
 ^   ; pins a name in a pattern, so it compares instead of binding (6.8)
 ..  ; skips items in a pattern, or copies fields in construction (4.4.4)
 =   ; binds: define, let, defaults, bindings, field patterns
@@ -536,6 +546,12 @@ _   ; the wildcard pattern (6.1), a let or parameter that binds nothing (4.1.10)
 ;    item, such as shapes::circle::Shape, counts as an identifier for rule 4.
 ; 6. Where whitespace may go around these tokens is set by 1.2.9, 1.2.10
 ;    and 1.5.
+; 7. @ has two meanings, which never meet. In a pattern it follows a name
+;    and binds the whole value (6.7). In a bar list it stands alone
+;    between parameters, as a separator (5.2.6). Patterns have no bar
+;    lists, and a bar list holds no patterns.
+;    why: a separator marks a place in the list, not a parameter, and @
+;    is punctuation, so it takes no name from programs
 
 ; with jane : Employee, numbers : [List i32], grid : [List [List i32]],
 ; make_employee : [-> Employee], and team : Team, where Team has a field
@@ -551,6 +567,7 @@ grid.0.1                         ; (grid.0).1: element 1 of grid's first list   
 ; with (mod geometry::shapes::circle) and an exported define origin : Point
 circle::Shape.Round              ; (circle::Shape).Round, a variant              [2.3.5]
 circle::origin.x                 ; reads field x of circle::origin               [2.3.5]
+(struct Gap |start : i32 @ end : i32|)  ; @ in a bar list: a separator           [2.3.7]
 
 ;;; 2.4 delimiters
 
@@ -627,7 +644,9 @@ make_adder               ; type: [u32 -> [u32 -> u32]], written bare            
 <Special T>      ; a form whose head is a keyword (2.2) or a built-in special form (8.1.2)
 <Declaration>    ; a <Special Unit> that binds a name: define, let, struct, enum, type, trait
 <Callee T>       ; a <Value F> whose return type is T: the function being called
-<Application T>  ; (<Callee T> <Value>...), or {<Callee T> <Value>...} when T is a function type
+<Application T>  ; (<Callee T> <Value>... <Binding>...), or {<Callee T> <Value>... <Binding>...}
+                 ; when T is a function type: a call (5.2), including one that builds a
+                 ; struct or variant value (4.4.2, 4.5.2)
 <Expression T>   ; a <Special T> or an <Application T>
 <Value T>        ; an <Expression T>, a literal of type T, an identifier bound to a T, or an
                  ; identifier and its <Type Argument>s (7.4)
@@ -654,11 +673,12 @@ make_adder               ; type: [u32 -> [u32 -> u32]], written bare            
 <Type>           ; a type identifier such as u32, or a bracketed type such as [List u32]
 <Annotated T>    ; <Identifier> : <Type>
 <Parameter T>    ; <Annotated T>, or <Annotated T> = <Value T> with a default
-<Fields>         ; |<Parameter>...|: parameters with no output
-<Signature>      ; |<Parameter>... -> <Type>|: parameters and an output
+<Fields>         ; |<Parameter>...|: parameters with no output, and at most one @ among
+                 ; them (5.2.6)
+<Signature>      ; |<Parameter>... -> <Type>|: parameters and an output, and at most one @
+                 ; among the parameters (5.2.6)
 <Definition>     ; <Identifier> <Fields>?: a struct, or an enum variant
 <Binding>        ; <Identifier> = <Value>: a value given to a field or parameter by name
-<Constructor T>  ; (<Callee T> <Binding>...): builds a struct or variant value of type T
 <Type Header>    ; [<Identifier> <Parameter Name> <Parameter Name>...]: a generic type and its parameters
 <Parameter Name> ; <Identifier>, a type parameter, or (<Identifier> : <Kind>), a value parameter (7.6.1)
 <Kind>           ; usize or bool: the type of a value parameter's value (7.6.1.2)
@@ -693,7 +713,8 @@ make_adder               ; type: [u32 -> [u32 -> u32]], written bare            
 
 ;; 2.5.3 arms and patterns
 <Pattern T>      ; a pattern that matches values of type T (6)
-<Field Pattern>  ; <Identifier> = <Pattern>: a field, and the pattern its value must match
+<Field Pattern>  ; <Identifier> = <Pattern>: a field matched by name, and the pattern its value
+                 ; must match (6.4)
 <Box Pattern>    ; (box <Pattern T>): matches a [Box T] whose contents match (6.6)
 <Pin>            ; ^<Identifier>, or ^ and a qualified name: a name that compares (6.8)
 <Guard>          ; if <Value bool>
@@ -936,6 +957,11 @@ Never  ; a type with no values
 ;    required method's type in a trait may mark a parameter optional
 ;    (7.5.2.8). Whether a function value should keep its defaults in its
 ;    type is open (11.3.6).
+; 9. A function type does not record parameter names, nor which parameters
+;    are name-only (5.2.6). A call through a function value binds every
+;    parameter by position, in the order of its definition (5.2.8).
+;    why: two functions that differ only in names have one type, so the
+;    type needs no rules for comparing or joining names, as with defaults
 
 [u32 u32 -> u32]                ; two u32 parameters, a u32 output                           [3.3.1]
 [u32 -> [u32 -> u32]]           ; returns: a function                                        [3.3.1]
@@ -950,6 +976,7 @@ Never  ; a type with no values
 (assert_eq {make_adder 1} {make_adder 1})  ; returns: (); the same text                      [3.3.6]
 (assert_eq {make_adder 1} {make_adder 2})  ; panics: assertion failed                        [3.3.6]
 {fn |x : u32 n : u32 = 1 -> u32| x}   ; type: [u32 u32 -> u32]; the default is not in the type  [3.3.8]
+{fn |x : u32 @ n : u32 -> u32| x}     ; type: [u32 u32 -> u32]; n's name is not in the type    [3.3.9]
 
 ;;; 3.4 List
 
@@ -1067,25 +1094,37 @@ none.0  ; error: 0 is not less than 0; none is empty    [3.5.2.2]
 [Option T]    ; either a T or nothing
 [Result T E]  ; either a success T or an error E
 ; Both are built-in generic enums (4.5, 7.2), defined as if by:
-(enum [Option T] Some |value : T| None)
+(enum [Option T] Some |value : T @| None)
 (enum [Result T E] Ok |value : T| Error |error : E|)
 ; 1. Their variants are qualified like any other: Option.Some, Option.None,
 ;    Result.Ok and Result.Error (4.5.2).
 ; 2. Option.None has no fields, so it is a value, not a function.
-; 3. Like any generic enum, they are built with their type arguments (7.4):
-;    (Option.Some [i32] value = 5), Option.None [i32]. A Result.Ok or
-;    Result.Error takes both T and E, even though it holds only one of them.
-; 4. Like any enum, they hold their fields inline: an Option.Some is as big
+; 3. Like any generic constructor, they leave out the type arguments their
+;    fields settle (7.4.4): (Option.Some 5) is an [Option i32]. Option.None
+;    has no fields, so it always takes its type argument: Option.None [i32].
+;    Result.Ok takes both T and E, since no field settles E and E comes
+;    after T. Result.Error takes only T: its error settles E.
+; 4. Option.Some's field is positional (5.2.6), so (Option.Some 5) is
+;    (Option.Some value = 5), and a pattern matches it as (Option.Some v)
+;    (6.4). Result's fields are name-only, as fields are by default
+;    (4.4.2).
+;    why: Option.Some holds one value, so its position loses nothing
+; 5. Like any enum, they hold their fields inline: an Option.Some is as big
 ;    as its value. They are not indirection, so a type that contains itself
 ;    through one of them needs a Box (3.8.5).
 
-(Option.Some [i32] value = 5)                     ; type: [Option i32]                         [3.7.3]
+(Option.Some 5)                                   ; type: [Option i32]; 5 settles T            [3.7.3, 3.7.4]
+(Option.Some [u8] 5)                              ; type: [Option u8]; [u8] makes the 5 a u8   [3.7.3]
+(Option.Some [i32] value = 5)                     ; the same value as (Option.Some 5), in full  [3.7.4]
 (let nothing : [Option i32] = Option.None [i32])  ; no parentheses                             [3.7.2]
-(let failed = (Result.Error [u32] [string] error = "bad input"))
-                                                  ; failed : [Result u32 string]               [3.7.3]
-(Some [i32] value = 5)                            ; error: write Option.Some                   [3.7.1]
+(let failed = (Result.Error [u32] error = "bad input"))
+                                                  ; failed : [Result u32 string]; "bad input" settles E  [3.7.3]
+(Result.Ok [u32] [string] value = 1)              ; type: [Result u32 string]                  [3.7.3]
+(Result.Ok value = 1)                             ; error: nothing settles E; write Result.Ok [i32] [E]  [3.7.3]
+(Result.Error [u32] "bad input")                  ; error: error is name-only; write error = "bad input"  [3.7.4]
+(Some 5)                                          ; error: write Option.Some                   [3.7.1]
 (Option.None [i32])                               ; error: Option.None is not a function       [3.7.2]
-(Option.Some value = 5)                           ; error: Option.Some needs its type argument  [3.7.3]
+Option.None                                       ; error: Option.None needs its type argument  [3.7.3]
 
 ;;; 3.8 Box
 [Box T]  ; a T stored on the heap, behind a pointer
@@ -1108,7 +1147,7 @@ none.0  ; error: 0 is not less than 0; none is empty    [3.5.2.2]
 ;    contain itself through any of them, and the walk of rule 2 stops
 ;    there. This list is written out for now. It will be expressed more
 ;    generally later, so that a program's own containers can count too
-;    (11.7.14). An array is not indirection: it holds its items inline
+;    (11.7.13). An array is not indirection: it holds its items inline
 ;    (3.5.1.3).
 ;    - Cost: List and Map are committed to keeping their contents off the
 ;      inline value.
@@ -1159,14 +1198,11 @@ none.0  ; error: 0 is not less than 0; none is empty    [3.5.2.2]
 
 ;;; 3.9 Pair
 [Pair A B]  ; an A and a B, held together
-; Pair is a built-in generic struct (4.4, 7.2), and pair a built-in
-; function that builds one. Both are defined as if by:
-(struct [Pair A B] |first : A second : B|)
-(define pair = {fn [forall A B] |a : A b : B -> [Pair A B]| (Pair [A] [B] first = a second = b)})
-; 1. Like any generic struct, a pair is built with its type arguments and
-;    one binding per field (4.4.2, 7.2.3), read with p.first or Pair.first
-;    (4.4.3, 7.2.4), copied with .. (4.4.4), and matched by a constructor
-;    pattern (6.4).
+; Pair is a built-in generic struct (4.4, 7.2), defined as if by:
+(struct [Pair A B] |first : A second : B @|)
+; 1. Like any generic struct, a pair is built by calling its constructor
+;    (4.4.2, 7.2.3), read with p.first or Pair.first (4.4.3, 7.2.4),
+;    copied with .. (4.4.4), and matched by a constructor pattern (6.4).
 ; 2. Pair holds two values that have no better names, such as the two
 ;    results of one function (3.3.2). Two values whose parts mean
 ;    something read better as a struct of their own, whose field names say
@@ -1175,12 +1211,12 @@ none.0  ; error: 0 is not less than 0; none is empty    [3.5.2.2]
 ;    why: one shared type lets libraries pass pairs to each other, and
 ;    lets the prelude return two things, as split does (8.7.7)
 ;    why: first and second say only the order, which is all a pair knows
-;    - Cost: no program can define a top-level Pair or pair (4.1.7), and a
-;      local named pair warns (4.1.8).
-; 3. pair is a generic function, so its arguments settle A and B (7.4.4).
-;    A constructor's fields do not (7.2.3); whether they should is open
-;    (11.7.13).
-;    why: a short way to build a pair under the rules as they stand
+;    - Cost: no program can define a top-level Pair (4.1.7).
+; 3. Both fields are positional (5.2.6), and they settle A and B (7.4.4),
+;    so (Pair 1 "one") builds a [Pair i32 string], and (Pair a b) matches
+;    a pair (6.4).
+;    why: the names say only the order (rule 2), so positions lose
+;    nothing
 ; 4. Like any struct, a pair holds its parts inline. It is not
 ;    indirection, so a type that contains itself through one needs a Box
 ;    (3.8.5).
@@ -1189,18 +1225,18 @@ none.0  ; error: 0 is not less than 0; none is empty    [3.5.2.2]
 ;    text is a struct's (8.10.2.5), with no path, since Pair is built in
 ;    (8.10.2.6).
 
-(define div_rem = {fn |a : u32 b : u32 -> [Pair u32 u32]| (pair (/ a b) (% a b))})
+(define div_rem = {fn |a : u32 b : u32 -> [Pair u32 u32]| (Pair (/ a b) (% a b))})
 (div_rem 7 2)                       ; returns: (Pair [u32] [u32] first = 3 second = 1)  [3.9.2, 3.9.5]
-(let p = (pair 1 "one"))            ; p : [Pair i32 string]                             [3.9.3]
-(pair [u8] 1 "one")                 ; type: [Pair u8 string]; [u8] gives A, so 1 is a u8  [3.9.3]
-(Pair [i32] [string] first = 1 second = "one")  ; the same value as p, built in full    [3.9.1]
-(Pair first = 1 second = "one")     ; error: Pair needs its type arguments; write (pair 1 "one")  [3.9.3]
+(let p = (Pair 1 "one"))            ; p : [Pair i32 string]                             [3.9.3]
+(Pair [u8] 1 "one")                 ; type: [Pair u8 string]; [u8] gives A, so 1 is a u8  [3.9.3]
+(Pair first = 1 second = "one")     ; the same value as p, with its fields named        [3.9.1]
+(Pair [i32] [string] first = 1 second = "one")  ; the same again, written in full       [3.9.1]
 p.first                             ; returns: 1                                        [3.9.1]
-(Pair.second [i32] [string] p)      ; returns: "one"                                    [3.9.1]
+(Pair.second p)                     ; returns: "one"; p settles A and B                 [3.9.1]
 (match p
-    (Pair first = n second = _) => n)  ; returns: 1  [3.9.1]
-(== p (pair 1 "one"))               ; returns: true                                     [3.9.5]
-(let q = (pair 1 {fn |-> u8| 0}))   ; q : [Pair i32 [-> u8]]
+    (Pair n _) => n)                ; returns: 1; matched by position                   [3.9.3]
+(== p (Pair 1 "one"))               ; returns: true                                     [3.9.5]
+(let q = (Pair 1 {fn |-> u8| 0}))   ; q : [Pair i32 [-> u8]]
 (== q q)                            ; error: [-> u8] has no ==, so q's type has none    [3.9.5]
 (struct [Knot T] |value : T next : [Pair u8 [Knot T]]|)
     ; error: Knot contains itself through Pair without a Box;
@@ -1256,8 +1292,9 @@ p.first                             ; returns: 1                                
 ;     Write _ instead of a name: _ binds nothing, so it never warns, and it
 ;     may appear any number of times. For a named fn, drop the name.
 ;     - A parameter named _ still takes an argument by position, and may
-;       have a default. It cannot be named in recur (5.9.3), so in a loop it
-;       keeps its default on every pass.
+;       have a default. No binding can name it (5.2.5, 5.9.3), so in a
+;       loop it keeps its value unless a recur gives it by position
+;       (5.9.2).
 
 (define is_even = {fn |n : u32 -> bool| (if (== n 0_u32) true (is_odd (- n 1_u32)))})
 (define is_odd = {fn |n : u32 -> bool| (if (== n 0_u32) false (is_even (- n 1_u32)))})
@@ -1419,6 +1456,12 @@ p.first                             ; returns: 1                                
 ;    type's constructor.
 ; 3. Every field is a named <Parameter>, and may have a default value.
 ; 4. struct may only appear at the top level.
+; 5. A field is name-only unless the separator @ says otherwise (5.2.6):
+;    the fields before an @ may also be bound by position. A field list
+;    with no @ reads as if @ came first, so every field is name-only.
+;    why: a struct's fields usually mean something, and a name says which
+;    is which at every build. The author decides where order is part of
+;    the struct's API
 
 (struct Employee |
     name   : string
@@ -1433,17 +1476,34 @@ p.first                             ; returns: 1                                
     name      : string
     legendary : bool|)
 (struct Point |x : i32 y : i32|)  ; every Point holds both an x and a y  [4.4.1.1]
+(struct Range |start : i32 stop : i32 @ step : i32 = 1|)
+    ; start and stop may be bound by position; step only by name  [4.4.1.5]
 (struct Bad |i32 string|)         ; error: every field needs a name      [4.4.1.3]
 (do (struct Local |x : i32|) ())  ; error: struct only appears at the top level  [4.4.1.4]
 
 ;; 4.4.2 construction
-(<Identifier> <Binding>...) -> T
-; 1. A struct value is built by calling the struct's name with one binding
-;    per field.
-; 2. Bindings are by name, so their order does not matter.
-; 3. A field with a default may be left out, and then takes its default.
+(<Identifier> <Value>... <Binding>...) -> T
+; 1. A struct's name is its constructor: a function whose parameters are
+;    the struct's fields, in declaration order. A struct value is built by
+;    calling it (5.2), with one argument per field.
+; 2. A field is bound by name, and bindings may come in any order. A field
+;    before @ (4.4.1.5) may also be bound by position. Positional
+;    arguments come first, then bindings (5.2.5).
+; 3. A field with a default may be left out, and then takes its default
+;    (5.2.3).
 ; 4. It is a compile error to leave out a field that has no default, to bind
-;    a field twice, or to bind a name that is not a field.
+;    a field twice, to bind a name that is not a field, or to bind a
+;    name-only field by position.
+; 5. The constructor is a function value, like any other (5.2.8): Employee
+;    is a [string u32 string f64 -> Employee]. Its parameters are the
+;    fields in declaration order, whatever @ says. A function type records
+;    neither names nor defaults (3.3.8, 3.3.9), so a call through such a
+;    value binds every field by position and leaves none out.
+;    why: building a value is then an ordinary call, and a constructor can
+;    be passed wherever a function can, as to map (8.7.9)
+;    - Cost: field order is part of every struct's API. Reordering two
+;      fields of one type silently swaps them wherever the constructor is
+;      passed as a value, and, for positional fields, at every build.
 
 (let john : Employee = (Employee
     name = "john"
@@ -1458,10 +1518,21 @@ p.first                             ; returns: 1                                
     damage = 12.0
     legendary = true
     name = "Excalibur"))  ; not in definition order, which is fine  [4.4.2.2]
-(Point 1 2)                       ; error: fields are bound by name                     [4.4.2.1]
+(Point 1 2)                       ; error: Point's fields are name-only (4.4.1.5)       [4.4.2.4]
 (Employee name = "max" age = 30)  ; error: salary has no default                        [4.4.2.4]
 (Employee name = "max" name = "m" age = 30 salary = 1.0)  ; error: name is bound twice  [4.4.2.4]
 (Point x = 1 y = 2 z = 3)         ; error: Point has no field z                         [4.4.2.4]
+(Range 0 10)                      ; returns: (Range start = 0 stop = 10 step = 1)       [4.4.2.2, 4.4.2.3]
+(Range 0 10 step = 2)             ; positions first, then names                         [4.4.2.2]
+(Range stop = 10 start = 0)       ; a positional field may be bound by name too         [4.4.2.2]
+(Range 0 10 2)                    ; error: step is name-only; write step = 2            [4.4.2.4]
+(Range step = 2 0 10)             ; error: positional arguments come first              [4.4.2.2]
+(Range 0 start = 1 stop = 10)     ; error: start is bound twice                         [4.4.2.4]
+Point                             ; type: [i32 i32 -> Point]                            [4.4.2.5]
+Employee                          ; type: [string u32 string f64 -> Employee]; no defaults  [4.4.2.5]
+(let make_point : [i32 i32 -> Point] = Point)
+(make_point 1 2)                  ; returns: (Point x = 1 y = 2); by position, through a value  [4.4.2.5]
+(make_point x = 1 y = 2)          ; error: make_point is not a constructor, so it takes no names (5.2.8)  [4.4.2.5]
 
 ;; 4.4.3 field access
 ; 1. Every field F of a struct S has an accessor function S.F of type
@@ -1473,6 +1544,9 @@ p.first                             ; returns: 1                                
 ;    other value, call the accessor function.
 ;    why: . then stays part of names and is never an operator on
 ;    expressions
+; 4. An accessor's one parameter has no name, so a call binds it by
+;    position only (5.2.8). A generic struct's accessor leaves out the
+;    type arguments its argument settles (7.2.4).
 
 jane.dept             ; returns: "unknown"                                         [4.4.3.2]
 excalibur.legendary   ; returns: true                                              [4.4.3.2]
@@ -1489,12 +1563,20 @@ Employee.dept         ; type: [Employee -> string]                              
     name = "jane"
     age = 22
     salary = 2.5))  ; returns: "unknown"  [4.4.3.3]
+(Employee.dept employee = jane)  ; error: an accessor's parameter has no name  [4.4.3.4]
 
 ;; 4.4.4 copying fields
 (<Identifier> ..<Identifier> <Binding>...) -> T
 ; 1. ..source copies every field of source, which is a value of the same
-;    struct type.
+;    struct type. For a generic struct, it settles every type argument:
+;    the result has source's type, and each binding after it must fit
+;    that type.
+;    why: a copy that changes the type would need rules for which fields
+;    may change it; it can come later without breaking code
 ; 2. A binding after ..source replaces the copied value of that field.
+; 3. Only bindings follow ..source. A positional argument, before it or
+;    after it, is an error.
+;    why: after a copy, a position names no field a reader can see
 
 (let bob : Employee = (Employee
     ..jane
@@ -1503,6 +1585,13 @@ Employee.dept         ; type: [Employee -> string]                              
 bob.salary                                   ; returns: 2.5, copied from jane            [4.4.4.1]
 (let jane_2 : Employee = (Employee ..jane))  ; a field-for-field copy                    [4.4.4.1]
 (Hacker ..jane skill = "none")               ; error: jane is an Employee, not a Hacker  [4.4.4.1]
+(let r = (Range 0 10))
+(Range ..r step = 2)                         ; returns: (Range start = 0 stop = 10 step = 2)  [4.4.4.2]
+(Range ..r 5)                                ; error: only bindings follow ..r                [4.4.4.3]
+(Range 5 ..r)                                ; error: ..r comes first, then bindings          [4.4.4.3]
+(let p = (Pair 1 "one"))
+(Pair ..p second = "two")                    ; type: [Pair i32 string]                        [4.4.4.1]
+(Pair ..p first = "x")                       ; error: p is a [Pair i32 string], so first is an i32  [4.4.4.1]
 
 ;;; 4.5 enum
 
@@ -1512,8 +1601,9 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 ; 1. An enum is a sum type: each value is exactly one of its variants.
 ; 2. The <Identifier> becomes a type. Each <Definition> becomes a variant,
 ;    named Enum.Variant.
-; 3. A variant's fields follow the struct rules (4.4.1.3): every field is
-;    named, and may have a default.
+; 3. A variant's fields follow the struct rules (4.4.1.3, 4.4.1.5): every
+;    field is named, may have a default, and is name-only unless @ says
+;    otherwise.
 ; 4. A variant with no fields is a value, not a function.
 ; 5. enum may only appear at the top level.
 
@@ -1532,10 +1622,12 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 (do (enum Local A B) ())  ; error: enum only appears at the top level  [4.5.1.5]
 
 ;; 4.5.2 construction
-(<Identifier>.<Identifier> <Binding>...) -> T
+(<Identifier>.<Identifier> <Value>... <Binding>...) -> T
 <Identifier>.<Identifier>  ; a variant with no fields
 ; 1. A variant with fields is built like a struct (4.4.2), with the
-;    qualified name Enum.Variant as the callee.
+;    qualified name Enum.Variant as the callee. Like a struct's
+;    constructor, it is a function value whose parameters are its fields
+;    (4.4.2.5).
 ; 2. A variant with no fields is written Enum.Variant, without parentheses.
 ; 3. A variant's name is always qualified with its enum's name.
 
@@ -1544,6 +1636,8 @@ bob.salary                                   ; returns: 2.5, copied from jane   
     ; the variant Weapon.Sword holds the struct Sword  [4.5.2.3]
 (define bare_hands : Weapon = Weapon.Fist)  ; a value  [4.5.1.4, 4.5.2.2]
 (Signal.Beep)                               ; a Beep with pitch 440                 [4.5.2.1]
+Weapon.Bow                                  ; type: [f64 -> Weapon]                 [4.5.2.1]
+(Weapon.Bow 5.0)                            ; error: damage is name-only (4.5.1.3)  [4.5.2.1]
 (Weapon.Fist)                               ; error: Weapon.Fist is not a function  [4.5.2.2]
 (Bow damage = 5.0)                          ; error: write Weapon.Bow               [4.5.2.3]
 (let person_1 : Person = (Person.Employee person = john))
@@ -1569,7 +1663,7 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 ring.name         ; returns: "ring"; name is in every variant                     [4.5.3.2]
 Shape.name        ; type: [Shape -> string]                                       [4.5.3.1]
 ring.radius       ; error: Shape.Square has no field radius, so match instead     [4.5.3.3]
-Shape.Circle.name ; error: Shape.Circle is a variant, not a value                 [4.5.3.4]
+Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fields  [4.5.3.4]
 
 ;;; 4.6 doc comments
 ; A doc comment (1.1.3) documents a define, struct, enum, type alias, trait
@@ -2473,6 +2567,8 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;   missing_doc             a declaration or module with no doc (4.6.10.1,
 ;                           4.6.12.4)
 ;   unused_lint             a lint command that changes nothing (4.7.2.3)
+;   redundant_separator     a separator @ in its default place, which
+;                           changes nothing (5.2.7)
 ;   recur_not_tail          recur not in tail position (5.9.6)
 ;   unpinned_name           a name in a pattern that compares without a pin
 ;                           (6.2.2, 6.4.5)
@@ -2561,8 +2657,7 @@ Shape.Circle.name ; error: Shape.Circle is a variant, not a value               
 ;    Twin.first and Alias.Variant are errors, and so is an alias in a
 ;    constructor pattern (6.4). The error names the struct or enum to write
 ;    instead. A field is still read through a value, as t.first.
-;    why: building a value always names what it builds, with the type
-;    arguments 7.2.3 asks for
+;    why: building a value always names what it builds
 ;    - Allowing constructors through an alias later would only turn errors
 ;      into valid programs.
 ; 8. Every check that looks at a type's structure looks at its expansion:
@@ -2682,7 +2777,7 @@ t.first                             ; returns: 1                                
 ;    other constant by casting a suffixed literal under a bound (8.6.7).
 ;    why: a generic body is checked once, before T is known (7.5.4.4), and
 ;    whether 300 fits a T is known only for each T
-; Refining these rules is open (11.5.5). Sugar that relaxes them may come
+; Refining these rules is open (11.5.4). Sugar that relaxes them may come
 ; later (11.7.12).
 
 (let small : u8 = 200)             ; 200 is a u8, from the annotation              [5.1.1.2]
@@ -2731,26 +2826,68 @@ t.first                             ; returns: 1                                
 (`hello`)  ; returns: "hello"   [5.1.2.5]
 
 ;;; 5.2 calls
-(<Callee T> <Value>...) -> T
-{<Callee T> <Value>...} -> T  ; when T is a function type
-; 1. A call evaluates its callee, then its arguments from left to right,
-;    then applies the callee to the arguments. The defaults of left-out
-;    parameters come after the given arguments (5.4.2.4). Every other form
-;    with several parts, such as list, a constructor and its ..source,
+(<Callee T> <Value>... <Binding>...) -> T
+{<Callee T> <Value>... <Binding>...} -> T  ; when T is a function type
+; 1. A call evaluates its callee, then its arguments in the order they are
+;    written, positional and named alike, then applies the callee to the
+;    arguments. The defaults of left-out parameters come after the given
+;    arguments, in parameter order (5.4.2.4). Every other form with several
+;    parts, such as list, or a constructor and its ..source (4.4.4),
 ;    evaluates them in the order they are written. The order is
 ;    guaranteed, and a compiler may change it only where nothing can tell.
 ;    why: the order shows whenever an argument prints or panics. Values
 ;    are immutable (9.2.3), so nothing else can see it, and guaranteeing
 ;    it costs nothing
-; 2. Arguments bind to parameters from left to right. A function has a
-;    fixed number of parameters, and passing more is a compile error.
-; 3. Trailing parameters that have defaults may be left out, and take their
-;    defaults. Leaving out a parameter with no default is a compile error.
+; 2. Positional arguments bind to parameters from left to right. A function
+;    has a fixed number of parameters, and passing more is a compile error.
+; 3. A parameter that no argument binds takes its default. Leaving out a
+;    parameter with no default is a compile error. Positional arguments
+;    fill from the left, so a call by position can leave out only
+;    trailing parameters. A binding can skip any parameter with a default,
+;    by naming a later one: (pick y = 6) leaves x at its default.
 ; 4. No name has more than one function behind it: there are no overloads.
 ;    An operator that works on several types, such as +, is one generic
 ;    function, the method of a trait (7.5.2). A call settles its type
 ;    parameters from its arguments (7.4), then uses the impl for those
-;    types (7.5.3).
+;    types (7.5.3). Binding by name never picks between functions.
+; 5. A <Binding> name = value binds the parameter name. Positional
+;    arguments come first, then bindings, which may come in any order.
+;    A parameter is bound at most once, and a binding must name a
+;    parameter of the callee.
+;    why: positions stay easy to count, since no binding sits between them
+; 6. A bar list of parameters may hold the separator @ once: first,
+;    between two parameters, or last. This covers a fn's signature (5.4.1),
+;    a struct's or variant's fields (4.4.1, 4.5.1), and a loop's or for's
+;    parameters (5.8, 5.10). The parameters before @ may be bound by
+;    position or by name, and those after it by name only. With no @, a
+;    signature reads as if @ came last, so every parameter is positional,
+;    and a field list as if @ came first, so every field is name-only
+;    (4.4.1.5). A for's bars are a loop's signature (5.10.2).
+;    why: the author decides where order is part of the API. A flag or
+;    a long parameter list can require its names, and every program
+;    written without @ keeps its meaning
+;    - Cost: a bar list with no @ means "all positional" in a fn and "all
+;      name-only" in a struct, so a reader has to know which form the bars
+;      belong to.
+;    - Cost: a parameter's name becomes part of its function's API, since
+;      renaming it breaks every call that binds it by name.
+; 7. @ in its default place, last in a signature or first in a field list,
+;    changes nothing, and warns (lint redundant_separator, 4.7.3).
+;    why: a generated or edited list still compiles
+; 8. A call binds by name only when its callee's names are known where the
+;    call is written. They are known for a name bound by define or let
+;    directly to a fn literal, a named fn's own name in its body (5.4.3), a
+;    struct or a variant (4.4.2, 4.5.2), and a module path to one of these
+;    (9.4.6). Any other callee binds every parameter by position, in the
+;    order of its definition, the ones after @ included. Its type records
+;    no defaults (3.3.8), so it may leave none out, except the optional
+;    parameters of a trait's method (7.5.2.8). That covers a fn literal
+;    called directly, a function passed as an argument, an alias such as
+;    (let p = pick), an accessor (4.4.3.4) and a trait's method.
+;    why: a function type records no names (3.3.9), so names come from
+;    the definition, and a reader checks them there
+;    - Cost: (f x = 1) works in some places only: not when f is an alias
+;      or a parameter of function type.
 
 ; with x, y, z : i32
 (+ x y)        ; x + y                                      [5.2.1]
@@ -2765,9 +2902,33 @@ t.first                             ; returns: 1                                
 (define pick = {fn |x : u32 = 1 y : u32 -> u32| (+ x y)})
 (pick 5 6)     ; returns: 11                                [5.2.2]
 (pick 5)       ; error: 5 binds to x, and y has no default  [5.2.3]
+
+(pick y = 6)        ; returns: 7; x is skipped, and takes its default 1  [5.2.3]
+(pick y = 6 x = 2)  ; returns: 8; bindings in any order                  [5.2.5]
+(pick 2 y = 6)      ; returns: 8; a position, then a binding             [5.2.5]
+(pick y = 6 2)      ; error: positional arguments come first             [5.2.5]
+(pick 2 x = 3)      ; error: x is bound twice                            [5.2.5]
+(pick z = 1)        ; error: pick has no parameter z                     [5.2.5]
 (define always_one = {fn |-> u32| 1})
 (always_one)    ; returns: 1; a call with no arguments      [5.2.1]
 (always_one 1)  ; error: always_one takes no arguments      [5.2.2]
+(define sorted = {fn |xs : [List u32] @ descending : bool = false -> [List u32]| xs})
+(sorted (list 3 1) descending = true)  ; descending reads at the call   [5.2.6]
+(sorted (list 3 1) true)               ; error: descending is name-only  [5.2.6]
+(define put = {fn |@ key : string value : u32 -> Unit| ()})
+(put key = "a" value = 1)              ; every parameter is name-only    [5.2.6]
+(define half = {fn |x : u32 @ -> u32| (/ x 2_u32)})
+    ; warning: @ is already last in a signature  [5.2.7]
+(struct Mark |@ at : u32|)             ; warning: @ is already first in a field list  [5.2.7]
+{fn |a : u32 @ b : u32 @ c : u32 -> u32| a}  ; error: one @ per bar list  [5.2.6]
+(let p = pick)
+(p 2 6)        ; returns: 8; an alias binds by position          [5.2.8]
+(p y = 6)      ; error: p is an alias, so its names are not known  [5.2.8]
+({fn |x : u32 -> u32| x} x = 1)  ; error: a fn literal called directly takes no names  [5.2.8]
+(define apply_two = {fn |f : [u32 u32 -> u32] -> u32| (f 1 2)})
+(apply_two pick)  ; returns: 3; inside, f binds by position  [5.2.8]
+{fn |f : [u32 u32 -> u32] -> u32| (f x = 1 y = 2)}
+    ; error: f is a parameter, so its names are not known  [5.2.8]
 
 ;;; 5.3 do
 (do <Value>... <Value T>) -> T
@@ -2825,6 +2986,9 @@ t.first                             ; returns: 1                                
 ;    (4.1.5). When fns nest, the innermost parameter wins. A parameter that
 ;    hides a top-level or built-in name warns (4.1.8; lint shadowing).
 ; 7. Two parameters of one signature may not have the same name.
+; 8. A parameter is positional unless the separator @ says otherwise
+;    (5.2.6): the parameters after an @ are name-only. A call binds by
+;    name only where it knows the fn's names (5.2.8).
 
 {fn |x : u32 y : u32 -> u32| (+ x y)}  ; a simple adder, like + on u32s
 {                                   }  ; a fn is a function value, so it is wrapped in { }
@@ -2852,6 +3016,10 @@ t.first                             ; returns: 1                                
 {fn |greeting : string -> string| greeting}
     ; warning: greeting hides a top-level name (4.1.8)  [5.4.1.6]
 {fn |x : u32 x : u32 -> u32| x}  ; error: two parameters are named x  [5.4.1.7]
+(define scale = {fn |x : u32 @ by : u32 = 2 -> u32| (* x by)})
+(scale 5)         ; returns: 10  [5.4.1.8]
+(scale 5 by = 3)  ; returns: 15  [5.4.1.8]
+(scale 5 3)       ; error: by is name-only  [5.4.1.8]
 
 ;; 5.4.2 default parameters
 ; 1. A parameter written name : Type = value has a default, used when a call
@@ -3091,8 +3259,10 @@ t.first                             ; returns: 1                                
 ; 5. When the output type is a function type, the loop is written in { },
 ;    and so are the forms inside that produce its value (2.4.2.1).
 ; 6. Loop parameters follow the rules for fn parameters: they may shadow
-;    (5.4.1.6), may not repeat a name (5.4.1.7), and their defaults see the
-;    parameters before them (5.4.2.3).
+;    (5.4.1.6), may not repeat a name (5.4.1.7), their defaults see the
+;    parameters before them (5.4.2.3), and they are positional unless @
+;    says otherwise (5.4.1.8). The separator decides how recur binds them
+;    (5.9.2).
 
 (loop |number : u32 = 1 -> Unit| (do
     (print (`hello ${number}` (to_string number)))
@@ -3116,13 +3286,22 @@ t.first                             ; returns: 1                                
         {make_adder n}}}  ; type: [u32 -> u32]; adds 3  [5.8.5]
 (loop |i : u32 = 0 i : u32 = 1 -> u32| i)  ; error: two parameters are named i  [5.8.6]
 (loop |lo : u32 = 2 hi : u32 = (* lo 3_u32) -> u32| hi)  ; returns: 6; hi's default uses lo  [5.8.6]
+(loop |@ i : u32 = 0 -> u32| (if (< i 3_u32) (recur i = (+ i 1_u32)) i))
+    ; returns: 3; i is name-only, so recur names it  [5.8.6]
 
 ;;; 5.9 recur
-(recur <Binding>...) -> T
-; Its bindings are written like a constructor's.
+(recur <Value>... <Binding>...) -> T
+; Its arguments are written like a call's (5.2).
 ; 1. recur starts a new pass of the innermost loop or fn that contains it.
-; 2. Each <Binding> gives a parameter its value for the new pass. Parameters
-;    left out keep their current values.
+; 2. Each argument gives a parameter its value for the new pass. recur
+;    binds them as a call of that loop or fn would (5.2.2, 5.2.5, 5.2.6):
+;    positional arguments first, filling the parameters before @ from the
+;    left, then bindings. Parameters left out keep their current values,
+;    not their defaults, so a recur by position can leave out only
+;    trailing parameters.
+;    why: recur is a call of its own loop or fn, so it binds the same way
+;    - Cost: two rules for left-out parameters. A call gives them their
+;      defaults, and recur keeps their values.
 ; 3. A binding's name must be a parameter of that loop or fn.
 ; 4. recur evaluates to the value of the pass it starts, so its type T is
 ;    the output type of that loop or fn.
@@ -3144,6 +3323,16 @@ t.first                             ; returns: 1                                
     (if (< i limit)
         (recur i = (+ i 1_u32))  ; limit is left out, so it stays 3  [5.9.2]
         i))                      ; returns: 3
+(loop |i : u32 = 0 acc : u32 = 1 -> u32|
+    (if (< i 5_u32)
+        (recur (+ i 1_u32) (* acc 2_u32))
+        acc))  ; returns: 32; the same loop, by position  [5.9.2]
+(loop |i : u32 = 0 @ limit : u32 = 3 -> u32|
+    (if (< i limit)
+        (recur (+ i 1_u32))  ; limit is name-only, and keeps its value  [5.9.2]
+        i))                  ; returns: 3
+(loop |i : u32 = 0 @ limit : u32 = 3 -> u32|
+    (if (< i limit) (recur (+ i 1_u32) 4) i))  ; error: limit is name-only  [5.9.2]
 (define factorial_2 = {fn |n : u64 acc : u64 = 1 -> u64|
     (if (== n 0_u64)
         acc
@@ -3169,7 +3358,7 @@ t.first                             ; returns: 1                                
 (recur n = 1)  ; error: no loop or fn contains this recur                                [5.9.1]
 
 ;;; 5.10 for
-(for |<Parameter>...| <Value bool> (recur <Binding>...) <Expression Unit>) -> Unit
+(for |<Parameter>...| <Value bool> (recur <Value>... <Binding>...) <Expression Unit>) -> Unit
 ; The step (recur ...) is written before the body, but runs after it.
 ; 1. for is sugar for a loop that returns Unit. Its parameters are written
 ;    with no ->, because the output is always Unit.
@@ -3178,12 +3367,13 @@ t.first                             ; returns: 1                                
     (if <Value bool>
         (do
             <Expression Unit>
-            (recur <Binding>...))
+            (recur <Value>... <Binding>...))
         ()))
 ; 3. The condition is checked before every pass. If it holds, the body runs,
 ;    then the step starts the next pass. Otherwise the for returns ().
 ; 4. As in loop, every parameter needs a default (5.8.1).
-; 5. As in loop, the parameters follow the rules for fn parameters (5.8.6).
+; 5. As in loop, the parameters follow the rules for fn parameters (5.8.6),
+;    @ included, and the step binds them as recur does (5.9.2).
 
 (for |i : u32 = 0| (< i 3_u32) (recur i = (+ i 1_u32))
     (print (to_string i)))  ; prints: 0  [5.10.3]
@@ -3194,6 +3384,9 @@ t.first                             ; returns: 1                                
 (for |i : u32 = 0 j : u32 = 10| (< i j) (recur i = (+ i 1_u32) j = (- j 1_u32))
     (print (`${a}-${b}` (to_string i) (to_string j))))
     ; prints: 0-10, 1-9, 2-8, 3-7 and 4-6, one per line  [5.10.2]
+(for |i : u32 = 0 j : u32 = 10| (< i j) (recur (+ i 1_u32) (- j 1_u32))
+    (print (`${a}-${b}` (to_string i) (to_string j))))
+    ; the same, with the step by position  [5.10.5]
 (for |i : u32 = 0 -> Unit| (< i 3_u32) (recur i = (+ i 1_u32)) (print "x"))
     ; error: for takes no ->          [5.10.1]
 (for |i : u32| (< i 3_u32) (recur i = (+ i 1_u32)) (print "x"))
@@ -3280,14 +3473,19 @@ _
     ^Option.None            => "none")  ; returns: "zero"; a literal inside a pattern  [6.3.1]
 
 ;;; 6.4 constructor patterns
-(<Identifier> <Field Pattern>...)
-(<Identifier> <Field Pattern>... ..)
+(<Identifier> <Pattern>... <Field Pattern>...)
+(<Identifier> <Pattern>... <Field Pattern>... ..)
 ; 1. A constructor pattern matches a struct or variant value built by that
 ;    constructor when each listed field's value matches its pattern.
 ; 2. The constructor's name is written in full, as when building:
-;    (Option.Some value = v), not (Some value = v).
-; 3. Each field is written name = pattern. (Option.Some value), with no
-;    pattern, is an error.
+;    (Option.Some v), not (Some v).
+; 3. A field is matched as it is bound when building (4.4.2.2): by name,
+;    written name = pattern, or, for a field before @, by a pattern in its
+;    position. Positional patterns come first and fill the fields from the
+;    left, then field patterns. A field is matched at most once, and a
+;    name-only field matched by position is an error.
+;    why: a pattern is written as the value is built, so (Option.Some 5)
+;    is matched by (Option.Some v)
 ; 4. Every field must be listed, unless the pattern ends with .., which
 ;    skips the remaining fields. .. may only come last.
 ; 5. A variant with no fields is matched by its name alone, without
@@ -3300,24 +3498,36 @@ _
 ; 6. A constructor pattern never sees through a box: a field of type
 ;    [Box T] is matched by a box pattern (6.6), not by a pattern for T.
 
-(match (Option.Some [i32] value = 3)
+(match (Option.Some 3)
+    (Option.Some v) => v
+    ^Option.None    => 0)  ; returns: 3; the field is positional  [6.4.1, 6.4.3]
+(match (Option.Some 3)
     (Option.Some value = v) => v
-    ^Option.None            => 0)  ; returns: 3  [6.4.1]
-(match (Option.Some [Option i32] value = (Option.Some [i32] value = 3))
-    (Option.Some value = (Option.Some value = x)) => x
-    (Option.Some value = ^Option.None)            => 0
-    ^Option.None                                  => -1)
+    ^Option.None            => 0)  ; returns: 3; a positional field may be named too  [6.4.3]
+(match (Option.Some (Option.Some 3))
+    (Option.Some (Option.Some x)) => x
+    (Option.Some ^Option.None)    => 0
+    ^Option.None                  => -1)
     ; returns: 3; patterns nest  [6.4.1]
+(match (Range 0 10)
+    (Range 0 stop = s ..) => s
+    _                     => 0)  ; returns: 10; a position, then a name, then ..  [6.4.3]
 (match (Person.Hacker person = (Hacker skill = "backdoors" salary = 1.0))
     (Person.Hacker person = (Hacker skill = s ..))     => s
     (Person.Employee person = (Employee name = n ..))  => n)
     ; returns: "backdoors"  [6.4.1]
-(match (Option.Some [i32] value = 3)
-    (Some value = v) => v
-    _                => 0)  ; error: write Option.Some  [6.4.2]
-(match (Option.Some [i32] value = 3)
-    (Option.Some value) => 1
-    _                   => 0)  ; error: the field value has no pattern  [6.4.3]
+(match (Option.Some 3)
+    (Some v) => v
+    _        => 0)  ; error: write Option.Some  [6.4.2]
+(match (Weapon.Bow damage = 5.0)
+    (Weapon.Bow d) => d
+    _              => 0.0)  ; error: damage is name-only; write damage = d  [6.4.3]
+(match (Range 0 10)
+    (Range stop = s 0 ..) => s
+    _                     => 0)  ; error: positional patterns come first  [6.4.3]
+(match (Option.Some 3)
+    (Option.Some v value = w) => v
+    _                         => 0)  ; error: value is matched twice  [6.4.3]
 (match jane
     (Employee name = n age = _ dept = _ salary = _) => n)
     ; returns: "jane"; every field is listed  [6.4.4]
@@ -3333,8 +3543,8 @@ _
 (do
     (let nothing : [Option i32] = Option.None [i32])
     (match nothing
-        ^Option.None            => "none"
-        (Option.Some value = _) => "some"))  ; returns: "none"  [6.4.5]
+        ^Option.None    => "none"
+        (Option.Some _) => "some"))  ; returns: "none"  [6.4.5]
 (match bare_hands
     ^Weapon.Fist => "fist"
     _            => "armed")  ; returns: "fist"; Weapon has no ==, and needs none  [6.4.5]
@@ -3545,16 +3755,21 @@ _
 ;    are its type parameters. They can be used as types in every field.
 ; 2. A generic type is used by giving it type arguments:
 ;    [Couple i32 string].
-; 3. When a generic value is built, its type arguments are written after
-;    the constructor's name (7.4): (Couple [i32] [string] first = 1 ...). A
-;    variant with no fields takes them too: Option.None [string].
+; 3. A generic struct's or variant's constructor is a generic function
+;    (4.4.2.5), and its type parameters are those of the type header, in
+;    order. Its type arguments are written after its name (7.4):
+;    (Couple [i32] [string] first = 1 ...). Like any generic call, it may
+;    leave out the ones its fields settle (7.4.4). Only a field the call
+;    binds settles a type parameter: a field left at its default does not
+;    (7.4.7). A variant with no fields is not a call, so it always takes
+;    its type arguments: Option.None [string].
 ; 4. A generic struct's accessors are generic functions: Couple.first has
-;    type [[forall A B] [Couple A B] -> A], so a call gives its type
-;    arguments. name.field needs none, since the type of name is already
+;    type [[forall A B] [Couple A B] -> A]. A call leaves out the type
+;    arguments its argument settles (7.4.4), so (Couple.first p) needs
+;    none. name.field needs none either, since the type of name is already
 ;    known.
-;    Constructors and accessors need all of their type arguments, even
-;    where a generic function could leave them out (7.4.4). Whether they
-;    should follow the same rule is open (11.7.13).
+;    why: constructors and accessors are then no exception to the rules
+;    for generic functions
 ; 5. A type may refer to itself, directly or through other types, as long
 ;    as it never does so at a bigger type. A recursive group is a set of
 ;    types that mention each other. Build a graph with one node for each
@@ -3581,19 +3796,23 @@ _
 (let p : [Couple i32 string] = (Couple [i32] [string] first = 1 second = "one"))
                                          ; the type [Couple i32 string], built with [i32] [string]  [7.2.2, 7.2.3]
 (Couple [u8] [string] first = 1 second = "one")  ; type: [Couple u8 string]; 1 is a u8 (5.1.1.2)  [7.2.3]
-(Couple first = 1 second = "one")        ; error: Couple needs its type arguments A and B    [7.2.3]
-(Couple [i32] first = 1 second = "one")  ; error: Couple takes two type arguments            [7.2.3]
+(Couple first = 1 second = "one")        ; type: [Couple i32 string]; the fields settle A and B  [7.2.3]
+(Couple [u8] first = 1 second = "one")   ; type: [Couple u8 string]; A is given, second settles B  [7.2.3]
+(Couple [i32] [string] [bool] first = 1 second = "one")
+                                         ; error: Couple takes two type arguments            [7.2.3]
 p.second                                 ; returns: "one"                                    [7.2.1]
 (let q : [Couple i32] = p)               ; error: Couple takes two type arguments            [7.2.2]
 (let none_yet = Option.None [string])    ; none_yet : [Option string]                        [7.2.3]
 (let not_yet : [Option string] = Option.None)  ; error: Option.None needs its type argument  [7.2.3]
 (Couple.first [i32] [string] p)          ; returns: 1                                        [7.2.4]
 Couple.first                             ; type: [[forall A B] [Couple A B] -> A]            [7.2.4]
-(Couple.first p)                         ; error: Couple.first needs its type arguments      [7.2.4]
+(Couple.first p)                         ; returns: 1; p settles A and B                     [7.2.4]
 (enum [Either L R]
     Left  |value : L|
     Right |value : R|)  ; a generic enum  [7.2.1]
 (let e = (Either.Right [i32] [string] value = "r"))  ; e : [Either i32 string]  [7.2.3]
+(Either.Right [i32] value = "r")  ; the same value: L comes first, so it is given, and "r" settles R  [7.2.3]
+(Either.Right value = "r")        ; error: nothing settles L                                         [7.2.3]
 (enum [Tree T]
     Leaf
     Node |left : [Box [Tree T]] value : T right : [Box [Tree T]]|)
@@ -3689,9 +3908,7 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;    why: it is the order rule of 7.5.2.3: an author puts the parameters
 ;    that callers write first, and which parameter a type argument fills
 ;    never changes silently
-;    A generic constructor or accessor still needs all of its type
-;    arguments wherever it is used (7.2.3, 7.2.4). Whether they should
-;    follow this rule too is open (11.7.13).
+;    Constructors and accessors follow this rule too (7.2.3, 7.2.4).
 ; 5. Type arguments may only follow an identifier or a qualified name, as .
 ;    may (2.3.4). Any other value must be bound to a name first.
 ; 6. Patterns take no type arguments. A pattern gets its types from the
@@ -3722,7 +3939,8 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;    parameter that a method does not mention (7.5.2.5). A generic
 ;    function used as a value, not called, has no arguments, so it needs
 ;    every type argument that no dependency settles: + [u32],
-;    first_or [i32], and unbox [[Box u8]], whose T the box settles.
+;    first_or [i32], unbox [[Box u8]], whose T the box settles, and a
+;    generic constructor, such as Option.Some [i32] (4.4.2.5).
 ; 9. A given type argument and an argument that disagree are an error. Two
 ;    arguments that settle one type parameter differently are an error
 ;    that names both. Nothing is widened to make them agree (3.1.3). An
@@ -3765,9 +3983,9 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
     ; error: identity takes one argument; here Employee is the constructor, a value  [7.4.2]
 {fn [forall T] |x : T -> T| x} [i32]
     ; error: type arguments follow a name; bind the fn first  [7.4.5]
-(match (Option.Some [i32] value = 3)
-    (Option.Some value = v) => v
-    ^Option.None            => 0)  ; returns: 3; the pattern takes no type arguments  [7.4.6]
+(match (Option.Some 3)
+    (Option.Some v) => v
+    ^Option.None    => 0)  ; returns: 3; the pattern takes no type arguments  [7.4.6]
 (let x : u32 = 7)
 (+ x x)                      ; returns: 14; T is u32, settled by the arguments             [7.4.4]
 (+ x "b")                    ; error: T is u32 from x but string from "b"                  [7.4.9]
@@ -3781,6 +3999,9 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
 (let total : u64 = (+ 2 3))  ; error: (+ 2 3) is an i32; the u64 does not settle T         [7.4.7]
 (define add_u32 = + [u32])   ; add_u32 : [u32 u32 -> u32]                                  [7.4.8]
 (define plus = +)            ; error: nothing settles T; write + [T]                       [7.4.8]
+Option.Some [i32]            ; type: [i32 -> [Option i32]]                                 [7.4.8]
+(map (array 1 2) Option.Some [i32])  ; returns: (array (Option.Some [i32] value = 1) (Option.Some [i32] value = 2))  [7.4.8]
+(map (array 1 2) Option.Some)        ; error: nothing settles T; write Option.Some [i32]  [7.4.8]
 (define add : [u32 u32 -> u32] = +)
     ; error: the annotation does not settle T; write + [u32]  [7.4.7]
 (as [i64] x)                 ; returns: 7 as an i64; To is given, From is settled by x     [7.4.4]
@@ -3932,11 +4153,12 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
 ;    error, adding a method to a trait would break every caller's local of
 ;    that name
 ; 8. A required method marks a parameter optional by writing = _ after its
-;    type: [T f64 = _ -> T]. Only trailing parameters may be marked, since
-;    only trailing parameters can be left out (5.2.3). = _ appears only in
-;    a required method's type in a trait's body, never in an ordinary
-;    function type (3.3.8). An auto-implemented method marks a parameter
-;    optional by giving it a default in its fn.
+;    type: [T f64 = _ -> T]. Only trailing parameters may be marked: a
+;    method's type records no names, so a call of a method binds by
+;    position (5.2.8), and leaves out only trailing parameters (5.2.3).
+;    = _ appears only in a required method's type in a trait's body,
+;    never in an ordinary function type (3.3.8). An auto-implemented
+;    method marks a parameter optional by giving it a default in its fn.
 ;    why: it mirrors name : Type = value (5.4.2), with _ for "the value is
 ;    given elsewhere", and needs no new token
 ; 9. The trait decides which parameters are optional, and each impl decides
@@ -5399,7 +5621,7 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;    Unwrap (8.8.2)
 ; 4. get is the only read that takes an index known only at run time.
 ;    Whether lists and arrays should also have a read that panics, or one
-;    that takes a default, is open (11.7.15).
+;    that takes a default, is open (11.7.14).
 
 (let numbers : [List i32] = (list 1 2 3))
 (get numbers 1)                ; returns: (Option.Some [i32] value = 2)         [8.7.2.1]
@@ -5522,7 +5744,7 @@ get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       
 (split [2] [3] five)
     ; returns: (Pair [Array i32 2] [Array i32 3] first = (array 1 2) second = (array 3 4 5))  [8.7.7.3]
 (match (split [2] [3] five)
-    (Pair first = front second = back) => (append back front))
+    (Pair front back) => (append back front))
     ; returns: (array 3 4 5 1 2)  [8.7.7.3]
 {fn [forall T (N : usize) with [Lt 0 N]] |xs : [Array T N] -> [Array T (- N 1)]|
     (drop [1] [(- N 1)] xs)}
@@ -5571,8 +5793,8 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 ; 3. zip calls f on the two items at each index of two containers, and
 ;    returns the results. For an [Array A N], an [Array B N] and an
 ;    f : [A B -> C], that is an [Array C N]. Arrays of different lengths
-;    have no impl, so zipping them is a compile error. Passing pair (3.9)
-;    as f gives pairs.
+;    have no impl, so zipping them is a compile error. Passing Pair's
+;    constructor (3.9), with its type arguments, as f gives pairs.
 ;    why: an f covers pairs and every other way to combine two items, so
 ;    zip needs no second form
 ; 4. They are the methods of prelude traits, declared as if by:
@@ -5597,7 +5819,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 (fold xs 0 + [i32])                               ; returns: 6                 [8.7.9.2]
 (zip xs (array 4 5 6) + [i32])                    ; returns: (array 5 7 9)     [8.7.9.3]
 (zip xs (array 4 5) + [i32])                      ; error: no Zip impl takes arrays of lengths 3 and 2  [8.7.9.3]
-(zip xs (array "a" "b" "c") pair [i32] [string])  ; type: [Array [Pair i32 string] 3]  [8.7.9.3]
+(zip xs (array "a" "b" "c") Pair [i32] [string])  ; type: [Array [Pair i32 string] 3]  [8.7.9.3]
 
 ;;; 8.8 boxes
 (box <Value T>) -> [Box T]
@@ -5839,16 +6061,20 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 ;    the surrounding quote, \n, \t, \r, \0 and the other control chars are
 ;    escaped, the other control chars as \u{H} with lower-case hex digits
 ;    (1.3.5). Everything else is written as it is.
-; 5. A struct, a variant, a list, an array and a box are written as code
-;    would write them:
-;    - type arguments exactly where code requires them: on every generic
-;      constructor (7.2.3), and on an empty list or array
+; 5. A struct, a variant, a list, an array and a box are written in one
+;    fixed form that code accepts:
+;    - type arguments on every generic constructor, even where its fields
+;      would settle them (7.2.3), and on an empty list or array, where
+;      code requires them
 ;    - an array as (array ...) around its items (8.7.3)
-;    - every field, in declaration order, including fields left at their
-;      defaults
+;    - every field by name, positional ones included (5.2.6), in
+;      declaration order, including fields left at their defaults
 ;    - a box as (box ...) around its contents
 ;    why: the text then rebuilds the value if compiled, and matches the
 ;    way examples are written
+;    why: one fixed form never depends on where the type's author puts @,
+;    which may move, and a type argument fixes a literal's type, as in
+;    (Option.Some [u8] value = 5)
 ; 6. Every name of a program's type or value is written with its module's
 ;    full path from the project root (9.3.2), whatever the file imports or
 ;    calls it: geometry::shapes::Circle. Built-in names have no path. So a
@@ -5890,6 +6116,8 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 (box 5)                       ; returns: (box 5)                             [8.10.2.5]
 jane                          ; returns: (Employee name = "jane" age = 22 dept = "unknown" salary = 2.5)
                               ; dept is written though it is the default  [8.10.2.5]
+(Option.Some 5)               ; returns: (Option.Some [i32] value = 5)       [8.10.2.5]
+(Range 0 10)                  ; returns: (Range start = 0 stop = 10 step = 1); with Range from 4.4.1  [8.10.2.5]
 `hi ${name}`                  ; returns: `hi ${name}`                        [8.10.2.9]
 (Dial [(+ 2 3)] reading = 1)  ; returns: (Dial [5] reading = 1); with Dial from 7.6.1  [8.10.2.10]
 
@@ -5941,12 +6169,13 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;    method used as a value is its path, then the trait's type arguments as
 ;    one group:
 ;      <fn conv::convert [units::Meters u32] [units::Meters -> u32]>
-;    A field accessor (4.4.3) is written as code writes it, with type
-;    arguments for a generic struct:
+;    A field accessor (4.4.3) or a constructor (4.4.2.5, 4.5.2.1) is
+;    written as code writes it, with every type argument for a generic
+;    struct or enum:
 ;      <fn m::Employee.dept [m::Employee -> string]>
 ;      <fn m::Couple.first [u8] [string] [[m::Couple u8 string] -> u8]>
-;    The text of a constructor waits on whether one can be a value
-;    (11.4.2).
+;      <fn m::Employee [string u32 string f64 -> m::Employee]>
+;      <fn Option.Some [i32] [i32 -> [Option i32]]>
 ; 8. The text describes the value, not the name it was reached through:
 ;    (define sum_u32 = + [u32]) gives <fn + [u32 u32 -> u32]>. A define's
 ;    path appears only when its value is a fn literal (rule 3).
@@ -5994,6 +6223,9 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 factorial        ; returns: <fn factorial [u64 -> u64]>                           [8.10.3.3]
 sum_u32          ; returns: <fn + [u32 u32 -> u32]>                               [8.10.3.8]
 Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>               [8.10.3.7]
+Point            ; returns: <fn Point [i32 i32 -> Point]>                         [8.10.3.7]
+Option.Some [u8]
+    ; returns: <fn Option.Some [u8] [u8 -> [Option u8]]>  [8.10.3.7]
 (define price = {fn |rate : u32 base : u32 -> [u32 -> u32]|
     {fn total |n : u32 -> u32| (+ base (* n rate))}})
 {price 3 10}     ; returns: <fn price::total [u32 -> u32] |base = 10 rate = 3|>  [8.10.3.9]
@@ -6711,26 +6943,24 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;;; 11.4 declarations
 ; 1. In (Employee ..source ...), must ..source come first? May it appear
 ;    more than once? May the source be any value, or only an identifier?
-; 2. Can a constructor such as Employee or Option.Some be passed as a
-;    function value, given that it takes its arguments by name?
+;    Positional arguments never come with it (4.4.4.3).
 
 ;;; 11.5 expressions
 ; 1. Can an unsuffixed integer literal take a float type from where it is
 ;    used, as in (let x : f64 = 5)? A float suffix already allows it, as in
 ;    5_f64 (1.3.1.7). If so, (let r : f64 = (if true 5 2.5)) would compile
 ;    while (if true 5 2.5) does not (5.5.3).
-; 2. May a call bind arguments by name, as in (f x = 1), the way recur and
-;    constructors do?
-; 3. Does an arm that can never apply, such as one after a _ arm, warn?
-; 4. Literal handling and arithmetic in general. (old todo)
-; 5. Refine the number literal rules (1.3.1, 5.1.1). (todo)
+; 2. Does an arm that can never apply, such as one after a _ arm, warn?
+; 3. Literal handling and arithmetic in general. (old todo)
+; 4. Refine the number literal rules (1.3.1, 5.1.1). (todo)
 ;    - Should a written type reach further into an expression than the
 ;      value positions of do, if and match (5.1.1.2)?
 ;    - Should an unsuffixed integer literal too large for an i64 become an
 ;      i128 or an ibig instead of an error (5.1.1.3)?
 
 ;;; 11.6 patterns
-; 1. May the fields of a constructor pattern appear in any order?
+; 1. May the named fields of a constructor pattern appear in any order?
+;    Positional patterns come first, in field order (6.4.3).
 
 ;;; 11.7 generics and built-ins
 ; 1. Should a program's struct or enum get a structural == without writing
@@ -6916,17 +7146,11 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;       parameter can be given alone (7.4.4)
 ;     Not on this list: (- a) as sugar for (neg a), which is ruled out
 ;     (8.2.2).
-; 13. Should a generic constructor or accessor also be allowed to leave out
-;     the type arguments that its arguments settle, as a generic function
-;     may (7.4.4)? Today (Option.Some value = 5) and (Pair.first p) are
-;     errors (3.7.3, 3.9.1, 7.2.3, 7.2.4). A variant with no fields, such
-;     as Option.None, and a Result.Ok, whose E no argument settles, would
-;     still need theirs. Meanwhile pair builds a Pair in short (3.9.3).
-; 14. The indirection list of 3.8.4 is written out. It should become a
+; 13. The indirection list of 3.8.4 is written out. It should become a
 ;     general rule, such as a marker trait on the types that count, so
 ;     that a program's own containers can count too. The same definition
 ;     would serve as the "component" of item 11.
-; 15. Should lists and arrays have a read beside get (8.7.2.4) that panics
+; 14. Should lists and arrays have a read beside get (8.7.2.4) that panics
 ;     when the index is out of range, or one that takes a default, such as
 ;     (get_or xs i d)? get returns an Option today, and a literal index on
 ;     an array never fails (3.5.2).
@@ -6952,7 +7176,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    plus qualified modules. Core names come in automatically. Specialized
 ;    structures live under std:: and need mod:
 ;      unqualified:  primitives, Unit, Never, List, Array, Option,
-;                    Result, Pair and pair, the built-ins of section 8
+;                    Result, Pair, the built-ins of section 8
 ;      qualified:    (mod std::collections::hash_map), then
 ;                    hash_map::HashMap; likewise rb_tree, deque, sets,
 ;                    and I/O beyond print (11.8.1)

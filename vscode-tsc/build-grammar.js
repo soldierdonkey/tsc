@@ -25,7 +25,7 @@ const KEYWORDS = [
 ];
 // 8.1.2: called like functions, but never values
 const SPECIAL_FORMS = ["print", "panic", "assert", "assert_eq", "debug", "canonical_of"];
-// 3.9, 8.2 - 8.10: built-in functions with names
+// 8.2 - 8.10: built-in functions with names
 const BUILTINS = [
   "pow", "powf", "abs", "neg", "zero", "one", "min", "max", "clamp",
   "not", "and", "or", "xor",
@@ -34,7 +34,6 @@ const BUILTINS = [
   "list", "get", "box", "unbox",
   "array", "fill", "build", "to_list", "to_array", "head", "rest", "append",
   "take", "drop", "split", "at", "set", "set_at", "map", "fold", "zip",
-  "pair",
 ];
 // 8.2, 8.3: built-in operators
 const OPERATORS = ["==", "<=", ">=", "+", "-", "*", "/", "%", "<", ">"];
@@ -52,7 +51,7 @@ const BOOLEANS = ["true", "false"];
 const CATEGORIES = [
   "Special", "Declaration", "Callee", "Application", "Expression", "Value",
   "Type Argument", "Type Header", "Type", "Annotated", "Parameter", "Fields",
-  "Signature", "Definition", "Binding", "Constructor", "Forall", "Pattern",
+  "Signature", "Definition", "Binding", "Forall", "Pattern",
   "Field Pattern", "Box Pattern", "Pin", "Guard", "Arm", "Identifier",
   "Literal", "Path", "Suffix", "Name", "Bound", "Trait Header", "Method Type",
   "Trait Entry", "Impl Entry", "Level", "Lint", "Argument",
@@ -570,7 +569,7 @@ const grammar = {
       ],
     },
 
-    // a binding by name: field = value in constructors, recur and patterns
+    // a binding by name: name = value in calls, recur and patterns (5.2.5)
     "binding-name": {
       match: `${B}(${ID})(?=\\s*=(?![=>]))`,
       captures: { 1: { name: "variable.other.property.binding.tsc" } },
@@ -743,6 +742,8 @@ const grammar = {
             3: typeName("meta.type.tsc"),
           },
         },
+        // @ separates positional parameters from name-only ones (5.2.6)
+        { match: "@", name: "punctuation.separator.parameters.tsc" },
         {
           // the output type
           match: `(->)\\s*(${TYPE_ATOM})?`,
