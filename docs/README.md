@@ -15,28 +15,29 @@ Docs for contributors and agents working on the spec and its tools. Rules:
 ## Area index
 
 One row per area. Name = commit prefix = todo filename prefix. Rows are in
-reading order. Spec numbers are sections of `typed_symbolic_code.tsc`.
-Paths, each area's open questions in section 11, and the extension files
+reading order. The Spec column gives the ids of each area's sections and
+entries in `typed_symbolic_code.tsc`. Paths, each area's open questions
+(`#open_questions`), and the extension files
 that depend on each area are in [area-map.md](area-map.md).
 
 | Area | Spec | Main path |
 | --- | --- | --- |
-| conventions | 0 | `typed_symbolic_code.tsc` |
-| lexical | 1 | `typed_symbolic_code.tsc` |
-| grammar | 2 | `typed_symbolic_code.tsc` |
-| types | 3 | `typed_symbolic_code.tsc` |
-| declarations | 4.1–4.5, 4.8 | `typed_symbolic_code.tsc` |
-| doc-comments | 4.6 | `typed_symbolic_code.tsc` |
-| lints | 4.7 | `typed_symbolic_code.tsc`, `tools/vscode-tsc/lints.js` |
-| expressions | 5 | `typed_symbolic_code.tsc` |
-| patterns | 6 | `typed_symbolic_code.tsc` |
-| generics | 7.1–7.4 | `typed_symbolic_code.tsc` |
-| traits | 7.5 | `typed_symbolic_code.tsc` |
-| value-parameters | 7.6 | `typed_symbolic_code.tsc` |
-| builtins | 8.1–8.9 | `typed_symbolic_code.tsc` |
-| canonical-text | 8.10 | `typed_symbolic_code.tsc` |
-| programs | 9 | `typed_symbolic_code.tsc` |
-| macros | none yet (open question 11.8.4) | `docs/todo/macros-macro-tokens.md` |
-| examples | 10 | `typed_symbolic_code.tsc` |
+| conventions | `#conventions` | `typed_symbolic_code.tsc` |
+| lexical | `#lexical` | `typed_symbolic_code.tsc` |
+| grammar | `#grammar` | `typed_symbolic_code.tsc` |
+| types | `#types` | `typed_symbolic_code.tsc` |
+| declarations | `#bindings_and_scope`, `#define`, `#let`, `#struct`, `#enum`, `#type_aliases` | `typed_symbolic_code.tsc` |
+| doc-comments | `#doc_comments` | `typed_symbolic_code.tsc` |
+| lints | `#lint_commands` | `typed_symbolic_code.tsc`, `tools/vscode-tsc/lints.js` |
+| expressions | `#expressions` | `typed_symbolic_code.tsc` |
+| patterns | `#patterns` | `typed_symbolic_code.tsc` |
+| generics | `#type_parameters`, `#generic_types`, `#generic_functions`, `#type_arguments` | `typed_symbolic_code.tsc` |
+| traits | `#traits` | `typed_symbolic_code.tsc` |
+| value-parameters | `#value_parameters` | `typed_symbolic_code.tsc` |
+| builtins | `#builtins`, all but `#canonical_text` | `typed_symbolic_code.tsc` |
+| canonical-text | `#canonical_text` | `typed_symbolic_code.tsc` |
+| programs | `#programs` | `typed_symbolic_code.tsc` |
+| macros | none yet (open question `#open_macros`) | `docs/todo/macros-macro-tokens.md` |
+| examples | `#example_programs` | `typed_symbolic_code.tsc` |
 | vscode-tsc | none | `tools/vscode-tsc/` |
 | repo | none | `README.md`, `AGENTS.md`, `docs/` |

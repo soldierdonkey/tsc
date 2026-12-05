@@ -5,36 +5,37 @@ area name (kebab-case) is the name to use for its commit prefix and its todo
 filenames. See [AGENTS.md](../AGENTS.md). The short index is in
 [README.md](README.md#area-index).
 
-Paths are repo-relative. `spec` = `typed_symbolic_code.tsc`, and a number is
-a section of it. `ext/` = `tools/vscode-tsc/`.
+Paths are repo-relative. `spec` = `typed_symbolic_code.tsc`, and `#<id>`
+names a section or entry of it. `ext/` = `tools/vscode-tsc/`.
 
 ---
 
 ## The spec
 
-Section 11 holds the open questions, grouped by spec section rather than by
-area; the table points to each area's items. Section 11.9 lists the
-`hypothetical:` examples of every area.
+The open questions (`#open_questions`) are grouped by spec section rather
+than by area; the table points to each area's items.
+`#open_hypothetical_examples` lists the `hypothetical:` examples of every
+area.
 
 | Area | Spec sections | Open questions | Extension files that depend on it |
 | --- | --- | --- | --- |
-| conventions | 0: headers and numbering, grammar notation, example annotations, reasons | none | `ext/build-grammar.js` (header, rule, rule-tag, reference, id, outcome, `why:` and grammar-notation scopes); `ext/extension.js` (header folding, 0.1.1); `ext/refs.js` (how ids are defined and cited); `ext/whitespace.js` (skips grammar notation and examples whose outcome has a rule tag) |
-| lexical | 1: comments, tokens and whitespace, literals, naming, layout | 11.1, 11.5.4 | `ext/build-grammar.js` (comment kinds, literal syntax); `ext/whitespace.js` (the checks of 1.2 and 1.5, its own lexer); `ext/lints.js` (`long_identifier`, 1.4.5); `ext/extension.js` (which comments are headers); `ext/language-configuration.json` (comment and bracket characters); `ext/test/` |
-| grammar | 2: token classes, keywords, punctuation, delimiters, categories, worked breakdowns | 11.2 | `ext/build-grammar.js` (`KEYWORDS`, delimiters, `CATEGORIES`); `ext/whitespace.js` (list-index dots, bar pairing, skips 2.6 breakdowns) |
-| types | 3: primitive types, Unit and Never, function types, List, Array, Map, Option and Result, Box, Pair | 11.3 | `ext/build-grammar.js` (primitive and built-in type lists) |
-| declarations | 4.1–4.5, 4.8: bindings and scope, define, let, struct, enum, type aliases | 11.4 | `ext/build-grammar.js` (define, let, struct, enum and type forms); `ext/whitespace.js` (`..` field copy, 4.4.4) |
-| doc-comments | 4.6 | 11.1.1 | `ext/build-grammar.js` (doc entry words, code spans, outcome words, example code); `ext/whitespace.js` and `ext/lints.js` (doc examples checked as code of their own) |
-| lints | 4.7: lint commands, the lints | 11.1.2, 11.8.8 | `ext/lints.js` (checked lints and lint commands); `ext/build-grammar.js` (lint command levels); `ext/package.json` (`tsc.lints.enable`) |
-| expressions | 5: literals, calls, do, fn, if, when and unless, match, loop, recur, for | 11.5 | `ext/build-grammar.js` (fn form, named arguments, `@` in signatures); `ext/whitespace.js` (`=>` alignment in match) |
-| patterns | 6: wildcard, identifiers, literals, constructor, list and array, box, whole-value binding, pins | 11.6 | `ext/build-grammar.js` (`^` pins, `@`, `_`); `ext/whitespace.js` (`..` in list patterns) |
-| generics | 7.1–7.4: type parameters, generic structs and enums, generic functions, type arguments | 11.7 | `ext/build-grammar.js` (`forall` lists, type headers, applied types) |
-| traits | 7.5 | 11.7 | `ext/build-grammar.js` (trait and impl forms, `given`, bounds, method entries) |
-| value-parameters | 7.6 | 11.3.7 | none |
-| builtins | 8.1–8.9: functions and special forms, arithmetic, comparison, boolean logic, bitwise, casting, lists and arrays, boxes, output and failure | 11.3.1, 11.7 | `ext/build-grammar.js` (`SPECIAL_FORMS`, `BUILTINS`, `OPERATORS`, `ParseError`) |
-| canonical-text | 8.10 | 11.7.3 | `ext/build-grammar.js` (`canonical`, `canonical_of`) |
-| programs | 9: main, memory, modules and files, mod, visibility, export, sugar, tests, builds | 11.8 | `ext/build-grammar.js` (mod form, module paths) |
-| macros | none yet (9.7 says macros are planned) | 11.8.4 | none |
-| examples | 10: fizzbuzz, summing a list, shapes, parsing with Result, functions as values | none | none (checked like any other code) |
+| conventions | `#conventions`: headers and ids, grammar notation, example annotations, reasons | none | `ext/build-grammar.js` (header, rule, rule-tag, reference, id, outcome, `why:` and grammar-notation scopes); `ext/extension.js` (header folding, `#header_levels`); `ext/refs.js` (how ids are defined and cited); `ext/whitespace.js` (skips grammar notation and examples whose outcome has a rule tag) |
+| lexical | `#lexical`: comments, tokens and whitespace, literals, naming, layout | `#open_lexical`, `#open_number_literals` | `ext/build-grammar.js` (comment kinds, literal syntax); `ext/whitespace.js` (the checks of `#tokens` and `#layout`, its own lexer); `ext/lints.js` (`long_identifier`, `#long_identifier`); `ext/extension.js` (which comments are headers); `ext/language-configuration.json` (comment and bracket characters); `ext/test/` |
+| grammar | `#grammar`: token classes, keywords, punctuation, delimiters, categories, worked breakdowns | `#open_grammar` | `ext/build-grammar.js` (`KEYWORDS`, delimiters, `CATEGORIES`); `ext/whitespace.js` (list-index dots, bar pairing, skips `#worked_breakdowns` breakdowns) |
+| types | `#types`: primitive types, Unit and Never, function types, List, Array, Map, Option and Result, Box, Pair | `#open_types` | `ext/build-grammar.js` (primitive and built-in type lists) |
+| declarations | `#bindings_and_scope`, `#define`, `#let`, `#struct`, `#enum`, `#type_aliases`: bindings and scope, define, let, struct, enum, type aliases | `#open_declarations` | `ext/build-grammar.js` (define, let, struct, enum and type forms); `ext/whitespace.js` (`..` field copy, `#copying_fields`) |
+| doc-comments | `#doc_comments` | `#open_error_categories` | `ext/build-grammar.js` (doc entry words, code spans, outcome words, example code); `ext/whitespace.js` and `ext/lints.js` (doc examples checked as code of their own) |
+| lints | `#lint_commands`: lint commands, the lints | `#open_long_identifier`, `#open_linting` | `ext/lints.js` (checked lints and lint commands); `ext/build-grammar.js` (lint command levels); `ext/package.json` (`tsc.lints.enable`) |
+| expressions | `#expressions`: literals, calls, do, fn, if, when and unless, match, loop, recur, for | `#open_expressions` | `ext/build-grammar.js` (fn form, named arguments, `@` in signatures); `ext/whitespace.js` (`=>` alignment in match) |
+| patterns | `#patterns`: wildcard, identifiers, literals, constructor, list and array, box, whole-value binding, pins | `#open_patterns` | `ext/build-grammar.js` (`^` pins, `@`, `_`); `ext/whitespace.js` (`..` in list patterns) |
+| generics | `#type_parameters`, `#generic_types`, `#generic_functions`, `#type_arguments`: type parameters, generic structs and enums, generic functions, type arguments | `#open_generics_builtins` | `ext/build-grammar.js` (`forall` lists, type headers, applied types) |
+| traits | `#traits` | `#open_generics_builtins` | `ext/build-grammar.js` (trait and impl forms, `given`, bounds, method entries) |
+| value-parameters | `#value_parameters` | `#open_value_kinds` | none |
+| builtins | `#builtins`, all but `#canonical_text`: functions and special forms, arithmetic, comparison, boolean logic, bitwise, casting, lists and arrays, boxes, output and failure | `#open_bits_types`, `#open_generics_builtins` | `ext/build-grammar.js` (`SPECIAL_FORMS`, `BUILTINS`, `OPERATORS`, `ParseError`) |
+| canonical-text | `#canonical_text` | `#open_to_string_text` | `ext/build-grammar.js` (`canonical`, `canonical_of`) |
+| programs | `#programs`: main, memory, modules and files, mod, visibility, export, sugar, tests, builds | `#open_programs` | `ext/build-grammar.js` (mod form, module paths) |
+| macros | none yet (`#sugar` says macros are planned) | `#open_macros` | none |
+| examples | `#example_programs`: fizzbuzz, summing a list, shapes, parsing with Result, functions as values | none | none (checked like any other code) |
 
 ## Tooling and repo files
 

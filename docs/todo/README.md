@@ -45,7 +45,7 @@ into Decisions.
 ## Finishing a todo
 
 1. Move its reasoning into the spec: each entry the todo changed gets
-   `why:` lines (spec section 0.4) carrying the reasons from Decisions,
+   `why:` lines (spec `#reasons`) carrying the reasons from Decisions,
    Reasoning and Notes that a reader of the spec needs.
 2. Delete the todo file and remove its row from `TODO.md`, in the same
    commit. Git history keeps the full notes.
@@ -90,7 +90,8 @@ need, such as a table of counts, right after the opening.
 - `[x]` is decided and `[ ]` is open.
 - Syntax in a design todo is hypothetical, and the opening says so.
 - A reference supports a claim from inside the sentence or in parentheses
-  after it: `and 4.7 a lint`, `(7.5.4)`, `([spans](#spans))`.
+  after it: ``and `#lint_commands` a lint``, ``(`#bounds`)``,
+  `([spans](#spans))`.
 - A name that may change is called a working name, with a reference to the
   question that will settle it.
 

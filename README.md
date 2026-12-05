@@ -8,7 +8,7 @@ TSC programs yet.
 
 | Path | What it is |
 | --- | --- |
-| `typed_symbolic_code.tsc` | The language specification, one file. Sections 0 to 2 say how the file and the language are written down. Sections 3 to 9 specify the language. Section 10 holds complete example programs, and section 11 lists everything still undecided. |
+| `typed_symbolic_code.tsc` | The language specification, one file. The conventions, the lexical rules and the grammar (`#conventions`, `#lexical`, `#grammar`) say how the file and the language are written down. The sections after them specify the language. The example programs (`#example_programs`) are complete programs, and the open questions (`#open_questions`) list everything still undecided. |
 | `tools/vscode-tsc/` | VS Code extension: syntax highlighting, header folding, whitespace checks with quick fixes, and lints. See [tools/vscode-tsc/README.md](tools/vscode-tsc/README.md). |
 | `docs/` | Contributor docs: the area map, open todos, design notes and audits. See [docs/README.md](docs/README.md). |
 | `.vscode/settings.json` | Token colours for the extension's type scopes in this workspace. |
@@ -18,11 +18,12 @@ For every path and the area of the spec it belongs to, see
 
 ## Reading the spec
 
-Start at section 0 of `typed_symbolic_code.tsc`. It explains headers and
-rule numbers, the grammar notation (`<Value T>`), how examples state their
-outcomes (`; returns: 3`), and the `why:` lines that give the reasons for
-rules. Then read sections 1 to 9 in order. Each section is one or more
-areas in the [area index](docs/README.md#area-index).
+Start at the conventions of `typed_symbolic_code.tsc` (`#conventions`). They
+explain headers and ids, the grammar notation (`<Value T>`), how examples
+state their outcomes (`; returns: 3`), and the `why:` lines that give the
+reasons for rules. Then read the sections after them in order, up to the
+example programs. Each section is one or more areas in the
+[area index](docs/README.md#area-index).
 
 ## The VS Code extension
 

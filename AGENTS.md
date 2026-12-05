@@ -24,8 +24,8 @@ the map and the [area index](docs/README.md#area-index) in the same commit.
    renames or removes a keyword, special form, built-in, type, doc entry
    word or lint also updates `tools/vscode-tsc/build-grammar.js` (and
    reruns `node build-grammar.js`) in the same commit. A change to the
-   layout rules (1.2, 1.5) or to a checked lint (4.7.3) updates
-   `whitespace.js` or `lints.js` and their tests. The
+   layout rules (`#tokens`, `#layout`) or to a checked lint (`#lints`)
+   updates `whitespace.js` or `lints.js` and their tests. The
    [area map](docs/area-map.md) lists which extension files depend on each
    area.
 4. **Check extension changes.** After touching `tools/vscode-tsc/`, run its
@@ -34,11 +34,12 @@ the map and the [area index](docs/README.md#area-index) in the same commit.
    you did.
 5. **Follow the spec's own conventions.** How the spec writes headers,
    rules, references, example outcomes, `why:` and `why?:` lines and
-   `hypothetical:` comments is section 0 of `typed_symbolic_code.tsc`.
+   `hypothetical:` comments is the conventions section of
+   `typed_symbolic_code.tsc` (`#conventions`).
    Follow it there; don't restate it elsewhere.
 6. **Put open questions where they fit.** A small question goes in the
-   spec's open questions (section 11) under its area. Design work that
-   takes several steps or a set of decisions gets a todo
+   spec's open questions (`#open_questions`) under its area. Design work
+   that takes several steps or a set of decisions gets a todo
    ([docs/todo/README.md](docs/todo/README.md)).
 7. **Commit once a change works.** When a change works (tests pass, or the
    user confirms it), commit it without waiting to be asked, following

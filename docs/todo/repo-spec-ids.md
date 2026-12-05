@@ -10,7 +10,7 @@ at `tools/vscode-tsc/`.
 
 - **Area:** `repo`
 - **Added:** 2026-12-04
-- **Progress:** 5/12 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 6/12 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Size
 
@@ -86,7 +86,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
       check reports nothing, and a grep for `\b\d+\.\d+(\.\d+)*\b` finds
       only number literals (go through the hits by hand). Commit
       `repo: name the spec's rules instead of numbering them`.
-- [ ] **Rewrite everything else.** The same map applied to `docs/**/*.md`,
+- [x] **Rewrite everything else.** The same map applied to `docs/**/*.md`,
       the extension's comments, messages (`whitespace.js`, `lints.js`),
       tests, README and `package.json` descriptions. Run the extension
       tests. Commit with the spec rewrite if the tests need both at once,
@@ -184,3 +184,13 @@ None.
   definitions and no ref issues; the dotted numbers left in comments are
   all float values; whitespace.js and lints.js report nothing on the spec,
   as before.
+- 2026-12-04, rewrite outside the spec: 280 numbers became ids, `` `#id` ``
+  in markdown and `#id` in code. In markdown a citation may stay inside a
+  sentence, as the todo README's reference rule allows. Ranges, `rule N`,
+  `section N` and single-digit section numbers were edited by hand. Kept
+  numeric until step 10: the examples of numeric tags and references in
+  `build-grammar.js`, `whitespace.js` and the extension README, and the
+  `refs.test.js` case that a numbered header defines nothing. One stale
+  citation turned up: `build-grammar.js` cited 6.7 for pins, which are
+  6.8. Markdown paragraphs that grew past 76 columns were rewrapped,
+  keeping links and code spans whole.
