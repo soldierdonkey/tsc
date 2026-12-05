@@ -1,19 +1,25 @@
 {
   "name": "typed-symbolic-code",
   "displayName": "Typed Symbolic Code",
-  "description": "Syntax highlighting, comment-header folding, whitespace warnings with quick fixes, and lints for Typed Symbolic Code (.tsc) drafts.",
+  "description": "Syntax highlighting, comment-header folding, whitespace warnings with quick fixes, lints, and checked rule ids for Typed Symbolic Code programs (.tsc) and spec documents (.tscd).",
   "publisher": "local",
   "version": "0.2.0",
   "engines": { "vscode": "^1.80.0" },
   "categories": ["Programming Languages"],
   "main": "./extension.js",
-  "activationEvents": ["onLanguage:tsc"],
+  "activationEvents": ["onLanguage:tsc", "onLanguage:tscd", "workspaceContains:**/*.tscd"],
   "contributes": {
     "languages": [
       {
         "id": "tsc",
         "aliases": ["Typed Symbolic Code", "tsc"],
         "extensions": [".tsc"],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "tscd",
+        "aliases": ["Typed Symbolic Code Spec", "tscd"],
+        "extensions": [".tscd"],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -22,10 +28,15 @@
         "language": "tsc",
         "scopeName": "source.tsc",
         "path": "./syntaxes/tsc.tmLanguage.json"
+      },
+      {
+        "language": "tscd",
+        "scopeName": "source.tscd",
+        "path": "./syntaxes/tscd.tmLanguage.json"
       }
     ],
     "configurationDefaults": {
-      "[tsc]": {
+      "[tsc][tscd]": {
         "editor.tabSize": 4,
         "editor.insertSpaces": true,
         "editor.wordSeparators": "`()[]{}|\"',;:",
@@ -41,7 +52,7 @@
     ],
     "menus": {
       "commandPalette": [
-        { "command": "tsc.fixAllWhitespace", "when": "editorLangId == tsc" }
+        { "command": "tsc.fixAllWhitespace", "when": "editorLangId == tsc || editorLangId == tscd" }
       ]
     },
     "configuration": {

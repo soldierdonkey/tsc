@@ -1,6 +1,11 @@
 const vscode = require("vscode");
 const { checkWhitespace, fixAll } = require("./whitespace");
 const { checkLints } = require("./lints");
+const { scan, fileKind, lineStarts, definitionText, checkRefs, isName } = require("./refs");
+
+// Programs (.tsc) and spec documents (.tscd) get the same features.
+const LANGUAGES = ["tsc", "tscd"];
+const isTsc = (doc) => LANGUAGES.includes(doc.languageId);
 
 // A line starting with two or more semicolons is a header (spec 0.1.1), except
 // ;;: and ;;!, which are ordinary comments (spec 1.1.3, 1.1.4).
@@ -85,7 +90,7 @@ function toDiagnostic(doc, issue, source) {
 }
 
 function updateDiagnostics(collection, doc) {
-  if (doc.languageId !== "tsc") return;
+  if (!isTsc(doc)) return;
   const text = doc.getText();
   const diagnostics = [
     ...(whitespaceEnabled(doc) ? checkWhitespace(text).map((issue) => toDiagnostic(doc, issue, SOURCE)) : []),
@@ -129,7 +134,7 @@ const codeActions = {
       if (!issue) continue;
       const edit = new vscode.WorkspaceEdit();
       for (const e of issue.edits) edit.replace(doc.uri, toRange(doc, e.start, e.end), e.text);
-      const title = issue.message.replace(/ \([\d., ]+\)$/, "");
+      const title = issue.message.replace(/ \((?:[\d., ]+|#[a-z][a-z0-9_]*(?:, #[a-z][a-z0-9_]*)*)\)$/, "");
       const action = new vscode.CodeAction(title[0].toUpperCase() + title.slice(1), vscode.CodeActionKind.QuickFix);
       action.edit = edit;
       action.diagnostics = [d];
@@ -149,9 +154,235 @@ const codeActions = {
   },
 };
 
-function activate(context) {
+// ---- named ids (refs.js) ---------------------------------------------------
+
+// Every .tsc, .tscd and .md file of the workspace, scanned for #id
+// definitions and references. An open document's text wins over the disk.
+class RefIndex {
+  constructor() {
+    this.files = new Map(); // uri string -> { uri, kind, text, defs, refs, version }
+  }
+
+  set(uri, text, version) {
+    const kind = fileKind(uri.path);
+    if (!kind || uri.scheme !== "file") return; // not git: or other copies
+    const old = this.files.get(uri.toString());
+    if (old && old.text === text) return;
+    this.files.set(uri.toString(), { uri, kind, text, version, starts: null, ...scan(text, kind) });
+  }
+
+  delete(uri) {
+    this.files.delete(uri.toString());
+  }
+
+  get(doc) {
+    this.set(doc.uri, doc.getText());
+    return this.files.get(doc.uri.toString());
+  }
+
+  position(file, offset) {
+    if (!file.starts) file.starts = lineStarts(file.text);
+    let lo = 0, hi = file.starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (file.starts[mid] <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return new vscode.Position(lo, offset - file.starts[lo]);
+  }
+
+  range(file, item, skipHash = false) {
+    return new vscode.Range(this.position(file, item.start + (skipHash ? 1 : 0)), this.position(file, item.end));
+  }
+
+  location(file, item) {
+    return new vscode.Location(file.uri, this.range(file, item));
+  }
+
+  // The definition or reference under the cursor.
+  at(doc, pos) {
+    const file = this.get(doc);
+    if (!file) return null;
+    const offset = doc.offsetAt(pos);
+    const hit = [...file.defs, ...file.refs].find((x) => x.start <= offset && offset <= x.end);
+    return hit ? { file, item: hit, id: hit.id } : null;
+  }
+
+  // [{ file, item }] of every definition (and reference) of an id.
+  uses(id, { defs = true, refs = true } = {}) {
+    const out = [];
+    for (const file of this.files.values()) {
+      if (defs) for (const item of file.defs) if (item.id === id) out.push({ file, item, def: true });
+      if (refs) for (const item of file.refs) if (item.id === id) out.push({ file, item, def: false });
+    }
+    return out;
+  }
+}
+
+async function loadIndex(index) {
+  const uris = await vscode.workspace.findFiles("**/*.{tsc,tscd,md}", "**/{node_modules,.git}/**");
+  const open = new Set(vscode.workspace.textDocuments.map((d) => d.uri.toString()));
+  await Promise.all(uris.filter((u) => !open.has(u.toString())).map((u) => readIntoIndex(index, u)));
+  vscode.workspace.textDocuments.forEach((d) => index.set(d.uri, d.getText()));
+}
+
+async function readIntoIndex(index, uri) {
+  try {
+    const bytes = await vscode.workspace.fs.readFile(uri);
+    index.set(uri, new TextDecoder("utf-8").decode(bytes));
+  } catch {
+    index.delete(uri);
+  }
+}
+
+// Unknown and duplicate ids, for every indexed file, open or not.
+function updateRefDiagnostics(index, collection) {
+  const byPath = new Map();
+  const files = [...index.files.values()].map((f) => {
+    const p = vscode.workspace.asRelativePath(f.uri);
+    byPath.set(p, f);
+    return { path: p, text: f.text };
+  });
+  const perFile = new Map();
+  for (const issue of checkRefs(files)) {
+    const file = byPath.get(issue.path);
+    const d = new vscode.Diagnostic(index.range(file, issue), issue.message, vscode.DiagnosticSeverity.Error);
+    d.source = "tsc refs";
+    const key = file.uri.toString();
+    if (!perFile.has(key)) perFile.set(key, { uri: file.uri, list: [] });
+    perFile.get(key).list.push(d);
+  }
+  collection.clear();
+  for (const { uri, list } of perFile.values()) collection.set(uri, list);
+}
+
+function refProviders(index) {
+  const definition = {
+    provideDefinition(doc, pos) {
+      const hit = index.at(doc, pos);
+      return hit ? index.uses(hit.id, { refs: false }).map(({ file, item }) => index.location(file, item)) : null;
+    },
+  };
+
+  const hover = {
+    provideHover(doc, pos) {
+      const hit = index.at(doc, pos);
+      if (!hit) return null;
+      const defs = index.uses(hit.id, { refs: false });
+      const md = new vscode.MarkdownString();
+      if (!defs.length) md.appendText(`#${hit.id} names no header or rule`);
+      else {
+        const { file, item } = defs[0];
+        md.appendCodeblock(definitionText(file.text, item), "tscd");
+        md.appendMarkdown(`\n${vscode.workspace.asRelativePath(file.uri)}:${item.line + 1}`);
+        if (defs.length > 1) md.appendMarkdown(` (defined ${defs.length} times)`);
+      }
+      return new vscode.Hover(md, index.range(hit.file, hit.item));
+    },
+  };
+
+  const references = {
+    provideReferences(doc, pos, context) {
+      const hit = index.at(doc, pos);
+      if (!hit) return null;
+      return index.uses(hit.id, { defs: context.includeDeclaration }).map(({ file, item }) => index.location(file, item));
+    },
+  };
+
+  const rename = {
+    prepareRename(doc, pos) {
+      const hit = index.at(doc, pos);
+      if (!hit) throw new Error("Put the cursor on a #id to rename it.");
+      return { range: index.range(hit.file, hit.item, true), placeholder: hit.id };
+    },
+    provideRenameEdits(doc, pos, newName) {
+      const hit = index.at(doc, pos);
+      if (!hit) return null;
+      const name = newName.replace(/^#/, "");
+      if (!isName(name)) throw new Error(`#${name} is not snake_case (a lowercase letter, then lowercase letters, digits and _)`);
+      if (name !== hit.id && index.uses(name, { refs: false }).length) throw new Error(`#${name} is already defined`);
+      const edit = new vscode.WorkspaceEdit();
+      for (const { file, item } of index.uses(hit.id)) edit.replace(file.uri, index.range(file, item, true), name);
+      return edit;
+    },
+  };
+
+  const symbols = {
+    provideWorkspaceSymbols(query) {
+      const q = query.replace(/^#/, "").toLowerCase();
+      const matches = (id) => {
+        let i = 0;
+        for (const c of id) if (c === q[i]) i++;
+        return i === q.length;
+      };
+      const out = [];
+      for (const file of index.files.values()) {
+        for (const item of file.defs) {
+          if (!matches(item.id)) continue;
+          const kind = item.kind === "header" ? vscode.SymbolKind.Namespace : vscode.SymbolKind.Key;
+          out.push(new vscode.SymbolInformation(`#${item.id}`, kind, vscode.workspace.asRelativePath(file.uri), index.location(file, item)));
+        }
+      }
+      return out;
+    },
+  };
+
+  return [
+    vscode.languages.registerDefinitionProvider(LANGUAGES, definition),
+    vscode.languages.registerHoverProvider(LANGUAGES, hover),
+    vscode.languages.registerReferenceProvider(LANGUAGES, references),
+    vscode.languages.registerRenameProvider(LANGUAGES, rename),
+    vscode.languages.registerWorkspaceSymbolProvider(symbols),
+  ];
+}
+
+function activateRefs(context) {
+  const index = new RefIndex();
+  const collection = vscode.languages.createDiagnosticCollection("tsc refs");
+  let timer = null;
+  const refresh = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => updateRefDiagnostics(index, collection), 300);
+  };
+  const isOpen = (uri) => vscode.workspace.textDocuments.some((d) => d.uri.toString() === uri.toString());
+  const watcher = vscode.workspace.createFileSystemWatcher("**/*.{tsc,tscd,md}");
+  const reread = async (uri) => {
+    if (isOpen(uri)) return;
+    await readIntoIndex(index, uri);
+    refresh();
+  };
+
   context.subscriptions.push(
-    vscode.languages.registerFoldingRangeProvider("tsc", {
+    collection,
+    watcher,
+    watcher.onDidCreate(reread),
+    watcher.onDidChange(reread),
+    watcher.onDidDelete((uri) => {
+      index.delete(uri);
+      refresh();
+    }),
+    vscode.workspace.onDidOpenTextDocument((doc) => {
+      index.set(doc.uri, doc.getText());
+      refresh();
+    }),
+    vscode.workspace.onDidChangeTextDocument((e) => {
+      index.set(e.document.uri, e.document.getText());
+      refresh();
+    }),
+    // A closed document may have been left unsaved: read the disk again.
+    vscode.workspace.onDidCloseTextDocument((doc) => {
+      if (fileKind(doc.uri.path)) reread(doc.uri);
+    }),
+    ...refProviders(index)
+  );
+  loadIndex(index).then(refresh);
+}
+
+function activate(context) {
+  activateRefs(context);
+
+  context.subscriptions.push(
+    vscode.languages.registerFoldingRangeProvider(LANGUAGES, {
       provideFoldingRanges(doc) {
         return [...headerRanges(doc), ...bracketRanges(doc)];
       },
@@ -177,13 +408,13 @@ function activate(context) {
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("tsc.whitespace") || e.affectsConfiguration("tsc.lints")) vscode.workspace.textDocuments.forEach((doc) => updateDiagnostics(collection, doc));
     }),
-    vscode.languages.registerCodeActionsProvider("tsc", codeActions, {
+    vscode.languages.registerCodeActionsProvider(LANGUAGES, codeActions, {
       providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, FIX_ALL],
     }),
     vscode.commands.registerCommand("tsc.fixAllWhitespace", async () => {
       const editor = vscode.window.activeTextEditor;
-      if (!editor || editor.document.languageId !== "tsc") {
-        vscode.window.showWarningMessage("Open a .tsc file to fix its whitespace.");
+      if (!editor || !isTsc(editor.document)) {
+        vscode.window.showWarningMessage("Open a .tsc or .tscd file to fix its whitespace.");
         return;
       }
       const edit = fixAllEdit(editor.document);
@@ -193,7 +424,7 @@ function activate(context) {
       }
       await vscode.workspace.applyEdit(edit);
     }),
-    vscode.languages.registerDocumentFormattingEditProvider("tsc", {
+    vscode.languages.registerDocumentFormattingEditProvider(LANGUAGES, {
       provideDocumentFormattingEdits(doc) {
         const text = doc.getText();
         const fixed = fixAll(text);

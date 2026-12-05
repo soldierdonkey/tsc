@@ -11,7 +11,7 @@
     "comment": {
       "patterns": [
         {
-          "match": "^\\s*(;;;;+)(?![;:!])\\s*(\\d+(?:\\.\\d+)*)?\\s*(.*?)\\s*(\\((?:old )?todo\\))?\\s*$",
+          "match": "^\\s*(;;;;+)(?![;:!])\\s*(\\d+(?:\\.\\d+)*)?\\s*(.*?)\\s*((?<![A-Za-z0-9_#&])#[a-z][a-z0-9_]*)?\\s*(\\((?:old )?todo\\))?\\s*$",
           "name": "comment.line.header.level-4.tsc",
           "captures": {
             "1": {
@@ -21,15 +21,23 @@
               "name": "markup.heading.number.tsc constant.numeric.section.tsc"
             },
             "3": {
-              "name": "markup.heading.tsc"
+              "name": "markup.heading.tsc",
+              "patterns": [
+                {
+                  "include": "#id-reference"
+                }
+              ]
             },
             "4": {
+              "name": "entity.name.section.id.tsc"
+            },
+            "5": {
               "name": "keyword.other.todo.tsc"
             }
           }
         },
         {
-          "match": "^\\s*(;;;)(?![;:!])\\s*(\\d+(?:\\.\\d+)*)?\\s*(.*?)\\s*(\\((?:old )?todo\\))?\\s*$",
+          "match": "^\\s*(;;;)(?![;:!])\\s*(\\d+(?:\\.\\d+)*)?\\s*(.*?)\\s*((?<![A-Za-z0-9_#&])#[a-z][a-z0-9_]*)?\\s*(\\((?:old )?todo\\))?\\s*$",
           "name": "comment.line.header.level-3.tsc",
           "captures": {
             "1": {
@@ -39,15 +47,23 @@
               "name": "markup.heading.number.tsc constant.numeric.section.tsc"
             },
             "3": {
-              "name": "markup.heading.tsc"
+              "name": "markup.heading.tsc",
+              "patterns": [
+                {
+                  "include": "#id-reference"
+                }
+              ]
             },
             "4": {
+              "name": "entity.name.section.id.tsc"
+            },
+            "5": {
               "name": "keyword.other.todo.tsc"
             }
           }
         },
         {
-          "match": "^\\s*(;;)(?![;:!])\\s*(\\d+(?:\\.\\d+)*)?\\s*(.*?)\\s*(\\((?:old )?todo\\))?\\s*$",
+          "match": "^\\s*(;;)(?![;:!])\\s*(\\d+(?:\\.\\d+)*)?\\s*(.*?)\\s*((?<![A-Za-z0-9_#&])#[a-z][a-z0-9_]*)?\\s*(\\((?:old )?todo\\))?\\s*$",
           "name": "comment.line.header.level-2.tsc",
           "captures": {
             "1": {
@@ -57,9 +73,17 @@
               "name": "markup.heading.number.tsc constant.numeric.section.tsc"
             },
             "3": {
-              "name": "markup.heading.tsc"
+              "name": "markup.heading.tsc",
+              "patterns": [
+                {
+                  "include": "#id-reference"
+                }
+              ]
             },
             "4": {
+              "name": "entity.name.section.id.tsc"
+            },
+            "5": {
               "name": "keyword.other.todo.tsc"
             }
           }
@@ -185,6 +209,17 @@
               }
             },
             {
+              "match": "\\G\\s*(-)(?:\\s+(#[a-z][a-z0-9_]*)(?![A-Za-z0-9_#]))?(?=\\s|$)",
+              "captures": {
+                "1": {
+                  "name": "markup.list.unnumbered.tsc punctuation.definition.list.tsc"
+                },
+                "2": {
+                  "name": "entity.name.section.id.tsc"
+                }
+              }
+            },
+            {
               "match": "\\G\\s+(:)(?=\\s|$)",
               "captures": {
                 "1": {
@@ -295,14 +330,25 @@
           "name": "constant.other.rule-tag.tsc"
         },
         {
+          "match": "\\[#[a-z][a-z0-9_]*(?:,\\s*#[a-z][a-z0-9_]*)*\\]",
+          "name": "constant.other.rule-tag.tsc"
+        },
+        {
           "match": "\\(\\d+(?:\\.\\d+)*(?:,\\s*\\d+(?:\\.\\d+)*)*\\)",
           "name": "markup.underline.link.reference.tsc"
         },
         {
           "match": "\\((?:old )?todo\\)",
           "name": "keyword.other.todo.tsc"
+        },
+        {
+          "include": "#id-reference"
         }
       ]
+    },
+    "id-reference": {
+      "match": "(?<![A-Za-z0-9_#&])#[a-z][a-z0-9_]*(?![A-Za-z0-9_#])",
+      "name": "markup.underline.link.reference.id.tsc"
     },
     "literal": {
       "patterns": [

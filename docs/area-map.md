@@ -18,7 +18,7 @@ area; the table points to each area's items. Section 11.9 lists the
 
 | Area | Spec sections | Open questions | Extension files that depend on it |
 | --- | --- | --- | --- |
-| conventions | 0: headers and numbering, grammar notation, example annotations, reasons | none | `ext/build-grammar.js` (header, rule, rule-tag, reference, outcome, `why:` and grammar-notation scopes); `ext/extension.js` (header folding, 0.1.1); `ext/whitespace.js` (skips grammar notation and examples whose outcome has a rule tag) |
+| conventions | 0: headers and numbering, grammar notation, example annotations, reasons | none | `ext/build-grammar.js` (header, rule, rule-tag, reference, id, outcome, `why:` and grammar-notation scopes); `ext/extension.js` (header folding, 0.1.1); `ext/refs.js` (how ids are defined and cited); `ext/whitespace.js` (skips grammar notation and examples whose outcome has a rule tag) |
 | lexical | 1: comments, tokens and whitespace, literals, naming, layout | 11.1, 11.5.4 | `ext/build-grammar.js` (comment kinds, literal syntax); `ext/whitespace.js` (the checks of 1.2 and 1.5, its own lexer); `ext/lints.js` (`long_identifier`, 1.4.5); `ext/extension.js` (which comments are headers); `ext/language-configuration.json` (comment and bracket characters); `ext/test/` |
 | grammar | 2: token classes, keywords, punctuation, delimiters, categories, worked breakdowns | 11.2 | `ext/build-grammar.js` (`KEYWORDS`, delimiters, `CATEGORIES`); `ext/whitespace.js` (list-index dots, bar pairing, skips 2.6 breakdowns) |
 | types | 3: primitive types, Unit and Never, function types, List, Array, Map, Option and Result, Box, Pair | 11.3 | `ext/build-grammar.js` (primitive and built-in type lists) |
@@ -40,9 +40,10 @@ area; the table points to each area's items. Section 11.9 lists the
 
 | Area | Path | What it is |
 | --- | --- | --- |
-| vscode-tsc | `ext/build-grammar.js` | Word lists (keywords, special forms, built-ins, types, categories, lint levels) and the generator of the TextMate grammar. Run `node build-grammar.js`. |
-| vscode-tsc | `ext/syntaxes/tsc.tmLanguage.json` | The generated grammar. Never edited by hand. |
-| vscode-tsc | `ext/extension.js` | Entry point: folding, diagnostics, quick fixes, Format Document, the Fix All Whitespace command. |
+| vscode-tsc | `ext/build-grammar.js` | Word lists (keywords, special forms, built-ins, types, categories, lint levels) and the generator of the TextMate grammars. Run `node build-grammar.js`. |
+| vscode-tsc | `ext/syntaxes/tsc.tmLanguage.json`, `ext/syntaxes/tscd.tmLanguage.json` | The generated grammars, for programs (`.tsc`) and spec documents (`.tscd`). Never edited by hand. |
+| vscode-tsc | `ext/extension.js` | Entry point: folding, diagnostics, quick fixes, Format Document, the Fix All Whitespace command, and go to definition, hover, references, rename and workspace symbols for `#<id>`s. |
+| vscode-tsc | `ext/refs.js`, `ext/test/refs.test.js`, `ext/check-refs.js` | Where each `#<id>` is defined and cited, and the check for unknown and duplicate ids, with no VS Code dependency; its tests; the command-line check over the repo. |
 | vscode-tsc | `ext/whitespace.js`, `ext/test/whitespace.test.js` | Whitespace checks and fixes, with no VS Code dependency. |
 | vscode-tsc | `ext/lints.js`, `ext/test/lints.test.js` | Lints and lint commands, with no VS Code dependency. |
 | vscode-tsc | `ext/package.json`, `ext/language-configuration.json`, `ext/README.md` | Manifest and settings, brackets and comments, user docs. |

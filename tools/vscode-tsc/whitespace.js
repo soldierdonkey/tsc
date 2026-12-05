@@ -20,9 +20,10 @@ const OPENER_OF = { ")": "(", "]": "[", "}": "{" };
 const IDENT = /[\p{L}_][\p{L}\p{N}_]*/uy;
 const WORD_TAIL = /[\p{L}\p{N}_]*/uy;
 const isDigit = (c) => c >= "0" && c <= "9";
-// A rule tag such as [1.2.7] or [5.7.1.3, 6.6] closing a spec example's
-// outcome comment.
-const SPEC_OUTCOME = /\b(warning|error):.*\[\d+(\.\d+)+(,\s*\d+(\.\d+)+)*\]\s*$/;
+// A rule tag such as [1.2.7], [5.7.1.3, 6.6], [#tokens] or [#a, #b] closing
+// a spec example's outcome comment.
+const TAG_ITEM = "(?:\\d+(?:\\.\\d+)+|#[a-z][a-z0-9_]*)";
+const SPEC_OUTCOME = new RegExp(`\\b(warning|error):.*\\[${TAG_ITEM}(?:,\\s*${TAG_ITEM})*\\]\\s*$`);
 // Grammar notation (spec 0.2): <Category T>, X..., which is not real code.
 const NOTATION = /<[A-Z]|[\w>\]]\.\.\.(?!\.)/;
 

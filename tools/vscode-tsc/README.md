@@ -1,8 +1,8 @@
-# Typed Symbolic Code (.tsc)
+# Typed Symbolic Code (.tsc, .tscd)
 
-Syntax highlighting, folding and whitespace checks for the draft TSC language, following `typed_symbolic_code.tsc`.
+Syntax highlighting, folding, whitespace checks and checked rule ids for the draft TSC language, following `typed_symbolic_code.tsc`. Programs are `.tsc` files (language `tsc`); spec documents are `.tscd` files (language `tscd`). Both get every feature below.
 
-- Edit `build-grammar.js` (keywords, special forms, built-ins, primitive and built-in types, grammar categories and lint levels are lists at the top), then run `node build-grammar.js` and reload the VS Code window.
+- Edit `build-grammar.js` (keywords, special forms, built-ins, primitive and built-in types, grammar categories and lint levels are lists at the top), then run `node build-grammar.js` and reload the VS Code window. It writes `syntaxes/tsc.tmLanguage.json` (`source.tsc`) and `syntaxes/tscd.tmLanguage.json` (`source.tscd`) from one grammar; both use the same scope names.
 - `;;;;` (section), `;;;` (entry) and `;;` (sub-entry) header comments fold. A header with N semicolons runs until the next header with N or more, so sections contain their entries. `;;:` and `;;!` are ordinary comments, not headers. Multi-line `()`, `[]` and `{}` forms also fold.
 
 Whitespace (spec 1.2 and 1.5):
@@ -23,13 +23,21 @@ Lints (spec 4.7.3):
 - Turn the lints off with `"tsc.lints.enable": false`. They have no quick fix.
 - The lints live in `lints.js`. Run the tests with `node test/lints.test.js`.
 
+Named ids:
+
+- A header defines an id with a trailing `#<name>` (`;;; option and result #option_result`), and a rule bullet with one first on its line (`; - #outcome_category The first word ...`). Any other `#<name>` in a comment cites one: `(#option_result)` in prose, `[#outcome_category]` as an example's rule tag. In markdown, a code span holding only the id cites it. Names are snake_case.
+- A citation of an id that is defined nowhere, and every definition of an id defined more than once, is an error. All `.tsc`, `.tscd` and `.md` files of the workspace are checked, open or not.
+- On a `#<name>`: **Go to Definition**, **Find All References**, **Rename Symbol** (across every file, markdown included), and a hover with the rule or the start of the entry. **Go to Symbol in Workspace** (Cmd+T) lists every id; type `#` and part of the name.
+- From the command line, `node check-refs.js [repo root]` runs the same check and exits 1 on any issue.
+- The parsing lives in `refs.js`, which has no VS Code dependency. Run the tests with `node test/refs.test.js`.
+
 What gets its own scope:
 
 - code: keywords, special forms (`print`, `panic`, `assert`, `assert_eq`, `debug`, `canonical_of`), built-ins and operators, types and type parameters (including `Box`), `[forall ... with [Bound] ...]`, signatures and field lists, struct/enum names and variants, traits (`(trait [Name T] with [Bound] ...)`, and `given L R` with its input names as type parameters), impls, trait names in bounds and impl headers, method entries (`area : [T -> f64]`, `area = {fn ...}`), `= _` in method types, module paths, `=`, `=>`, `->`, `@` (in a pattern, and as the separator in a bar list), `^` pins, `..`, `_`, field bindings (`name = value`), char/string/fancy-string literals and number suffixes
 - grammar notation: `<Category T>`, `X...`, `X?`
 - doc comments (spec 4.6): `;:` item docs and `;::` module docs; the entries `type T:`, `law:`, `param x:`, `default x:`, `field x:` (also `field x y:`), `variant V:`, `returns:`, `errors:`, `panics:` and `example main:`, `example:`, `example main compile:`, `example compile:`, and the names each entry documents; and `` `code spans` ``. The code of an example (the `;:` lines after an example entry with three or more spaces, plus blank `;:` lines) is highlighted as ordinary code, and a form may span several of those lines
 - lint commands (spec 4.7): `;!` and `;!!` with their level (`allow`, `warn`, `deny`), lint name and an optional bound argument
-- comments: header numbers and titles, numbered rules, `[5.5.3]` rule tags, `(2.4.2)` references, `(todo)`, `why:` / `why?:`, `hypothetical:`, the outcomes `returns`, `type:`, `prints:` (and its `;  : line` continuations), `warning:`, `error:`, `panics:`, and the category after an outcome (`error: type_mismatch, ...`)
+- comments: header numbers and titles, numbered rules, `[5.5.3]` rule tags, `(2.4.2)` references, the `#<name>` a header or rule bullet defines (`entity.name.section.id.tsc`), rule bullets, `[#<name>]` rule tags, other `#<name>` references (`markup.underline.link.reference.id.tsc`), `(todo)`, `why:` / `why?:`, `hypothetical:`, the outcomes `returns`, `type:`, `prints:` (and its `;  : line` continuations), `warning:`, `error:`, `panics:`, and the category after an outcome (`error: type_mismatch, ...`)
 
 Bound trait names (`[Shape T]` after `with` or in an impl header) are `entity.name.type.bound.trait.tsc`, and the name in a definition's type header (`(struct [Pair A B] ...)`, `(enum [...] ...)`, `(type [...] = ...)`) is `entity.name.type.header.<struct|enum|type>.tsc`. The generic name at the head of an applied type (`List` in `[List T]`, `Pair` in `[Pair i32 string]`, but not `[i32]` or `[T -> f64]`) is `entity.name.type.applied.tsc`. The repo's `.vscode/settings.json` colours bounds in a darker green and headers and applied types in a slightly different green, with the selectors `entity.name.type.bound`, `entity.name.type.header` and `entity.name.type.applied`.
 

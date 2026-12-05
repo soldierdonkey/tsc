@@ -1,4 +1,6 @@
-// Generates syntaxes/tsc.tmLanguage.json. Run: node build-grammar.js
+// Generates syntaxes/tsc.tmLanguage.json (source.tsc, programs) and
+// syntaxes/tscd.tmLanguage.json (source.tscd, spec documents) from one
+// grammar. Run: node build-grammar.js
 //
 // Follows typed_symbolic_code.tsc (the working-draft spec). Section numbers in
 // the comments below point into it.
@@ -85,6 +87,10 @@ const INT_LIT =
   `(?:0x${DIGITS("[0-9A-Fa-f]")}|0o${DIGITS("[0-7]")}|0b${DIGITS("[01]")}|${DEC})` +
   `(?:${INT_SUFFIX}|${FLOAT_SUFFIX})?`;
 const NUMBER = `(?:(?<![A-Za-z0-9_.])|(?=-))-?(?:${FLOAT_LIT}|${INT_LIT})(?![A-Za-z0-9_.])`;
+// A named id (repo-spec-ids): #name, name in snake_case.
+const NAME_ID = "#[a-z][a-z0-9_]*";
+const ID_B = "(?<![A-Za-z0-9_#&])";
+const ID_E = "(?![A-Za-z0-9_#])";
 // 1.3.5: the escapes a string or char literal may hold
 const ESCAPE = "\\\\(?:[nrt0\\\\`$\"']|x[0-7][0-9A-Fa-f]|u\\{[0-9A-Fa-f]{1,6}\\})";
 
@@ -104,15 +110,17 @@ const grammar = {
     // ---- comments (0.1, 0.3, 0.4, 1.1) ------------------------------------
     comment: {
       patterns: [
-        // ;;;; section, ;;; entry, ;; sub-entry (0.1.1): "N title (todo)"
+        // ;;;; section, ;;; entry, ;; sub-entry (0.1.1): "N title (todo)",
+        // or "title #id (todo)"
         ...[[";;;;+", 4], [";;;", 3], [";;", 2]].map(([semis, level]) => ({
-          match: `^\\s*(${semis})(?![;:!])\\s*(\\d+(?:\\.\\d+)*)?\\s*(.*?)\\s*(\\((?:old )?todo\\))?\\s*$`,
+          match: `^\\s*(${semis})(?![;:!])\\s*(\\d+(?:\\.\\d+)*)?\\s*(.*?)\\s*(${ID_B}${NAME_ID})?\\s*(\\((?:old )?todo\\))?\\s*$`,
           name: `comment.line.header.level-${level}.tsc`,
           captures: {
             1: { name: "punctuation.definition.comment.tsc" },
             2: { name: "markup.heading.number.tsc constant.numeric.section.tsc" },
-            3: { name: "markup.heading.tsc" },
-            4: { name: "keyword.other.todo.tsc" },
+            3: { name: "markup.heading.tsc", patterns: [{ include: "#id-reference" }] },
+            4: { name: "entity.name.section.id.tsc" },
+            5: { name: "keyword.other.todo.tsc" },
           },
         })),
         {
@@ -185,6 +193,14 @@ const grammar = {
           patterns: [
             // numbered rule: "; 3. ..." and sub-items "a. ..."
             { match: "\\G\\s*(\\d+\\.|[a-z]\\.)(?=\\s)", captures: { 1: { name: "markup.list.numbered.tsc constant.numeric.rule.tsc" } } },
+            // rule bullet, with the id it defines: "; - #id ..." or "; - ..."
+            {
+              match: `\\G\\s*(-)(?:\\s+(${NAME_ID})${ID_E})?(?=\\s|$)`,
+              captures: {
+                1: { name: "markup.list.unnumbered.tsc punctuation.definition.list.tsc" },
+                2: { name: "entity.name.section.id.tsc" },
+              },
+            },
             // ;       : 2, a further line of prints: (4.6.6.8)
             { match: "\\G\\s+(:)(?=\\s|$)", captures: { 1: { name: "keyword.other.outcome.tsc" } } },
             { include: "#comment-annotations" },
@@ -235,12 +251,19 @@ const grammar = {
         { match: "\\b(?:prints|type):", name: "keyword.other.outcome.tsc" },
         { match: "\\G\\s*(returns)\\b", captures: { 1: { name: "keyword.other.outcome.tsc" } } },
         { match: "(?<=;\\s)returns\\b", name: "keyword.other.outcome.tsc" },
-        // 0.3.3: [5.5.3] or [4.1.5, 4.1.3]
+        // 0.3.3: [5.5.3] or [4.1.5, 4.1.3], [#id] or [#a, #b]
         { match: "\\[\\d+(?:\\.\\d+)+(?:,\\s*\\d+(?:\\.\\d+)+)*\\]", name: "constant.other.rule-tag.tsc" },
+        { match: `\\[${NAME_ID}(?:,\\s*${NAME_ID})*\\]`, name: "constant.other.rule-tag.tsc" },
         // 0.1.4: (2.4.2) or (7.5.4, 8.6)
         { match: "\\(\\d+(?:\\.\\d+)*(?:,\\s*\\d+(?:\\.\\d+)*)*\\)", name: "markup.underline.link.reference.tsc" },
         { match: "\\((?:old )?todo\\)", name: "keyword.other.todo.tsc" },
+        { include: "#id-reference" },
       ],
+    },
+    // #id anywhere in a comment, as in (#option_result)
+    "id-reference": {
+      match: `${ID_B}${NAME_ID}${ID_E}`,
+      name: "markup.underline.link.reference.id.tsc",
     },
 
     // ---- literals (1.3) ---------------------------------------------------
@@ -758,6 +781,35 @@ const grammar = {
   },
 };
 
-const out = path.join(__dirname, "syntaxes", "tsc.tmLanguage.json");
-fs.writeFileSync(out, JSON.stringify(grammar, null, 2) + "\n");
-console.log("wrote", out);
+// ---- the two grammars ----------------------------------------------------
+
+// Grammar notation (0.2: <Category T>, X..., X?) is part of spec documents
+// only. Until the spec is split into .tscd files (repo-spec-ids), the .tsc
+// grammar keeps it too, since the spec is still typed_symbolic_code.tsc.
+const NOTATION_IN_TSC = true;
+
+// A copy of the grammar without grammar notation: drops #category and every
+// pattern whose scope is a .notation. one.
+function withoutNotation(g) {
+  const keep = (p) => p.include !== "#category" && !(p.name && p.name.includes(".notation."));
+  const strip = (node) => {
+    if (Array.isArray(node)) return node.filter((p) => typeof p !== "object" || keep(p)).map(strip);
+    if (node && typeof node === "object") {
+      const out = {};
+      for (const [k, v] of Object.entries(node)) if (k !== "category") out[k] = strip(v);
+      return out;
+    }
+    return node;
+  };
+  return strip(g);
+}
+
+const outputs = [
+  ["tsc.tmLanguage.json", { ...(NOTATION_IN_TSC ? grammar : withoutNotation(grammar)) }],
+  ["tscd.tmLanguage.json", { ...grammar, name: "Typed Symbolic Code Spec", scopeName: "source.tscd" }],
+];
+for (const [file, g] of outputs) {
+  const out = path.join(__dirname, "syntaxes", file);
+  fs.writeFileSync(out, JSON.stringify(g, null, 2) + "\n");
+  console.log("wrote", out);
+}

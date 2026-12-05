@@ -10,7 +10,7 @@ at `tools/vscode-tsc/`.
 
 - **Area:** `repo`
 - **Added:** 2026-12-04
-- **Progress:** 0/12 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 1/12 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Size
 
@@ -38,7 +38,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
 | Id spelling | snake_case, like lint names (`long_identifier`), so diagnostics can cite ids directly. Unique across the spec. |
 | Sigil | `#`. It appears nowhere in the spec today. |
 | Definition | A header: `;;; option and result #option_result`. A rule: `; - #outcome_category The first word after ...`: the id comes first on the rule's line. |
-| References | `(#id)` or `(#a, #b)` in prose, only in parentheses, never inside a sentence; `[#id]` or `[#a, #b]` as example tags, `` `#id` `` in markdown. `rule N`, `section N` and `x.y.z` all become `#id`. |
+| References | `(#id)` or `(#a, #b)` in prose, only in parentheses, never inside a sentence; `[#id]` or `[#a, #b]` as example tags, `` `#<id>` `` in markdown. `rule N`, `section N` and `x.y.z` all become `#<id>`. |
 | Which get ids | Every header. A rule only when something cites it. Uncited rules are plain bullets. Add an id when the first reference is written. |
 | Rule numbering | Dropped. Rules are `; - ` bullets, continued with `;   `. Lettered sub-items become nested `;   - ` bullets. Header numbers are dropped too. |
 | File types | `.tscd`: spec documents (prose, grammar notation, example fragments, outcomes, ids). Not valid programs. `.tsc`: real programs only. |
@@ -48,17 +48,17 @@ Settled on 2026-12-04. Change them here if the plan changes.
 | Open questions | Section 11 is distributed: each spec file ends with a `;;; open questions #open_<area>` entry holding the items for its area. Items that are really multi-step design work become todos. 11.8.4 (macros) goes to `docs/todo/macros-macro-tokens.md`. |
 | Hypothetical list | 11.9 is dropped. Each `hypothetical:` comment already states its assumption. The extension lists them by search. |
 | `.tscd` language | Its own VS Code language id `tscd`. `build-grammar.js` writes `syntaxes/tsc.tmLanguage.json` (`source.tsc`) and `syntaxes/tscd.tmLanguage.json` (`source.tscd`) from one source, grammar notation in the `tscd` one only. Both ids share `language-configuration.json` and `configurationDefaults`; every provider registers for `["tsc", "tscd"]`; spec-only checks test `doc.languageId === "tscd"`. |
-| Tooling | New `tools/vscode-tsc/refs.js` (no VS Code dependency, with tests), a CLI `tools/vscode-tsc/check-refs.js` that also checks `examples/**/*.tsc` and `docs/**/*.md`, and VS Code features: diagnostics for unknown and duplicate ids, go to definition, hover with the rule text, find references, rename, and workspace symbols (jump to `#id`). |
+| Tooling | New `tools/vscode-tsc/refs.js` (no VS Code dependency, with tests), a CLI `tools/vscode-tsc/check-refs.js` that also checks `examples/**/*.tsc` and `docs/**/*.md`, and VS Code features: diagnostics for unknown and duplicate ids, go to definition, hover with the rule text, find references, rename, and workspace symbols (jump to `#<id>`). |
 | Migration | Scripted, one-off, not committed. Refs and the split are separate commits, so `git log --follow` and blame survive the split. |
 
 ## Steps
 
-- [ ] **Extension, both forms.** In `tools/vscode-tsc/`: register `.tscd`
+- [x] **Extension, both forms.** In `tools/vscode-tsc/`: register `.tscd`
       as language `tscd` (`package.json` languages, grammars,
       `configurationDefaults`, `activationEvents`, `when` clauses), make
       `build-grammar.js` write both grammar files, and register every
       provider for both ids. Teach `build-grammar.js` headers without
-      numbers and with a trailing `#id`, rule bullets with an id, and
+      numbers and with a trailing `#<id>`, rule bullets with an id, and
       `(#id)` and `[#id]` references, while still accepting the numeric
       forms. Make
       the rule-tag regex in `whitespace.js` (line 23) accept `[#id]`. Add
@@ -105,7 +105,8 @@ Settled on 2026-12-04. Change them here if the plan changes.
       `examples/<name>/src/main.tsc` reads as a complete program (doc comments, one main). Remove the
       spec-only notation if any is left; keep the `[#id]` tags.
 - [ ] **Extension, ids only.** Remove the numeric header and reference
-      forms. Grammar notation (`<Value T>`) and the spec-only skips of
+      forms. Grammar notation (`<Value T>`, set `NOTATION_IN_TSC` in
+      `build-grammar.js` to false) and the spec-only skips of
       `whitespace.js` and `lints.js` apply in `.tscd` only. Update the
       extension README. Run the tests and `check-refs.js`. Commit
       `vscode-tsc: ...`.
@@ -113,7 +114,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
       and `docs/area-map.md` (area → spec file), AGENTS.md (run
       `check-refs.js` after touching the spec; how to add an id), and the
       reference rule in `docs/todo/README.md` (cite the spec by
-      `` `#id` ``).
+      `` `#<id>` ``).
 - [ ] Delete `docs/todo/repo-spec-ids.map.md` with this todo.
 
 ## Files
@@ -147,3 +148,7 @@ None.
   grammar that includes `source.tsc`. Chose its own id with two generated
   grammars: the two file types must highlight and check differently, and
   `build-grammar.js` already generates the grammar.
+- 2026-12-04, notation in `.tsc`: the `tsc` grammar keeps grammar notation
+  until the split (`NOTATION_IN_TSC` in `build-grammar.js`), since the spec
+  is still a `.tsc` file until then. Placeholder ids in markdown are
+  written `#<id>`, which the ref check does not read as a citation.

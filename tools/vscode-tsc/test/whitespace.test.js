@@ -100,6 +100,8 @@ const CLEAN = [
   // spec examples that state their warning or error are left alone
   "jane . dept  ; error: no whitespace around .  [1.2.10]",
   "(do\n    (print \"a\")\n)  ; warning: a closer never starts a line  [1.5.6]",
+  "jane . dept  ; error: no whitespace around .  [#joiner_spacing]",
+  "(do\n    (print \"a\")\n)  ; warning: a closer never starts a line  [#closers, #indent]",
   // doc text that is not an example is not code
   ";: Adds x  to y.\n;: param x: the ( first\n;: example:\n;:   (add 1 2)  ; returns 3\n;: example:\n;:   (add 2 \"7\")  ; error: not a number",
   // grammar notation is not code
