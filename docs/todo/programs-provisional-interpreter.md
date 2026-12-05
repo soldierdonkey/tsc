@@ -21,7 +21,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
 |-------|----------|
 | Target | TSC is compiled. The interpreter is provisional and is retired once the compiler runs the example programs. |
 | Behaviour | The interpreter follows the spec. A question about what a program does that the interpreter meets goes in the spec's open questions, since it applies to the compiler too, never into the interpreter alone. |
-| Open spec questions | Where the spec is open (`#open_define_order`, `#open_shift_edges`, `#open_resource_limits`, `#open_to_string_text`, `#open_automatic_impls`), the interpreter leaves the feature out or makes a temporary choice, recorded in [Notes](#notes) and marked in its code. |
+| Open spec questions | Where the spec is open (`#open_shift_edges`, `#open_resource_limits`, `#open_to_string_text`, `#open_automatic_impls`), the interpreter leaves the feature out or makes a temporary choice, recorded in [Notes](#notes) and marked in its code. |
 | Shortcuts | Only the interpreter may hard-code the built-in traits on the built-in types (`#open_prelude_traits`) and carry types at run time. Neither is a rule of the language. |
 
 ## Steps
@@ -30,7 +30,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
 - [ ] Lexer and parser for `.tsc` files (`#lexical`, `#grammar`).
 - [ ] Dependency pass: find what each define uses, report cycles, and
       order the defines (`#define_dependencies`,
-      `#define_evaluation_order`).
+      `#define_evaluation_order`, `#define_order_walk`).
 - [ ] Type pass: literal types, type arguments and impl choice
       (`#literal_types`, `#settled_by_arguments`, `#lookup_by_inputs`).
 - [ ] Evaluator, with the built-ins hard-coded on the built-in types, and

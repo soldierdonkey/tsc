@@ -140,20 +140,28 @@
 ;   breaks it. A fn literal's type comes from its signature, so fns may
 ;   still call each other.
 ; - #define_evaluation_order Every define's value is evaluated once, before
-;   main runs. A define is evaluated after every define its value uses
-;   (#define_dependencies). Defines that do not depend on each other are
-;   evaluated module by module, an imported module before the module that
-;   imports it and in the order of its mod forms (#mod), and within a module
-;   in file order. Defines that nothing uses are evaluated too.
+;   main runs. Defines that nothing uses are evaluated too.
 ;   why: start-up is predictable and happens in one place, and a define
 ;   that fails, fails at start-up and not partway through a run. Top-level
 ;   values then live for the whole program (#no_hidden_cycles)
+; - #define_order_walk Defines are taken in file order, and each, before it
+;   is evaluated, first evaluates the defines its value uses
+;   (#define_dependencies) that have not been evaluated yet, by the same
+;   rule. So with defines A, C and B in file order, where A uses B, the
+;   order is B, A, C. Modules are taken the same way: in the order of
+;   their mod forms (#mod), each after the modules it imports that have
+;   not been taken yet, and all of one module's defines before the next
+;   module's.
+;   why: the code reads top to bottom, and a define's uses run just
+;   before it. Taking instead the earliest define that is ready (C, B, A)
+;   moves a define later than where it is written, and finding out when
+;   means scanning ahead
 ;   - A doc example evaluates only the defines it
 ;     uses (#example_define_order).
 ; - #define_side_effects A define's value may have side effects: it may
 ;   print, debug or panic.
 ;   They happen before main, in the order that defines are
-;   evaluated (#define_evaluation_order).
+;   evaluated (#define_order_walk).
 ;   why: there is no effect system, and any function may print, so
 ;   forbidding effects would need the compiler to trace every call a
 ;   define makes, conservatively, rejecting correct programs. Since
@@ -199,6 +207,12 @@
 (define unused : u32 = (do (print "unused") 1_u32))
 (define main = {fn |-> Unit| (print banner)})
     ; prints: starting, unused, then hi; every define runs before main  [#define_evaluation_order, #define_side_effects]
+; as a whole program:
+(define a : u32 = (do (print "a") b))
+(define c : u32 = (do (print "c") 0_u32))
+(define b : u32 = (do (print "b") 1_u32))
+(define main = {fn |-> Unit| ()})
+    ; prints: b, a, then c; a's use of b runs first  [#define_order_walk]
 
 ;;; let #let
 (let <Annotated T> = <Value T>) -> Unit
@@ -636,12 +650,3 @@ t.first                             ; returns: 1                                
 ; - In (Employee ..source ...), must ..source come first? May it appear
 ;   more than once? May the source be any value, or only an identifier?
 ;   Positional arguments never come with it (#copy_only_bindings).
-; - #open_define_order Defines that do not depend on each other keep file
-;   order (#define_evaluation_order), but file order can contradict the
-;   order their dependencies force. Take a module whose defines are, in
-;   file order, A, C and B, where A uses B and C uses neither: B comes
-;   before A, since A uses it; A before C, by file order; and C before B,
-;   by file order. Which order is used: each define in file order, after
-;   the defines it uses (B, A, C), or the earliest define in file order
-;   that is ready (C, B, A)? They differ when the defines have side effects
-;   (#define_side_effects).

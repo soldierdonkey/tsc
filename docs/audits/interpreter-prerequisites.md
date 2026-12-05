@@ -100,8 +100,8 @@ Any program that does needs them. Canonical text does not: a type with no
 
 An interpreter has to choose something for each of these, and so does the
 compiler. Each was missing from the spec's open questions, and is now
-listed there: `#open_define_order`, `#open_shift_edges` and
-`#open_resource_limits`.
+listed there: `#open_shift_edges` and `#open_resource_limits`. The
+define order was listed too, and is now settled (`#define_order_walk`).
 
 - **The order of independent defines can contradict itself.** Take a
   module whose defines are, in file order, A, C and B, where A uses B and C

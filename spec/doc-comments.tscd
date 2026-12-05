@@ -572,7 +572,7 @@
 ;     compiles it, a release build included.
 ; - #example_define_order Before its first line, an example evaluates the
 ;   top-level defines it uses, and the defines those use, in the order
-;   that defines are evaluated (#define_evaluation_order). They are found
+;   that defines are evaluated (#define_order_walk). They are found
 ;   as cycles are (#define_dependencies). The module's other defines are
 ;   not evaluated, so their side effects (#define_side_effects) never
 ;   reach its prints:.
