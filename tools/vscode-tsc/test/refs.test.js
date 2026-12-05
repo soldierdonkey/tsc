@@ -1,7 +1,7 @@
 // Run: node test/refs.test.js
 "use strict";
 const assert = require("assert");
-const { scan, checkRefs, definitionText, fileKind, isName } = require("../refs");
+const { scan, checkRefs, definitionText, fileKind, isName, renameIds } = require("../refs");
 
 const SPEC = [
   ";;;; lexical rules #lexical",
@@ -121,6 +121,39 @@ check("definitionText: a rule and its continuation lines", () => {
 check("definitionText: a header up to the next header", () => {
   const def = scan(SPEC, "tscd").defs.find((d) => d.id === "comments");
   assert.strictEqual(definitionText(SPEC, def), SPEC.split("\n").slice(2, 9).join("\n"));
+});
+
+const FILES = [
+  { path: "spec/a.tscd", text: SPEC },
+  { path: "docs/x.md", text: "See `#comment_start`, not #comment_start or `#comments_x`." },
+  { path: "notes.txt", text: "; (#comment_start)" },
+];
+
+check("renameIds renames definitions and citations everywhere", () => {
+  const { errors, changed } = renameIds(FILES, new Map([["comment_start", "comment_begin"]]));
+  assert.deepStrictEqual(errors, []);
+  assert.deepStrictEqual(changed.map((c) => [c.path, c.count]), [["spec/a.tscd", 4], ["docs/x.md", 1]]);
+  assert.strictEqual(changed[1].text, "See `#comment_begin`, not #comment_start or `#comments_x`.");
+  assert.ok(!changed[0].text.includes("comment_start"));
+  assert.deepStrictEqual(checkRefs([{ path: "a.tscd", text: changed[0].text }]), []);
+});
+
+check("renameIds swaps at once", () => {
+  const { errors, changed } = renameIds(FILES.slice(0, 1), new Map([["comments", "doc_comments"], ["doc_comments", "comments"]]));
+  assert.deepStrictEqual(errors, []);
+  const { defs } = scan(changed[0].text, "tscd");
+  assert.deepStrictEqual(defs.map((d) => d.id), ["lexical", "doc_comments", "comment_start", "comments", "doc_target"]);
+});
+
+check("renameIds refuses bad names, unknown ids and collisions, changing nothing", () => {
+  const { errors, changed } = renameIds(FILES, new Map([["nope", "fine"], ["comments", "Bad"], ["doc_target", "lexical"], ["comment_start", "x"], ["doc_comments", "x"]]));
+  assert.deepStrictEqual(errors, [
+    "#nope is not defined",
+    "#Bad is not snake_case",
+    "#lexical is already defined, and #doc_target would become it",
+    "#comment_start and #doc_comments would both become #x",
+  ]);
+  assert.deepStrictEqual(changed, []);
 });
 
 console.log(failed ? `${failed} failed` : `all ${count} passed`);

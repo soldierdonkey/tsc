@@ -43,7 +43,7 @@ area; the table points to each area's items. Section 11.9 lists the
 | vscode-tsc | `ext/build-grammar.js` | Word lists (keywords, special forms, built-ins, types, categories, lint levels) and the generator of the TextMate grammars. Run `node build-grammar.js`. |
 | vscode-tsc | `ext/syntaxes/tsc.tmLanguage.json`, `ext/syntaxes/tscd.tmLanguage.json` | The generated grammars, for programs (`.tsc`) and spec documents (`.tscd`). Never edited by hand. |
 | vscode-tsc | `ext/extension.js` | Entry point: folding, diagnostics, quick fixes, Format Document, the Fix All Whitespace command, and go to definition, hover, references, rename and workspace symbols for `#<id>`s. |
-| vscode-tsc | `ext/refs.js`, `ext/test/refs.test.js`, `ext/check-refs.js` | Where each `#<id>` is defined and cited, and the check for unknown and duplicate ids, with no VS Code dependency; its tests; the command-line check over the repo. |
+| vscode-tsc | `ext/refs.js`, `ext/test/refs.test.js`, `ext/check-refs.js`, `ext/rename-ids.js` | Where each `#<id>` is defined and cited, the check for unknown and duplicate ids, and renaming, with no VS Code dependency; its tests; the command-line check and rename over the repo. |
 | vscode-tsc | `ext/whitespace.js`, `ext/test/whitespace.test.js` | Whitespace checks and fixes, with no VS Code dependency. |
 | vscode-tsc | `ext/lints.js`, `ext/test/lints.test.js` | Lints and lint commands, with no VS Code dependency. |
 | vscode-tsc | `ext/package.json`, `ext/language-configuration.json`, `ext/README.md` | Manifest and settings, brackets and comments, user docs. |

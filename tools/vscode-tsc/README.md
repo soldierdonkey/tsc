@@ -29,6 +29,7 @@ Named ids:
 - A citation of an id that is defined nowhere, and every definition of an id defined more than once, is an error. All `.tsc`, `.tscd` and `.md` files of the workspace are checked, open or not.
 - On a `#<name>`: **Go to Definition**, **Find All References**, **Rename Symbol** (across every file, markdown included), and a hover with the rule or the start of the entry. **Go to Symbol in Workspace** (Cmd+T) lists every id; type `#` and part of the name.
 - From the command line, `node check-refs.js [repo root]` runs the same check and exits 1 on any issue.
+- To rename ids outside VS Code, `node rename-ids.js old new` renames one, and `node rename-ids.js --map renames.txt` renames many at once (one `old new` per line; `//` starts a comment line). Swaps and chains work. `--dry-run` lists the changes without writing. Nothing is written if an old id is unknown or a new name is taken or not snake_case.
 - The parsing lives in `refs.js`, which has no VS Code dependency. Run the tests with `node test/refs.test.js`.
 
 What gets its own scope:

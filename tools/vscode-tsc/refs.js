@@ -172,4 +172,53 @@ function checkRefs(files) {
   return issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.start - b.start));
 }
 
-module.exports = { NAME, isName, fileKind, lineStarts, comments, scan, definitionText, definitions, checkRefs };
+// Renames ids everywhere they are defined or cited. files: [{ path, text }];
+// mapping: Map old -> new (names without #). Renames apply all at once, so
+// a swap (a -> b, b -> a) or a chain works. Returns { errors, changed },
+// changed being [{ path, text, count }] for the files that change. Nothing
+// changes when there is any error.
+function renameIds(files, mapping) {
+  const errors = [];
+  const scanned = files.map((f) => ({ ...f, ...scan(f.text, fileKind(f.path)) }));
+  const byId = definitions(scanned);
+  const news = new Map(); // new -> old
+  for (const [from, to] of mapping) {
+    if (!isName(from)) errors.push(`#${from} is not snake_case`);
+    if (!isName(to)) errors.push(`#${to} is not snake_case`);
+    if (!byId.has(from)) errors.push(`#${from} is not defined`);
+    if (news.has(to)) errors.push(`#${news.get(to)} and #${from} would both become #${to}`);
+    news.set(to, from);
+    if (byId.has(to) && !mapping.has(to)) errors.push(`#${to} is already defined, and #${from} would become it`);
+  }
+  if (errors.length) return { errors, changed: [] };
+  const changed = [];
+  for (const f of scanned) {
+    const items = [...f.defs, ...f.refs].filter((x) => mapping.has(x.id)).sort((a, b) => b.start - a.start);
+    if (!items.length) continue;
+    let text = f.text;
+    for (const x of items) text = text.slice(0, x.start + 1) + mapping.get(x.id) + text.slice(x.end);
+    changed.push({ path: f.path, text, count: items.length });
+  }
+  return { errors, changed };
+}
+
+// Every .tsc, .tscd and .md file under root, for the command-line tools:
+// [{ path (relative to root), full, text }].
+const SKIP_DIRS = new Set([".git", "node_modules", ".vscode", ".claude"]);
+function readRepo(root) {
+  const fs = require("fs");
+  const path = require("path");
+  const out = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (fileKind(entry.name)) out.push({ path: path.relative(root, full), full, text: fs.readFileSync(full, "utf8") });
+    }
+  };
+  walk(root);
+  return out;
+}
+
+module.exports = { NAME, isName, fileKind, lineStarts, comments, scan, definitionText, definitions, checkRefs, renameIds, readRepo };
