@@ -129,7 +129,7 @@
 ;   module's full path from the project root (#module_path), whatever the
 ;   file imports or calls it: geometry::shapes::Circle. Built-in names have
 ;   no path. So a value has the same text in every module, and two modules'
-;   Circle types give different text. Examples in this file have no paths
+;   Circle types give different text. Examples in the spec have no paths
 ;   (#examples_have_no_module). A type is written with every type alias
 ;   expanded (#alias_canonical_text).
 ;   why: an importer's prefix differs from file to file, and a path

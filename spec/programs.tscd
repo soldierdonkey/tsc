@@ -13,7 +13,7 @@
 ;   why: 101 keeps a panic apart from the failure codes a program may
 ;   choose later. A program cannot choose its own exit code
 ;   yet (#open_arguments_exit_codes)
-; Most examples in this file leave main out (#examples_are_fragments).
+; Most examples in the spec leave main out (#examples_are_fragments).
 
 (define main = {fn |-> Unit| ()})  ; the smallest program  [#main_type]
 ; a different program:

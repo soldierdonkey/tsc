@@ -120,7 +120,7 @@
     (canonical n))})  ; no warning: release_only_error is allowed                   [#lint_subsets]
 
 ;;; the lints #lints
-; Each warning in this file belongs to exactly one lint, or to one lint
+; Each warning in the spec belongs to exactly one lint, or to one lint
 ; and its subset (#debug_use).
 ;   spacing                 whitespace around ::, or after .. before a name
 ;                           (#joiner_spacing)
@@ -190,8 +190,8 @@
 ;   (#shadowing), so they are shadowing, not lints of their own.
 ;   why: the list is short and fixed, and since a ;! covers its whole
 ;   item, ;! allow works for every warning
-;   why: a lint is named by a word, not a rule number, so renumbering
-;   this file breaks no program
+;   why: a lint is named by a word, not by a rule of the spec, so
+;   rewording or moving a rule breaks no program
 ; - #debug_use debug_use is a subset of release_only_error (#lint_subsets):
 ;   a debug call's warning belongs to both, and is named debug_use. It is
 ;   the only subset so far.

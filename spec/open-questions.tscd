@@ -1,5 +1,5 @@
 ;;;; open questions #open_questions
-; Each item is something this file does not settle yet. (old todo) marks an
+; Each item is something the spec does not settle yet. (old todo) marks an
 ; item from the previous todo list.
 
 ;;; lexical #open_lexical
@@ -9,7 +9,7 @@
 ;     (#outcome_category). (todo) Panics will get types, which panics:
 ;     will name.
 ;     (todo) Warnings use the lint names (#lints). Until errors and panics
-;     are designed, the categories this file uses are provisional:
+;     are designed, the categories the spec uses are provisional:
 ;       error   type_mismatch  a value of the wrong type
 ;       error   arity          a call with the wrong number of arguments
 ;       error   release_only   a test-only use outside test context, in a

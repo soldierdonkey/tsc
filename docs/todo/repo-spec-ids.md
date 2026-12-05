@@ -222,4 +222,7 @@ None.
   `#value_text` ("Examples in this file have no paths"), `#main` ("Most
   examples in this file leave main out"), and the intro and
   `#open_error_categories` of the open questions. They were left as they
-  were, so the split moved text without editing it.
+  were, so the split moved text without editing it, then reworded to "the
+  spec" in a commit of their own. `#lints`'s why: line on renumbering now
+  says rewording or moving a rule breaks no program. The entry of
+  `#builtin_functions_and_forms` kept "this section": it is still true.

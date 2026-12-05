@@ -28,7 +28,7 @@
 (define half_answer : u32 = 21)  ; a lint command, after the doc and above the define  [#lint_command_syntax]
 ;;! an ordinary comment, not a lint command  [#lint_command_syntax]
 ; this is a level-one comment; at the start of a line, ;; begins a level-two
-; comment, which this file uses as a sub-entry header  [#comment_levels]
+; comment, which the spec uses as a sub-entry header  [#comment_levels]
 
 ;;; tokens and whitespace #tokens
 ; - #whitespace_separates Whitespace separates tokens. It is required only
