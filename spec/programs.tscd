@@ -432,3 +432,10 @@
 ; - Can a module re-export items from a module it imports?
 ; - #open_project_root How does the compiler find the entry module, and
 ;   where is the root of a project with no main (#module_path)?
+; - #open_resource_limits What happens when a program runs out of stack or
+;   of memory? A recur in tail position uses no stack (#tail_recur_is_jump),
+;   but other recursion does (#recur_not_tail), and nothing says what
+;   running out of stack does. Running out of memory panics
+;   (#big_values_on_heap). Neither has a panic kind among the provisional
+;   ones (#open_error_categories), for panics: and for the line a panic
+;   writes (#exit_codes).

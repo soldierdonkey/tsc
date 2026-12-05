@@ -636,3 +636,12 @@ t.first                             ; returns: 1                                
 ; - In (Employee ..source ...), must ..source come first? May it appear
 ;   more than once? May the source be any value, or only an identifier?
 ;   Positional arguments never come with it (#copy_only_bindings).
+; - #open_define_order Defines that do not depend on each other keep file
+;   order (#define_evaluation_order), but file order can contradict the
+;   order their dependencies force. Take a module whose defines are, in
+;   file order, A, C and B, where A uses B and C uses neither: B comes
+;   before A, since A uses it; A before C, by file order; and C before B,
+;   by file order. Which order is used: each define in file order, after
+;   the defines it uses (B, A, C), or the earliest define in file order
+;   that is ready (C, B, A)? They differ when the defines have side effects
+;   (#define_side_effects).

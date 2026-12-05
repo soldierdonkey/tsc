@@ -994,3 +994,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [#set_returns_ne
 ;   range, or one that takes a default, such as (get_or xs i d)? get
 ;   returns an Option today, and a literal index on an array never
 ;   fails (#array_literal_indexing).
+; - #open_shift_edges What do shl and shr (#bitwise) do at the edges of
+;   their type? Are the bits that shl shifts out dropped, or do they
+;   overflow (#integer_overflow)? What does a shift by the type's width or
+;   more do? Does shr on a signed type copy the sign bit?
