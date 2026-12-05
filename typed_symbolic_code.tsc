@@ -374,6 +374,12 @@ true  ; type: bool  [1.3.2.1]
 ; 3. SCREAMING_SNAKE_CASE names constants. A constant is a define whose type
 ;    is a primitive type (3.1): PI, SOME_NUMBER.
 ; 4. Breaking 1 to 3 is a warning (lint naming, 4.7.3), not an error.
+; 5. An identifier longer than 30 characters is a warning (lint
+;    long_identifier, 4.7.3). Each part of a qualified name or a module
+;    path counts on its own. The lint's name and its limit are
+;    provisional (11.1.2).
+;    why: a long name crowds every line it is on, and what it would say
+;    belongs in a doc (4.6)
 
 (struct Employee |name : string|)  ; a type                                           [1.4.1]
 (type Grid = [List [List u8]])     ; a type alias                                     [1.4.1]
@@ -383,6 +389,8 @@ true  ; type: bool  [1.3.2.1]
 (define pi : f64 = 3.14)           ; warning: constants are SCREAMING_SNAKE_CASE      [1.4.4]
 (struct employee |name : string|)  ; warning: types are PascalCase                    [1.4.4]
 (define AddOne = {fn |x : u32 -> u32| (+ x 1_u32)})  ; warning: functions are snake_case  [1.4.4]
+(define count_employees_in_every_department = {fn |-> u32| 0})
+    ; warning: the name has 35 characters; the limit is 30  [1.4.5]
 
 ;;; 1.5 layout
 ; The recommended layout. Breaking it is a warning (lint layout, 4.7.3), and
@@ -2568,6 +2576,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;                           (1.3.1.10)
 ;   naming                  naming conventions, for names (1.4.4) and path
 ;                           segments (9.3.4)
+;   long_identifier         an identifier longer than 30 characters (1.4.5)
 ;   layout                  the recommended layout (1.5)
 ;   declaration_value       a declaration's () used as a value, including
 ;                           as the last item of a do (2.5.1.3, 5.3.4)
@@ -6928,6 +6937,8 @@ Option.Some [u8]
 ;    - The exact wording of a failure report (9.8.5), and of the line a
 ;      panic that ends a program writes, whose layout is a placeholder
 ;      (9.1.2).
+; 2. The lint long_identifier (1.4.5). Its name and its limit of 30
+;    characters are provisional.
 
 ;;; 11.2 grammar
 ; Nothing open.
