@@ -1,0 +1,113 @@
+//! Diagnostics: errors and warnings, each with a category, a span and a
+//! message.
+
+use crate::source::{SourceMap, Span};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+impl Severity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        }
+    }
+}
+
+/// The categories a diagnostic may have.
+///
+/// Provisional (`#open_error_categories`): the spec's own provisional
+/// categories are used where one fits. The others are new names, chosen
+/// here until errors are designed.
+pub mod category {
+    /// A character or run of symbols that is not a token, or whitespace
+    /// where a joiner forbids it (`#maximal_munch`, `#joiner_spacing`).
+    /// Provisional: not in `#open_error_categories`.
+    pub const TOKEN: &str = "token";
+    /// A malformed literal: a number, char, string or escape
+    /// (`#literals`, `#escapes`). Provisional: not in
+    /// `#open_error_categories`.
+    pub const LITERAL: &str = "literal";
+    /// A form that does not have the shape the grammar gives it
+    /// (`#grammar`). Provisional: not in `#open_error_categories`.
+    pub const SYNTAX: &str = "syntax";
+    /// A doc comment or lint command in a place it may not go
+    /// (`#doc_documents_nothing`, `#lint_after_doc`,
+    /// `#module_lint_commands`). Provisional: not in
+    /// `#open_error_categories`.
+    pub const DOC: &str = "doc";
+    /// A module that cannot be loaded (`#module_path`, `#root_paths`,
+    /// `#directory_namespace`). Provisional: not in
+    /// `#open_error_categories`.
+    pub const MODULE: &str = "module";
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Diagnostic {
+    pub severity: Severity,
+    pub category: &'static str,
+    pub span: Span,
+    pub message: String,
+}
+
+impl Diagnostic {
+    pub fn error(category: &'static str, span: Span, message: impl Into<String>) -> Diagnostic {
+        Diagnostic {
+            severity: Severity::Error,
+            category,
+            span,
+            message: message.into(),
+        }
+    }
+
+    pub fn warning(category: &'static str, span: Span, message: impl Into<String>) -> Diagnostic {
+        Diagnostic {
+            severity: Severity::Warning,
+            category,
+            span,
+            message: message.into(),
+        }
+    }
+
+    pub fn is_error(&self) -> bool {
+        self.severity == Severity::Error
+    }
+
+    /// The report line: `<file>:<line>: error (<category>): <message>`.
+    ///
+    /// Provisional: the wording of a report is open
+    /// (`#open_error_categories`), so this follows the layout of the panic
+    /// line of `#exit_codes`.
+    pub fn render(&self, sources: &SourceMap) -> String {
+        let file = sources.file(self.span.file);
+        let (line, _) = file.line_col(self.span.start as usize);
+        format!(
+            "{}:{}: {} ({}): {}",
+            file.name,
+            line,
+            self.severity.as_str(),
+            self.category,
+            self.message
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_like_the_panic_line() {
+        let mut sources = SourceMap::new();
+        let file = sources.add("src/main.tsc", "(define x = 1)\n(define y = ?)\n");
+        let d = Diagnostic::error(category::TOKEN, Span::new(file, 27, 28), "? is not a token");
+        assert_eq!(
+            d.render(&sources),
+            "src/main.tsc:2: error (token): ? is not a token"
+        );
+    }
+}

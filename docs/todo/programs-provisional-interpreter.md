@@ -11,7 +11,7 @@ pass at start-up (`#define_dependencies`), hard-coded built-in traits
 
 - **Area:** `programs`
 - **Added:** 2026-12-04
-- **Progress:** 2/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 3/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Decisions
 
@@ -68,7 +68,7 @@ possible, then the rest of the spec.
         to its checklist.
       - Done when `cargo test` passes in `compiler/` and `check-refs.js`
         reports nothing.
-- [ ] Lexer and parser for `.tsc` files, with source spans and
+- [x] Lexer and parser for `.tsc` files, with source spans and
       diagnostics (`#lexical`, `#grammar`).
       - Spans: a file id and a byte range on every token and tree node,
         and a way to turn one into a line and column. The panic line
@@ -394,3 +394,14 @@ None.
   and the dependency pass unchanged and `#settled_by_arguments` keeps the
   type pass small. A separate evaluator crate keeps the interpreter easy
   to retire.
+- 2026-12-05, project root: the root is open (`#open_project_root`). The
+  interpreter takes `<project>/src/main.tsc` as the entry module and
+  `<project>/src/` as the root, as `examples/` does, until it is settled.
+- 2026-12-05, error categories: no category of `#open_error_categories`
+  fits an error of the lexer, the parser or project loading. They use the
+  provisional names `token`, `literal`, `syntax`, `doc` and `module`, listed
+  in `compiler/syntax/src/diag.rs`, until errors are designed.
+- 2026-12-05, keyword fields: several spec examples name a field `next`,
+  which `#reserved_names` forbids, since a field is a parameter. The parser
+  follows the rule as written, and the question went into the spec
+  (`#open_keyword_fields`).
