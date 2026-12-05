@@ -10,88 +10,88 @@ Headers: 177. Cited rules: 672. Cited lettered items: 0.
 
 | Number | Kind | Cites | Proposed id | First line |
 | --- | --- | --- | --- | --- |
-| 0 | header | 5 | #how_to_read_this_file | how to read this file |
-| 0.1 | header | 3 | #headers_and_numbering | headers and numbering |
-| 0.1.1 | rule | 5 |  | A line starting with four semicolons starts a section, three start an |
-| 0.1.3 | rule | 2 |  | An entry that has sub-entries keeps all of its rules in them. |
-| 0.1.4 | rule | 2 |  | A number in parentheses, such as (2.4.2), points at an entry or a rule. |
+| 0 | header | 5 | #conventions | how to read this file |
+| 0.1 | header | 3 | #headers | headers and numbering |
+| 0.1.1 | rule | 5 | #header_levels | A line starting with four semicolons starts a section, three start an |
+| 0.1.3 | rule | 2 | #sub_entries_hold_rules | An entry that has sub-entries keeps all of its rules in them. |
+| 0.1.4 | rule | 2 | #references | A number in parentheses, such as (2.4.2), points at an entry or a rule. |
 | 0.2 | header | 5 | #grammar_notation | grammar notation |
-| 0.2.1 | rule | 2 |  | <Name> is a syntactic category (2.5). Some categories take a type: |
-| 0.2.4 | rule | 2 |  | X? means X may be left out. |
+| 0.2.1 | rule | 2 | #notation_category | <Name> is a syntactic category (2.5). Some categories take a type: |
+| 0.2.4 | rule | 2 | #notation_optional | X? means X may be left out. |
 | 0.3 | header | 2 | #example_annotations | example annotations |
-| 0.3.1 | rule | 2 |  | Examples are fragments. A define, struct, enum, type, trait or impl |
-| 0.3.2 | rule | 2 |  | A trailing comment states the outcome, with the outcome words of doc |
-| 0.3.3 | rule | 3 |  | A tag such as [5.5.3] at the end of the comment names the rule the |
-| 0.3.5 | rule | 2 |  | The operators and the other built-in functions of section 8 are methods |
-| 0.3.7 | rule | 2 |  | The examples in this file belong to no module. So the names in their |
+| 0.3.1 | rule | 2 | #examples_are_fragments | Examples are fragments. A define, struct, enum, type, trait or impl |
+| 0.3.2 | rule | 2 | #example_outcomes | A trailing comment states the outcome, with the outcome words of doc |
+| 0.3.3 | rule | 3 | #rule_tags | A tag such as [5.5.3] at the end of the comment names the rule the |
+| 0.3.5 | rule | 2 | #prelude_trait_examples | The operators and the other built-in functions of section 8 are methods |
+| 0.3.7 | rule | 2 | #examples_have_no_module | The examples in this file belong to no module. So the names in their |
 | 0.4 | header | 4 | #reasons | reasons |
-| 1 | header | 3 | #lexical_rules | lexical rules |
+| 1 | header | 3 | #lexical | lexical rules |
 | 1.1 | header | 3 | #comments | comments |
-| 1.1.1 | rule | 2 |  | A comment starts with ; and runs to the end of the line. The compiler |
-| 1.1.2 | rule | 2 |  | The number of semicolons at the start of a comment sets its level. |
-| 1.1.3 | rule | 7 |  | A comment starting with exactly ;: is a doc comment for the item below |
-| 1.1.4 | rule | 7 |  | A comment starting with exactly ;! is a lint command for the item |
-| 1.2 | header | 9 | #tokens_and_whitespace | tokens and whitespace |
-| 1.2.1 | rule | 4 |  | Whitespace separates tokens. It is required only where leaving it out |
-| 1.2.2 | rule | 4 |  | -> is always a token of its own, even between letters. |
-| 1.2.3 | rule | 7 |  | A token that starts with - followed by a digit is a number literal. A |
-| 1.2.4 | rule | 2 |  | A line break is whitespace, except that it ends a comment. |
-| 1.2.5 | rule | 7 |  | ^ is always a token of its own. It is written directly before the name |
-| 1.2.6 | rule | 5 |  | - is never part of an identifier. Outside a number literal (rule 3) |
-| 1.2.7 | rule | 15 |  | The lexer always takes the longest token it can (maximal munch). The |
-| 1.2.8 | rule | 6 |  | For spacing, each token falls into one of four categories. These are |
-| 1.2.9 | rule | 8 |  | Whitespace is required between two tokens when writing them together |
-| 1.2.10 | rule | 13 |  | Whitespace around . is an error, as it is after ^ (rule 5). Whitespace |
+| 1.1.1 | rule | 2 | #comment_syntax | A comment starts with ; and runs to the end of the line. The compiler |
+| 1.1.2 | rule | 2 | #comment_levels | The number of semicolons at the start of a comment sets its level. |
+| 1.1.3 | rule | 7 | #doc_comment_syntax | A comment starting with exactly ;: is a doc comment for the item below |
+| 1.1.4 | rule | 7 | #lint_command_syntax | A comment starting with exactly ;! is a lint command for the item |
+| 1.2 | header | 9 | #tokens | tokens and whitespace |
+| 1.2.1 | rule | 4 | #whitespace_separates | Whitespace separates tokens. It is required only where leaving it out |
+| 1.2.2 | rule | 4 | #arrow_token | -> is always a token of its own, even between letters. |
+| 1.2.3 | rule | 7 | #negative_literal_token | A token that starts with - followed by a digit is a number literal. A |
+| 1.2.4 | rule | 2 | #line_breaks | A line break is whitespace, except that it ends a comment. |
+| 1.2.5 | rule | 7 | #pin_token | ^ is always a token of its own. It is written directly before the name |
+| 1.2.6 | rule | 5 | #minus_token | - is never part of an identifier. Outside a number literal (rule 3) |
+| 1.2.7 | rule | 15 | #maximal_munch | The lexer always takes the longest token it can (maximal munch). The |
+| 1.2.8 | rule | 6 | #spacing_categories | For spacing, each token falls into one of four categories. These are |
+| 1.2.9 | rule | 8 | #required_whitespace | Whitespace is required between two tokens when writing them together |
+| 1.2.10 | rule | 13 | #joiner_spacing | Whitespace around . is an error, as it is after ^ (rule 5). Whitespace |
 | 1.3 | header | 3 | #literals | literals |
-| 1.3.1 | header | 5 | #numbers | numbers |
-| 1.3.1.1 | rule | 3 |  | A decimal integer literal is one or more digits, optionally preceded |
-| 1.3.1.2 | rule | 5 |  | A radix integer literal is 0x followed by hex digits (0 to 9, a to f, |
-| 1.3.1.3 | rule | 5 |  | A float literal is digits, a ., and more digits, optionally preceded by |
-| 1.3.1.4 | rule | 5 |  | A decimal literal may end in an exponent: e, an optional + or -, and |
-| 1.3.1.5 | rule | 6 |  | A single _ between two digits separates them and is ignored: 1_000. |
-| 1.3.1.6 | rule | 11 |  | A number literal may end in a type suffix: _ followed by the name of a |
-| 1.3.1.7 | rule | 12 |  | An integer suffix (u8 to u256, ubig, usize, i8 to i256, ibig, isize) |
-| 1.3.1.8 | rule | 4 |  | When a radix literal ends in _ and a suffix name, the suffix wins over |
-| 1.3.1.9 | rule | 15 |  | A literal whose value does not fit its type is an error, whether the |
-| 1.3.1.10 | rule | 5 |  | A decimal integer, or the part of a float before the ., that starts |
-| 1.3.2 | header | 2 | #booleans_and_unit | booleans and unit |
-| 1.3.2.1 | rule | 2 |  | true and false are the two bool literals. |
-| 1.3.2.2 | rule | 3 |  | () is the literal for the single value of Unit (3.2). |
-| 1.3.3 | header | 5 | #characters | characters |
-| 1.3.3.1 | rule | 2 |  | A char literal is a single character between single quotes: 'c'. |
-| 1.3.3.2 | rule | 3 |  | Single quotes never delimit strings. |
-| 1.3.3.3 | rule | 7 |  | A char is one Unicode scalar value: a code point from U+0000 to |
-| 1.3.3.4 | rule | 6 |  | char is not a numerical type (3.1.2). (as [u32] c) gives the code |
-| 1.3.4 | header | 5 | #strings | strings |
-| 1.3.4.1 | rule | 2 |  | A simple string is written between double quotes: "hello world!". |
-| 1.3.4.2 | rule | 3 |  | A fancy string is written between backticks: `hello ${name}`. It may |
-| 1.3.4.3 | rule | 3 |  | Inside a fancy string, ${<Identifier>} marks a parameter. |
-| 1.3.4.4 | rule | 2 |  | A fancy string is not a string. It is a function value (5.1.2). |
-| 1.3.4.5 | rule | 4 |  | A string is a sequence of chars (1.3.3.3), stored as UTF-8, and is |
+| 1.3.1 | header | 5 | #number_literals | numbers |
+| 1.3.1.1 | rule | 3 | #decimal_integer | A decimal integer literal is one or more digits, optionally preceded |
+| 1.3.1.2 | rule | 5 | #radix_integer | A radix integer literal is 0x followed by hex digits (0 to 9, a to f, |
+| 1.3.1.3 | rule | 5 | #float_literal | A float literal is digits, a ., and more digits, optionally preceded by |
+| 1.3.1.4 | rule | 5 | #exponent | A decimal literal may end in an exponent: e, an optional + or -, and |
+| 1.3.1.5 | rule | 6 | #digit_separator | A single _ between two digits separates them and is ignored: 1_000. |
+| 1.3.1.6 | rule | 11 | #type_suffix | A number literal may end in a type suffix: _ followed by the name of a |
+| 1.3.1.7 | rule | 12 | #suffix_kinds | An integer suffix (u8 to u256, ubig, usize, i8 to i256, ibig, isize) |
+| 1.3.1.8 | rule | 4 | #radix_suffix | When a radix literal ends in _ and a suffix name, the suffix wins over |
+| 1.3.1.9 | rule | 15 | #literal_fits_type | A literal whose value does not fit its type is an error, whether the |
+| 1.3.1.10 | rule | 5 | #leading_zero | A decimal integer, or the part of a float before the ., that starts |
+| 1.3.2 | header | 2 | #bool_and_unit_literals | booleans and unit |
+| 1.3.2.1 | rule | 2 | #bool_literals | true and false are the two bool literals. |
+| 1.3.2.2 | rule | 3 | #unit_literal | () is the literal for the single value of Unit (3.2). |
+| 1.3.3 | header | 5 | #char_literals | characters |
+| 1.3.3.1 | rule | 2 | #char_literal_syntax | A char literal is a single character between single quotes: 'c'. |
+| 1.3.3.2 | rule | 3 | #single_quotes | Single quotes never delimit strings. |
+| 1.3.3.3 | rule | 7 | #unicode_scalar | A char is one Unicode scalar value: a code point from U+0000 to |
+| 1.3.3.4 | rule | 6 | #char_not_numerical | char is not a numerical type (3.1.2). (as [u32] c) gives the code |
+| 1.3.4 | header | 5 | #string_literals | strings |
+| 1.3.4.1 | rule | 2 | #simple_strings | A simple string is written between double quotes: "hello world!". |
+| 1.3.4.2 | rule | 3 | #fancy_string_syntax | A fancy string is written between backticks: `hello ${name}`. It may |
+| 1.3.4.3 | rule | 3 | #fancy_string_parameters | Inside a fancy string, ${<Identifier>} marks a parameter. |
+| 1.3.4.4 | rule | 2 | #fancy_string_is_function | A fancy string is not a string. It is a function value (5.1.2). |
+| 1.3.4.5 | rule | 4 | #utf8_strings | A string is a sequence of chars (1.3.3.3), stored as UTF-8, and is |
 | 1.3.5 | header | 4 | #escapes | escapes |
-| 1.3.5.1 | rule | 7 |  | A backslash starts an escape. Simple strings, fancy strings and char |
-| 1.3.5.2 | rule | 6 |  | \u{H} takes 1 to 6 hex digits between the braces. H must be a Unicode |
-| 1.3.5.3 | rule | 4 |  | \xHH takes exactly 2 hex digits, from 00 to 7F. |
-| 1.3.5.4 | rule | 2 |  | \0 is never the start of a longer escape: "\01" is a null char |
-| 1.3.5.5 | rule | 3 |  | Any other escape is an error. |
-| 1.3.5.6 | rule | 2 |  | Every escape works in every kind of literal, even where it is not |
+| 1.3.5.1 | rule | 7 | #escape_list | A backslash starts an escape. Simple strings, fancy strings and char |
+| 1.3.5.2 | rule | 6 | #unicode_escape | \u{H} takes 1 to 6 hex digits between the braces. H must be a Unicode |
+| 1.3.5.3 | rule | 4 | #hex_escape | \xHH takes exactly 2 hex digits, from 00 to 7F. |
+| 1.3.5.4 | rule | 2 | #null_escape | \0 is never the start of a longer escape: "\01" is a null char |
+| 1.3.5.5 | rule | 3 | #unknown_escape | Any other escape is an error. |
+| 1.3.5.6 | rule | 2 | #escapes_everywhere | Every escape works in every kind of literal, even where it is not |
 | 1.4 | header | 3 | #naming_conventions | naming conventions |
-| 1.4.1 | rule | 10 |  | PascalCase names types, enum variants, constructors, traits (7.5) |
-| 1.4.2 | rule | 2 |  | snake_case names values and functions: add_one, person_1. |
-| 1.4.3 | rule | 3 |  | SCREAMING_SNAKE_CASE names constants. A constant is a define whose type |
-| 1.4.4 | rule | 5 |  | Breaking 1 to 3 is a warning (lint naming, 4.7.3), not an error. |
-| 1.4.5 | rule | 11 |  | An identifier longer than 30 characters is a warning (lint |
+| 1.4.1 | rule | 10 | #pascal_case | PascalCase names types, enum variants, constructors, traits (7.5) |
+| 1.4.2 | rule | 2 | #snake_case | snake_case names values and functions: add_one, person_1. |
+| 1.4.3 | rule | 3 | #screaming_snake_case | SCREAMING_SNAKE_CASE names constants. A constant is a define whose type |
+| 1.4.4 | rule | 5 | #naming | Breaking 1 to 3 is a warning (lint naming, 4.7.3), not an error. |
+| 1.4.5 | rule | 11 | #long_identifier | An identifier longer than 30 characters is a warning (lint |
 | 1.5 | header | 23 | #layout | layout |
-| 1.5.1 | rule | 14 |  | Spacing between the categories of 1.2.8: |
-| 1.5.2 | rule | 5 |  | Each level of nesting indents 4 spaces. |
-| 1.5.3 | rule | 3 |  | A form too long for one line keeps its head, and the items that fit, |
-| 1.5.5 | rule | 2 |  | A form spread over lines puts one item on each line: each item of a |
-| 1.5.6 | rule | 7 |  | Closers stack at the end of the last line. A closer never starts a |
-| 1.5.7 | rule | 3 |  | An arm too long for one line breaks after =>. Its value goes on the |
-| 1.5.8 | rule | 4 |  | A trailing comment has at least two spaces before its ;. Trailing |
-| 1.5.9 | rule | 9 |  | In a form spread over lines, one separator on each item's line sits |
-| 1.5.10 | rule | 2 |  | Two spaces may separate the parameters of a signature on one line: |
-| 1.5.11 | rule | 5 |  | Every line of one doc (4.6.1) starts its ;: in the same column. For a |
+| 1.5.1 | rule | 14 | #category_spacing | Spacing between the categories of 1.2.8: |
+| 1.5.2 | rule | 5 | #indent_width | Each level of nesting indents 4 spaces. |
+| 1.5.3 | rule | 3 | #long_forms | A form too long for one line keeps its head, and the items that fit, |
+| 1.5.5 | rule | 2 | #one_item_per_line | A form spread over lines puts one item on each line: each item of a |
+| 1.5.6 | rule | 7 | #closers_stack | Closers stack at the end of the last line. A closer never starts a |
+| 1.5.7 | rule | 3 | #long_arms | An arm too long for one line breaks after =>. Its value goes on the |
+| 1.5.8 | rule | 4 | #trailing_comments | A trailing comment has at least two spaces before its ;. Trailing |
+| 1.5.9 | rule | 9 | #column_alignment | In a form spread over lines, one separator on each item's line sits |
+| 1.5.10 | rule | 2 | #parameter_gap | Two spaces may separate the parameters of a signature on one line: |
+| 1.5.11 | rule | 5 | #doc_columns | Every line of one doc (4.6.1) starts its ;: in the same column. For a |
 | 2 | header | 1 | #grammar | grammar |
 | 2.1 | header | 5 | #token_classes | token classes |
 | 2.1.1 | rule | 2 |  | Every token belongs to exactly one of these classes. |
