@@ -86,8 +86,8 @@
 ; - #open_float_from_integer Can an unsuffixed integer literal take a float
 ;   type from where it is used, as in (let x : f64 = 5)? A float suffix
 ;   already allows it, as in 5_f64 (#suffix_kinds). If so, (let r : f64 =
-;   (if true 5 #syntactic_categories)) would compile while (if true 5
-;   #syntactic_categories) does not (#if_branch_types).
+;   (if true 5 2.5)) would compile while (if true 5 2.5) does not
+;   (#if_branch_types).
 ; - Does an arm that can never apply, such as one after a _ arm, warn?
 ; - Literal handling and arithmetic in general. (old todo)
 ; - #open_number_literals Refine the number literal rules (#number_literals,
