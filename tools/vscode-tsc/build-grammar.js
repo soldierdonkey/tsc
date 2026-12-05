@@ -87,7 +87,7 @@ const INT_LIT =
   `(?:0x${DIGITS("[0-9A-Fa-f]")}|0o${DIGITS("[0-7]")}|0b${DIGITS("[01]")}|${DEC})` +
   `(?:${INT_SUFFIX}|${FLOAT_SUFFIX})?`;
 const NUMBER = `(?:(?<![A-Za-z0-9_.])|(?=-))-?(?:${FLOAT_LIT}|${INT_LIT})(?![A-Za-z0-9_.])`;
-// A named id (repo-spec-ids): #name, name in snake_case.
+// A named id (#headers): #name, name in snake_case.
 const NAME_ID = "#[a-z][a-z0-9_]*";
 const ID_B = "(?<![A-Za-z0-9_#&])";
 const ID_E = "(?![A-Za-z0-9_#])";

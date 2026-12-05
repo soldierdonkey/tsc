@@ -8,6 +8,16 @@
 
 ;;;; how to read the spec #conventions
 
+;;; spec files #spec_files
+; - The spec is in spec/, one .tscd file per area, read in the order of
+;   the area index in docs/README.md. Each file opens with a section.
+; - A .tscd file is a spec document: prose, grammar notation, example
+;   fragments and their outcomes. It is not a program and not a module
+;   (#file_is_module). A .tsc file is always a real program; the example
+;   programs are in examples/.
+;   why: the two must highlight and check differently, since grammar
+;   notation and fragments are not valid code
+
 ;;; headers and ids #headers
 ; - #header_levels A line starting with four semicolons starts a section,
 ;   three start an entry, and two start a sub-entry. In VS Code, each
@@ -19,6 +29,10 @@
 ;   id says what its entry or rule says, not where it sits.
 ;   why: a rule can then move to another entry, or to another file,
 ;   without any reference to it changing
+;   why: snake_case like lint names (#lints), so a diagnostic can cite an
+;   id as it is
+; - A deleted id is not kept. Its name is free to use again.
+;   why: the ref check reports every citation of it that is left
 ; - Rules are bullets. A rule starts with ; - and continues on lines that
 ;   start with ; and three spaces. A bullet inside a rule is indented two
 ;   more spaces. Rules have no numbers, and neither do headers.
