@@ -8,7 +8,7 @@ template and the new `tools/vscode-tsc/` path.
 
 - **Area:** `repo`
 - **Added:** 2026-12-04
-- **Progress:** 2/12
+- **Progress:** 12/12
 
 ## Decisions
 
@@ -42,12 +42,12 @@ Settled on 2026-12-04. Change them here if the plan changes.
       and check that highlighting, folding and diagnostics still work.
       Run `node test/whitespace.test.js` and `node test/lints.test.js`
       from `tools/vscode-tsc/`.
-- [ ] `README.md`: what TSC is (from the spec's opening lines), a layout
+- [x] `README.md`: what TSC is (from the spec's opening lines), a layout
       table (`typed_symbolic_code.tsc`, `docs/`, `tools/vscode-tsc/`, and
       after repo-spec-ids `spec/` and `examples/`), how to read the spec
       (start at section 0), and how to install the extension (symlink into
       `~/.vscode/extensions/`) and run its tests.
-- [ ] `AGENTS.md`, modelled on the template's. Rules:
+- [x] `AGENTS.md`, modelled on the template's. Rules:
   - Start with `docs/area-map.md` to find what a change touches. Keep it
     and the area index in `docs/README.md` current in the same commit.
   - One logical change per commit, `git add <paths>` only, prefixed with
@@ -67,29 +67,29 @@ Settled on 2026-12-04. Change them here if the plan changes.
     it is fully decided, otherwise run `/resolve` on it (a local command).
   - Commit once a change works, without waiting to be asked. Don't push
     unless asked.
-- [ ] `CLAUDE.md` containing `@AGENTS.md`.
-- [ ] `docs/README.md`: what `docs/` holds, links to `area-map.md`,
+- [x] `CLAUDE.md` containing `@AGENTS.md`.
+- [x] `docs/README.md`: what `docs/` holds, links to `area-map.md`,
       `TODO.md`, `todo/README.md` and `audits/`, and the area index: area |
       where it is in the spec (section numbers for now; spec files after
       repo-spec-ids) | main path.
-- [ ] `docs/area-map.md`, modelled on the template's `feature-map.md`:
+- [x] `docs/area-map.md`, modelled on the template's `feature-map.md`:
       every repo path by area (spec sections, extension files, docs), with
       the extension files that depend on each area.
-- [ ] `docs/TODO.md`: the template's index table (todo | added | progress |
+- [x] `docs/TODO.md`: the template's index table (todo | added | progress |
       file), with rows for this todo and repo-spec-ids.
-- [ ] `docs/todo/README.md`: the template's workflow (naming
+- [x] `docs/todo/README.md`: the template's workflow (naming
       `<area>-<slug>.md`, adding, working, finishing as in Decisions), plus
       a "Design notes" section carrying the writing rules of
       `notes_schema.md` 1.2–1.10 (references, writing, decisions table,
       reasoning bullets, open questions, constraints, notes), with the `§`
       rules replaced by heading references (see Decisions).
-- [ ] `docs/todo/_template.md`: header block (Area, Added, Progress), then
+- [x] `docs/todo/_template.md`: header block (Area, Added, Progress), then
       Decisions, Steps, Files, the optional design parts from
       `notes_schema.md` under unnumbered headings (`## The model`,
       `## Reasoning`, `## Spec changes`), `## Open questions` (always
       there; `None.` if empty), the optional `## Constraints`, then Notes.
       No contents list. Delete `docs/notes_schema.md`.
-- [ ] Move the existing notes: `docs/macro_tokens.md` becomes
+- [x] Move the existing notes: `docs/macro_tokens.md` becomes
       `docs/todo/macros-macro-tokens.md` with a TODO.md row (it has open
       questions); rewrite its 33 `§` references as heading references and
       drop its `§` legend and contents list.
@@ -97,7 +97,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
       `docs/audits/interpreter-prerequisites.md` with only its §2, under
       plain headings; its opening says the runtime decisions are settled
       in the spec, reasoning in the `why:` lines. Fix links to both.
-- [ ] Reformat this file and repo-spec-ids to the final template if it
+- [x] Reformat this file and repo-spec-ids to the final template if it
       differs from what they use now.
 
 ## Files

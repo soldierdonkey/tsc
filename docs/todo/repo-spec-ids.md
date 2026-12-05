@@ -4,13 +4,13 @@ Replace the spec's numbered references with named ids, drop rule
 numbering, and split `typed_symbolic_code.tsc` into one `.tscd` file per
 area plus real `.tsc` example programs. Today a renumbering silently
 re-points every reference to it: a stale number still names *some* rule. A
-stale name names nothing, so the extension can report it. Needs
-[repo-workflow-docs](repo-workflow-docs.md) done first (area names,
-`tools/vscode-tsc/`, todo template).
+stale name names nothing, so the extension can report it. Builds on the
+area names in the [area index](../README.md#area-index) and the extension
+at `tools/vscode-tsc/`.
 
 - **Area:** `repo`
 - **Added:** 2026-12-04
-- **Progress:** 0/12
+- **Progress:** 0/12 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Size
 
@@ -42,7 +42,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
 | Which get ids | Every header. A rule only when something cites it. Uncited rules are plain bullets. Add an id when the first reference is written. |
 | Rule numbering | Dropped. Rules are `; - ` bullets, continued with `;   `. Lettered sub-items become nested `;   - ` bullets. Header numbers are dropped too. |
 | File types | `.tscd`: spec documents (prose, grammar notation, example fragments, outcomes, ids). Not valid programs. `.tsc`: real programs only. |
-| Spec files | `spec/<area>.tscd`, one per area from repo-workflow-docs: `conventions`, `lexical`, `grammar`, `types`, `declarations`, `doc-comments`, `lints`, `expressions`, `patterns`, `generics`, `traits`, `value-parameters`, `builtins`, `canonical-text`, `programs`. Kebab-case like the area names; `.tscd` files are not modules, so 9.3.4 does not apply. Reading order is the row order of the area index in `docs/README.md`. Each file opens with a `;;;;` header. `macros` has no spec file until macro rules exist. |
+| Spec files | `spec/<area>.tscd`, one per area in the [area index](../README.md#area-index): `conventions`, `lexical`, `grammar`, `types`, `declarations`, `doc-comments`, `lints`, `expressions`, `patterns`, `generics`, `traits`, `value-parameters`, `builtins`, `canonical-text`, `programs`. Kebab-case like the area names; `.tscd` files are not modules, so 9.3.4 does not apply. Reading order is the row order of the area index in `docs/README.md`. Each file opens with a `;;;;` header. `macros` has no spec file until macro rules exist. |
 | Example programs | Section 10 becomes `examples/<name>/src/main.tsc`, `<name>` snake_case (`examples/fizzbuzz/src/main.tsc`). One project folder each, since each defines main and is the entry module of its project (9.3.5); `src/` mirrors the spec's own examples and leaves room for a manifest once 11.8.7 is decided. Examples keep citing rules as `[#id]` tags in comments. |
 | Retired ids | None kept. A deleted id is free to reuse; `check-refs.js` already forces every reference to it to go. |
 | Open questions | Section 11 is distributed: each spec file ends with a `;;; open questions #open_<area>` entry holding the items for its area. Items that are really multi-step design work become todos. 11.8.4 (macros) goes to `docs/todo/macros-macro-tokens.md`. |
