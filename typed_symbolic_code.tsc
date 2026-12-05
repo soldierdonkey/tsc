@@ -417,22 +417,16 @@ true  ; type: bool  [1.3.2.1]
 ;    next line, indented 4 more than the arm.
 ; 8. A trailing comment has at least two spaces before its ;. Trailing
 ;    comments on consecutive lines start in the same column.
-; 9. Exceptions, which win over rule 1:
-;    a. In a match spread over lines, patterns are padded so that every
-;       arm's => sits in the same column.
-;    b. In an enum spread over lines, variant names are padded so that each
-;       variant's opening | sits in the same column.
-;    c. Two spaces may separate the parameters of a signature:
-;       |x : u32  f : [u32 -> u32]|.
-;    d. In a struct's field list spread over lines, field names may be
-;       padded so that every field's : sits in the same column. Either
-;       every field has one space before its :, or every : lines up.
-;    e. In canonical text (8.10), <fn is written together, and > has no
-;       space before it. The :: and = that mark a fn in a default value
-;       are written together too: m::S::run::=fn.0 (8.10.3.5). Spread over
-;       lines, the text follows 8.10.4.
-;       why: < fn ... >, as rule 1 gives for two words, reads as comparisons
-; 10. Every line of one doc (4.6.1) starts its ;: in the same column. For a
+; 9. In a form spread over lines, one separator on each item's line sits
+;    in the same column, with what comes before it padded to reach it:
+;    the => of each arm of a match, the opening | of each variant of an
+;    enum, and the : of each field or parameter of a bar list (5.2.6).
+;    The padding wins over rule 1.
+;    why: lists of one kind line up alike, so a fix has one layout to
+;    reach
+; 10. Two spaces may separate the parameters of a signature on one line:
+;     |x : u32  f : [u32 -> u32]|. This wins over rule 1.
+; 11. Every line of one doc (4.6.1) starts its ;: in the same column. For a
 ;     doc that trails a field or variant, the lines below it are indented
 ;     to the column of the first ;:. The text of an example (4.6.2.9) is
 ;     indented two spaces past the text of its example entry.
@@ -466,8 +460,9 @@ true  ; type: bool  [1.3.2.1]
 (do
     (print "a")
 )                          ; warning: a closer never starts a line  [1.5.6]
-; canonical text: <fn price::fn.0 [u32 -> u32] |base = 10 rate = 3|>, with
-; <fn together and no space before >  [1.5.9]
+(struct Wallet |
+    owner : string
+    balance : i64|)  ; warning: line up the : of each field  [1.5.9]
 
 ;;;; 2 grammar
 
@@ -1750,12 +1745,12 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;: Someone on the payroll.
 (struct Staff |
     ;: Full legal name.
-    name : string
+    name   : string
     ;: Age in whole years.
-    age : u32
+    age    : u32
     ;: The department they work in.
     ;: default: not assigned to one yet
-    dept : string = "unknown"
+    dept   : string = "unknown"
     ;: Yearly pay, in millions.
     salary : f64|)  ; every field documented above it  [4.6.1.3]
 ;: Something a player can attack with.
@@ -1774,7 +1769,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;: A size on the screen.
 (struct Extent |
     ;: Pixels across.
-    width : u32
+    width  : u32
     height : u32|)  ;: Pixels down.
     ; error: Extent mixes docs above fields with trailing docs  [4.6.1.4]
 ;: A size on the screen.
@@ -2177,7 +2172,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;; 4.6.6 examples
 ; 1. An example is the code on the lines after an example entry, up to the
 ;    next entry or the end of the doc. Its ;: is followed by two spaces
-;    more than the entry's (1.5.10). A blank ;: line inside an example does
+;    more than the entry's (1.5.11). A blank ;: line inside an example does
 ;    not end it. A form spread over lines lays out its later lines by 1.5,
 ;    counting from the example's first column.
 ; 2. The example entry says where the code goes, and whether it runs:
@@ -6175,7 +6170,7 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;    parameter to the path, after the variant's name for a variant's
 ;    field, then marks the value with = after the :: as m::S::run::=fn.0,
 ;    and m::E::V::run::=fn.0 in a variant. ::= is written together
-;    (1.5.9e).
+;    (8.10.4.4).
 ;    why: the = marks what stands on the right-hand side in the source,
 ;    and keeps the path apart from a closure in a named fn run
 ; 6. The items of a doc example take the documented module's path, as if
@@ -6268,8 +6263,12 @@ Option.Some [u8]
 ;      assert_eq's listing (8.9.6).
 ; 3. A spread <fn ...> keeps <fn, the path, the type arguments and the
 ;    type on its first line, then one capture per line, with the closers
-;    stacked at the end of the last line (1.5.6, 1.5.9e).
+;    stacked at the end of the last line (1.5.6).
 ;    why: written on one line always, failure reports grow wide
+; 4. <fn is written together, and > has no space before it. The :: and =
+;    that mark a fn in a default value are written together too:
+;    m::S::run::=fn.0 (8.10.3.5). These win over 1.5.1.
+;    why: < fn ... >, as 1.5.1 gives for two words, reads as comparisons
 
 (Option.Some [Point] value = (Point x = 1 y = 2))
     ; laid out as:  [8.10.4.2]
@@ -6279,6 +6278,7 @@ Option.Some [u8]
 ;   <fn price::fn.0 [u32 -> u32] |
 ;       base = 10
 ;       rate = (Rate percent = 3)|>  [8.10.4.3]
+; <fn is together and > has no space before it  [8.10.4.4]
 
 ;; 8.10.5 canonical_of
 (canonical_of <Value T>) -> string

@@ -11,7 +11,7 @@ Whitespace (spec 1.2 and 1.5):
 - Every warning has a quick fix (lightbulb, or Cmd+.), plus **Fix all whitespace in this file**. **Format Document** and the **TSC: Fix All Whitespace** command (Command Palette) apply the same fixes.
 - To fix on save, add `"editor.codeActionsOnSave": { "source.fixAll.tsc": "explicit" }` under `"[tsc]"` in `settings.json`, or turn on `editor.formatOnSave`.
 - Turn the checks off with `"tsc.whitespace.enable": false`.
-- The code of each doc `example:` (spec 4.6.6) is checked as code of its own, indented from the column it starts in (two spaces past the `example:` entry's text, 1.5.10).
+- The code of each doc `example:` (spec 4.6.6) is checked as code of its own, indented from the column it starts in (two spaces past the `example:` entry's text, 1.5.11).
 - Spec examples whose comment states a warning or error with a rule tag (`; warning: ...  [1.2.7]`), grammar notation (`<Value T>`), and the worked breakdowns of 2.6 are not checked.
 - The checks live in `whitespace.js`, which has no VS Code dependency. Run the tests with `node test/whitespace.test.js`.
 

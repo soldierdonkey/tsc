@@ -42,6 +42,16 @@ const FIXES = [
     "(struct Sword |\n    damage    : f64\n    name      : string\n    legendary : bool|)",
   ],
   [
+    "unpadded struct fields line up their :",
+    "(struct Point |\n    x : i32\n    longer_name : i32|)",
+    "(struct Point |\n    x           : i32\n    longer_name : i32|)",
+  ],
+  [
+    "parameters spread over lines line up their :",
+    "{fn |\n    x : u32\n    total : u32\n    -> u32| x}",
+    "{fn |\n    x     : u32\n    total : u32\n    -> u32| x}",
+  ],
+  [
     "line up consecutive trailing comments",
     "(do\n    (f x)  ; one\n    (g x y)    ; two\n    (h))  ; three",
     "(do\n    (f x)    ; one\n    (g x y)  ; two\n    (h))     ; three",
@@ -83,7 +93,6 @@ const CLEAN = [
   "{fn |x : u32  y : u32 -> u32| x}",
   "(match s (Shape.Square side = s ..) => s _ => 0)",
   "(mod geometry::shapes::circle)",
-  "(struct Point |\n    x : i32\n    longer_name : i32|)",
   "(struct Point |\n    x           : i32\n    longer_name : i32|)",
   "(define main = {fn |-> Unit| (do\n    (print \"a\")\n    (print \"b\"))})",
   "(let s : [-> string] = `hi ${name}`)",

@@ -260,16 +260,16 @@ function alignColumn(tokens, group, message, issues, handled) {
 }
 
 // 1.5.9: => in one column in a multi-line match, the opening | of each
-// variant in one column in a multi-line enum, and, optionally, the : of
-// each field in one column in a multi-line struct field list.
+// variant in one column in a multi-line enum, and the : of each field or
+// parameter in one column in a multi-line bar list.
 function checkAlignment(tokens, issues, handled) {
   const arms = new Map(); // match form id -> [=> tokens]
   const variants = new Map(); // enum form id -> [opening | tokens]
-  const fields = new Map(); // struct field list id -> [: tokens]
+  const fields = new Map(); // bar list id -> [: tokens]
   for (const t of tokens) {
     const e = t.enclosing;
     if (!e) continue;
-    if (t.text === ":" && e.kind === "|" && headOf(tokens, tokens[e.opener].enclosing) === "struct") {
+    if (t.text === ":" && e.kind === "|") {
       const name = prevCode(tokens, t.index);
       const before = name && prevCode(tokens, name.index);
       if (name && name.sub === "ident" && name.line === t.line && before && before.endLine < t.line) {
@@ -297,11 +297,8 @@ function checkAlignment(tokens, issues, handled) {
   for (const list of variants.values()) {
     alignColumn(tokens, soleOnLine(list), "line up the opening | of each variant (1.5.9)", issues, handled);
   }
-  // Fields each with one space before : need no lining up; once any is
-  // padded, they all line up.
   for (const list of fields.values()) {
-    const padded = list.some((t) => t.start - tokens[t.index - 1].end > 1);
-    if (padded) alignColumn(tokens, list, "line up : with the other fields, or use one space before each (1.5.9)", issues, handled);
+    alignColumn(tokens, list, "line up : with the other fields or parameters (1.5.9)", issues, handled);
   }
 }
 
@@ -317,7 +314,7 @@ function checkPairs(tokens, issues, handled) {
     if (a.role === "open" || b.role === "close" || a.kind === "join" || b.kind === "join" || a.kind === "prefix") want = 0;
     if (gap === want) continue;
 
-    // 1.5.9: two spaces may separate the parameters of a signature.
+    // 1.5.10: two spaces may separate the parameters of a signature.
     if (want === 1 && gap === 2 && b.enclosing && b.enclosing.kind === "|" && b.sub === "ident") {
       const next = code[k + 2];
       if (next && next.text === ":") continue;

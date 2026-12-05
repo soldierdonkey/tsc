@@ -142,7 +142,7 @@ const grammar = {
           // example main:, example:, example main compile:, example compile:
           // and the code below them (4.6.6): each following ;: line with at
           // least three spaces is ordinary code, so a form may span several
-          // lines (1.5.10), and a blank ;: line does not end the example
+          // lines (1.5.11), and a blank ;: line does not end the example
           begin: "(;)(::?)\\s*(example(?:\\s+main)?(?:\\s+compile)?)(:)\\s*$",
           while: "^\\s*(;)(::?)(?=\\s{3,}\\S|\\s*$)",
           beginCaptures: {
