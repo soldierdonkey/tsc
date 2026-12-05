@@ -1,0 +1,9 @@
+[package]
+name = "check"
+description = "Name resolution, the dependency pass, the type pass and the typed IR for TSC."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+syntax.workspace = true

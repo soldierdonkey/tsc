@@ -39,5 +39,6 @@ that depend on each area are in [area-map.md](area-map.md).
 | programs | `#programs` | `spec/programs.tscd` |
 | macros | none yet (open question `#open_macros`) | `docs/todo/macros-macro-tokens.md` |
 | examples | none | `examples/` |
+| compiler | none | `compiler/` |
 | vscode-tsc | none | `tools/vscode-tsc/` |
 | repo | none | `README.md`, `AGENTS.md`, `docs/` |

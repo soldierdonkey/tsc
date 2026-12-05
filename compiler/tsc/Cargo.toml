@@ -1,0 +1,11 @@
+[package]
+name = "tsc"
+description = "The tsc command: runs and tests TSC projects."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+syntax.workspace = true
+check.workspace = true
+eval.workspace = true

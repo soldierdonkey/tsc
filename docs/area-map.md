@@ -41,6 +41,11 @@ name in snake_case.
 
 | Area | Path | What it is |
 | --- | --- | --- |
+| compiler | `compiler/Cargo.toml`, `compiler/Cargo.lock`, `compiler/README.md` | The cargo workspace of the Rust toolchain, its lock file, and what each crate holds and how to build and test. Run `cargo test` there. |
+| compiler | `compiler/syntax/` | The lexer, the parser and project loading. Kept for the compiler. |
+| compiler | `compiler/check/` | Name resolution, the dependency pass, the type pass and the typed IR. Kept for the compiler. |
+| compiler | `compiler/eval/` | The provisional interpreter's evaluator, over the typed IR. Deleted when the compiler runs programs. |
+| compiler | `compiler/tsc/` | The `tsc` binary (`tsc run`, `tsc test`). |
 | vscode-tsc | `ext/build-grammar.js` | Word lists (keywords, special forms, built-ins, types, categories, lint levels) and the generator of the TextMate grammars. Run `node build-grammar.js`. |
 | vscode-tsc | `ext/syntaxes/tsc.tmLanguage.json`, `ext/syntaxes/tscd.tmLanguage.json` | The generated grammars, for programs (`.tsc`) and spec documents (`.tscd`). Never edited by hand. |
 | vscode-tsc | `ext/extension.js` | Entry point: folding, diagnostics, quick fixes, Format Document, the Fix All Whitespace command, and go to definition, hover, references, rename and workspace symbols for `#<id>`s. |

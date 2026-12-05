@@ -1,0 +1,9 @@
+[package]
+name = "eval"
+description = "The provisional TSC interpreter: runs the typed IR. Deleted when the compiler runs programs."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+check.workspace = true

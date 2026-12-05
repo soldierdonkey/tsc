@@ -11,7 +11,7 @@ pass at start-up (`#define_dependencies`), hard-coded built-in traits
 
 - **Area:** `programs`
 - **Added:** 2026-12-04
-- **Progress:** 1/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 2/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Decisions
 
@@ -41,7 +41,7 @@ programs need (listed at the end of the audit), so they run as early as
 possible, then the rest of the spec.
 
 - [x] Settle the open questions (`/resolve`).
-- [ ] Set up the `compiler/` cargo workspace (crates for syntax, checks,
+- [x] Set up the `compiler/` cargo workspace (crates for syntax, checks,
       the evaluator and the `tsc` CLI), add the `compiler` area to the
       area index and `docs/area-map.md`, and add the `cargo test` rule to
       `AGENTS.md`.
