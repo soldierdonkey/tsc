@@ -1,7 +1,7 @@
 # <area>-<slug>
 
-<One or two sentences: what needs doing and why, with the spec sections
-involved.> <In a design todo: Syntax is hypothetical.>
+<One or two sentences: what needs doing and why, with the ids of the
+spec entries involved.> <In a design todo: Syntax is hypothetical.>
 
 - **Area:** `<area>`
 - **Added:** YYYY-MM-DD
@@ -52,10 +52,10 @@ README.md, "Writing a todo". -->
 
 ## Spec changes
 
-- <n.n.n> "<old wording>" becomes "<new wording>"
+- `#<id>` "<old wording>" becomes "<new wording>"
   ([why](#decision-as-a-statement)).
-- <n.n.n> "<open question>" closes: <answer>.
-- <n.n.n> gains <addition>.
+- `#<id>` "<open question>" closes: <answer>.
+- `#<id>` gains <addition>.
 
 ## Open questions
 

@@ -63,7 +63,7 @@ in a todo is unique, so each has its own anchor.
 
 | Part | Heading | Holds |
 | --- | --- | --- |
-| Opening | `# <area>-<slug>` | what needs doing and why, the spec sections involved, and the header block (Area, Added, Progress) |
+| Opening | `# <area>-<slug>` | what needs doing and why, the ids of the spec entries involved, and the header block (Area, Added, Progress) |
 | Decisions | `## Decisions` | one table row for each settled answer |
 | Steps | `## Steps` | checkbox steps, each one commit or a few |
 | Files | `## Files` | the paths the todo is expected to touch |
@@ -79,8 +79,10 @@ need, such as a table of counts, right after the opening.
 
 ### References and marks
 
-- A plain number, such as 4.6.9.7, is a section of the spec,
-  `typed_symbolic_code.tsc`.
+- The spec is cited by id, as a code span that holds only the id:
+  `` `#lint_commands` `` (`#references`). `check-refs.js` reports an id
+  that names nothing. A placeholder is written `` `#<id>` ``, which it
+  does not read as a citation.
 - A part of the same todo is named by its heading and linked to its
   anchor: `see [the token tree](#the-token-tree)`. Never by a number: a
   number goes stale silently when parts move.
@@ -136,7 +138,8 @@ need, such as a table of counts, right after the opening.
 
 ### Spec changes
 
-- One bullet for each edit, starting with the spec section.
+- One bullet for each edit, starting with the id of the entry or rule it
+  changes, or of the entry a new rule goes in.
 - Quote the old wording and the new where the change is to wording, say
   which open item the spec can close, and end with a link to the reasons.
 

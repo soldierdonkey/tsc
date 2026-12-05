@@ -29,19 +29,26 @@ the map and the [area index](docs/README.md#area-index) in the same commit.
    [area map](docs/area-map.md) lists which extension files depend on each
    area.
 4. **Check extension changes.** After touching `tools/vscode-tsc/`, run its
-   tests (`node test/whitespace.test.js` and `node test/lints.test.js` from
-   that folder) and reload the VS Code window. Say in the commit body which
-   you did.
+   tests (`node test/whitespace.test.js`, `node test/lints.test.js` and
+   `node test/refs.test.js` from that folder) and reload the VS Code
+   window. Say in the commit body which you did.
 5. **Follow the spec's own conventions.** How the spec writes headers,
    rules, references, example outcomes, `why:` and `why?:` lines and
    `hypothetical:` comments is the conventions of the spec,
    `spec/conventions.tscd` (`#conventions`).
    Follow it there; don't restate it elsewhere.
-6. **Put open questions where they fit.** A small question goes in the
+6. **Cite the spec by id, and check the ids.** Every citation of the spec,
+   in the spec, the examples or the docs, is an id (`#references`). To
+   cite a rule that has no id yet, give it one where it is defined
+   (`#headers`). Rename an id with Rename Symbol in VS Code or
+   `node tools/vscode-tsc/rename-ids.js old new`, never by hand. After
+   touching `spec/`, `examples/` or a doc that cites the spec, run
+   `node tools/vscode-tsc/check-refs.js`: it must report nothing.
+7. **Put open questions where they fit.** A small question goes in the
    spec's open questions (`#open_questions`) under its area. Design work
    that takes several steps or a set of decisions gets a todo
    ([docs/todo/README.md](docs/todo/README.md)).
-7. **Commit once a change works.** When a change works (tests pass, or the
+8. **Commit once a change works.** When a change works (tests pass, or the
    user confirms it), commit it without waiting to be asked, following
    rule 2. Don't push unless asked.
 
@@ -52,6 +59,8 @@ the map and the [area index](docs/README.md#area-index) in the same commit.
 - [ ] Extension updated, if the spec change touches its word lists, layout
       rules or lints
 - [ ] Extension tests run and window reloaded, if the extension changed
+- [ ] `check-refs.js` reports nothing, if the spec, the examples or a doc
+      citing the spec changed
 - [ ] Todo steps ticked and `docs/TODO.md` progress updated, if working on
       a todo
 - [ ] Only intended files staged; commit is one logical change, prefixed

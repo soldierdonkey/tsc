@@ -10,7 +10,7 @@ TSC programs yet.
 | --- | --- |
 | `spec/` | The language specification, one `.tscd` file per area. The conventions, the lexical rules and the grammar (`#conventions`, `#lexical`, `#grammar`) say how the spec and the language are written down. The files after them specify the language. Each file ends with its open questions (`#open_questions`), which list what is still undecided in its area. |
 | `examples/` | Complete example programs, one project folder each, its entry module in `src/main.tsc`. |
-| `tools/vscode-tsc/` | VS Code extension: syntax highlighting, header folding, whitespace checks with quick fixes, and lints. See [tools/vscode-tsc/README.md](tools/vscode-tsc/README.md). |
+| `tools/vscode-tsc/` | VS Code extension: syntax highlighting for programs (`.tsc`) and spec files (`.tscd`), header folding, whitespace checks with quick fixes, lints, and navigation and checks for the spec's ids. See [tools/vscode-tsc/README.md](tools/vscode-tsc/README.md). |
 | `docs/` | Contributor docs: the area map, open todos, design notes and audits. See [docs/README.md](docs/README.md). |
 | `.vscode/settings.json` | Token colours for the extension's type scopes in this workspace. |
 
@@ -42,6 +42,15 @@ again. Its tests need only Node:
 cd tools/vscode-tsc
 node test/whitespace.test.js
 node test/lints.test.js
+node test/refs.test.js
+```
+
+The spec cites its rules by id (`#references`). To check that every id
+cited in the spec, the examples and the docs is defined exactly once, run
+from the repo root:
+
+```sh
+node tools/vscode-tsc/check-refs.js
 ```
 
 ## Contributing

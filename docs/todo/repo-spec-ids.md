@@ -10,7 +10,7 @@ at `tools/vscode-tsc/`.
 
 - **Area:** `repo`
 - **Added:** 2026-12-04
-- **Progress:** 10/12 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 11/12 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Size
 
@@ -110,7 +110,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
       `whitespace.js` and `lints.js` apply in `.tscd` only. Update the
       extension README. Run the tests and `check-refs.js`. Commit
       `vscode-tsc: ...`.
-- [ ] **Docs.** Update `README.md`, the area index in `docs/README.md`
+- [x] **Docs.** Update `README.md`, the area index in `docs/README.md`
       and `docs/area-map.md` (area → spec file), AGENTS.md (run
       `check-refs.js` after touching the spec; how to add an id), and the
       reference rule in `docs/todo/README.md` (cite the spec by
@@ -277,3 +277,11 @@ None.
   Checks: the extension tests pass; whitespace.js and lints.js report
   nothing on the spec files (as spec) or the example programs (as
   programs); `check-refs.js` reports nothing.
+- 2026-12-04, docs: most paths had moved with the split, and the area
+  index already gave each area its spec file. This step added the ids rule
+  to AGENTS.md (cite by id, give a rule an id where it is defined, rename
+  with Rename Symbol or `rename-ids.js`, run `check-refs.js`), the refs
+  test and `check-refs.js` to the README, the citation rule of the todo
+  README (`` `#<id>` `` in place of section numbers, also in the Spec
+  changes part and the template), and noted in the area map that the
+  spec-only skips apply in `.tscd` only.
