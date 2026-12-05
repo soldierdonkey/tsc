@@ -22,7 +22,7 @@ const alt = (words) => [...words].sort((a, b) => b.length - a.length).map(esc).j
 // #keywords
 const KEYWORDS = [
   "do", "fn", "forall", "with", "given", "define", "let", "if", "when", "unless",
-  "struct", "enum", "type", "trait", "impl", "match", "next", "loop", "recur", "for",
+  "struct", "enum", "type", "trait", "impl", "match", "ditto", "loop", "recur", "for",
   "mod", "export",
 ];
 // #builtin_special_forms: called like functions, but never values

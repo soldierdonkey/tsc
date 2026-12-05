@@ -434,9 +434,9 @@
 
 ;; arms and guards #arms_and_guards
 <Pattern T> <Guard>? => <Value U>
-<Pattern T> <Guard>? => next
+<Pattern T> <Guard>? => ditto
 ; - #arm_parts Each arm has a pattern, an optional guard, and then a value
-;   or next (#next).
+;   or ditto (#ditto).
 ; - #arm_applies An arm applies when its pattern matches and its guard, if
 ;   it has one, is true.
 ; - #arm_bindings The bindings a pattern makes are visible in that arm's
@@ -494,41 +494,41 @@
     (Weapon.Fist)                          => false)
     ; error: not exhaustive; the guarded arm does not cover every Bow  [#guards_not_exhaustive]
 
-;; next #next
-; - #next_shares_value An arm whose value is next shares the value of the
+;; ditto #ditto
+; - #ditto_shares_value An arm whose value is ditto shares the value of the
 ;   arm after it. When it applies, the match evaluates the next arm's value
-;   instead, without checking that arm's pattern or guard. Chains of next
+;   instead, without checking that arm's pattern or guard. Chains of ditto
 ;   arms share the value at the end of the chain.
-; - #next_same_bindings All arms that share one value must bind the same
+; - #ditto_same_bindings All arms that share one value must bind the same
 ;   names, with the same types.
-; - #next_not_last The last arm cannot be next. That is a compile error.
+; - #ditto_not_last The last arm cannot be ditto. That is a compile error.
 ;   why: the match would have no value for it, so it could not be
 ;   exhaustive
 
 (let gunbow : Weapon = (Weapon.Bow damage = 5.0))
 {match gunbow
     (Weapon.Sword sword = _) => {fn |-> string| "sword"}
-    (Weapon.Bow damage = _)  => next
+    (Weapon.Bow damage = _)  => ditto
     (Weapon.Fist)            => {fn |-> string| "other"}}
-    ; type: [-> string]; gunbow gets the Fist arm's value         [#next_shares_value]
-    ; the Bow and Fist arms both bind nothing, so they may share  [#next_same_bindings]
+    ; type: [-> string]; gunbow gets the Fist arm's value         [#ditto_shares_value]
+    ; the Bow and Fist arms both bind nothing, so they may share  [#ditto_same_bindings]
 (match 2
-    1 => next
-    2 => next
+    1 => ditto
+    2 => ditto
     3 => "small"
-    _ => "large")  ; returns: "small": 2 shares the 3 arm's value  [#next_shares_value]
+    _ => "large")  ; returns: "small": 2 shares the 3 arm's value  [#ditto_shares_value]
 (match gunbow
-    (Weapon.Bow damage = d) if (> d 10.0) => next
+    (Weapon.Bow damage = d) if (> d 10.0) => ditto
     (Weapon.Bow damage = d)               => (* d 2.0)
     _                                     => 0.0)
-    ; returns: 10.0; both shared arms bind d : f64  [#next_same_bindings]
+    ; returns: 10.0; both shared arms bind d : f64  [#ditto_same_bindings]
 (match gunbow
-    (Weapon.Bow damage = d) => next
+    (Weapon.Bow damage = d) => ditto
     _                       => "other")
-    ; error: the Bow arm binds d, and the arm it shares with binds nothing  [#next_same_bindings]
+    ; error: the Bow arm binds d, and the arm it shares with binds nothing  [#ditto_same_bindings]
 (match 2
     1 => "one"
-    _ => next)  ; error: the last arm cannot be next  [#next_not_last]
+    _ => ditto)  ; error: the last arm cannot be ditto  [#ditto_not_last]
 (match gunbow
     _ => {fn |-> string| "any"})
     ; error: the arms are functions; write {match ...}  [#wrong_bracket]

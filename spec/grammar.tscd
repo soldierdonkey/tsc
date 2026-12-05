@@ -31,7 +31,7 @@ type    ; a type alias: a name for an existing type (#type_aliases)
 trait   ; a trait: methods that types implement (#trait_declarations)
 impl    ; an implementation of a trait for some types (#impls)
 match   ; pattern matching (#match)
-next    ; an arm that shares the following arm's value (#next)
+ditto   ; an arm that shares the following arm's value (#ditto)
 loop    ; a loop (#loop)
 recur   ; a new pass of a loop or fn (#recur)
 for     ; a counting loop (#for)
@@ -263,7 +263,7 @@ make_adder               ; type: [u32 -> [u32 -> u32]], written bare            
 <Box Pattern>    ; (box <Pattern T>): matches a [Box T] whose contents match (#box_patterns)
 <Pin>            ; ^<Identifier>: a name that compares (#pins)
 <Guard>          ; if <Value bool>
-<Arm T U>        ; <Pattern T> <Guard>? => <Value U>, or <Pattern T> <Guard>? => next
+<Arm T U>        ; <Pattern T> <Guard>? => <Value U>, or <Pattern T> <Guard>? => ditto
 
 ;;; worked breakdowns #worked_breakdowns
 ; Each diagram takes one expression apart. Every line under the first

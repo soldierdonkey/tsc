@@ -852,8 +852,7 @@ impl<'t> Parser<'t, '_> {
                 Some(TokenKind::Keyword(k)) => {
                     let k = k.as_str();
                     // #reserved_names, for fields too: whether a field may
-                    // take a keyword's name, as several examples do with
-                    // next, is open (#open_keyword_fields).
+                    // take a keyword's name is open (#open_keyword_fields).
                     return self.fail(format!(
                         "{k} is reserved: a parameter may not take a keyword's name"
                     ));
@@ -1325,8 +1324,8 @@ impl<'t> Parser<'t, '_> {
             ));
         }
         self.bump();
-        let body = if self.at(&TokenKind::Keyword(Keyword::Next)) {
-            ArmBody::Next(self.bump().span)
+        let body = if self.at(&TokenKind::Keyword(Keyword::Ditto)) {
+            ArmBody::Ditto(self.bump().span)
         } else {
             ArmBody::Value(self.value_in(close, "an arm needs a value after =>")?)
         };

@@ -167,8 +167,8 @@ pub struct Arm {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ArmBody {
     Value(Expr),
-    /// `next` (`#next`).
-    Next(Span),
+    /// `ditto` (`#ditto`).
+    Ditto(Span),
 }
 
 // ---- bar lists (#types_parameters_fields) ----

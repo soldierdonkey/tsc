@@ -445,12 +445,12 @@ fn arms(text: &str) -> Vec<Arm> {
 
 #[test]
 fn arms_and_guards() {
-    // #arm_parts, #next
+    // #arm_parts, #ditto
     let a = arms("(match weapon (Weapon.Bow damage = d) if (> d 10.0) => true _ => false)");
     assert!(a[0].guard.is_some());
     assert!(matches!(a[1].pattern.kind, PatternKind::Wildcard));
-    let a = arms("(match 2 1 => next 2 => \"two\" _ => \"other\")");
-    assert!(matches!(a[0].body, ArmBody::Next(_)));
+    let a = arms("(match 2 1 => ditto 2 => \"two\" _ => \"other\")");
+    assert!(matches!(a[0].body, ArmBody::Ditto(_)));
 }
 
 #[test]

@@ -404,4 +404,5 @@ None.
 - 2026-12-05, keyword fields: several spec examples name a field `next`,
   which `#reserved_names` forbids, since a field is a parameter. The parser
   follows the rule as written, and the question went into the spec
-  (`#open_keyword_fields`).
+  (`#open_keyword_fields`). Renaming the keyword `next` to `ditto` later
+  removed the conflict for these examples; the general question stays open.

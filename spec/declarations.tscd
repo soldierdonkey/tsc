@@ -661,9 +661,7 @@ t.first                             ; returns: 1                                
 ; - In (Employee ..source ...), must ..source come first? May it appear
 ;   more than once? May the source be any value, or only an identifier?
 ;   Positional arguments never come with it (#copy_only_bindings).
-; - #open_keyword_fields May a field take a keyword's name? Examples name a
-;   field next (#no_inline_recursion, #indirection, #enums_inline,
-;   #uninhabited, #pair_inline, #recursive_groups), but a field is a
-;   <Parameter> (#struct_fields), and no parameter may take a keyword's
-;   name (#reserved_names). If one may, next must also read as a name in
-;   c.next, in next = in a call, and in a field pattern.
+; - #open_keyword_fields May a field take a keyword's name, such as type?
+;   A field is a <Parameter> (#struct_fields), and no parameter may take a
+;   keyword's name (#reserved_names). If one may, type must also read as a
+;   name in c.type, in type = in a call, and in a field pattern.

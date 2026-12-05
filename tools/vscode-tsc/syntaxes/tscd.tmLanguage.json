@@ -1006,7 +1006,7 @@
     "head": {
       "patterns": [
         {
-          "match": "(?<![A-Za-z0-9_.:])(?:forall|define|unless|struct|export|given|trait|match|recur|with|when|enum|type|impl|next|loop|let|for|mod|do|fn|if)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
+          "match": "(?<![A-Za-z0-9_.:])(?:forall|define|unless|struct|export|given|trait|match|ditto|recur|with|when|enum|type|impl|loop|let|for|mod|do|fn|if)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
           "name": "keyword.control.tsc"
         },
         {
@@ -1146,7 +1146,7 @@
     "name": {
       "patterns": [
         {
-          "match": "(?<![A-Za-z0-9_.:])(?:forall|define|unless|struct|export|given|trait|match|recur|with|when|enum|type|impl|next|loop|let|for|mod|do|fn|if)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
+          "match": "(?<![A-Za-z0-9_.:])(?:forall|define|unless|struct|export|given|trait|match|ditto|recur|with|when|enum|type|impl|loop|let|for|mod|do|fn|if)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
           "name": "keyword.control.tsc"
         },
         {
@@ -1367,7 +1367,7 @@
           "name": "support.type.builtin.tsc"
         },
         {
-          "match": "(?<![A-Za-z0-9_.:])(?:forall|define|unless|struct|export|given|trait|match|recur|with|when|enum|type|impl|next|loop|let|for|mod|do|fn|if)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
+          "match": "(?<![A-Za-z0-9_.:])(?:forall|define|unless|struct|export|given|trait|match|ditto|recur|with|when|enum|type|impl|loop|let|for|mod|do|fn|if)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
           "name": "keyword.control.tsc"
         },
         {
