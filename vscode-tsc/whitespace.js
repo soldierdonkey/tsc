@@ -506,7 +506,7 @@ function quietLines(text, starts, tokens) {
 // ---- doc examples (4.6.6) -------------------------------------------------
 
 // The code of a doc example: the lines after an example: entry whose ;: is
-// followed by at least two spaces more than the entry's (1.5.10). Returns
+// followed by at least two spaces more than the entry's (1.5.11). Returns
 // blocks of { lines: [{ start, prefix, code }] }, where start is the offset
 // of the line, prefix the length of its "  ;:   " and code the rest.
 const EXAMPLE_ENTRY = /;:( *)example:\s*$/;
@@ -618,4 +618,4 @@ function fixAll(text) {
   return text;
 }
 
-module.exports = { checkWhitespace, fixAll, lex };
+module.exports = { checkWhitespace, fixAll, lex, annotate, lineStartsOf, lineOf, quietLines, exampleBlocks };

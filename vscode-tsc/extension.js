@@ -1,5 +1,6 @@
 const vscode = require("vscode");
 const { checkWhitespace, fixAll } = require("./whitespace");
+const { checkLints } = require("./lints");
 
 // A line starting with two or more semicolons is a header (spec 0.1.1), except
 // ;;: and ;;!, which are ordinary comments (spec 1.1.3, 1.1.4).
@@ -64,27 +65,32 @@ function bracketRanges(doc) {
 // ---- whitespace (spec 1.2 and 1.5) -----------------------------------------
 
 const SOURCE = "tsc whitespace";
+const LINT_SOURCE = "tsc lint";
 const FIX_ALL = vscode.CodeActionKind.SourceFixAll.append("tsc");
 
 const toRange = (doc, start, end) => new vscode.Range(doc.positionAt(start), doc.positionAt(end));
 const wholeDocument = (doc) => toRange(doc, 0, doc.getText().length);
 const whitespaceEnabled = (doc) => vscode.workspace.getConfiguration("tsc", doc).get("whitespace.enable", true);
+const lintsEnabled = (doc) => vscode.workspace.getConfiguration("tsc", doc).get("lints.enable", true);
+
+function toDiagnostic(doc, issue, source) {
+  const d = new vscode.Diagnostic(
+    toRange(doc, issue.start, issue.end),
+    issue.message,
+    issue.severity === "error" ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning
+  );
+  d.source = source;
+  if (issue.lint) d.code = issue.lint;
+  return d;
+}
 
 function updateDiagnostics(collection, doc) {
   if (doc.languageId !== "tsc") return;
-  if (!whitespaceEnabled(doc)) {
-    collection.delete(doc.uri);
-    return;
-  }
-  const diagnostics = checkWhitespace(doc.getText()).map((issue) => {
-    const d = new vscode.Diagnostic(
-      toRange(doc, issue.start, issue.end),
-      issue.message,
-      issue.severity === "error" ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning
-    );
-    d.source = SOURCE;
-    return d;
-  });
+  const text = doc.getText();
+  const diagnostics = [
+    ...(whitespaceEnabled(doc) ? checkWhitespace(text).map((issue) => toDiagnostic(doc, issue, SOURCE)) : []),
+    ...(lintsEnabled(doc) ? checkLints(text).map((issue) => toDiagnostic(doc, issue, LINT_SOURCE)) : []),
+  ];
   collection.set(doc.uri, diagnostics);
 }
 
@@ -169,7 +175,7 @@ function activate(context) {
     vscode.workspace.onDidChangeTextDocument((e) => schedule(e.document)),
     vscode.workspace.onDidCloseTextDocument((doc) => collection.delete(doc.uri)),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("tsc.whitespace")) vscode.workspace.textDocuments.forEach((doc) => updateDiagnostics(collection, doc));
+      if (e.affectsConfiguration("tsc.whitespace") || e.affectsConfiguration("tsc.lints")) vscode.workspace.textDocuments.forEach((doc) => updateDiagnostics(collection, doc));
     }),
     vscode.languages.registerCodeActionsProvider("tsc", codeActions, {
       providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, FIX_ALL],

@@ -1,7 +1,7 @@
 {
   "name": "typed-symbolic-code",
   "displayName": "Typed Symbolic Code",
-  "description": "Syntax highlighting, comment-header folding, and whitespace warnings with quick fixes for Typed Symbolic Code (.tsc) drafts.",
+  "description": "Syntax highlighting, comment-header folding, whitespace warnings with quick fixes, and lints for Typed Symbolic Code (.tsc) drafts.",
   "publisher": "local",
   "version": "0.2.0",
   "engines": { "vscode": "^1.80.0" },
@@ -51,6 +51,11 @@
           "type": "boolean",
           "default": true,
           "description": "Warn about whitespace that breaks the spec's layout rules (1.2, 1.5), with quick fixes."
+        },
+        "tsc.lints.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Report the lints of the spec's 4.7.3 that the extension checks: long_identifier (1.4.5)."
         }
       }
     }

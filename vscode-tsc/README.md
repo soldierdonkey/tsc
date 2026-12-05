@@ -15,6 +15,14 @@ Whitespace (spec 1.2 and 1.5):
 - Spec examples whose comment states a warning or error with a rule tag (`; warning: ...  [1.2.7]`), grammar notation (`<Value T>`), and the worked breakdowns of 2.6 are not checked.
 - The checks live in `whitespace.js`, which has no VS Code dependency. Run the tests with `node test/whitespace.test.js`.
 
+Lints (spec 4.7.3):
+
+- `long_identifier`: an identifier longer than 30 characters is a warning (1.4.5). Each part of a qualified name or module path counts on its own. The diagnostic's code is the lint's name.
+- Lint commands are honored for these lints: `;!! allow long_identifier` for the whole file, and `;! allow long_identifier` directly above an item (among its doc's `;:` lines) for that item. `deny` makes the warning an error. A doc example is checked as a program of its own, with only its own commands.
+- Spec examples whose comment states a warning or error with a rule tag are not checked, as for whitespace.
+- Turn the lints off with `"tsc.lints.enable": false`. They have no quick fix.
+- The lints live in `lints.js`. Run the tests with `node test/lints.test.js`.
+
 What gets its own scope:
 
 - code: keywords, special forms (`print`, `panic`, `assert`, `assert_eq`, `debug`, `canonical_of`), built-ins and operators, types and type parameters (including `Box`), `[forall ... with [Bound] ...]`, signatures and field lists, struct/enum names and variants, traits (`(trait [Name T] with [Bound] ...)`, and `given L R` with its input names as type parameters), impls, trait names in bounds and impl headers, method entries (`area : [T -> f64]`, `area = {fn ...}`), `= _` in method types, module paths, `=`, `=>`, `->`, `@` (in a pattern, and as the separator in a bar list), `^` pins, `..`, `_`, field bindings (`name = value`), char/string/fancy-string literals and number suffixes
