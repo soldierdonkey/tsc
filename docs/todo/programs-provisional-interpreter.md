@@ -34,36 +34,346 @@ Settled on 2026-12-04 and 2026-12-05. Change them here if the plan changes.
 
 ## Steps
 
+Each step lands as one commit or a few, prefixed `compiler`. The commit
+that finishes a step ticks it here and updates Progress in
+[../TODO.md](../TODO.md). In each step, do first what the five example
+programs need (listed at the end of the audit), so they run as early as
+possible, then the rest of the spec.
+
 - [x] Settle the open questions (`/resolve`).
 - [ ] Set up the `compiler/` cargo workspace (crates for syntax, checks,
       the evaluator and the `tsc` CLI), add the `compiler` area to the
       area index and `docs/area-map.md`, and add the `cargo test` rule to
       `AGENTS.md`.
+      - `compiler/Cargo.toml` is a workspace of four crates, each in its
+        own folder: `syntax` (lexer, parser, project loading), `check`
+        (name resolution, the dependency pass, the type pass and the
+        typed IR), `eval` (the evaluator, which uses only the IR from
+        `check`) and `tsc` (the binary). Edition 2024, stable Rust.
+      - No dependencies outside `std` unless a step needs one. A commit
+        that adds one says why.
+      - Each crate starts as a stub with one passing test, so `cargo
+        test` passes from the first commit.
+      - `compiler/README.md` says what each crate holds, that `eval` is
+        provisional and goes when the interpreter is retired, and how to
+        build and test.
+      - Add `compiler/target/` to `.gitignore`.
+      - Add the `compiler` row to the area index (`docs/README.md`), rows
+        for the `compiler/` paths to the tooling table of
+        `docs/area-map.md`, and `compiler/` to the layout table of
+        `README.md`. The area and its files land in one commit
+        (`AGENTS.md`).
+      - Add a rule to `AGENTS.md`: after touching `compiler/`, run `cargo
+        test` there, and say so in the commit body. Add the matching line
+        to its checklist.
+      - Done when `cargo test` passes in `compiler/` and `check-refs.js`
+        reports nothing.
 - [ ] Lexer and parser for `.tsc` files, with source spans and
       diagnostics (`#lexical`, `#grammar`).
+      - Spans: a file id and a byte range on every token and tree node,
+        and a way to turn one into a line and column. The panic line
+        (`#exit_codes`) and example reports (`#failed_example_report`)
+        need the line, so spans are kept through the typed IR into the
+        evaluator.
+      - Diagnostics: one type for errors and warnings, holding a
+        category, a span and a message. Use the provisional categories
+        of `#open_error_categories` where one fits, and a new name,
+        marked in code as provisional, where none does. The wording of a
+        report is open (`#open_error_categories`), so use a layout like
+        the panic line of `#exit_codes`, marked in code.
+      - Lexer: the rules of `#tokens`: `#maximal_munch` over the fixed
+        set of symbols, `#arrow_token`, `#negative_literal_token`,
+        `#minus_token`, `#pin_token`, and the errors of
+        `#joiner_spacing`. Number literals and their suffixes
+        (`#number_literals`), chars, strings and escapes
+        (`#char_literals`, `#string_literals`, `#escapes`), and fancy
+        strings (`#fancy_strings`).
+      - Comments are dropped, except doc comments and lint commands
+        (`#doc_comment_syntax`, `#lint_command_syntax`). Those are kept,
+        with their spans, on the item below them (`#doc_attachment`).
+        Doc comments are read in the step on doc examples; lint commands
+        are not read at all.
+      - Layout (`#layout`) and the lints (`#lints`), the `spacing`
+        warning of `#joiner_spacing` included, are left to the VS Code
+        extension, which already checks them.
+      - Parser: a tree node for every form of `#syntactic_categories`:
+        the top-level forms (define, struct, enum, type, trait, impl, mod,
+        export), the value forms of `#expressions`, patterns
+        (`#patterns`), types, bar lists, and type arguments
+        (`#type_arguments_in_calls`). A call records whether it was
+        written in `( )` or `{ }`; whether that was right is the type
+        pass's check (`#parens_vs_braces`). Sugar stays as written, and
+        the type pass expands it (`#for_expansion`).
+      - Project loading: read the entry module, then each module its mod
+        forms name, parsing each file once (`#file_is_module`,
+        `#module_path`, `#mod`). How the root is found is open
+        (`#open_project_root`): take `<project>/src/main.tsc` as the
+        entry module and `<project>/src/` as the root, as `examples/`
+        does. This is a temporary choice, recorded in Notes and marked
+        in code.
+      - Tests: the spec's examples under `#tokens` and `#literals`, each
+        test naming the id it checks, and the five example programs,
+        which parse with no diagnostics.
+      - Done when the tests pass.
 - [ ] Dependency pass: find what each define uses, report cycles, and
       order the defines (`#define_dependencies`,
       `#define_evaluation_order`, `#define_order_walk`).
+      - Name resolution comes first, in `check`. Every name becomes a
+        local, a top-level item of its module, a built-in, or an item
+        reached through a prefix (`#bindings_and_scope`,
+        `#global_scope`, `#prefix_qualified_access`). Report unknown
+        names, `#unique_top_level_names`, `#reserved_names`,
+        `#private_by_default`, and the module rules (`#import_cycles`,
+        `#no_sibling_imports`, `#internal_modules`).
+      - Uses: for each define, the top-level defines its value mentions,
+        followed through the bodies of the functions it can call
+        (`#define_dependencies`). Defining a function runs nothing, so a
+        cycle that runs only through function bodies is not an error
+        (`#no_hidden_cycles`). A cycle that reaches a define whose value
+        is not a function is an error that names every define in it, as
+        in `cycle R -> S -> get_r -> R`.
+      - A call of a trait method may run any impl of it, and which one
+        is known only after the type pass. The spec does not say which
+        impls such a mention follows. Add that question to
+        `#open_declarations` before writing this part (Behaviour, in
+        [Decisions](#decisions)). The example programs call no method of
+        their own, so the rest of the pass need not wait for the answer.
+      - Order: as `#define_order_walk` says. Modules come in the order of
+        their mod forms, each after the modules it imports. Within a
+        module, defines come in file order, each after the defines it
+        uses that are not yet evaluated, those in file order too.
+      - The pass also gives the order for a chosen set of defines and
+        what they use, for doc examples (`#example_define_order`).
+      - Tests: the cycles under `#define_dependencies`, and the two whole
+        programs under `#define_order_walk`, whose orders are b, a, c and
+        b, c, a.
+      - Done when the tests pass and the five examples resolve with no
+        diagnostics.
 - [ ] Type pass: literal types, type arguments and impl choice
       (`#literal_types`, `#settled_by_arguments`, `#lookup_by_inputs`),
       producing the typed IR.
+      - Types: the primitive types (`#primitive_types`), Unit and Never
+        (`#unit_and_never`), function types, generic ones included
+        (`#function_types`, `#forall_in_type`), List and Array with its
+        length (`#list`, `#array`), Option, Result, Box and Pair
+        (`#option_and_result`, `#box`, `#pair`), and a program's structs
+        and enums (`#generic_types`). Aliases are expanded
+        (`#alias_is_expansion`).
+      - A define has the type of its annotation, or else of its value
+        (`#annotation_optional`). Defines that need each other's types
+        are an error (`#annotation_cycles`).
+      - Literals: `#literal_takes_written_type`,
+        `#default_literal_types`, `#literal_argument_types` and
+        `#literal_fits_type`.
+      - Calls: written type arguments fill the forall list from the left
+        (`#omitted_type_arguments`), and the arguments settle the rest,
+        with nothing else (`#settled_by_arguments`). Report
+        `#unsettled_type_parameter` and `#type_argument_conflicts`. An
+        output is settled by impl lookup (`#lookup_by_inputs`).
+      - Brackets: check that each call is in `{ }` or `( )` as the type
+        it produces requires (`#parens_vs_braces`,
+        `#bracket_by_known_type`, `#generic_value_parens`).
+      - Match: arm types and exhaustiveness (`#exhaustive_match`,
+        `#guards_not_exhaustive`).
+      - Built-ins: a hard-coded table of each built-in's signature and
+        of the built-in types that implement it (`#builtins`), standing
+        in for the prelude's traits (`#open_prelude_traits`, and
+        Shortcuts in [Decisions](#decisions)). The table is in `check`,
+        marked in code; how each built-in runs is in `eval`.
+      - A program's own traits and impls (`#traits`, `#impls`,
+        `#impl_lookup`), each generic body checked once against its
+        bounds (`#checked_once`). The examples need none of this, so it
+        comes after they type-check.
+      - Big and wide types type-check like any other (Big and wide
+        numbers, in [Decisions](#decisions)).
+      - The typed IR: every expression with its type, every name
+        resolved, every call bound to a function instance or to a
+        built-in with its type arguments, sugar expanded
+        (`#for_expansion`, `#fancy_strings`), and spans kept.
+      - Generic functions are instantiated once for each set of type
+        and value arguments reached from `main`, the defines and the doc
+        examples (`#monomorphization`), so the evaluator never meets a
+        type parameter. `#no_growing_recursion` keeps the set finite.
+      - The IR keeps what canonical text needs (`#constructed_value_text`,
+        `#function_text_form`): each fn literal's path
+        (`#function_path`), the type arguments of each constructor, and
+        the names and types of each closure's captures.
+      - Tests: the spec's `type:` and `error:` examples under
+        `#literal_types` and `#type_arguments`, each test naming its id,
+        and the five examples, which check with no diagnostics.
+      - Done when the tests pass.
 - [ ] Evaluator over the typed IR, in its own crate, with the built-ins
       hard-coded on the built-in types, and panics that write the line of
       `#exit_codes`, including a host stack overflow turned into a
       `stack_overflow` panic (`#resource_panics`).
+      - `eval` reads only the typed IR, and looks up no type while
+        running (Types at run time, in [Decisions](#decisions)).
+      - Values: the integers up to 64 bits, with `usize` and `isize` as
+        64 bits (Size types, in [Decisions](#decisions)), `f32`, `f64`,
+        `bool`, `char`, `string`, Unit, structs and variants, lists,
+        arrays, boxes, and function values: closures with their
+        captures, built-ins used as values
+        (`#builtin_functions_are_values`) and fancy strings
+        (`#fancy_string_value`). Share them with `Rc`: values are
+        acyclic, and sharing cannot be observed (`#acyclic_values`).
+      - Freeing a deep value must not recurse (`#resource_panics`). The
+        value type's `Drop` moves the parts that only it holds onto a
+        work list, so a long chain of boxes is freed in a loop.
+      - Running a program: every define once, in the order the
+        dependency pass gives, before `main` (`#define_evaluation_order`,
+        `#define_side_effects`), then `main`.
+      - Expressions: the callee, then the arguments, in order
+        (`#call_evaluation_order`); defaults as `#default_evaluation`
+        says; captures as `#closures` says; a named fn's own name given
+        at each call (`#fn_name_per_call`); arms tried in order
+        (`#first_arm_wins`); `loop` and `recur` as `#loop_value` and
+        `#recur_arguments` say. A recur in tail position jumps, in a Rust
+        loop, and uses no host stack (`#tail_recur_is_jump`).
+      - Built-ins, hard-coded on the built-in types: arithmetic with
+        overflow checked at the type's width (`#integer_overflow`),
+        division (`#integer_division`), shifts (`#shl_drops_bits`,
+        `#shr_sign`, `#shift_width`), comparison and `==`
+        (`#comparison`, `#equality`, `#nan_comparison`), casts
+        (`#casting`), `to_string` and `parse` (`#to_string`,
+        `#parse_error`), lists and arrays (`#list_array_builtins`),
+        boxes (`#box_builtins`), and `print`, `panic` and `assert`
+        (`#output_and_failure`).
+      - Left out, or chosen for now, where the spec is open (Open spec
+        questions, in [Decisions](#decisions)), each recorded in Notes
+        and marked in code: `to_string` on containers
+        (`#open_to_string_text`), `min` and `max` with a NaN
+        (`#open_prelude_traits`), and `==` and `to_string` on a
+        program's own types (`#open_automatic_impls`). A big or wide
+        type reports that the interpreter does not support it yet.
+      - Panics: a Rust error value holding the kind
+        (`#open_error_categories`), the message and the span of the form
+        that panicked, returned up through every call. Rust's own panics
+        are never used for it. A panic that ends the program writes
+        `<file>:<line>: panic (<kind>): <message>` to standard error, and
+        the program exits with 101 (`#exit_codes`). `<file>` is the path
+        from the project folder, as in the report of `#tsc_test`, marked
+        in code, since the layout is a placeholder.
+      - Stack overflow: Rust cannot recover from its own stack
+        overflow, so the evaluator checks before it happens. It runs on
+        a thread with a stack size of its own, and at each call compares
+        the address of a local with one taken when the thread started.
+        Past a margin below the size, it panics with kind
+        `stack_overflow` at that call (`#resource_panics`,
+        `#resource_limits_vary`).
+      - Out of memory: Rust's allocator stops the process instead of
+        reporting a failure. Grow lists and strings with `try_reserve`,
+        and panic with kind `out_of_memory` when it fails. Record in
+        Notes that every other allocation still stops the process.
+      - Tests: each built-in against the spec's examples under its id,
+        the panics of `#integer_overflow` and `#shift_width`, the
+        `forever` program of `#resource_panics`, a chain of a million
+        boxes freed without overflow, and the five examples, whose
+        `main` prints what its doc example states.
+      - Done when the tests pass.
 - [ ] Canonical text, `debug`, `assert_eq` and the checks of doc examples
       (`#constructed_value_text`, `#doc_examples`).
+      - Canonical text is built from a value and its type. The IR gives
+        the type at each place that makes text: `debug`, `assert_eq`,
+        `canonical`, `canonical_of`, and the last item of an example.
+        The value alone cannot give an empty list's item type or a
+        variant's type arguments (`#constructed_value_text`).
+      - Values: `#number_text`, `#float_text`, `#string_and_char_text`,
+        `#constructed_value_text`, `#full_paths`, `#fancy_string_text`
+        and `#value_argument_text`. Rust's float formatting differs from
+        `#float_text` (`1e-05`, `1e+16`, `100000.0`, `-0.0`, `inf`,
+        `nan`), so test each of the spec's cases.
+      - Functions: `#function_text_form`, with the paths of
+        `#function_path`, `#define_fn_path`, `#same_name_positions`,
+        `#default_fn_path`, `#example_fn_path`, `#builtin_function_text`
+        and `#capture_text`.
+      - Layout: `#canonical_layout`, `#no_line_width`,
+        `#spread_fn_layout` and `#fn_text_spacing`.
+      - The built-in types use their built-in impls
+        (`#builtin_canonical_impls`). A program's own types use magic
+        (`#magic`), since no program can write a Canonical impl until
+        the trait is declared (`#open_prelude_traits`). So
+        `#canonical_text_checks` has nothing to check yet.
+      - `debug` writes the text to standard error (`#debug`). `assert_eq`
+        compares the two texts, and when they differ panics with kind
+        `assertion` and the merged listing (`#assert_eq`).
+      - Reading doc examples: the doc entries (`#doc_entries`), each
+        example's kind and code (`#example_kinds`, `#example_code`), and
+        the outcomes on its lines (`#outcome_words`, `#prints_check`).
+        Report an outcome where it may not go (`#outcome_placement`).
+        The code is parsed with spans into the module's own file, so a
+        report gives the real line.
+      - Checking: each example is a program of its own
+        (`#example_scope`). An `example main:` becomes a `main` whose
+        body is a `do` of its lines. An `example:` is top-level items,
+        with the module's `main` hidden. Each is checked with its module,
+        including its `type:`, `name : T` (`#type_outcomes`) and `error:`
+        outcomes (`#errors_stated`), by category (`#outcome_category`).
+        The interpreter runs no lints, so a `warning:` outcome is left
+        unchecked, and the report says so: a temporary choice, recorded
+        in Notes.
+      - Running (`example main:` and `example:` only): evaluate the
+        defines the example uses (`#example_define_order`), then run it
+        with `print`'s output captured. Check `prints:` line by line
+        (`#prints_check`), `returns:` by lexing the written text and the
+        value's canonical text and comparing their tokens, so spaces
+        between tokens do not count (`#returns_as_text`), and `panics:`
+        by kind. A panic that no `panics:` states fails the example
+        (`#example_checking`).
+      - Report each failure at its line with what happened, then the
+        numbers passed and failed (`#failed_example_report`).
+      - Tests: the examples under `#value_text` and `#function_text` as
+        unit tests, and the doc examples under `#doc_examples`, which
+        pass or fail as stated there.
+      - Done when the tests pass and every doc example of the five
+        example programs passes.
 - [ ] `tsc run` and `tsc test`, and an integration test that runs the
       five example programs (`examples/`) and their doc examples.
+      - `tsc run <project>`: load and check the project. On an error,
+        print the diagnostics and exit with 1. The spec gives no exit
+        code for a program that does not compile, so add that question
+        to `#open_programs`, and mark the 1 in code. Otherwise run the
+        program (`#main_type`), and exit with 0, or 101 after a panic
+        (`#exit_codes`).
+      - `tsc test <project> [<path>...]`: run every doc example, or only
+        those the paths name (`#tsc_test`). A panic stops only its own
+        example. Exit with 1 when any example fails, and 0 otherwise.
+      - With no command, or one it does not know, `tsc` prints its usage
+        and exits with an error.
+      - The integration test is in `compiler/tsc/tests/`. For each
+        program in `examples/`, `tsc run` exits with 0 and prints what
+        its `main`'s doc example states, and `tsc test` passes every doc
+        example.
+      - Small projects under `compiler/tsc/tests/projects/` cover the
+        rest: a panic (the line of `#exit_codes`, and code 101), the
+        `forever` program (`stack_overflow`), the two orders of
+        `#define_order_walk`, and a failing doc example (code 1).
+      - Done when `cargo test` passes in `compiler/`, the integration
+        test included.
 - [ ] Update `README.md` (it says nothing runs TSC programs yet),
       `docs/area-map.md` and the audit, and delete this todo with its
-      `docs/TODO.md` row
+      `docs/TODO.md` row.
+      - `README.md`: replace "Nothing runs TSC programs yet" with how to
+        run and test a project with the interpreter, and say it is
+        provisional.
+      - `docs/area-map.md`: the final crates and test folders.
+      - The audit: say which of its points the interpreter now covers,
+        and which stay open in the spec.
+      - Move what outlasts this todo into `compiler/README.md`: the
+        Decisions that hold for the compiler too (Rust, the shared front
+        end), and the temporary choices recorded in Notes. A spec entry
+        the work changed gets its `why:` lines (Finishing a todo, in
+        [README.md](README.md)).
+      - Delete this todo and its row in `docs/TODO.md` in the same
+        commit.
 
 ## Files
 
-- `compiler/` (new cargo workspace)
-- `README.md`, `AGENTS.md`, `docs/area-map.md`, `docs/README.md`
+- `compiler/` (new cargo workspace), with `compiler/README.md`
+- `README.md`, `AGENTS.md`, `.gitignore`, `docs/area-map.md`,
+  `docs/README.md`
 - `docs/audits/interpreter-prerequisites.md`
+- `spec/declarations.tscd`, `spec/programs.tscd` (open questions the
+  work raises)
 
 ## Open questions
 
