@@ -37,6 +37,9 @@ Settled on 2026-12-04. Change them here if the plan changes.
 | `pair` (§5.5b) | Removed: `(Pair 1 "one")` replaces it, and the name goes back to programs. |
 | Redundant separator (§5.2b) | `@` in its default place (first in a struct's or variant's bars, last in a fn's) is a warning, lint redundant_separator (4.7.3), not an error. |
 | Lint on swappable positional fields (§5.8a) | None. Marking fields positional is the author's promise that order is stable. |
+| Layout of `@` (§5.2c) | In a bar list spread over lines, `@` stands on a line of its own, at the parameters' indent (1.5.5). |
+| Text of a constructor value (§5.7c) | As an accessor's (8.10.3.7): written as code writes it, with every type argument, then its type: `<fn m::Employee [string u32 string f64 -> m::Employee]>`, `<fn Option.Some [i32] [i32 -> [Option i32]]>`. |
+| recur (§5.9a) | recur binds like a call to its loop or fn: positional arguments first, then named ones, following that loop's or fn's separator. A loop's or for's bars default to positional, as a fn's do. A parameter recur leaves out keeps its current value (5.9.2), so a positional recur leaves out only trailing ones. `@` in a loop, a for or any fn literal therefore has a meaning; only `@` in its default place warns (§5.2b). |
 | Trait methods (§5.3b) | Follows from §5.3: a required method's type has no names (7.5.2.8), so a method call binds by position only, and the trailing rule of 7.5.2.8 stays. |
 
 Contents:
@@ -130,6 +133,8 @@ From the spec and the pair plan (commit 53439f6):
   Learners will meet "works here, not there".
 - **Parameter names become API.** Renaming a fn's parameter breaks every
   caller that binds it by name. Fields already had this cost.
+- **Two rules for left-out parameters.** A call fills in defaults; recur
+  keeps current values (5.9.2), now for positional recur too (§5.9a).
 - **Opposite defaults.** A bar list without a separator means "all
   positional" in a fn and "all name-only" in a struct. The reader has to
   know which form the bars belong to.
@@ -147,8 +152,9 @@ From the spec and the pair plan (commit 53439f6):
 ## 4. What changes in the spec
 
 - **2.3:** `@` gains its second meaning, the separator in a bar list
-  (§5.2a). It is already a separator for spacing (1.2.8); 1.5's layout
-  gains its spacing inside bars.
+  (§5.2a). It is already a separator for spacing (1.2.8), so 1.5.1
+  already spaces it inside bars; 1.5.5 gains its line of its own
+  (§5.2c).
 - **2.5.1, 2.5.2:** <Constructor T> becomes an <Application T>, and an
   <Application T> takes positional <Value>s, then <Binding>s.
   <Fields> and <Signature> gain the optional separator.
@@ -174,8 +180,9 @@ From the spec and the pair plan (commit 53439f6):
   defaults (§5.6c), and which callees take names (§5.3a). 5.2.3 is
   rewritten.
 - **5.4.1, 5.4.2:** the separator in a fn's signature.
-- **5.9:** recur's bindings are written as a call's named bindings; its
-  rule for left-out parameters stays.
+- **5.8, 5.9, 5.10:** recur binds like a call to its loop or fn (§5.9a),
+  and a loop's or for's bars take the separator, positional by default.
+  Its rule for left-out parameters stays.
 - **6.4:** positional constructor patterns (§5.7a); 6.4.3's
   `(Option.Some value)` error becomes a positional binding, as
   Option.Some is positional (§5.5a). 11.6.1
@@ -184,6 +191,7 @@ From the spec and the pair plan (commit 53439f6):
   go. 7.4.8 gains constructors as values.
 - **8.10.2.5:** type arguments "on every generic constructor", not
   "where code requires them" (§5.7b). Fields stay by name.
+- **8.10.3.7:** a constructor value's text, as an accessor's (§5.7c).
 - **11.4.2, 11.5.2, 11.7.13:** removed as answered.
 - **vscode-tsc:** the grammar highlights `@` in a bar list as
   punctuation, as it does in a pattern.
@@ -232,6 +240,15 @@ would be to change later.
   bars, or last in a fn's, changes nothing. A warning (lint
   redundant_separator, 4.7.3), not an error, so that a generated or edited
   list still compiles.
+- [x] **c. Layout.** Spread over lines, `@` takes a line of its own, at
+  the parameters' indent:
+  ```
+  (struct Range |
+      start : i32
+      stop  : i32
+      @
+      step  : i32 = 1|)
+  ```
 
 ### 5.3 Where names come from
 
@@ -289,6 +306,8 @@ would be to change later.
   Decisions), never the shortest form the rules allow. It never depends
   on the separator, which an author may move, and a literal's type stays
   fixed by its type argument: `(Option.Some [u8] value = 5)`.
+- [x] **c. The text of a constructor value.** As an accessor's
+  (8.10.3.7), which waited on 11.4.2 (see Decisions).
 
 ### 5.8 Lints
 
@@ -297,6 +316,16 @@ would be to change later.
   positional. No lint. Marking fields positional is the
   author's promise that order is stable, and §5.4a already accepts the
   same risk for every constructor value.
+
+### 5.9 recur
+
+- [x] **a. Does recur bind like a call?** Yes (see Decisions).
+  ```
+  (loop |i : u32 = 0 total : u32 = 0 -> u32|
+      (if (< i 4_u32) (recur (+ i 1_u32) (+ total i)) total))
+  (loop |i : u32 = 0 @ limit : u32 = 3 -> u32|
+      (if (< i limit) (recur (+ i 1_u32)) i))   ; limit kept, name-only
+  ```
 
 ---
 
@@ -355,3 +384,7 @@ Whatever is decided must keep:
   shortest form or positional fields with every type argument. Named
   binding works for every field, so the text compiles whatever happens
   to the separator later.
+- 2026-12-04, §5.9a: recur binds like a call to its loop or fn, not
+  name-only, and not name-only by default in loops. It removes the last
+  form that binds differently, and gives `@` a meaning in loops; the
+  swap risk is the one §5.4a accepts, and `@` first requires names.
