@@ -62,7 +62,7 @@ check("a header id is the last word; one earlier in the title is a reference", (
 });
 
 check("a header without an id defines nothing", () => {
-  assert.deepStrictEqual(scan(";;; 1.2 tokens and whitespace\n; 1. a rule", "tsc"), { defs: [], refs: [] });
+  assert.deepStrictEqual(scan(";;; tokens and whitespace\n; - a rule", "tscd"), { defs: [], refs: [] });
 });
 
 check(";;: and ;;! are not headers", () => {

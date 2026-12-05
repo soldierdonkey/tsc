@@ -2,9 +2,11 @@
 // Lints other than layout, following the spec's lints (#lints). No dependency on
 // vscode, so it can be run and tested with plain node.
 //
-// checkLints(text) returns issues:
+// checkLints(text, { spec }) returns issues:
 //   { start, end, message, severity: "warning" | "error", lint }
-// start/end are offsets of the range to underline. Lint commands (#lint_command_form)
+// start/end are offsets of the range to underline. spec is true for a spec
+// document (.tscd), whose notation and stated outcomes are not checked, as
+// for whitespace. Lint commands (#lint_command_form)
 // for a lint are honored: ;!! for the whole file, ;! for the item below.
 //
 // Lints checked:
@@ -58,12 +60,12 @@ function lintLevels(tokens) {
   };
 }
 
-function lintCode(text) {
+function lintCode(text, { spec = false } = {}) {
   const starts = lineStartsOf(text);
   const tokens = lex(text);
   annotate(text, tokens, starts);
   const levelOf = lintLevels(tokens);
-  const quiet = quietLines(text, starts, tokens);
+  const quiet = spec ? quietLines(text, starts, tokens) : new Set();
 
   const issues = [];
   for (const t of tokens) {
@@ -86,8 +88,8 @@ function lintCode(text) {
 
 // Each doc example (#doc_examples) is a program of its own, so it is checked with
 // only its own lint commands.
-function checkLints(text) {
-  const issues = lintCode(text);
+function checkLints(text, options = {}) {
+  const issues = lintCode(text, options);
   for (const { lines } of exampleBlocks(text)) {
     const sub = lines.map((l) => l.code).join("\n");
     const subStarts = lineStartsOf(sub);
@@ -95,7 +97,7 @@ function checkLints(text) {
       const l = lineOf(subStarts, offset);
       return lines[l].start + lines[l].prefix + (offset - subStarts[l]);
     };
-    for (const issue of lintCode(sub)) issues.push({ ...issue, start: map(issue.start), end: map(issue.end) });
+    for (const issue of lintCode(sub, options)) issues.push({ ...issue, start: map(issue.start), end: map(issue.end) });
   }
   return issues.sort((x, y) => x.start - y.start);
 }

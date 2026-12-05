@@ -6,7 +6,8 @@ const { checkLints } = require("../lints");
 const LONG = "count_employees_in_every_department"; // 35 characters
 const AT_LIMIT = "a".repeat(30);
 
-// [description, input, expected [{ text, severity }] of the flagged ranges]
+// [description, input, expected [{ text, severity }] of the flagged ranges,
+//  options (spec: true for a spec document)]
 const CASES = [
   ["a name at the limit is fine", `(define ${AT_LIMIT} = 1)`, []],
   ["a name over the limit warns", `(define ${LONG} = {fn |-> u32| 0})`, [{ text: LONG, severity: "warning" }]],
@@ -37,15 +38,21 @@ const CASES = [
   ],
   ["a doc example is checked", `;: example:\n;:   (${LONG} 1)`, [{ text: LONG, severity: "warning" }]],
   ["a doc example does not see the file's ;!!", `;!! allow long_identifier\n;: example:\n;:   (${LONG} 1)`, [{ text: LONG, severity: "warning" }]],
-  ["a spec example that states its warning", `(define ${LONG} = 1)\n    ; warning: too long  [#long_identifier]`, []],
+  ["a spec example that states its warning", `(define ${LONG} = 1)\n    ; warning: too long  [#long_identifier]`, [], { spec: true }],
+  [
+    "a program's comment does not quiet its line",
+    `(define ${LONG} = 1)\n    ; warning: too long  [#long_identifier]`,
+    [{ text: LONG, severity: "warning" }],
+  ],
 ];
 
 let failed = 0;
-for (const [name, input, expected] of CASES) {
+for (const [name, input, expected, options] of CASES) {
   try {
-    const got = checkLints(input).map((i) => ({ text: input.slice(i.start, i.end), severity: i.severity }));
+    const issues = checkLints(input, options);
+    const got = issues.map((i) => ({ text: input.slice(i.start, i.end), severity: i.severity }));
     assert.deepStrictEqual(got, expected);
-    for (const i of checkLints(input)) assert.strictEqual(i.lint, "long_identifier");
+    for (const i of issues) assert.strictEqual(i.lint, "long_identifier");
   } catch (e) {
     failed++;
     console.error(`FAIL ${name}\n${e.message}\n`);

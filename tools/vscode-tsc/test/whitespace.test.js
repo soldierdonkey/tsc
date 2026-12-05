@@ -97,13 +97,18 @@ const CLEAN = [
   "(define main = {fn |-> Unit| (do\n    (print \"a\")\n    (print \"b\"))})",
   "(let s : [-> string] = `hi ${name}`)",
   "'日'  ; one\n'é'   ; two",
+  // doc text that is not an example is not code
+  ";: Adds x  to y.\n;: param x: the ( first\n;: example:\n;:   (add 1 2)  ; returns 3\n;: example:\n;:   (add 2 \"7\")  ; error: not a number",
+];
+
+// Inputs that are clean in a spec document (.tscd) only: in a program
+// (.tsc) each is checked as code and has issues.
+const SPEC_ONLY = [
   // spec examples that state their warning or error are left alone
   "jane . dept  ; error: no whitespace around .  [#joiner_spacing]",
   "(do\n    (print \"a\")\n)  ; warning: a closer never starts a line  [#closers_stack]",
-  "jane . dept  ; error: no whitespace around .  [#joiner_spacing]",
   "(do\n    (print \"a\")\n)  ; warning: a closer never starts a line  [#closers, #indent]",
-  // doc text that is not an example is not code
-  ";: Adds x  to y.\n;: param x: the ( first\n;: example:\n;:   (add 1 2)  ; returns 3\n;: example:\n;:   (add 2 \"7\")  ; error: not a number",
+  ";: example:\n;:   jane . dept  ; error: no whitespace around .  [#joiner_spacing]",
   // grammar notation is not code
   "<Arm T U>  ; <Pattern T> <Guard>? => <Value U>",
   // a worked breakdown (spec #worked_breakdowns)
@@ -132,9 +137,23 @@ for (const input of CLEAN) {
     assert.deepStrictEqual(checkWhitespace(input).map((i) => i.message), []);
   });
 }
+for (const input of SPEC_ONLY) {
+  check(`clean in a spec document only: ${JSON.stringify(input)}`, () => {
+    assert.deepStrictEqual(checkWhitespace(input, { spec: true }).map((i) => i.message), []);
+    assert.notStrictEqual(checkWhitespace(input).length, 0, "expected an issue in a program");
+  });
+}
+check("a numeric rule tag does not quiet a spec example", () => {
+  assert.notStrictEqual(checkWhitespace("jane . dept  ; error: no whitespace around .  [1.2.7]", { spec: true }).length, 0);
+});
+check("fixAll leaves a spec document's stated outcomes alone", () => {
+  const input = SPEC_ONLY[0];
+  assert.strictEqual(fixAll(input, { spec: true }), input);
+  assert.notStrictEqual(fixAll(input), input);
+});
 check("whitespace around . and after ^ are errors", () => {
   assert.deepStrictEqual(checkWhitespace("(print jane . dept ^ x)").map((i) => i.severity), ["error", "error", "error"]);
 });
 
-console.log(failed ? `${failed} failed` : `all ${FIXES.length + CLEAN.length + 1} passed`);
+console.log(failed ? `${failed} failed` : `all ${FIXES.length + CLEAN.length + SPEC_ONLY.length + 3} passed`);
 process.exit(failed ? 1 : 0);

@@ -110,17 +110,15 @@ const grammar = {
     // ---- comments (#headers, #example_annotations, #reasons, #comments) ------------------------------------
     comment: {
       patterns: [
-        // ;;;; section, ;;; entry, ;; sub-entry (#header_levels): "N title (todo)",
-        // or "title #id (todo)"
+        // ;;;; section, ;;; entry, ;; sub-entry (#header_levels): "title #id (todo)"
         ...[[";;;;+", 4], [";;;", 3], [";;", 2]].map(([semis, level]) => ({
-          match: `^\\s*(${semis})(?![;:!])\\s*(\\d+(?:\\.\\d+)*)?\\s*(.*?)\\s*(${ID_B}${NAME_ID})?\\s*(\\((?:old )?todo\\))?\\s*$`,
+          match: `^\\s*(${semis})(?![;:!])\\s*(.*?)\\s*(${ID_B}${NAME_ID})?\\s*(\\((?:old )?todo\\))?\\s*$`,
           name: `comment.line.header.level-${level}.tsc`,
           captures: {
             1: { name: "punctuation.definition.comment.tsc" },
-            2: { name: "markup.heading.number.tsc constant.numeric.section.tsc" },
-            3: { name: "markup.heading.tsc", patterns: [{ include: "#id-reference" }] },
-            4: { name: "entity.name.section.id.tsc" },
-            5: { name: "keyword.other.todo.tsc" },
+            2: { name: "markup.heading.tsc", patterns: [{ include: "#id-reference" }] },
+            3: { name: "entity.name.section.id.tsc" },
+            4: { name: "keyword.other.todo.tsc" },
           },
         })),
         {
@@ -191,9 +189,8 @@ const grammar = {
           beginCaptures: { 0: { name: "punctuation.definition.comment.tsc" } },
           name: "comment.line.semicolon.tsc",
           patterns: [
-            // numbered rule: "; 3. ..." and sub-items "a. ..."
-            { match: "\\G\\s*(\\d+\\.|[a-z]\\.)(?=\\s)", captures: { 1: { name: "markup.list.numbered.tsc constant.numeric.rule.tsc" } } },
-            // rule bullet, with the id it defines: "; - #id ..." or "; - ..."
+            // rule bullet, with the id it defines: "; - #id ..." or "; - ...",
+            // and nested bullets: ";   - ..."
             {
               match: `\\G\\s*(-)(?:\\s+(${NAME_ID})${ID_E})?(?=\\s|$)`,
               captures: {
@@ -251,12 +248,10 @@ const grammar = {
         { match: "\\b(?:prints|type):", name: "keyword.other.outcome.tsc" },
         { match: "\\G\\s*(returns)\\b", captures: { 1: { name: "keyword.other.outcome.tsc" } } },
         { match: "(?<=;\\s)returns\\b", name: "keyword.other.outcome.tsc" },
-        // #rule_tags: [5.5.3] or [4.1.5, 4.1.3], [#id] or [#a, #b]
-        { match: "\\[\\d+(?:\\.\\d+)+(?:,\\s*\\d+(?:\\.\\d+)+)*\\]", name: "constant.other.rule-tag.tsc" },
+        // #rule_tags: [#id] or [#a, #b]
         { match: `\\[${NAME_ID}(?:,\\s*${NAME_ID})*\\]`, name: "constant.other.rule-tag.tsc" },
-        // #references: (2.4.2) or (7.5.4, 8.6)
-        { match: "\\(\\d+(?:\\.\\d+)*(?:,\\s*\\d+(?:\\.\\d+)*)*\\)", name: "markup.underline.link.reference.tsc" },
         { match: "\\((?:old )?todo\\)", name: "keyword.other.todo.tsc" },
+        // #references: (#id) or (#a, #b), and any other #id in a comment
         { include: "#id-reference" },
       ],
     },
@@ -783,10 +778,9 @@ const grammar = {
 
 // ---- the two grammars ----------------------------------------------------
 
-// Grammar notation (#grammar_notation: <Category T>, X..., X?) is part of spec documents
-// only. Until repo-spec-ids checks the example programs for leftover
-// notation, the .tsc grammar keeps it too.
-const NOTATION_IN_TSC = true;
+// Grammar notation (#grammar_notation: <Category T>, X..., X?) is part of
+// spec documents only, so the .tsc grammar leaves it out.
+const NOTATION_IN_TSC = false;
 
 // A copy of the grammar without grammar notation: drops #category and every
 // pattern whose scope is a .notation. one.

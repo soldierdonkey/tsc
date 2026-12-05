@@ -3,9 +3,11 @@ const { checkWhitespace, fixAll } = require("./whitespace");
 const { checkLints } = require("./lints");
 const { scan, fileKind, lineStarts, definitionText, checkRefs, isName } = require("./refs");
 
-// Programs (.tsc) and spec documents (.tscd) get the same features.
+// Programs (.tsc) and spec documents (.tscd) get the same features, except
+// that grammar notation and stated outcomes are skipped in .tscd only.
 const LANGUAGES = ["tsc", "tscd"];
 const isTsc = (doc) => LANGUAGES.includes(doc.languageId);
+const checkOptions = (doc) => ({ spec: doc.languageId === "tscd" });
 
 // A line starting with two or more semicolons is a header (spec #header_levels), except
 // ;;: and ;;!, which are ordinary comments (spec #doc_comment_syntax, #lint_command_syntax).
@@ -93,15 +95,15 @@ function updateDiagnostics(collection, doc) {
   if (!isTsc(doc)) return;
   const text = doc.getText();
   const diagnostics = [
-    ...(whitespaceEnabled(doc) ? checkWhitespace(text).map((issue) => toDiagnostic(doc, issue, SOURCE)) : []),
-    ...(lintsEnabled(doc) ? checkLints(text).map((issue) => toDiagnostic(doc, issue, LINT_SOURCE)) : []),
+    ...(whitespaceEnabled(doc) ? checkWhitespace(text, checkOptions(doc)).map((issue) => toDiagnostic(doc, issue, SOURCE)) : []),
+    ...(lintsEnabled(doc) ? checkLints(text, checkOptions(doc)).map((issue) => toDiagnostic(doc, issue, LINT_SOURCE)) : []),
   ];
   collection.set(doc.uri, diagnostics);
 }
 
 function fixAllEdit(doc) {
   const text = doc.getText();
-  const fixed = fixAll(text);
+  const fixed = fixAll(text, checkOptions(doc));
   if (fixed === text) return null;
   const edit = new vscode.WorkspaceEdit();
   edit.replace(doc.uri, wholeDocument(doc), fixed);
@@ -128,13 +130,13 @@ const codeActions = {
 
     const mine = context.diagnostics.filter((d) => d.source === SOURCE);
     if (!mine.length) return actions;
-    const issues = checkWhitespace(doc.getText());
+    const issues = checkWhitespace(doc.getText(), checkOptions(doc));
     for (const d of mine) {
       const issue = issues.find((i) => i.message === d.message && toRange(doc, i.start, i.end).isEqual(d.range));
       if (!issue) continue;
       const edit = new vscode.WorkspaceEdit();
       for (const e of issue.edits) edit.replace(doc.uri, toRange(doc, e.start, e.end), e.text);
-      const title = issue.message.replace(/ \((?:[\d., ]+|#[a-z][a-z0-9_]*(?:, #[a-z][a-z0-9_]*)*)\)$/, "");
+      const title = issue.message.replace(/ \(#[a-z][a-z0-9_]*(?:, #[a-z][a-z0-9_]*)*\)$/, "");
       const action = new vscode.CodeAction(title[0].toUpperCase() + title.slice(1), vscode.CodeActionKind.QuickFix);
       action.edit = edit;
       action.diagnostics = [d];
@@ -427,7 +429,7 @@ function activate(context) {
     vscode.languages.registerDocumentFormattingEditProvider(LANGUAGES, {
       provideDocumentFormattingEdits(doc) {
         const text = doc.getText();
-        const fixed = fixAll(text);
+        const fixed = fixAll(text, checkOptions(doc));
         return fixed === text ? [] : [vscode.TextEdit.replace(wholeDocument(doc), fixed)];
       },
     })

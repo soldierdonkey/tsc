@@ -3,11 +3,13 @@
 // for tokens and whitespace (#tokens) and layout (#layout). No dependency on vscode, so it
 // can be run and tested with plain node.
 //
-// checkWhitespace(text) returns issues:
+// checkWhitespace(text, { spec }) returns issues:
 //   { start, end, message, severity: "warning" | "error", edits }
 // start/end are offsets of the range to underline. edits is a list of
-// { start, end, text } replacements that fix the issue.
-// fixAll(text) applies every fix, repeating until nothing changes.
+// { start, end, text } replacements that fix the issue. spec is true for a
+// spec document (.tscd), whose notation and stated outcomes are not
+// checked (see quietLines); a program (.tsc) has none of them.
+// fixAll(text, { spec }) applies every fix, repeating until nothing changes.
 
 // #maximal_munch: the fixed set of symbol tokens, longest first for maximal munch.
 const SYMBOLS = ["->", "=>", "==", "<=", ">=", "::", "..", ".", ":", "=", "@", "^", "+", "-", "*", "/", "%", "<", ">"];
@@ -20,9 +22,9 @@ const OPENER_OF = { ")": "(", "]": "[", "}": "{" };
 const IDENT = /[\p{L}_][\p{L}\p{N}_]*/uy;
 const WORD_TAIL = /[\p{L}\p{N}_]*/uy;
 const isDigit = (c) => c >= "0" && c <= "9";
-// A rule tag such as [1.2.7], [5.7.1.3, 6.6], [#tokens] or [#a, #b] closing
-// a spec example's outcome comment.
-const TAG_ITEM = "(?:\\d+(?:\\.\\d+)+|#[a-z][a-z0-9_]*)";
+// A rule tag such as [#tokens] or [#a, #b] closing a spec example's outcome
+// comment.
+const TAG_ITEM = "#[a-z][a-z0-9_]*";
 const SPEC_OUTCOME = new RegExp(`\\b(warning|error):.*\\[${TAG_ITEM}(?:,\\s*${TAG_ITEM})*\\]\\s*$`);
 // Grammar notation (spec #grammar_notation): <Category T>, X..., which is not real code.
 const NOTATION = /<[A-Z]|[\w>\]]\.\.\.(?!\.)/;
@@ -465,7 +467,7 @@ function checkComments(tokens, issues) {
   flush();
 }
 
-// Lines that are not checked:
+// The lines of a spec document that are not checked:
 // - grammar notation (spec #grammar_notation), which is not code;
 // - spec examples whose comment says they warn or fail, such as
 //   "; warning: layout (#layout)  [#maximal_munch]", together with the lines of the form
@@ -540,7 +542,7 @@ function exampleBlocks(text) {
 
 // Checks each example as code of its own, indented from the column its
 // code starts in, and maps the issues back into text.
-function checkExamples(text) {
+function checkExamples(text, options) {
   const issues = [];
   for (const { lines } of exampleBlocks(text)) {
     const sub = lines.map((l) => l.code).join("\n");
@@ -549,7 +551,7 @@ function checkExamples(text) {
       const l = lineOf(subStarts, offset);
       return lines[l].start + lines[l].prefix + (offset - subStarts[l]);
     };
-    for (const issue of checkCode(sub)) {
+    for (const issue of checkCode(sub, options)) {
       issues.push({
         ...issue,
         start: map(issue.start),
@@ -561,11 +563,11 @@ function checkExamples(text) {
   return issues;
 }
 
-function checkWhitespace(text) {
-  return [...checkCode(text), ...checkExamples(text)].sort((x, y) => x.start - y.start);
+function checkWhitespace(text, options = {}) {
+  return [...checkCode(text, options), ...checkExamples(text, options)].sort((x, y) => x.start - y.start);
 }
 
-function checkCode(text) {
+function checkCode(text, { spec = false } = {}) {
   const starts = lineStartsOf(text);
   const tokens = lex(text);
   const lineIndent = annotate(text, tokens, starts);
@@ -578,7 +580,7 @@ function checkCode(text) {
   checkLines(text, tokens, starts, lineIndent, issues);
   checkComments(tokens, issues);
 
-  const quiet = quietLines(text, starts, tokens);
+  const quiet = spec ? quietLines(text, starts, tokens) : new Set();
   return issues
     .filter((x) => !quiet.has(lineOf(starts, x.start)))
     .sort((x, y) => x.start - y.start);
@@ -598,9 +600,9 @@ function applyEdits(text, edits) {
 
 // Every fix, repeated until nothing changes. Edits of different issues that
 // touch each other wait for the next pass, so one fix never undoes another.
-function fixAll(text) {
+function fixAll(text, options = {}) {
   for (let pass = 0; pass < 20; pass++) {
-    const issues = checkWhitespace(text);
+    const issues = checkWhitespace(text, options);
     if (!issues.length) break;
     const chosen = [];
     const taken = [];

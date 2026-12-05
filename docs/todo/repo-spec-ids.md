@@ -10,7 +10,7 @@ at `tools/vscode-tsc/`.
 
 - **Area:** `repo`
 - **Added:** 2026-12-04
-- **Progress:** 9/12 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 10/12 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Size
 
@@ -104,7 +104,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
 - [x] **Examples as programs.** Check that each
       `examples/<name>/src/main.tsc` reads as a complete program (doc comments, one main). Remove the
       spec-only notation if any is left; keep the `[#id]` tags.
-- [ ] **Extension, ids only.** Remove the numeric header and reference
+- [x] **Extension, ids only.** Remove the numeric header and reference
       forms. Grammar notation (`<Value T>`, set `NOTATION_IN_TSC` in
       `build-grammar.js` to false) and the spec-only skips of
       `whitespace.js` and `lints.js` apply in `.tscd` only. Update the
@@ -265,3 +265,15 @@ None.
   every declaration has a complete doc, every function an example, and
   each program one main. whitespace.js, lints.js and `check-refs.js`
   report nothing.
+- 2026-12-04, extension, ids only: the grammars lost the header number,
+  the numbered and lettered rule items, numeric rule tags and numeric
+  references; whitespace.js's rule tags and the quick-fix titles of
+  extension.js accept only `#<id>`. `NOTATION_IN_TSC` is false, so grammar
+  notation is highlighted in `.tscd` only. The spec-only skips (grammar
+  notation, worked breakdowns, examples that state their warning or error)
+  became an option, `checkWhitespace(text, { spec })`, `fixAll` and
+  `checkLints` alike, which the extension sets for language `tscd`: a
+  `.tsc` program is checked on every line. Tests check each skip both ways.
+  Checks: the extension tests pass; whitespace.js and lints.js report
+  nothing on the spec files (as spec) or the example programs (as
+  programs); `check-refs.js` reports nothing.

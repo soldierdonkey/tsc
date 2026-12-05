@@ -11,16 +11,13 @@
     "comment": {
       "patterns": [
         {
-          "match": "^\\s*(;;;;+)(?![;:!])\\s*(\\d+(?:\\.\\d+)*)?\\s*(.*?)\\s*((?<![A-Za-z0-9_#&])#[a-z][a-z0-9_]*)?\\s*(\\((?:old )?todo\\))?\\s*$",
+          "match": "^\\s*(;;;;+)(?![;:!])\\s*(.*?)\\s*((?<![A-Za-z0-9_#&])#[a-z][a-z0-9_]*)?\\s*(\\((?:old )?todo\\))?\\s*$",
           "name": "comment.line.header.level-4.tsc",
           "captures": {
             "1": {
               "name": "punctuation.definition.comment.tsc"
             },
             "2": {
-              "name": "markup.heading.number.tsc constant.numeric.section.tsc"
-            },
-            "3": {
               "name": "markup.heading.tsc",
               "patterns": [
                 {
@@ -28,25 +25,22 @@
                 }
               ]
             },
-            "4": {
+            "3": {
               "name": "entity.name.section.id.tsc"
             },
-            "5": {
+            "4": {
               "name": "keyword.other.todo.tsc"
             }
           }
         },
         {
-          "match": "^\\s*(;;;)(?![;:!])\\s*(\\d+(?:\\.\\d+)*)?\\s*(.*?)\\s*((?<![A-Za-z0-9_#&])#[a-z][a-z0-9_]*)?\\s*(\\((?:old )?todo\\))?\\s*$",
+          "match": "^\\s*(;;;)(?![;:!])\\s*(.*?)\\s*((?<![A-Za-z0-9_#&])#[a-z][a-z0-9_]*)?\\s*(\\((?:old )?todo\\))?\\s*$",
           "name": "comment.line.header.level-3.tsc",
           "captures": {
             "1": {
               "name": "punctuation.definition.comment.tsc"
             },
             "2": {
-              "name": "markup.heading.number.tsc constant.numeric.section.tsc"
-            },
-            "3": {
               "name": "markup.heading.tsc",
               "patterns": [
                 {
@@ -54,25 +48,22 @@
                 }
               ]
             },
-            "4": {
+            "3": {
               "name": "entity.name.section.id.tsc"
             },
-            "5": {
+            "4": {
               "name": "keyword.other.todo.tsc"
             }
           }
         },
         {
-          "match": "^\\s*(;;)(?![;:!])\\s*(\\d+(?:\\.\\d+)*)?\\s*(.*?)\\s*((?<![A-Za-z0-9_#&])#[a-z][a-z0-9_]*)?\\s*(\\((?:old )?todo\\))?\\s*$",
+          "match": "^\\s*(;;)(?![;:!])\\s*(.*?)\\s*((?<![A-Za-z0-9_#&])#[a-z][a-z0-9_]*)?\\s*(\\((?:old )?todo\\))?\\s*$",
           "name": "comment.line.header.level-2.tsc",
           "captures": {
             "1": {
               "name": "punctuation.definition.comment.tsc"
             },
             "2": {
-              "name": "markup.heading.number.tsc constant.numeric.section.tsc"
-            },
-            "3": {
               "name": "markup.heading.tsc",
               "patterns": [
                 {
@@ -80,10 +71,10 @@
                 }
               ]
             },
-            "4": {
+            "3": {
               "name": "entity.name.section.id.tsc"
             },
-            "5": {
+            "4": {
               "name": "keyword.other.todo.tsc"
             }
           }
@@ -111,13 +102,6 @@
                   "name": "constant.other.lint.tsc"
                 }
               }
-            },
-            {
-              "include": "#category"
-            },
-            {
-              "match": "(?<=>)\\?",
-              "name": "keyword.operator.optional.notation.tsc"
             },
             {
               "include": "#bound"
@@ -200,14 +184,6 @@
           },
           "name": "comment.line.semicolon.tsc",
           "patterns": [
-            {
-              "match": "\\G\\s*(\\d+\\.|[a-z]\\.)(?=\\s)",
-              "captures": {
-                "1": {
-                  "name": "markup.list.numbered.tsc constant.numeric.rule.tsc"
-                }
-              }
-            },
             {
               "match": "\\G\\s*(-)(?:\\s+(#[a-z][a-z0-9_]*)(?![A-Za-z0-9_#]))?(?=\\s|$)",
               "captures": {
@@ -326,16 +302,8 @@
           "name": "keyword.other.outcome.tsc"
         },
         {
-          "match": "\\[\\d+(?:\\.\\d+)+(?:,\\s*\\d+(?:\\.\\d+)+)*\\]",
-          "name": "constant.other.rule-tag.tsc"
-        },
-        {
           "match": "\\[#[a-z][a-z0-9_]*(?:,\\s*#[a-z][a-z0-9_]*)*\\]",
           "name": "constant.other.rule-tag.tsc"
-        },
-        {
-          "match": "\\(\\d+(?:\\.\\d+)*(?:,\\s*\\d+(?:\\.\\d+)*)*\\)",
-          "name": "markup.underline.link.reference.tsc"
         },
         {
           "match": "\\((?:old )?todo\\)",
@@ -511,9 +479,6 @@
           "include": "#type-bracket"
         },
         {
-          "include": "#category"
-        },
-        {
           "include": "#signature"
         },
         {
@@ -681,9 +646,6 @@
             },
             {
               "include": "#signature"
-            },
-            {
-              "include": "#category"
             },
             {
               "match": "(?<![A-Za-z0-9_.:])[A-Z][A-Za-z0-9_]*(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
@@ -932,9 +894,6 @@
           "include": "#comment"
         },
         {
-          "include": "#category"
-        },
-        {
           "match": "::",
           "name": "punctuation.separator.namespace.tsc"
         },
@@ -1115,10 +1074,6 @@
           "name": "keyword.operator.arm.tsc"
         },
         {
-          "match": "\\.\\.\\.",
-          "name": "keyword.operator.repetition.notation.tsc"
-        },
-        {
           "match": "\\.\\.",
           "name": "keyword.operator.spread.tsc"
         },
@@ -1161,10 +1116,6 @@
         {
           "match": "(?:==|<=|>=|\\+|-|\\*|\\/|%|<|>)(?=[\\s()\\[\\]{}|;]|$)",
           "name": "support.function.builtin.operator.tsc"
-        },
-        {
-          "match": "(?<=[>)\\]|}])\\?",
-          "name": "keyword.operator.optional.notation.tsc"
         }
       ]
     },
@@ -1269,15 +1220,8 @@
           "include": "#with-clause"
         },
         {
-          "include": "#category"
-        },
-        {
           "match": "[A-Za-z_][A-Za-z0-9_]*",
           "name": "entity.name.type.parameter.tsc"
-        },
-        {
-          "match": "\\.\\.\\.",
-          "name": "keyword.operator.repetition.notation.tsc"
         }
       ]
     },
@@ -1351,19 +1295,8 @@
           "include": "#type-bracket"
         },
         {
-          "include": "#category"
-        },
-        {
           "match": "->",
           "name": "storage.type.function.arrow.tsc"
-        },
-        {
-          "match": "\\.\\.\\.",
-          "name": "keyword.operator.repetition.notation.tsc"
-        },
-        {
-          "match": "(?<=[>)\\]|}])\\?",
-          "name": "keyword.operator.optional.notation.tsc"
         },
         {
           "match": "=",
@@ -1410,29 +1343,6 @@
         {
           "match": "[A-Za-z_][A-Za-z0-9_]*",
           "name": "entity.name.type.tsc"
-        }
-      ]
-    },
-    "category": {
-      "begin": "(<)(Type Argument|Field Pattern|Trait Header|Declaration|Application|Type Header|Box Pattern|Method Type|Trait Entry|Expression|Definition|Identifier|Impl Entry|Annotated|Parameter|Signature|Argument|Special|Binding|Pattern|Literal|Callee|Fields|Forall|Suffix|Value|Guard|Bound|Level|Type|Path|Name|Lint|Pin|Arm)(?![A-Za-z])",
-      "beginCaptures": {
-        "1": {
-          "name": "punctuation.definition.tag.begin.tsc"
-        },
-        "2": {
-          "name": "entity.name.tag.category.tsc"
-        }
-      },
-      "end": ">",
-      "endCaptures": {
-        "0": {
-          "name": "punctuation.definition.tag.end.tsc"
-        }
-      },
-      "name": "meta.category.tsc",
-      "patterns": [
-        {
-          "include": "#type"
         }
       ]
     },
