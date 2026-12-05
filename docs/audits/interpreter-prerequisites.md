@@ -1,6 +1,15 @@
 # What shapes an interpreter
 
-What has to be designed around before an interpreter can run programs. The
+What has to be designed around before an interpreter can run programs.
+TSC is a compiled language. The interpreter is provisional: it runs
+programs until the compiler can, and it decides nothing the compiler does
+not also follow. So a gap below that is about what a program does is a
+question for the spec, and applies to both. Only the hard-coded built-in
+traits and carrying types at run time are interpreter shortcuts. The work
+is planned in the todo
+[programs-provisional-interpreter](../todo/programs-provisional-interpreter.md).
+
+The
 lexer and grammar are settled (`#open_lexical`, `#open_grammar`), so a
 tokenizer and parser can be built now. Most runtime decisions are settled
 in the spec, with their reasoning in its `why:` lines: argument order
@@ -16,7 +25,8 @@ spec, in `spec/`.
 Last run on 2026-12-04, against the whole spec and the five example
 programs. The first run's three points still hold, and are extended below.
 New in this run: start-up needs a dependency pass, four runtime gaps that
-the spec does not record as open, and what the example programs need.
+the spec did not record as open, and what the example programs need. On
+2026-12-04 the gaps were added to the spec's open questions.
 
 ## A type pass comes before evaluation
 
@@ -43,7 +53,9 @@ The language is typed in ways that change what a program does at run time:
   need it.
 
 A purely dynamic interpreter would get all of these wrong. Either
-type-check first, or carry the types through evaluation at run time.
+type-check first, or carry the types through evaluation at run time. The
+compiler needs the type pass anyway, so an interpreter that runs it first
+builds part of the compiler.
 
 The pass is smaller than in most typed languages. Types flow up from a
 call's arguments and type arguments, and never from where the call is used
@@ -84,10 +96,12 @@ Any program that does needs them. Canonical text does not: a type with no
 `Canonical` impl uses magic (`#magic`), so `debug`, `assert_eq` and
 `returns:` work on every type.
 
-## Runtime gaps the spec does not record
+## Runtime gaps
 
-An interpreter has to choose something for each of these. None is listed
-in the spec's open questions yet.
+An interpreter has to choose something for each of these, and so does the
+compiler. Each was missing from the spec's open questions, and is now
+listed there: `#open_define_order`, `#open_shift_edges` and
+`#open_resource_limits`.
 
 - **The order of independent defines can contradict itself.** Take a
   module whose defines are, in file order, A, C and B, where A uses B and C
