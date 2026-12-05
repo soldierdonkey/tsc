@@ -716,7 +716,7 @@ make_adder               ; type: [u32 -> [u32 -> u32]], written bare            
 <Field Pattern>  ; <Identifier> = <Pattern>: a field matched by name, and the pattern its value
                  ; must match (6.4)
 <Box Pattern>    ; (box <Pattern T>): matches a [Box T] whose contents match (6.6)
-<Pin>            ; ^<Identifier>, or ^ and a qualified name: a name that compares (6.8)
+<Pin>            ; ^<Identifier>: a name that compares (6.8)
 <Guard>          ; if <Value bool>
 <Arm T U>        ; <Pattern T> <Guard>? => <Value U>, or <Pattern T> <Guard>? => next
 
@@ -1098,10 +1098,13 @@ none.0  ; error: 0 is not less than 0; none is empty    [3.5.2.2]
 (enum [Result T E] Ok |value : T| Error |error : E|)
 ; 1. Their variants are qualified like any other: Option.Some, Option.None,
 ;    Result.Ok and Result.Error (4.5.2).
-; 2. Option.None has no fields, so it is a value, not a function.
+; 2. Option.None has no fields, so its constructor has no parameters
+;    (4.5.1.4): Option.None [i32] is a [-> [Option i32]], and
+;    (Option.None [i32]) is the value.
 ; 3. Like any generic constructor, they leave out the type arguments their
 ;    fields settle (7.4.4): (Option.Some 5) is an [Option i32]. Option.None
-;    has no fields, so it always takes its type argument: Option.None [i32].
+;    has no fields, so its call always takes the type argument:
+;    (Option.None [i32]).
 ;    Result.Ok takes both T and E, since no field settles E and E comes
 ;    after T. Result.Error takes only T: its error settles E.
 ; 4. Option.Some's field is positional (5.2.6), so (Option.Some 5) is
@@ -1116,15 +1119,15 @@ none.0  ; error: 0 is not less than 0; none is empty    [3.5.2.2]
 (Option.Some 5)                                   ; type: [Option i32]; 5 settles T            [3.7.3, 3.7.4]
 (Option.Some [u8] 5)                              ; type: [Option u8]; [u8] makes the 5 a u8   [3.7.3]
 (Option.Some [i32] value = 5)                     ; the same value as (Option.Some 5), in full  [3.7.4]
-(let nothing : [Option i32] = Option.None [i32])  ; no parentheses                             [3.7.2]
+(let none : [Option i32] = (Option.None [i32]))   ; a call with no arguments                   [3.7.2]
 (let failed = (Result.Error [u32] error = "bad input"))
                                                   ; failed : [Result u32 string]; "bad input" settles E  [3.7.3]
 (Result.Ok [u32] [string] value = 1)              ; type: [Result u32 string]                  [3.7.3]
 (Result.Ok value = 1)                             ; error: nothing settles E; write Result.Ok [i32] [E]  [3.7.3]
 (Result.Error [u32] "bad input")                  ; error: error is name-only; write error = "bad input"  [3.7.4]
 (Some 5)                                          ; error: write Option.Some                   [3.7.1]
-(Option.None [i32])                               ; error: Option.None is not a function       [3.7.2]
-Option.None                                       ; error: Option.None needs its type argument  [3.7.3]
+(let none : [Option i32] = Option.None [i32])     ; error: uncalled_variant; write (Option.None [i32])  [3.7.2, 4.5.2.4]
+(Option.None)                                     ; error: Option.None needs its type argument  [3.7.3]
 
 ;;; 3.8 Box
 [Box T]  ; a T stored on the heap, behind a pointer
@@ -1191,10 +1194,10 @@ Option.None                                       ; error: Option.None needs its
 (struct Bush |kids : [List Bush]|)     ; ok: the empty list ends it                    [3.8.6]
 (struct Husk |none : [Array Never 2]|) ; warning: Husk has no finite value             [3.8.6]
 (struct Pod |none : [Array Never 0]|)  ; ok: the empty array is a value                [3.8.6]
-(let leaf = (box Tree.Leaf [u8]))      ; leaf : [Box [Tree u8]]                        [3.8.1]
+(let leaf = (box (Tree.Leaf [u8])))    ; leaf : [Box [Tree u8]]                        [3.8.1]
 (let t = (Tree.Node [u8] left = leaf value = 1_u8 right = leaf))  ; t : [Tree u8]      [3.8.1]
 (let l : [Tree u8] = leaf)             ; error: leaf is a [Box [Tree u8]], not a [Tree u8]  [3.8.3]
-(unbox leaf)                           ; returns: Tree.Leaf [u8]                       [3.8.1]
+(unbox leaf)                           ; returns: (Tree.Leaf [u8])                     [3.8.1]
 
 ;;; 3.9 Pair
 [Pair A B]  ; an A and a B, held together
@@ -1604,7 +1607,8 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 ; 3. A variant's fields follow the struct rules (4.4.1.3, 4.4.1.5): every
 ;    field is named, may have a default, and is name-only unless @ says
 ;    otherwise.
-; 4. A variant with no fields is a value, not a function.
+; 4. A variant with no fields is a constructor with no parameters, like any
+;    other variant: Weapon.Fist is a [-> Weapon] (4.5.2.2).
 ; 5. enum may only appear at the top level.
 
 (enum Weapon
@@ -1623,23 +1627,64 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 
 ;; 4.5.2 construction
 (<Identifier>.<Identifier> <Value>... <Binding>...) -> T
-<Identifier>.<Identifier>  ; a variant with no fields
-; 1. A variant with fields is built like a struct (4.4.2), with the
-;    qualified name Enum.Variant as the callee. Like a struct's
-;    constructor, it is a function value whose parameters are its fields
-;    (4.4.2.5).
-; 2. A variant with no fields is written Enum.Variant, without parentheses.
+; 1. A variant is built like a struct (4.4.2), with the qualified name
+;    Enum.Variant as the callee. Like a struct's constructor, it is a
+;    function value whose parameters are its fields (4.4.2.5).
+; 2. A variant with no fields is built by calling it with no arguments:
+;    (Weapon.Fist). Written without the call, Weapon.Fist is its
+;    constructor, a [-> Weapon].
+;    why: every variant is built by a call, so building a value has one
+;    rule, and a name with type arguments but no call is always a function
+;    (7.4)
+;    - Cost: the most common values, such as (Option.None [T]), take
+;      parentheses, and the call does no work.
 ; 3. A variant's name is always qualified with its enum's name.
+; 4. A variant with no fields written without a call, where calling it
+;    would fix a type error, is the error uncalled_variant, in place of
+;    that error. This covers every place a type is expected: an
+;    annotation, a parameter or field, the output of a fn or loop, the
+;    other branch of an if or the other arms of a match, and an argument
+;    whose type parameter another argument settles (7.4.9), as in
+;    (list bare_hands Weapon.Fist). It also replaces the error for a missing
+;    type argument (7.4.8), as for a bare Option.None. The error:
+;    - names the variant, its constructor's type and the type expected;
+;    - suggests the call, with the type arguments it needs, read off the
+;      expected type: write (Option.None [i32]) where an [Option i32] is
+;      expected. The suggestion settles nothing (7.4.7): the code compiles
+;      only once the call is written;
+;    - when the constructor reached that place through a binding, as in
+;      (let f = Weapon.Fist), also points at the binding, and suggests the
+;      call there.
+;    In a pattern, a variant with no fields written bare or pinned is the
+;    same error (6.4.5).
+;    why: a variant with no fields is a plain value in many languages, so
+;    this is the likely mistake, and "expected Weapon, found [-> Weapon]"
+;    alone does not say what to write
+;    A sketch of the error, whose wording is open (11.1.1):
+;      error[uncalled_variant]: Weapon.Fist is a constructor; call it to
+;      build a Weapon
+;        (define fist : Weapon = Weapon.Fist)
+;                                ^^^^^^^^^^^ a [-> Weapon], where a Weapon
+;                                            is expected
+;      hint: write (Weapon.Fist)
 
 (define switchbow : Weapon = (Weapon.Bow damage = 5.0))  ; built like a struct      [4.5.2.1]
 (define legend : Weapon = (Weapon.Sword sword = excalibur))
     ; the variant Weapon.Sword holds the struct Sword  [4.5.2.3]
-(define bare_hands : Weapon = Weapon.Fist)  ; a value  [4.5.1.4, 4.5.2.2]
-(Signal.Beep)                               ; a Beep with pitch 440                 [4.5.2.1]
-Weapon.Bow                                  ; type: [f64 -> Weapon]                 [4.5.2.1]
-(Weapon.Bow 5.0)                            ; error: damage is name-only (4.5.1.3)  [4.5.2.1]
-(Weapon.Fist)                               ; error: Weapon.Fist is not a function  [4.5.2.2]
-(Bow damage = 5.0)                          ; error: write Weapon.Bow               [4.5.2.3]
+(define bare_hands : Weapon = (Weapon.Fist))  ; a call with no arguments  [4.5.1.4, 4.5.2.2]
+(Signal.Beep)                                 ; a Beep with pitch 440                 [4.5.2.1]
+Weapon.Bow                                    ; type: [f64 -> Weapon]                 [4.5.2.1]
+Weapon.Fist                                   ; type: [-> Weapon]                     [4.5.2.2]
+(Weapon.Bow 5.0)                              ; error: damage is name-only (4.5.1.3)  [4.5.2.1]
+(Bow damage = 5.0)                            ; error: write Weapon.Bow               [4.5.2.3]
+(define fist : Weapon = Weapon.Fist)          ; error: uncalled_variant; write (Weapon.Fist)  [4.5.2.4]
+(list bare_hands Weapon.Fist)                 ; error: uncalled_variant; T is a Weapon from bare_hands; write (Weapon.Fist)  [4.5.2.4]
+(if true bare_hands Weapon.Fist)              ; error: uncalled_variant; the other branch is a Weapon  [4.5.2.4]
+(let none : [Option i32] = Option.None)       ; error: uncalled_variant; write (Option.None [i32])  [4.5.2.4]
+(let f = Weapon.Fist)                         ; f : [-> Weapon]; no error here
+(let w : Weapon = f)
+    ; error: uncalled_variant; f is Weapon.Fist, bound without a call;
+    ; write (f), or (Weapon.Fist) where f is bound  [4.5.2.4]
 (let person_1 : Person = (Person.Employee person = john))
 (let person_2 : Person = (Person.Hacker person = (Hacker
     skill = "backdoors"
@@ -2009,7 +2054,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 (define head_or = {fn [forall T] |xs : [List T] fallback : T -> T|
     (match (get xs 0)
         (Option.Some value = first) => first
-        ^Option.None                => fallback)})  ; every part is documented  [4.6.3.1, 4.6.3.4]
+        (Option.None)               => fallback)})  ; every part is documented  [4.6.3.1, 4.6.3.4]
 ;: Adds two u32s.
 ;: param 1: the first number
 ;: param 2: the second number
@@ -2275,7 +2320,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 (define front = {fn [forall T] |xs : [List T] -> T|
     (match (get xs 0)
         (Option.Some value = x) => x
-        ^Option.None            => (panic "the list is empty"))})  ; the panic is stated on the last item  [4.6.6.5]
+        (Option.None)           => (panic "the list is empty"))})  ; the panic is stated on the last item  [4.6.6.5]
 ;: Returns n plus one.
 ;: param n: the number
 ;: returns: one more than n
@@ -2372,7 +2417,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 (define item_at = {fn [forall T] |xs : [List T] i : usize -> T|
     (match (get xs i)
         (Option.Some value = x) => x
-        ^Option.None            => (panic "index past the end"))})
+        (Option.None)           => (panic "index past the end"))})
     ; follows 4.6.8.5, but by 4.6.8.7 it would be better to return an [Option T]  [4.6.8.5, 4.6.8.7]
 
 ;; 4.6.9 module docs
@@ -2550,7 +2595,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;                           changes nothing (5.2.7)
 ;   recur_not_tail          recur not in tail position (5.9.6)
 ;   unpinned_name           a name in a pattern that compares without a pin
-;                           (6.2.2, 6.4.5)
+;                           (6.2.2)
 ;   latent_overlap          two impls kept apart only by a goal with no
 ;                           type parameter (7.5.8.1)
 ;   latent_overlap_generic  two impls kept apart only by goals over type
@@ -3140,12 +3185,12 @@ t.first                             ; returns: 1                                
 ; 6. A binding that the arm never uses warns (4.1.10; lint unused_binding).
 ;    Use _ instead (6.1).
 
-(let weapon : Weapon = Weapon.Fist)
+(let weapon : Weapon = (Weapon.Fist))
 (match weapon
     (Weapon.Sword sword = sword)          => sword.legendary  ; binds sword      [5.7.1.3]
     (Weapon.Bow damage = d) if (> d 10.0) => true             ; a guard          [5.7.1.2]
     (Weapon.Bow damage = _)               => false            ; _ binds nothing  [5.7.1.6]
-    ^Weapon.Fist                          => false)           ; returns: false   [5.7.1.1]
+    (Weapon.Fist)                         => false)           ; returns: false   [5.7.1.1]
 (match 3
     n if (> n 2) => "big"
     n            => "small")  ; returns: "big"; each n is a separate binding  [5.7.1.3]
@@ -3181,7 +3226,7 @@ t.first                             ; returns: 1                                
 (match weapon
     (Weapon.Sword sword = _)               => false
     (Weapon.Bow damage = d) if (> d 10.0)  => true
-    ^Weapon.Fist                           => false)
+    (Weapon.Fist)                          => false)
     ; error: not exhaustive; the guarded arm does not cover every Bow  [5.7.2.3]
 
 ;; 5.7.3 next
@@ -3199,7 +3244,7 @@ t.first                             ; returns: 1                                
 {match gunbow
     (Weapon.Sword sword = _) => {fn |-> string| "sword"}
     (Weapon.Bow damage = _)  => next
-    ^Weapon.Fist             => {fn |-> string| "other"}}
+    (Weapon.Fist)            => {fn |-> string| "other"}}
     ; type: [-> string]; gunbow gets the Fist arm's value         [5.7.3.1]
     ; the Bow and Fist arms both bind nothing, so they may share  [5.7.3.2]
 (match 2
@@ -3395,8 +3440,7 @@ _
 ; 2. An identifier that names a top-level or built-in name does not bind.
 ;    It matches only a value equal to that name's value by == (8.3.2), so
 ;    the value's type must implement PartialEq. It warns unless it is
-;    pinned (6.8; lint unpinned_name, 4.7.3). A variant with no fields is
-;    the exception: it only checks the variant (6.4.5).
+;    pinned (6.8; lint unpinned_name, 4.7.3).
 ;    why?: a pattern never hides a top-level name (4.1.8), and the warning
 ;    makes every comparison visible as ^
 ; 3. One pattern may not bind the same name twice. To require two parts to
@@ -3449,7 +3493,7 @@ _
 (match (Option.Some [i32] value = 0)
     (Option.Some value = 0) => "zero"
     (Option.Some value = _) => "other"
-    ^Option.None            => "none")  ; returns: "zero"; a literal inside a pattern  [6.3.1]
+    (Option.None)           => "none")  ; returns: "zero"; a literal inside a pattern  [6.3.1]
 
 ;;; 6.4 constructor patterns
 (<Identifier> <Pattern>... <Field Pattern>...)
@@ -3467,26 +3511,25 @@ _
 ;    is matched by (Option.Some v)
 ; 4. Every field must be listed, unless the pattern ends with .., which
 ;    skips the remaining fields. .. may only come last.
-; 5. A variant with no fields is matched by its name alone, without
-;    parentheses. Pinned or not, it only checks which variant the value is,
-;    so its enum needs no PartialEq impl (8.3.2). Like a top-level name, it
-;    warns unless it is pinned: ^Weapon.Fist (6.2.2, 6.8; lint
-;    unpinned_name).
-;    why: adding or dropping ^ then never changes whether a pattern needs
-;    PartialEq
+; 5. A variant with no fields is matched as it is built, by a call with no
+;    fields: (Weapon.Fist). Like every constructor pattern, it checks only
+;    which variant the value is, so its enum needs no PartialEq impl
+;    (8.3.2). Written bare, as Weapon.Fist, or pinned, as ^Weapon.Fist, it
+;    is the error uncalled_variant (4.5.2.4), which suggests (Weapon.Fist).
+;    why: a pattern is written as the value is built (rule 3)
 ; 6. A constructor pattern never sees through a box: a field of type
 ;    [Box T] is matched by a box pattern (6.6), not by a pattern for T.
 
 (match (Option.Some 3)
     (Option.Some v) => v
-    ^Option.None    => 0)  ; returns: 3; the field is positional  [6.4.1, 6.4.3]
+    (Option.None)   => 0)  ; returns: 3; the field is positional  [6.4.1, 6.4.3]
 (match (Option.Some 3)
     (Option.Some value = v) => v
-    ^Option.None            => 0)  ; returns: 3; a positional field may be named too  [6.4.3]
+    (Option.None)           => 0)  ; returns: 3; a positional field may be named too  [6.4.3]
 (match (Option.Some (Option.Some 3))
     (Option.Some (Option.Some x)) => x
-    (Option.Some ^Option.None)    => 0
-    ^Option.None                  => -1)
+    (Option.Some (Option.None))   => 0
+    (Option.None)                 => -1)
     ; returns: 3; patterns nest  [6.4.1]
 (match (Range 0 10)
     (Range 0 stop = s ..) => s
@@ -3520,13 +3563,19 @@ _
 (match jane
     (Employee .. name = n) => n)  ; error: .. must come last  [6.4.4]
 (do
-    (let nothing : [Option i32] = Option.None [i32])
+    (let nothing : [Option i32] = (Option.None [i32]))
     (match nothing
-        ^Option.None    => "none"
+        (Option.None)   => "none"
         (Option.Some _) => "some"))  ; returns: "none"  [6.4.5]
 (match bare_hands
+    (Weapon.Fist) => "fist"
+    _             => "armed")  ; returns: "fist"; Weapon has no ==, and needs none  [6.4.5]
+(match bare_hands
+    Weapon.Fist => "fist"
+    _           => "armed")  ; error: uncalled_variant; write (Weapon.Fist)  [6.4.5]
+(match bare_hands
     ^Weapon.Fist => "fist"
-    _            => "armed")  ; returns: "fist"; Weapon has no ==, and needs none  [6.4.5]
+    _            => "armed")  ; error: uncalled_variant; write (Weapon.Fist)  [6.4.5]
 
 ;;; 6.5 list and array patterns
 (list <Pattern>...)
@@ -3614,22 +3663,22 @@ _
 ;    patterns nest through boxes, which every recursive type needs
 
 ; with Tree from 3.8
-(let leaf = (box Tree.Leaf [u8]))
+(let leaf = (box (Tree.Leaf [u8])))
 (let t = (Tree.Node [u8] left = leaf value = 1_u8 right = leaf))
 (match t
-    (Tree.Node left = (box ^Tree.Leaf) right = (box ^Tree.Leaf) ..) => "two leaves"
-    _                                                               => "other")
+    (Tree.Node left = (box (Tree.Leaf)) right = (box (Tree.Leaf)) ..) => "two leaves"
+    _                                                                 => "other")
     ; returns: "two leaves"; a box pattern inside a constructor pattern  [6.6.3]
 (match leaf
     (box (Tree.Node value = v ..)) => v
-    (box ^Tree.Leaf)               => 0_u8)  ; returns: 0; matching a [Box [Tree u8]]  [6.6.1]
+    (box (Tree.Leaf))              => 0_u8)  ; returns: 0; matching a [Box [Tree u8]]  [6.6.1]
 (match (unbox leaf)
-    ^Tree.Leaf     => "leaf"
+    (Tree.Leaf)    => "leaf"
     (Tree.Node ..) => "node")  ; returns: "leaf"; unbox first, then match  [6.6.6]
 (match t
-    (Tree.Node left = ^Tree.Leaf ..) => "leaf on the left"
-    _                                => "other")
-    ; error: left is a [Box [Tree u8]]; write (box ^Tree.Leaf)  [6.6.5]
+    (Tree.Node left = (Tree.Leaf) ..) => "leaf on the left"
+    _                                 => "other")
+    ; error: left is a [Box [Tree u8]]; write (box (Tree.Leaf))  [6.6.5]
 (match leaf
     (box value = v) => v
     _               => 0_u8)  ; error: a box pattern takes one pattern, not name = pattern  [6.6.2]
@@ -3641,7 +3690,7 @@ _
 
 (match (Option.Some [i32] value = 4)
     whole @ (Option.Some value = v) if (> v 3) => whole
-    _                                          => Option.None [i32])
+    _                                          => (Option.None [i32]))
     ; returns: (Option.Some [i32] value = 4)  [6.7.1]
 (match (list 1 2 3)
     all @ (list 1 ..) => all.1
@@ -3654,12 +3703,9 @@ _
 <Pin>
 ; 1. ^name matches only a value equal to the value bound to name, by ==
 ;    (8.3.2), so the value's type must implement PartialEq, and pinning a
-;    function is an error (3.3.6). A pinned variant with no fields, written
-;    in full, only checks which variant the value is, and needs no
-;    PartialEq (6.4.5). A pin binds nothing.
-; 2. The pinned name must already be bound outside the pattern: a local, a
-;    top-level or built-in name, or a variant with no fields, written in
-;    full. Pinning anything else is an error.
+;    function is an error (3.3.6). A pin binds nothing.
+; 2. The pinned name must already be bound outside the pattern: a local, or
+;    a top-level or built-in name. Pinning anything else is an error.
 ; 3. Since a pin binds nothing, it may sit between two .. in a list or
 ;    array pattern (6.5.3).
 ; 4. The name before @ always binds (6.7), so it cannot be pinned.
@@ -3667,12 +3713,6 @@ _
 ;    Adding a define or a let elsewhere never turns a binding into a
 ;    comparison
 
-(match Weapon.Fist
-    ^Weapon.Fist => "fist"
-    _            => "armed")  ; returns: "fist"  [6.8.2]
-(match Weapon.Fist
-    Weapon.Fist => "fist"
-    _           => "armed")  ; returns: "fist"; warning: write ^Weapon.Fist  [6.4.5]
 (do
     (let limit : i32 = 3)
     (match (Option.Some [i32] value = 3)
@@ -3740,8 +3780,8 @@ _
 ;    (Couple [i32] [string] first = 1 ...). Like any generic call, it may
 ;    leave out the ones its fields settle (7.4.4). Only a field the call
 ;    binds settles a type parameter: a field left at its default does not
-;    (7.4.7). A variant with no fields is not a call, so it always takes
-;    its type arguments: Option.None [string].
+;    (7.4.7). A variant with no fields has no field to settle them, so
+;    its call gives them all: (Option.None [string]).
 ; 4. A generic struct's accessors are generic functions: Couple.first has
 ;    type [[forall A B] [Couple A B] -> A]. A call leaves out the type
 ;    arguments its argument settles (7.4.4), so (Couple.first p) needs
@@ -3781,8 +3821,9 @@ _
                                          ; error: Couple takes two type arguments            [7.2.3]
 p.second                                 ; returns: "one"                                    [7.2.1]
 (let q : [Couple i32] = p)               ; error: Couple takes two type arguments            [7.2.2]
-(let none_yet = Option.None [string])    ; none_yet : [Option string]                        [7.2.3]
-(let not_yet : [Option string] = Option.None)  ; error: Option.None needs its type argument  [7.2.3]
+(let none_yet = (Option.None [string]))  ; none_yet : [Option string]                        [7.2.3]
+(let not_yet : [Option string] = (Option.None))
+                                         ; error: Option.None needs its type argument        [7.2.3]
 (Couple.first [i32] [string] p)          ; returns: 1                                        [7.2.4]
 Couple.first                             ; type: [[forall A B] [Couple A B] -> A]            [7.2.4]
 (Couple.first p)                         ; returns: 1; p settles A and B                     [7.2.4]
@@ -3797,9 +3838,9 @@ Couple.first                             ; type: [[forall A B] [Couple A B] -> A
     Node |left : [Box [Tree T]] value : T right : [Box [Tree T]]|)
     ; ok: each mention passes T as T, an edge that does not expand  [7.2.5]
 (let tree = (Tree.Node [i32]
-    left = (box Tree.Leaf [i32])
+    left = (box (Tree.Leaf [i32]))
     value = 5
-    right = (box Tree.Leaf [i32])))  ; the children are boxed (3.8)  [7.2.3]
+    right = (box (Tree.Leaf [i32]))))  ; the children are boxed (3.8)  [7.2.3]
 (struct [Flip A B] |swap : [Option [Box [Flip B A]]]|)
     ; ok: A -> B -> A, and no edge expands  [7.2.5]
 (struct [Mixed A B] |kid : [Option [Box [Mixed [List u8] A]]]|)
@@ -3845,7 +3886,7 @@ Couple.first                             ; type: [[forall A B] [Couple A B] -> A
 (define first_or = {fn [forall T] |xs : [List T] fallback : T -> T|
     (match (get xs 0)  ; ( ) even though T could be a function  [7.3.4]
         (Option.Some value = first) => first
-        ^Option.None                => fallback)})
+        (Option.None)               => fallback)})
 first_or                                     ; type: [[forall T] [List T] T -> T]           [7.3.2]
 (first_or [i32] (list 4 5 6) 0)              ; returns: 4; T is i32                         [7.3.3]
 (first_or [string] (list [string]) "none")   ; returns: "none"; T is string                 [7.3.3]
@@ -3914,8 +3955,9 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ; 8. A type parameter that neither the arguments nor a functional
 ;    dependency (7.5.1.10) can settle must be given. That covers a
 ;    parameter that appears only in the output type, as in parse, zero
-;    and the casts (8.6.1), list with no arguments (8.7.1.3), and a trait
-;    parameter that a method does not mention (7.5.2.5). A generic
+;    and the casts (8.6.1), list with no arguments (8.7.1.3), a variant
+;    with no fields (7.2.3), and a trait parameter that a method does not
+;    mention (7.5.2.5). A generic
 ;    function used as a value, not called, has no arguments, so it needs
 ;    every type argument that no dependency settles: + [u32],
 ;    first_or [i32], unbox [[Box u8]], whose T the box settles, and a
@@ -3964,7 +4006,7 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
     ; error: type arguments follow a name; bind the fn first  [7.4.5]
 (match (Option.Some 3)
     (Option.Some v) => v
-    ^Option.None    => 0)  ; returns: 3; the pattern takes no type arguments  [7.4.6]
+    (Option.None)   => 0)  ; returns: 3; the pattern takes no type arguments  [7.4.6]
 (let x : u32 = 7)
 (+ x x)                      ; returns: 14; T is u32, settled by the arguments             [7.4.4]
 (+ x "b")                    ; error: T is u32 from x but string from "b"                  [7.4.9]
@@ -4276,7 +4318,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
         (loop |i : usize = 0 out : string = "" -> string|
             (match (get xs i)
                 (Option.Some value = x) => (recur i = (+ i 1_usize) out = (+ out (show x)))
-                ^Option.None            => out))})
+                (Option.None)           => out))})
     ; a generic impl: a list can be shown when its items can  [7.5.3.5]
 (show (list (Circle r = 1.0) (Circle r = 2.0)))
     ; returns: the two circles' texts, joined; List's impl, then Circle's  [7.5.3.5]
@@ -5279,7 +5321,7 @@ value_of [4]                        ; type: [-> usize]; given, not called       
     (loop |i : usize = 0 total : T = (zero [T]) -> T|
         (match (get xs i)
             (Option.Some value = x) => (recur i = (+ i 1_usize) total = (+ total x))
-            ^Option.None            => total))})  ; the body's 0 is (zero [T])  [8.2.6]
+            (Option.None)           => total))})  ; the body's 0 is (zero [T])  [8.2.6]
 (sum_of (list 1.5 2.5))  ; returns: 4.0; T is f64                       [8.2.6]
 ; hypothetical: Add is a prelude trait (8.2.7)
 {fn [forall T with [Add T]] |x : T -> T| (+ x 1)}
@@ -5358,10 +5400,10 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (== (array 1 2) (array 1 2))                  ; returns: true                          [8.3.2]
 (== (array 1 2) (array 1 2 3))                ; error: an [Array i32 2] and an [Array i32 3]  [8.3.1]
 (== (Size wide = 1) (Size wide = 1))          ; error: Size has no PartialEq impl      [8.3.2]
-(== Weapon.Fist Weapon.Fist)                  ; error: Weapon has no PartialEq impl    [8.3.2]
+(== (Weapon.Fist) (Weapon.Fist))              ; error: Weapon has no PartialEq impl    [8.3.2]
 (match weapon
-    ^Weapon.Fist => "fist"
-    _            => "armed")                  ; a variant check, with no impl (6.4.5)  [8.3.2]
+    (Weapon.Fist) => "fist"
+    _             => "armed")                 ; a variant check, with no impl (6.4.5)  [8.3.2]
 (let nan : f64 = (/ 0.0 0.0))  ; a NaN (8.2.4)
 (== nan nan)  ; returns: false                     [8.3.3]
 (bineq 0.0 -0.0)          ; returns: false; == calls them equal       [8.3.6]
@@ -5509,10 +5551,10 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (as [i64] 5)                      ; returns: 5 as an i64; i64 is wider than i32                  [8.6.2]
 (as [u8] 5)                       ; error: u8 is not wider than i32                              [8.6.2]
 (try_as [u8] 200)                 ; returns: (Option.Some [u8] value = 200)                      [8.6.3]
-(try_as [u8] 300)                 ; returns: Option.None [u8]: 300 does not fit in a u8          [8.6.3]
+(try_as [u8] 300)                 ; returns: (Option.None [u8]): 300 does not fit in a u8        [8.6.3]
 (as [u32] 'A')                    ; returns: 65, the code point of A                             [8.6.2]
 (try_as [char] 65_u32)            ; returns: (Option.Some [char] value = 'A')                    [8.6.3]
-(try_as [char] 0xD800_u32)        ; returns: Option.None [char]: a surrogate is not a char       [8.6.3]
+(try_as [char] 0xD800_u32)        ; returns: (Option.None [char]): a surrogate is not a char     [8.6.3]
 (as [i128] 5)                     ; returns: 5 as an i128                                        [8.6.2]
 (as [ibig] 7_u64)                 ; returns: 7 as an ibig; ibig holds every integer              [8.6.2]
 (as [f256] 2.5)                   ; returns: 2.5 as an f256                                      [8.6.2]
@@ -5521,8 +5563,8 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (as [u64] 7_usize)                ; returns: 7 as a u64; a usize has at most 64 bits             [8.6.2]
 (as [usize] 7_u64)                ; error: a usize may have only 32 bits; use try_as             [8.6.2]
 (as [isize] 7_usize)              ; error: isize is not in the u family; use try_as (11.7.2)     [8.6.2]
-(try_as [u64] (pow [ubig] 2 64))  ; returns: Option.None [u64]: 2^64 does not fit         [8.6.3]
-(try_as [usize] 5000000000_u64)   ; returns: Option.None [usize] on a 32-bit target only  [8.6.3]
+(try_as [u64] (pow [ubig] 2 64))  ; returns: (Option.None [u64]): 2^64 does not fit         [8.6.3]
+(try_as [usize] 5000000000_u64)   ; returns: (Option.None [usize]) on a 32-bit target only  [8.6.3]
 (wrap [u8] 300)                   ; returns: 44, which is 300 - 256                              [8.6.4]
 (wrap [u64] (pow [ubig] 2 64))    ; returns: 0                                            [8.6.4]
 (wrap [ubig] -5)                  ; error: ubig has no size to wrap at                           [8.6.4]
@@ -5530,9 +5572,9 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (parse [u32] "42")                ; returns: (Result.Ok [u32] [ParseError] value = 42)           [8.6.5]
 (parse [u32] "forty-two")         ; returns: (Result.Error [u32] [ParseError] error = (ParseError.Invalid at = 0))  [8.6.9]
 (parse [u32] "4x")                ; returns: (Result.Error [u32] [ParseError] error = (ParseError.Invalid at = 1))  [8.6.9]
-(parse [u32] "")                  ; returns: (Result.Error [u32] [ParseError] error = ParseError.Empty)         [8.6.9]
-(parse [u8] "300")                ; returns: (Result.Error [u8] [ParseError] error = ParseError.OutOfRange)     [8.6.9]
-(parse [u32] "-1")                ; returns: (Result.Error [u32] [ParseError] error = ParseError.OutOfRange)    [8.6.9]
+(parse [u32] "")                  ; returns: (Result.Error [u32] [ParseError] error = (ParseError.Empty))       [8.6.9]
+(parse [u8] "300")                ; returns: (Result.Error [u8] [ParseError] error = (ParseError.OutOfRange))   [8.6.9]
+(parse [u32] "-1")                ; returns: (Result.Error [u32] [ParseError] error = (ParseError.OutOfRange))  [8.6.9]
 (parse [u8] "5_u8")               ; returns: (Result.Error [u8] [ParseError] error = (ParseError.Invalid at = 1))   [8.6.9]
 (parse [u32] " 5")                ; returns: (Result.Error [u32] [ParseError] error = (ParseError.Invalid at = 0))  [8.6.5]
 (parse [u32] "1_000")             ; returns: (Result.Ok [u32] [ParseError] value = 1000)         [8.6.5]
@@ -5584,7 +5626,7 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;; 8.7.2 get
 (get <Value C> <Value usize>) -> [Option T]  ; C is a [List T] or an [Array T N]
 ; 1. get returns (Option.Some [T] value = x) when x is the item at the
-;    index, and Option.None [T] when the index is out of range.
+;    index, and (Option.None [T]) when the index is out of range.
 ; 2. The index can be any usize value, not just a literal (compare 3.4.2
 ;    and 3.5.2). It is written as usize in get's type, so an unsuffixed
 ;    literal index is a usize (5.1.1.2).
@@ -5604,13 +5646,13 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;    that takes a default, is open (11.7.14).
 
 (let numbers : [List i32] = (list 1 2 3))
-(get numbers 1)                ; returns: (Option.Some [i32] value = 2)         [8.7.2.1]
-(get numbers 5)                ; returns: Option.None [i32]: 5 is out of range  [8.7.2.1]
-(get numbers (+ [usize] 1 1))  ; returns: (Option.Some [i32] value = 3)         [8.7.2.2]
-(get numbers (+ 1 1))          ; error: (+ 1 1) is an i32, not a usize          [8.7.2.2]
-(get (array 4 5 6) 2)          ; returns: (Option.Some [i32] value = 6)         [8.7.2.3]
-get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       [8.7.2.3]
-(define read = get)            ; error: nothing settles C; write get [C]        [8.7.2.3]
+(get numbers 1)                ; returns: (Option.Some [i32] value = 2)           [8.7.2.1]
+(get numbers 5)                ; returns: (Option.None [i32]): 5 is out of range  [8.7.2.1]
+(get numbers (+ [usize] 1 1))  ; returns: (Option.Some [i32] value = 3)           [8.7.2.2]
+(get numbers (+ 1 1))          ; error: (+ 1 1) is an i32, not a usize            [8.7.2.2]
+(get (array 4 5 6) 2)          ; returns: (Option.Some [i32] value = 6)           [8.7.2.3]
+get [List i32]                 ; type: [[List i32] usize -> [Option i32]]         [8.7.2.3]
+(define read = get)            ; error: nothing settles C; write get [C]          [8.7.2.3]
 ; hypothetical: len is not defined yet (11.7.4)
 (len numbers)  ; returns: 3
 
@@ -5669,7 +5711,7 @@ get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       
 
 (to_list (array 1 2 3))      ; returns: (list 1 2 3)                                       [8.7.5.1]
 (to_array [3] (list 1 2 3))  ; returns: (Option.Some [Array i32 3] value = (array 1 2 3))  [8.7.5.2]
-(to_array [2] (list 1 2 3))  ; returns: Option.None [Array i32 2]                          [8.7.5.2]
+(to_array [2] (list 1 2 3))  ; returns: (Option.None [Array i32 2])                        [8.7.5.2]
 
 ;; 8.7.6 head, rest and append
 (head <Value [Array T N]>) -> T
@@ -5756,8 +5798,8 @@ get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       
 {fn [forall T (I : usize) (N : usize) with [Lt I N]] |a : [Array T N] -> T| (at [I] a)}
     ; ok: the bound is in scope  [8.7.8.1]
 (set rgb 2 64_u8)      ; returns: (Option.Some [Array u8 3] value = (array 255 128 64))  [8.7.8.3]
-(set rgb 5 64_u8)      ; returns: Option.None [Array u8 3]   [8.7.8.3]
-(set_at [0] rgb 0_u8)  ; returns: (array 0 128 0)            [8.7.8.4]
+(set rgb 5 64_u8)      ; returns: (Option.None [Array u8 3])   [8.7.8.3]
+(set_at [0] rgb 0_u8)  ; returns: (array 0 128 0)              [8.7.8.4]
 rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 
 ;; 8.7.9 map, fold and zip
@@ -5841,7 +5883,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 (+ (unbox b) 1_u8)           ; returns: 6                                       [8.8.2]
 (let c = b)                  ; c and b share one allocation, unobservably       [8.8.5]
 (== b (box 5_u8))            ; returns: true: the contents are equal            [8.8.6]
-(let leaf = (box Tree.Leaf [u8]))  ; with Tree from 3.8; leaf : [Box [Tree u8]]  [8.8.1]
+(let leaf = (box (Tree.Leaf [u8])))  ; with Tree from 3.8; leaf : [Box [Tree u8]]  [8.8.1]
 ; hypothetical: Unwrap is a prelude trait (8.8.2)
 (struct [Jar T] |item : T|)
 (impl [forall T] [Unwrap [Jar T] T]
@@ -6046,6 +6088,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 ;      would settle them (7.2.3), and on an empty list or array, where
 ;      code requires them
 ;    - an array as (array ...) around its items (8.7.3)
+;    - a variant with no fields as a call: (Option.None [u8]) (4.5.2.2)
 ;    - every field by name, positional ones included (5.2.6), in
 ;      declaration order, including fields left at their defaults
 ;    - a box as (box ...) around its contents
@@ -6091,7 +6134,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 (list [u8])                   ; returns: (list [u8]); empty, so it needs [u8]  [8.10.2.5]
 (fill [3] 7_u8)               ; returns: (array 7 7 7)                       [8.10.2.5]
 (array [u8])                  ; returns: (array [u8]); empty, so it needs [u8]  [8.10.2.5]
-(try_as [u8] 300)             ; returns: Option.None [u8]                    [8.10.2.5]
+(try_as [u8] 300)             ; returns: (Option.None [u8])                  [8.10.2.5]
 (box 5)                       ; returns: (box 5)                             [8.10.2.5]
 jane                          ; returns: (Employee name = "jane" age = 22 dept = "unknown" salary = 2.5)
                               ; dept is written though it is the default  [8.10.2.5]
@@ -6328,7 +6371,7 @@ Option.Some [u8]
     (match b
         (box (Tree.Node left = l value = v right = r)) =>
             (box (Tree.Node [u8] left = l value = (+ v 1_u8) right = r))
-        (box ^Tree.Leaf)                               => b)})
+        (box (Tree.Leaf))                              => b)})
     ; when the caller does not use b again, the new box reuses b's allocation  [9.2.6]
 ; as a whole program:
 (define main = {fn |-> Unit| (do
@@ -6516,7 +6559,7 @@ Option.Some [u8]
 ; in src/main.tsc:
 (mod geometry::shapes::circle)
 (circle::area (circle::Circle r = 2.0))  ; returns: 12.56               [9.6.3]
-circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
+(circle::Shape.Round)                    ; type: circle::Shape          [9.6.3]
 (circle::helper 1.0)                     ; error: helper is not exported  [9.6.4]
 (circle::bend (circle::Circle r = 2.0))  ; returns: 0.5; Circle's impl comes with the trait and the type  [9.6.7]
 (circle::reveal (circle::Circle r = 2.0))  ; error: reveal is not exported  [9.6.4]
@@ -6693,7 +6736,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
             (Option.Some value = x) => (recur
                 i = (+ i 1_usize)
                 total = (+ total x))              ; in tail position, so a jump  [5.9.7]
-            ^Option.None            => total))})  ; past the end of xs           [8.7.2.1]
+            (Option.None)           => total))})  ; past the end of xs           [8.7.2.1]
 ;: Prints the sums of two lists.
 ;: returns: ()
 ;: example main:
@@ -6839,7 +6882,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
     (loop |i : usize = 0 acc : U = init -> U|
         (match (get xs i)
             (Option.Some value = x) => (recur i = (+ i 1_usize) acc = (step acc x))
-            ^Option.None            => acc))})
+            (Option.None)           => acc))})
 ;: Prints the results of four folds and one composed function.
 ;: returns: ()
 ;: example main:
@@ -6874,6 +6917,9 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;        error   arity          a call with the wrong number of arguments
 ;        error   release_only   a test-only use outside test context, in a
 ;                               release build (9.9.4)
+;        error   uncalled_variant
+;                               a variant with no fields written without a
+;                               call where its value is meant (4.5.2.4)
 ;        error   canonical_text a Canonical impl's text fails the check of
 ;                               9.8.7
 ;        panic   explicit       panic was called (8.9.2)
@@ -6903,8 +6949,10 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    is settled with it, listing entries by their keys' text (8.10.2.8).
 ;    So is whether an entry is a [Pair K V] (3.9), or a struct of its own
 ;    with key and value fields.
-; 4. Is a struct with no fields allowed, such as (struct Empty)? Is its value
-;    written Empty or (Empty)? Its canonical text follows (8.10.2.8).
+; 4. Is a struct with no fields allowed, such as (struct Empty)? If so, it
+;    would follow variants with no fields (4.5.2.2): Empty is its
+;    constructor, and (Empty) its value. Its canonical text follows
+;    (8.10.2.8).
 ; 5. Size types (3.1.10):
 ;    - Should a size type literal be checked against the target's width
 ;      instead of 32 bits, so 5000000000_usize compiles for 64-bit targets?
