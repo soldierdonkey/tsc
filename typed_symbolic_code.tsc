@@ -949,7 +949,7 @@ Never  ; a type with no values
 ; 6. Function values cannot be compared: no function type has ==, and none
 ;    ever will (8.3.2). The one exception is canonical text (8.10.3):
 ;    returns: and assert_eq compare two functions by their text, and
-;    neither ever runs in a release build (9.9.2).
+;    neither ever runs in a release build (9.9.3, 9.9.4).
 ; 7. A function value is a fixed size, whatever its type: it refers to its
 ;    body and the values it keeps alive (9.2.2). So a function type counts
 ;    as indirection (3.8.4).
@@ -2219,9 +2219,8 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;     b. tsc test (9.8) also runs the examples, and checks their returns:,
 ;        prints: and panics: outcomes. A wrong one, or a panic that no
 ;        panics: states, fails the example.
-;     c. An example is test context in every build that compiles it, a
-;        release build included: magic in it never warns (8.10.1.6), and
-;        the uses that a release build rejects are allowed in it (9.9.2).
+;     c. An example is test context (9.9.3) in every build that compiles
+;        it, a release build included.
 ; 11. Before its first line, an example evaluates the top-level defines it
 ;     uses, and the defines those use, in the order of 4.2.4. They are
 ;     found as cycles are (4.2.6). The module's other defines are not
@@ -2585,12 +2584,12 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;   explicit_default_prefix a prefix written out when it is the default
 ;                           (9.4.5)
 ;   magic_string            canonical text built by magic, where a type has
-;                           no Canonical impl (8.10.1.6, 8.10.3.11,
-;                           8.10.5.3)
-;   release_only_error      a use that a release build rejects, in a dev
-;                           build (9.9.3)
+;                           no Canonical impl, outside test context
+;                           (8.10.1.6, 8.10.3.11, 9.9.3)
+;   release_only_error      a test-only use outside test context, in a dev
+;                           build (9.9.4)
 ;   debug_use               a debug call, in a dev build; a subset of
-;                           release_only_error (8.9.5, 9.9.3)
+;                           release_only_error (8.9.5, 9.9.4)
 ;   prefer_assert           assert_eq on a type with ==, where
 ;                           (assert (== a b)) would do (8.9.8)
 ;   unnamed_test_fn         returns: text that names a closure by its
@@ -5892,9 +5891,9 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 ;    why: debug is for finding out what a value is. Canonical text keeps
 ;    unequal values apart, which display text need not, and it matches
 ;    returns: text, so debug output can be pasted into an example
-; 5. debug is an anti-pattern outside of debugging. A release build
-;    rejects it (9.9.2), and a dev build warns at each debug call outside
-;    doc examples and Canonical impls (lint debug_use, 9.9.3).
+; 5. debug is an anti-pattern outside of debugging. It is test-only
+;    (9.9.2): outside test context, a release build rejects it and a dev
+;    build warns (lint debug_use, 9.9.4).
 ;    why: it can result in nonsense being printed
 ; 6. assert_eq compares its two values, which have the same type, by their
 ;    canonical text (8.10), not by ==. When the texts match, it does
@@ -5909,10 +5908,10 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 ;    everywhere, and the failure can show both sides as text
 ;    - Later: elide long unchanged stretches of a list with ... in the
 ;      listing.
-; 7. assert_eq is a testing tool. A release build rejects it (9.9.2), and
-;    a dev build warns at each use outside doc examples and Canonical
-;    impls (lint release_only_error, 9.9.3). Code that ships uses
-;    (assert (== a b)), with the type's own ==.
+; 7. assert_eq is a testing tool, so it is test-only (9.9.2): outside test
+;    context, a release build rejects it and a dev build warns (lint
+;    release_only_error, 9.9.4). Code that ships uses (assert (== a b)),
+;    with the type's own ==.
 ;    why: string equality is a testing tool, and runtime equality is a
 ;    trait. Rejecting it whatever its operands keeps its legality from
 ;    depending on their types
@@ -5941,7 +5940,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 (assert_eq 5_u8 5)            ; error: a u8 and an i32                                         [8.9.6]
 (debug (list 1 2))            ; writes (list 1 2) to standard error; warning: debug_use         [8.9.4, 8.9.5]
 (debug (Size wide = 1))       ; warning: debug_use; warning: magic_string                       [8.9.4]
-; in a doc example, where neither magic nor assert_eq warns (4.6.9.10):
+; in a doc example, where neither magic nor assert_eq warns (9.9.3):
 (struct Team |name : string lead : Hacker|)
 (assert_eq
     (Team name = "core" lead = (Hacker skill = "locks" salary = 1.0))
@@ -5956,7 +5955,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
     ;   +    lead = (Hacker skill = "locks" salary = 2.0))
 ; as a whole program, with tsc build --release:
 (define main = {fn |-> Unit| (debug "left in by mistake")})
-    ; error: release_only, debug is not allowed in a release build  [8.9.5, 9.9.2]
+    ; error: release_only, debug is not allowed in a release build  [8.9.5, 9.9.4]
 
 ;;; 8.10 canonical text
 ; Canonical text is the text of a value that returns: (4.6.9.7) and
@@ -6002,10 +6001,9 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 ;    warning.
 ;    why: bodies stay checked once (7.5.4), warnings never depend on
 ;    callers, and the fix the warning suggests teaches the right habit
-; 6. In a dev build (9.9.1), each place that uses magic warns: magic_string
-;    is used here (lint magic_string). Under tsc test, and in doc examples
-;    in every build (4.6.9.10), magic never warns. A release build cannot
-;    produce canonical text at all (9.9.2).
+; 6. In a dev build (9.9.1), each place that uses magic outside test
+;    context (9.9.3) warns: magic_string is used here (lint magic_string).
+;    A release build cannot produce canonical text at all (9.9.4).
 ;    why: magic is a testing aid. The warning makes programmers careful
 ;    about where it appears, without forbidding it
 ; 7. law: canonical text follows the type's equality. Values equal by its
@@ -6029,7 +6027,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 ;     why: one value keeps one text, and the need is rare
 
 ; in a dev build, where Size has no Canonical impl; each use also warns
-; release_only_error or debug_use (9.9.3), which is not shown:
+; release_only_error or debug_use (9.9.4), which is not shown:
 (struct Size |wide : i32|)
 (canonical 5)                    ; returns: "5"; i32's built-in impl                   [8.10.1.4]
 (canonical (list 1 2))           ; returns: "(list 1 2)"                               [8.10.1.4]
@@ -6270,20 +6268,18 @@ Option.Some [u8]
 ; 2. It is for a hand-written Canonical impl that keeps magic's form for
 ;    most of a value. To change one field's text, the impl passes a
 ;    modified copy (4.4.4), with a value of the field's type.
-; 3. Every call is a magic use, and warns magic_string in a dev build
-;    outside doc examples (8.10.1.6). ;! allow magic_string on the impl
-;    silences it. A release build rejects a call outside a Canonical impl
-;    (9.9.2).
+; 3. Every call is a magic use and a test-only use (9.9.2). Inside a
+;    Canonical impl, where it belongs, it never warns (9.9.3).
 
 ; hypothetical: Canonical is a prelude trait (8.10.1)
 (struct Ratio |num : i32 den : i32|)  ; 1/2 and 2/4 are the same ratio
 (define gcd = {fn |a : i32 b : i32 -> i32| (if (== b 0) a (gcd b (% a b)))})
-;! allow magic_string
 (impl [Canonical Ratio]
     canonical = {fn |r : Ratio -> string| (do
         (let g = (gcd r.num r.den))
         (canonical_of (Ratio num = (/ r.num g) den = (/ r.den g))))})
-    ; reduced first, so equal ratios give the same text (8.10.1.7)  [8.10.5.2]
+    ; reduced first, so equal ratios give the same text (8.10.1.7);
+    ; no warning inside a Canonical impl  [8.10.5.2, 8.10.5.3]
 ; in a dev build:
 (debug (Ratio num = 2 den = 4))         ; writes (Ratio num = 1 den = 2); warning: debug_use                      [8.10.5.1]
 (canonical_of (Ratio num = 2 den = 4))  ; returns: "(Ratio num = 2 den = 4)"; Ratio's impl is ignored          [8.10.5.1]
@@ -6622,39 +6618,45 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; 1. tsc build compiles a program as a dev build. tsc build --release
 ;    compiles it as a release build. tsc test (9.8) compiles as a dev build
 ;    does, and also runs the examples.
-; 2. Debugging is kept out of release builds. In a release build, calling
-;    debug, assert_eq, canonical or canonical_of is an error (release_only,
-;    11.1.1), and so is any other use of canonical, such as passing it as
-;    a value. A [Canonical T] bound is allowed, and Canonical impls are
-;    type-checked as in every build, calls inside them included, but no
-;    code is emitted for them. So a release build has no magic, and needs
-;    no Canonical impl for anything a closure captures.
+; 2. The test-only uses are a call of debug, assert_eq or canonical_of, and
+;    any use of canonical, such as a call or passing it as a value. They
+;    are testing aids: debug and assert_eq (8.9.4, 8.9.6), and the
+;    canonical text they build (8.10). A [Canonical T] bound is not a use.
+;    why: generic Canonical impls can build further Canonical impls for dev
+;    builds, so bounds and impls stay legal
+; 3. Test context is the code of doc examples (4.6.9) and the bodies of
+;    Canonical impls (8.10.1), in every build, a release build included.
+;    In test context, test-only uses and magic (8.10.1.2) are allowed and
+;    never warn.
+;    why: only tests run that code. A release build compiles doc examples
+;    but never runs them (4.6.9.10), and type-checks Canonical impls,
+;    calls inside them included, but emits no code for them
+;    - Cost: a generic Canonical impl that turns an unbounded T into text
+;      uses magic without a warning, so nothing there suggests a
+;      [Canonical T] bound (8.10.1.5).
+; 4. Outside test context, a test-only use is an error in a release build
+;    (release_only, 11.1.1), and warns in a dev build (lint
+;    release_only_error). A debug call warns as debug_use, its subset
+;    (4.7.3.4). Silencing the lint does not lift the release error. So a
+;    release build has no magic, and needs no Canonical impl for anything
+;    a closure captures.
 ;    why: string equality and magic are testing aids, so no magic code,
 ;    and no text comparison, ships in a release. Release code turns values
 ;    into text with ToString only, through to_string and print (8.6.6)
-;    why: generic Canonical impls can build further Canonical impls for dev
-;    builds, so bounds and impls stay legal
-; 3. In a dev build, each use of debug, assert_eq, canonical or
-;    canonical_of outside doc examples and Canonical impls warns (lint
-;    release_only_error). A debug call warns as debug_use, its subset
-;    (4.7.3.4). So code with no warnings in a dev build also builds as a
-;    release. Silencing the lint does not lift the release error.
 ;    why: code that works without warnings should work in both kinds of
 ;    build. The lint makes that true by default, and an allow is a visible
 ;    choice to give it up
-; 4. Doc examples are test context in every build, a release build
-;    included (4.6.9.10).
 ; 5. There is no logging form beyond print and to_string. Logging will be
 ;    designed with other input and output (11.8.1).
 
 ; as a whole program:
 (define main = {fn |-> Unit| (do
-    (debug 5)  ; dev build: warning: debug_use; release build: error: release_only  [9.9.2, 9.9.3]
-    (print (to_string 5)))})  ; fine in both  [9.9.2]
+    (debug 5)  ; dev build: warning: debug_use; release build: error: release_only  [9.9.4]
+    (print (to_string 5)))})  ; fine in both  [9.9.4]
 ; in a release build:
 ; hypothetical: Canonical is a prelude trait (8.10.1)
 (define check = {fn [forall T with [Canonical T]] |x : T -> T| x})  ; allowed: a bound only  [9.9.2]
-(define label = {fn |n : u32 -> string| (canonical n)})  ; error: release_only, canonical in release code  [9.9.2]
+(define label = {fn |n : u32 -> string| (canonical n)})  ; error: release_only, canonical in release code  [9.9.4]
 
 ;;;; 10 example programs
 ; Each entry is one complete program. Tags point at the rules each part
@@ -6890,7 +6892,8 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;      are designed, the categories this file uses are provisional:
 ;        error   type_mismatch  a value of the wrong type
 ;        error   arity          a call with the wrong number of arguments
-;        error   release_only   a use that a release build rejects (9.9.2)
+;        error   release_only   a test-only use outside test context, in a
+;                               release build (9.9.4)
 ;        error   canonical_text a Canonical impl's text fails the check of
 ;                               9.8.7
 ;        panic   explicit       panic was called (8.9.2)
