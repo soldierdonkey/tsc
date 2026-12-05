@@ -790,7 +790,8 @@
 ;                              #assert_eq)
 ;       panic   index          an index past the end of a list (#list_index_panics)
 ;       panic   overflow       an integer result that does not fit its
-;                              type (#integer_overflow)
+;                              type (#integer_overflow), or a shift by
+;                              its type's width or more (#shift_width)
 ;       panic   division_by_zero  integer / or % by zero (#integer_division)
 ;       panic   bad_bounds     clamp with its lower bound above its
 ;                              upper one (#clamp)

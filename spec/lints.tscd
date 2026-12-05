@@ -163,7 +163,9 @@
 ;   simplifiable_value      a value argument the bounds in scope could
 ;                           simplify (#simplifiable_value)
 ;   constant_overflow       an expression of constants that is sure to
-;                           overflow (#integer_overflow)
+;                           overflow, or a shift by a constant amount of
+;                           its type's width or more (#integer_overflow,
+;                           #shift_width)
 ;   explicit_default_prefix a prefix written out when it is the default
 ;                           (#explicit_default_prefix)
 ;   magic_string            canonical text built by magic, where a type has

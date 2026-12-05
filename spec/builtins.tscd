@@ -357,6 +357,35 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   marks n optional, and each impl gives the default 1
 ;   (#optional_parameters). Which types implement it is open
 ;   (#bitwise_stack_types, #open_bits_types).
+; - #shl_drops_bits shl drops the bits it shifts out of the type, so
+;   (shl 200_u8) is 144. On a signed type, a 1 shifted into the sign bit
+;   makes the result negative: (shl 64_i8) is -128. The dropped bits never
+;   panic with kind overflow (#integer_overflow).
+;   why: shl is a bit operation (#bits_trait), used to pack fields and
+;   build masks, where dropping the high bits is the point
+;   - Cost: shl is not a checked way to multiply by 2^n. A checked shl,
+;     which panics when a dropped bit is set, will come later as a separate
+;     function. (todo)
+; - #shift_width A shift by the type's width in bits or more, such as
+;   (shl x 8) on a u8, panics with kind overflow, in shl and shr alike and
+;   in every build (#integer_overflow). A size type's width is the
+;   target's (#size_types_checked_at_32), so a usize shifted by 32 to 63
+;   panics only on a 32-bit target. A shift by a constant amount of the
+;   width or more also warns when compiled, whatever is shifted (lint
+;   constant_overflow, #lints). If it runs, it still panics.
+;   why: such a shift is nearly always a bug, and hardware answers it
+;   differently: some targets shift by n modulo the width, others give 0.
+;   A panic is the same on every target and in every build, as overflow
+;   is
+;   - Cost: a check on each shift whose amount is not a constant.
+; - #shr_sign shr on a signed type copies the sign bit into the bits it
+;   frees, so it divides by 2^n rounded down: (shr -7_i8) is -4, where
+;   (/ -7 2) rounds toward zero (#integer_division). On an unsigned type
+;   the freed bits are 0. To shift a signed value with 0s, wrap it to the
+;   unsigned type of the same width, shift, and wrap it back (#wrap).
+;   why: shr then halves every integer, signed or not, and the sign is
+;   kept. A shift that fills with 0s is rare on signed values, and wrap
+;   writes it without another built-in
 
 (let b : u8 = 12)  ; binary 00001100                [#bitwise_stack_types]
 (bit_and b 10_u8)  ; returns: 8, binary 00001000    [#bitwise_stack_types]
@@ -366,6 +395,14 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (shl b 2)          ; returns: 48; the 2 is a u32    [#shift_amount]
 (shr b 2)          ; returns: 3                     [#bitwise_stack_types]
 (shl b)            ; returns: 24                    [#shift_amount]
+(shl 200_u8)       ; returns: 144; the top bit is dropped  [#shl_drops_bits]
+(shl 64_i8)        ; returns: -128                  [#shl_drops_bits]
+(shl b 8)          ; panics: overflow; warning: constant_overflow  [#shift_width]
+(shr -7_i8)        ; returns: -4; rounded down      [#shr_sign]
+(shr 249_u8)       ; returns: 124                   [#shr_sign]
+(wrap [i8] (shr (wrap [u8] -8_i8)))  ; returns: 124; the sign bit is shifted as a 0  [#shr_sign]
+; with k : u32 holding 8
+(shr b k)          ; panics: overflow               [#shift_width]
 
 ;;; casting and conversion #casting
 (as [<Type>] a)      ; widening
@@ -994,7 +1031,3 @@ rgb                    ; returns: (array 255 128 0); unchanged  [#set_returns_ne
 ;   range, or one that takes a default, such as (get_or xs i d)? get
 ;   returns an Option today, and a literal index on an array never
 ;   fails (#array_literal_indexing).
-; - #open_shift_edges What do shl and shr (#bitwise) do at the edges of
-;   their type? Are the bits that shl shifts out dropped, or do they
-;   overflow (#integer_overflow)? What does a shift by the type's width or
-;   more do? Does shr on a signed type copy the sign bit?
