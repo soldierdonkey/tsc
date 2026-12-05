@@ -8,7 +8,7 @@ template and the new `tools/vscode-tsc/` path.
 
 - **Area:** `repo`
 - **Added:** 2026-12-04
-- **Progress:** 0/12
+- **Progress:** 2/12
 
 ## Decisions
 
@@ -32,9 +32,9 @@ Settled on 2026-12-04. Change them here if the plan changes.
 
 ## Steps
 
-- [ ] Housekeeping: add `.DS_Store` to `.gitignore` and untrack the
+- [x] Housekeeping: add `.DS_Store` to `.gitignore` and untrack the
       tracked `.DS_Store` (`git rm --cached .DS_Store`).
-- [ ] Move the extension: `git mv vscode-tsc tools/vscode-tsc`. Fix every
+- [x] Move the extension: `git mv vscode-tsc tools/vscode-tsc`. Fix every
       path that names `vscode-tsc/` (extension README, comments, docs).
       Re-point the symlink
       `~/.vscode/extensions/local.typed-symbolic-code-0.1.0` at the new
