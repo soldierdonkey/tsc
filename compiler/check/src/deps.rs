@@ -8,8 +8,14 @@
 //! auto-implemented body and an impl's entry. An edge is a mention. A call
 //! of a trait's method is followed only into the impl lookup finds for it
 //! (`#method_dependencies`), which is known only after the type pass, so
-//! name resolution gives no edge for it: the type pass adds each with
+//! name resolution gives no edge for it: monomorphization adds each with
 //! [`Dependencies::add_use`].
+//!
+//! A generic function runs different code for each instance
+//! (`#monomorphization`), so each instance is a node of its own
+//! ([`Dependencies::add_instance`]). It uses what its generic code mentions,
+//! through an edge to that code's node, and the impls and instances its own
+//! calls reach.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -19,8 +25,19 @@ use syntax::{Diagnostic, Project};
 
 use crate::resolve::{ItemId, ItemKind, ModuleId, Owner, Resolution};
 
-/// A node of the graph: code that runs, named by its owner.
-pub type Node = Owner;
+/// A node of the graph: code that runs, named by its owner, or one
+/// instance of generic code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Node {
+    Code(Owner),
+    Instance(u32),
+}
+
+impl From<Owner> for Node {
+    fn from(o: Owner) -> Node {
+        Node::Code(o)
+    }
+}
 
 /// The dependency graph of a project.
 #[derive(Debug)]
@@ -42,6 +59,7 @@ pub struct Dependencies {
     evaluated: Vec<bool>,
     /// How a cycle names each node.
     names: Vec<String>,
+    instances: u32,
 }
 
 impl Dependencies {
@@ -61,6 +79,7 @@ impl Dependencies {
             define: Vec::new(),
             evaluated: Vec::new(),
             names: Vec::new(),
+            instances: 0,
         };
         for (i, item) in res.items.iter().enumerate() {
             let id = ItemId(i as u32);
@@ -117,12 +136,13 @@ impl Dependencies {
 
     fn add_node(
         &mut self,
-        node: Node,
+        node: impl Into<Node>,
         place: (usize, usize, usize),
         define: Option<ItemId>,
         evaluated: bool,
         name: String,
     ) {
+        let node = node.into();
         self.index.insert(node, self.nodes.len());
         self.nodes.push(node);
         self.edges.push(Vec::new());
@@ -135,7 +155,8 @@ impl Dependencies {
     /// Records that the code of `from` uses `to`. The type pass calls this
     /// for each call of a trait's method, with the impl entry, or the
     /// trait's own body, that lookup found (`#method_dependencies`).
-    pub fn add_use(&mut self, from: Node, to: Node) {
+    pub fn add_use(&mut self, from: impl Into<Node>, to: impl Into<Node>) {
+        let (from, to) = (from.into(), to.into());
         let (Some(&f), Some(&t)) = (self.index.get(&from), self.index.get(&to)) else {
             return;
         };
@@ -144,6 +165,21 @@ impl Dependencies {
         if let Err(at) = edges.binary_search_by_key(&place[t], |&n| place[n]) {
             edges.insert(at, t);
         }
+    }
+
+    /// Adds a node for one instance of the generic code `of`. It uses what
+    /// `of` mentions; [`Dependencies::add_use`] adds what its calls reach.
+    pub fn add_instance(&mut self, of: impl Into<Node>) -> Node {
+        let of = of.into();
+        let node = Node::Instance(self.instances);
+        self.instances += 1;
+        let Some(&o) = self.index.get(&of) else {
+            return node;
+        };
+        let (place, name) = (self.place[o], self.names[o].clone());
+        self.add_node(node, place, None, false, name);
+        self.add_use(node, of);
+        node
     }
 
     /// Reports each cycle that reaches a define whose value is not a fn
@@ -175,7 +211,16 @@ impl Dependencies {
                     reported[n] = true;
                 }
             }
-            let names: Vec<&str> = cycle.iter().map(|&n| self.names[n].as_str()).collect();
+            // an instance's step into its own generic code names it once
+            let mut names: Vec<&str> = Vec::new();
+            for (k, &n) in cycle.iter().enumerate() {
+                let into_code = k > 0
+                    && matches!(self.nodes[cycle[k - 1]], Node::Instance(_))
+                    && self.names[cycle[k - 1]] == self.names[n];
+                if !into_code {
+                    names.push(self.names[n].as_str());
+                }
+            }
             let span = res
                 .item(self.define[x].expect("only defines are evaluated"))
                 .span;
@@ -306,10 +351,10 @@ impl Dependencies {
     /// The defines a doc example evaluates before its first line: those its
     /// code mentions, `roots`, and everything they use, in the order the
     /// program evaluates them (`#example_define_order`).
-    pub fn order_for(&self, roots: &[Node]) -> Vec<ItemId> {
+    pub fn order_for<N: Into<Node> + Copy>(&self, roots: &[N]) -> Vec<ItemId> {
         let from: Vec<usize> = roots
             .iter()
-            .filter_map(|r| self.index.get(r).copied())
+            .filter_map(|r| self.index.get(&(*r).into()).copied())
             .collect();
         let mut needed = self.reach(&from, false);
         for &n in &from {
