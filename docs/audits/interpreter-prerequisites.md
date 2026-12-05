@@ -25,8 +25,8 @@ spec, in `spec/`.
 Last run on 2026-12-04, against the whole spec and the five example
 programs. The first run's three points still hold, and are extended below.
 New in this run: start-up needs a dependency pass, four runtime gaps that
-the spec did not record as open, and what the example programs need. On
-2026-12-04 the gaps were added to the spec's open questions.
+the spec did not record as open (since settled), and what the example
+programs need.
 
 ## A type pass comes before evaluation
 
@@ -98,36 +98,26 @@ Any program that does needs them. Canonical text does not: a type with no
 
 ## Runtime gaps
 
-An interpreter has to choose something for each of these, and so does the
-compiler. Each was missing from the spec's open questions, and was
-listed there. All are now settled: the define order
-(`#define_order_walk`), the shift edges (`#shl_drops_bits`,
-`#shift_width`, `#shr_sign`) and the resource limits
-(`#resource_panics`).
+This run found four runtime gaps that the spec neither settled nor listed
+as open. Each applies to the compiler as much as to the interpreter, so
+each went into the spec's open questions, and all four were settled there
+on 2026-12-04:
 
-- **The order of independent defines can contradict itself.** Take a
-  module whose defines are, in file order, A, C and B, where A uses B and C
-  uses neither. B must come before A, since A uses it. A and C do not
-  depend on each other, so file order puts A before C. C and B do not
-  either, so it puts C before B. No order satisfies all three
-  (`#define_evaluation_order`). Taking each define in file order after the
-  defines it uses (B, A, C) and taking the earliest define that is ready
-  (C, B, A) are both reasonable, and they print differently when the
-  defines have side effects (`#define_side_effects`).
-- **Shifts past the edge.** `shl` and `shr` say only "shift by n bits"
-  (`#bitwise`, `#shift_amount`). Unstated: whether bits shifted out of
-  `shl` are dropped or overflow, what a shift by the type's width or more
-  does, and whether `shr` on a signed type copies the sign bit.
-- **Stack overflow.** A `recur` in tail position is a jump
-  (`#tail_recur_is_jump`), but one that is not, and ordinary recursion, use
-  stack, and `#recur_not_tail` mentions stack overflows. Nothing says what
-  happens when the stack runs out. If it is a panic, it needs a kind for
-  `panics:` and for the line a panic writes (`#exit_codes`).
-- **Running out of memory** panics (`#big_values_on_heap`,
-  `#box_allocation`), but has no kind among the provisional ones
-  (`#open_error_categories`).
+- **The order of independent defines.** File order could contradict the
+  order dependencies force. Defines are now taken in file order, each
+  after the not yet evaluated defines it uses, those in file order too
+  (`#define_order_walk`).
+- **Shifts past the edge.** `shl` drops the bits it shifts out
+  (`#shl_drops_bits`). A shift by the type's width or more panics with
+  kind overflow (`#shift_width`). `shr` on a signed type copies the sign
+  bit (`#shr_sign`).
+- **Stack overflow** panics with kind `stack_overflow`, and **running out
+  of memory** with kind `out_of_memory`, where the host reports it
+  (`#resource_panics`). When they happen varies with the target and the
+  machine (`#resource_limits_vary`). An interpreter turns the host's own
+  stack overflow into the panic.
 
-These are already open, and an interpreter can leave them unimplemented or
+These are still open, and an interpreter can leave them unimplemented or
 make a temporary choice:
 
 - `to_string` on lists, arrays, options, results, pairs and boxes

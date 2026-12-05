@@ -17,14 +17,24 @@
 ;   stack_overflow, at the call that ran out. One that runs out of memory
 ;   panics with kind out_of_memory, at the allocation that ran out
 ;   (#big_values_on_heap, #box_allocation). Each ends the program as any
-;   panic does (#exit_codes).
+;   panic does (#exit_codes). Running out of memory panics where the host
+;   reports it, as a failed allocation. A host that ends the program
+;   itself instead, such as an operating system that hands out memory it
+;   does not have and later stops the program, leaves no panic to write.
+;   Freeing a value never runs out of stack, however deeply its boxes
+;   nest (#reference_counting): it is freed without recursion.
 ;   why: a learner gets a source line and a reason, not a crash from the
 ;   host
+;   - Cost: a check of the stack on each call that can recurse, or a
+;     handler that turns the host's stack overflow into the panic and
+;     finds its source line. Freeing a deep value takes a loop with a work
+;     list in place of a recursive free.
 ; - #resource_limits_vary How deeply calls may nest, and how much memory a
 ;   program may use, depend on the target, the build and the machine, so
 ;   when these two panics happen is not the same everywhere. A recur in
-;   tail position uses no stack (#tail_recur_is_jump), so a loop never
-;   runs out of it.
+;   tail position uses no stack (#tail_recur_is_jump), so a loop whose
+;   recurs are all in tail position never runs out of stack by looping.
+;   Its body can still run out, in the calls it makes.
 ; Most examples in the spec leave main out (#examples_are_fragments).
 
 (define main = {fn |-> Unit| ()})  ; the smallest program  [#main_type]
