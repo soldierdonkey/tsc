@@ -372,7 +372,10 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   target's (#size_types_checked_at_32), so a usize shifted by 32 to 63
 ;   panics only on a 32-bit target. A shift by a constant amount of the
 ;   width or more also warns when compiled, whatever is shifted (lint
-;   constant_overflow, #lints). If it runs, it still panics.
+;   constant_overflow, #lints). If it runs, it still panics. For a size
+;   type the warning takes the width as 32, the narrowest target, as the
+;   compiler's other checks of size types do, so (shl x 40) on a usize
+;   warns, though it panics only on a 32-bit target.
 ;   why: such a shift is nearly always a bug, and hardware answers it
 ;   differently: some targets shift by n modulo the width, others give 0.
 ;   The panic is the same on every target and in every build, as overflow
@@ -400,7 +403,7 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (shl b 8)          ; panics: overflow; warning: constant_overflow  [#shift_width]
 (shr -7_i8)        ; returns: -4; rounded down      [#shr_sign]
 (shr 249_u8)       ; returns: 124                   [#shr_sign]
-(wrap [i8] (shr (wrap [u8] -8_i8)))  ; returns: 124; the sign bit is shifted as a 0  [#shr_sign]
+(wrap [i8] (shr (wrap [u8] -8_i8)))  ; returns: 124; the freed top bit is 0  [#shr_sign]
 ; with k : u32 holding 8
 (shr b k)          ; panics: overflow               [#shift_width]
 
