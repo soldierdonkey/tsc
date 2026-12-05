@@ -4089,6 +4089,18 @@ Option.Some [i32]            ; type: [i32 -> [Option i32]]                      
 ; 12. With supertraits, given comes first, then with (7.5.5.1).
 ;     why: given describes the header's own parameters, so it sits next to
 ;     the header
+; 13. In a trait's header, and in every impl header, bound or goal for the
+;     trait, the positions of its inputs are its input positions, and the
+;     rest its output positions. A trait with no given has only input
+;     positions. The rules that match, compare or measure headers and goals
+;     look at input positions only: the orphan rule (7.5.6.1), overlap
+;     (7.5.6.3, 7.5.6.6), the growth and repeat checks of lookup (7.5.7.1
+;     to 7.5.7.4), matching a goal to an impl (7.5.7.6) and latent overlap
+;     (7.5.8.1). Where they say inputs, that is every position of a trait
+;     with no given.
+;     why: the inputs decide the outputs (rule 10), so two headers or goals
+;     with the same inputs have the same outputs, and outputs add nothing
+;     to compare. One rule then covers traits with and without given
 
 (trait [Shape T]
     area : [T -> f64]                                    ; a required method  [7.5.1.4]
@@ -4236,13 +4248,12 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    why: lookup and the overlap check (7.5.6.3) unify types, and unifying
 ;    under a forall list is not defined. Allowing it later only accepts
 ;    more programs
-; 10. In an impl of a trait with given (7.5.1.10), every type parameter in
-;     the header's output positions must be covered: it appears in the
-;     header's input positions, or in an output position of one of the
-;     impl's bounds. A bound that covers a parameter decides it, and its
-;     inputs must be strictly smaller in total size (7.5.7.2) than the
-;     header's inputs. The check is at the impl, in its own module, like
-;     7.5.7.1.
+; 10. Every type parameter in an impl header's output positions (7.5.1.13)
+;     must be covered: it appears in the header's input positions, or in
+;     an output position of one of the impl's bounds. A bound that covers
+;     a parameter decides it, and its inputs must be strictly smaller in
+;     total size (7.5.7.2) than the header's inputs. The check is at the
+;     impl, in its own module, like 7.5.7.1.
 ;     why: an impl that leaves an output free claims an answer for every
 ;     type, and the inputs would no longer decide the outputs
 ;     why smaller: each step that decides an output shrinks the inputs, so
@@ -4250,11 +4261,10 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;     - Cost: an output can still grow, as [Couple U U] does. It stays
 ;       finite, but an error that names it can be long.
 ; 11. An impl's input parameters are the type parameters in its header's
-;     input positions; in a trait without given, every position is an
-;     input. A bound's input positions use only the impl's input
-;     parameters. A parameter that a bound decides (rule 10) appears in
-;     the other bounds only in their output positions. So an impl's bounds
-;     never chain, as a function's may (7.5.4.9).
+;     input positions (7.5.1.13). A bound's input positions use only the
+;     impl's input parameters. A parameter that a bound decides (rule 10)
+;     appears in the other bounds only in their output positions. So an
+;     impl's bounds never chain, as a function's may (7.5.4.9).
 ;     why: every goal's inputs are then built from pieces of the starting
 ;     goal's inputs and the concrete types written in bounds, so 7.5.7.4
 ;     holds, measured on inputs. The impl decides its outputs, so
@@ -4382,9 +4392,9 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ; 5. At each call, the type arguments, given or settled (7.4), are put
 ;    into the bounds, and each resulting goal must be proved by impl
 ;    lookup (7.5.7). The error points at the type argument, or at the
-;    argument that settled it. A goal on a trait with given may have
-;    outputs that nothing has settled yet. Lookup settles them (7.5.7.6),
-;    bound by bound in the order of rule 9.
+;    argument that settled it. A goal may have outputs that nothing has
+;    settled yet. Lookup settles them (7.5.7.6), bound by bound in the
+;    order of rule 9.
 ; 6. Inside a generic body, a goal over its type parameters is proved by
 ;    the bounds in scope. So a generic with [Shape T] may call another
 ;    generic that requires [Shape T]. An inner generic's bound that names
@@ -4512,21 +4522,21 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 (trait [Below T] with [Above T])   ; error: supertrait cycle Above -> Below -> Above  [7.5.5.5]
 
 ;; 7.5.6 coherence
-; For each trait and each tuple of types, a whole program holds at most one
-; impl. These rules ensure it while checking one module at a time.
+; For each trait and each tuple of input types (7.5.1.13), a whole program
+; holds at most one impl. These rules ensure it while checking one module
+; at a time.
 ; 1. The orphan rule: an impl with the header [Trait A1 ... An] may be
 ;    written in a module only if
 ;    a. the module defines Trait; or
-;    b. some Ai is a type the module defines, and no Aj before it contains
-;       an uncovered type parameter of the impl. A type parameter is
-;       uncovered when it appears bare, as T, and covered when it is an
+;    b. some input Ai is a type the module defines, and no Aj before it
+;       contains an uncovered type parameter of the impl. A type parameter
+;       is uncovered when it appears bare, as T, and covered when it is an
 ;       argument of another type, as in [List T]. A value parameter is
 ;       never uncovered, and a value literal is never a type the module
 ;       defines: no module defines a number (7.6).
 ;    For a trait with one parameter, this is "the trait's module or the
-;    type's module". For a trait with given (7.5.1.10), Ai must be an
-;    input: a type that appears only in an output position licenses no
-;    impl.
+;    type's module". A type that appears only in an output position
+;    licenses no impl.
 ;    why: for any one impl, at most one module besides the trait's can
 ;    satisfy the rule, so two modules cannot write the same impl without
 ;    one of them seeing the other
@@ -4545,11 +4555,10 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    why: otherwise [Point -> Meters] would be local to two modules, and
 ;    both could write the same impl unnoticed
 ; 3. Two impls of one trait may not overlap. They overlap when their
-;    headers unify, with each impl's type parameters renamed apart and all
-;    positions unified together, and the bounds of both impls could hold
-;    at once for the unified types. For a trait with given (7.5.1.10),
-;    only the input positions are unified: two impls overlap whatever
-;    their outputs. There is no specialization: no impl wins over another.
+;    headers' inputs unify, with each impl's type parameters renamed apart
+;    and all input positions unified together, and the bounds of both
+;    impls could hold at once for the unified types. Outputs play no part.
+;    There is no specialization: no impl wins over another.
 ;    Whether Lt and Le bounds could hold at once is decided by 7.6.6.7.
 ;    why inputs: two impls with the same inputs would give two outputs,
 ;    and lookup could settle neither
@@ -4568,8 +4577,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    Adding an impl can therefore make two other impls overlap. The error
 ;    is reported in each module whose search scope holds all three. Impls
 ;    that only a missing impl keeps apart warn before that (7.5.8).
-; 6. Two impls with the same header always overlap, and so do two impls of
-;    a trait with given that have the same inputs. So a program holds at
+; 6. Two impls with the same inputs always overlap. So a program holds at
 ;    most one impl for each trait and tuple of input types, even across
 ;    modules.
 
@@ -4614,14 +4622,10 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ; turn. The overlap check (7.5.6.3) runs the same lookups. These rules make
 ; every lookup finish.
 ; 1. An impl's bounds must not grow. For each bound in an impl's forall
-;    list, compared with the impl's header:
-;    a. no type parameter appears more times in the bound than in the
-;       header; and
-;    b. the bound is no bigger than the header (rule 2).
-;    For a trait with given (7.5.1.10), only input positions count, on
-;    both sides: a bound's inputs are compared with the header's inputs,
-;    and no output is counted. Every position of a trait without given is
-;    an input.
+;    list, compared with the impl's header, on their inputs (7.5.1.13):
+;    a. no type parameter appears more times in the bound's inputs than in
+;       the header's; and
+;    b. the bound's inputs are no bigger than the header's (rule 2).
 ;    The check is made at the impl, in its own module, and the error is at
 ;    the impl.
 ;    why a: otherwise filling T in with a big type makes the bound grow,
@@ -4633,21 +4637,20 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    same as any other. A function type counts 1, plus the sizes of its
 ;    parameter types and its output type: [u8 -> T] has size 3, and [-> T]
 ;    size 2. For a trait with several parameters, size is totalled across
-;    all positions: [Convert [List T] u8] has size 3. The trait's name is
-;    not counted. A value literal and a value parameter count 1 each. An
-;    expression has no size: it appears only in an impl's outputs, which
-;    are not counted (7.5.3.12).
+;    all input positions: [Convert [List T] u8] has size 3. The trait's
+;    name is not counted. A value literal and a value parameter count 1
+;    each. An expression has no size: it appears only in an impl's
+;    outputs, which are not counted (7.5.3.12).
 ;    why: every name counts at least 1, so there are finitely many goals of
 ;    any given size. If Box or a function type were free, a lookup could go
 ;    from [C T] to [C [Box T]] to [C [Box [Box T]]] forever, without a goal
 ;    ever repeating
 ;    why totalled: it is the loosest measure that still terminates, and an
 ;    impl may move size between positions
-; 3. A lookup keeps a stack of the goals it is proving. A new goal that
-;    exactly matches one already on the stack is an error: the goal depends
-;    on itself. Type parameters that are still abstract count as distinct
-;    named types for this comparison. For a trait with given (7.5.1.10),
-;    goals are compared by their inputs only.
+; 3. A lookup keeps a stack of the goals it is proving. A new goal whose
+;    inputs exactly match those of a goal already on the stack is an
+;    error: the goal depends on itself. Type parameters that are still
+;    abstract count as distinct named types for this comparison.
 ;    why inputs: a goal's outputs are unknown while it is on the stack.
 ;    Counted as fresh names, no goal would ever repeat. Equal inputs decide
 ;    equal outputs, so they are the same goal
@@ -4661,25 +4664,24 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    Letting a repeat succeed when the cycle follows the structure of a
 ;    type is a possible later step (11.7.11). It would only accept more
 ;    programs.
-; 4. With rules 1 and 3, every lookup finishes. No goal in a lookup is
-;    bigger than the starting goal, and goals are built only from the type
-;    names in the starting goal and the concrete types written in impl
-;    bounds. That is finitely many goals, so a chain that never repeats
-;    must end. Neither rule is enough alone.
-;    For a trait with given, the same holds of the inputs, which are all
-;    that rules 1 and 3 look at: an impl's bounds take only its input
-;    parameters as inputs (7.5.3.11), and a bound that decides an output
-;    has smaller inputs still (7.5.3.10).
+; 4. With rules 1 and 3, every lookup finishes. No goal in a lookup has
+;    bigger inputs than the starting goal, and a goal's inputs are built
+;    only from the type names in the starting goal's inputs and the
+;    concrete types written in impl bounds: an impl's bounds take only its
+;    input parameters as inputs (7.5.3.11), and a bound that decides an
+;    output has smaller inputs still (7.5.3.10). That is finitely many
+;    inputs, so a chain that never repeats must end. Neither rule is
+;    enough alone.
 ; 5. The repeat error appears where the goal is needed, which may be in
 ;    another module than the impls, since each impl alone passes rule 1.
 ;    Impls for types that refer to each other avoid it by bounding the type
 ;    parameters, not the types: an impl may use itself and the other impls
 ;    in its body. The error's wording is open (11.7.9).
-; 6. For a trait with given (7.5.1.10), a goal's outputs may still be
-;    unknown, as in [Mix Circle Square _]. Lookup matches it against impl
-;    headers on the input positions only. The impl that matches proves the
-;    bounds that decide its outputs (7.5.3.10), and its header then gives
-;    the goal's outputs. An output the goal already has must be the same
+; 6. Lookup matches a goal against impl headers on their inputs
+;    (7.5.1.13), so a goal's outputs may still be unknown, as in
+;    [Mix Circle Square _]. The impl that matches proves the bounds that
+;    decide its outputs (7.5.3.10), and its header then gives the goal's
+;    outputs. An output the goal already has must be the same
 ;    type, or it is an error (7.4.9).
 ;    why: it settles an output with no new kind of trait member, and the
 ;    one impl for the inputs (7.5.6.6) gives one answer
@@ -4711,10 +4713,9 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
     ; and Twig's impl takes that to [Show T]. Nothing repeats  [7.5.7.5]
 
 ;; 7.5.8 latent overlap
-; 1. Two impls whose headers unify, in the input positions only for a
-;    trait with given (7.5.6.3), and that are kept apart only because
-;    some bound does not hold, are a warning. There are two
-;    lints (4.7.3):
+; 1. Two impls whose headers' inputs unify (7.5.6.3), and that are kept
+;    apart only because some bound does not hold, are a warning. There are
+;    two lints (4.7.3):
 ;    - latent_overlap: at least one goal that keeps them apart has no type
 ;      parameter, so adding one concrete impl would make them overlap.
 ;    - latent_overlap_generic: every goal that keeps them apart mentions a
@@ -5072,8 +5073,8 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ; 7. Two impls kept apart by Lt and Le bounds that rule 1 proves cannot
 ;    all hold do not overlap (7.5.6.3). Where rule 1 cannot prove it, they
 ;    overlap. No impl can make Lt or Le hold, so they never warn as latent
-;    overlap (7.5.8). For a trait with given, only inputs unify, so the
-;    ranges must be on inputs.
+;    overlap (7.5.8). Only inputs unify (7.5.6.3), so the ranges must be
+;    on inputs.
 
 {fn [forall T (N : usize) with [Lt 1 N]] |xs : [Array T N] -> [Array T (- N 2)]| ...}
     ; ok: [Lt 1 N] gives [Le 2 N]  [7.6.6.1]
