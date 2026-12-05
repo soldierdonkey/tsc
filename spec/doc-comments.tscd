@@ -106,7 +106,11 @@
 ;   the error holds.
 ; - #panics_entry panics: describes when a function panics
 ;   (#output_and_failure). A function doc with no panics: says the function
-;   never panics. panics: never says the same, and is optional.
+;   never panics. panics: never says the same, and is optional. Running out
+;   of stack or memory (#resource_panics) is never listed, and a doc with
+;   no panics: says nothing about it.
+;   why: nearly any call can run out of stack, and nearly any value needs
+;   memory, so every doc would list them and the entry would say nothing
 ; - #example_entries example main:, example:, example main compile: and
 ;   example compile: are the example entries. Each is followed by an example
 ;   on the lines below (#doc_examples).
@@ -795,6 +799,10 @@
 ;       panic   division_by_zero  integer / or % by zero (#integer_division)
 ;       panic   bad_bounds     clamp with its lower bound above its
 ;                              upper one (#clamp)
+;       panic   stack_overflow a program that runs out of stack
+;                              (#resource_panics)
+;       panic   out_of_memory  a program that runs out of memory
+;                              (#resource_panics)
 ;   - The exact wording of a failure report (#failed_example_report), and of
 ;     the line a panic that ends a program writes, whose layout is a
 ;     placeholder (#exit_codes).

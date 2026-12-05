@@ -375,7 +375,7 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   constant_overflow, #lints). If it runs, it still panics.
 ;   why: such a shift is nearly always a bug, and hardware answers it
 ;   differently: some targets shift by n modulo the width, others give 0.
-;   A panic is the same on every target and in every build, as overflow
+;   The panic is the same on every target and in every build, as overflow
 ;   is
 ;   - Cost: a check on each shift whose amount is not a constant.
 ; - #shr_sign shr on a signed type copies the sign bit into the bits it

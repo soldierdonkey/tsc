@@ -13,6 +13,18 @@
 ;   why: 101 keeps a panic apart from the failure codes a program may
 ;   choose later. A program cannot choose its own exit code
 ;   yet (#open_arguments_exit_codes)
+; - #resource_panics A program that runs out of stack panics with kind
+;   stack_overflow, at the call that ran out. One that runs out of memory
+;   panics with kind out_of_memory, at the allocation that ran out
+;   (#big_values_on_heap, #box_allocation). Each ends the program as any
+;   panic does (#exit_codes).
+;   why: a learner gets a source line and a reason, not a crash from the
+;   host
+; - #resource_limits_vary How deeply calls may nest, and how much memory a
+;   program may use, depend on the target, the build and the machine, so
+;   when these two panics happen is not the same everywhere. A recur in
+;   tail position uses no stack (#tail_recur_is_jump), so a loop never
+;   runs out of it.
 ; Most examples in the spec leave main out (#examples_are_fragments).
 
 (define main = {fn |-> Unit| ()})  ; the smallest program  [#main_type]
@@ -21,6 +33,10 @@
 ; a program in main.tsc, whose main ends on line 1 with a panic:
 (define main = {fn |-> Unit| (panic "out of fuel")})
     ; writes main.tsc:1: panic (explicit): out of fuel to standard error, then exits with 101  [#exit_codes]
+; as a whole program:
+(define forever = {fn |n : u32 -> u32| (+ (forever n) 1_u32)})
+(define main = {fn |-> Unit| (print (to_string (forever 0_u32)))})
+    ; panics: stack_overflow, forever never stops calling itself  [#resource_panics]
 
 ;;; memory #memory
 ; - #reference_counting Memory is managed by reference counting, which
@@ -432,10 +448,3 @@
 ; - Can a module re-export items from a module it imports?
 ; - #open_project_root How does the compiler find the entry module, and
 ;   where is the root of a project with no main (#module_path)?
-; - #open_resource_limits What happens when a program runs out of stack or
-;   of memory? A recur in tail position uses no stack (#tail_recur_is_jump),
-;   but other recursion does (#recur_not_tail), and nothing says what
-;   running out of stack does. Running out of memory panics
-;   (#big_values_on_heap). Neither has a panic kind among the provisional
-;   ones (#open_error_categories), for panics: and for the line a panic
-;   writes (#exit_codes).

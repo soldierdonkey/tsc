@@ -99,10 +99,11 @@ Any program that does needs them. Canonical text does not: a type with no
 ## Runtime gaps
 
 An interpreter has to choose something for each of these, and so does the
-compiler. Each was missing from the spec's open questions, and is now
-listed there: `#open_resource_limits`. The define order and the shift
-edges were listed too, and are now settled (`#define_order_walk`,
-`#shl_drops_bits`, `#shift_width`, `#shr_sign`).
+compiler. Each was missing from the spec's open questions, and was
+listed there. All are now settled: the define order
+(`#define_order_walk`), the shift edges (`#shl_drops_bits`,
+`#shift_width`, `#shr_sign`) and the resource limits
+(`#resource_panics`).
 
 - **The order of independent defines can contradict itself.** Take a
   module whose defines are, in file order, A, C and B, where A uses B and C
