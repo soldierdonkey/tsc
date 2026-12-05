@@ -5,8 +5,9 @@
 //! Part of the front end shared with the compiler: kept when the
 //! interpreter is retired.
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_builds() {}
-}
+pub mod builtins;
+pub mod deps;
+pub mod resolve;
+
+pub use deps::{Dependencies, Node};
+pub use resolve::{ItemId, ModuleId, Res, Resolution, resolve};

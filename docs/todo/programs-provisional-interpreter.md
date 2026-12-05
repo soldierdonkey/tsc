@@ -11,7 +11,7 @@ pass at start-up (`#define_dependencies`), hard-coded built-in traits
 
 - **Area:** `programs`
 - **Added:** 2026-12-04
-- **Progress:** 3/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 4/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Decisions
 
@@ -115,7 +115,7 @@ possible, then the rest of the spec.
         test naming the id it checks, and the five example programs,
         which parse with no diagnostics.
       - Done when the tests pass.
-- [ ] Dependency pass: find what each define uses, report cycles, and
+- [x] Dependency pass: find what each define uses, report cycles, and
       order the defines (`#define_dependencies`,
       `#define_evaluation_order`, `#define_order_walk`).
       - Name resolution comes first, in `check`. Every name becomes a
@@ -417,3 +417,18 @@ None.
   finds (`#method_dependencies`): following every impl would report cycles
   no run can reach, such as a define that adds two f64s tied to an impl of
   + for another type that reads it.
+- 2026-12-05, name and cycle errors: no category of `#open_error_categories`
+  fits an error of name resolution or a cycle of defines. They use the
+  provisional names `name` and `cycle`, added to
+  `compiler/syntax/src/diag.rs`; a rule between modules uses `module`.
+- 2026-12-05, cycle reports: the spec writes a cycle from different
+  defines in its examples (P -> Q -> P on Q's line, R -> S -> get_r -> R on
+  R's). The pass reports each group of defines that need each other once,
+  at the last evaluated define in file order, and names the shortest cycle
+  from it, so P's example reads Q -> P -> Q. Where a cycle's message starts
+  is part of a report's wording (`#open_error_categories`); the tests
+  compare cycles whatever define they start from.
+- 2026-12-05, example define order: `#example_define_order` evaluates the
+  defines an example uses "in the order that defines are evaluated". The
+  pass takes the program's own order and keeps only those defines, so an
+  example sees them in the same order a run does.

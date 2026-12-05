@@ -41,9 +41,17 @@ pub mod category {
     /// `#open_error_categories`.
     pub const DOC: &str = "doc";
     /// A module that cannot be loaded (`#module_path`, `#root_paths`,
-    /// `#directory_namespace`). Provisional: not in
+    /// `#directory_namespace`), or a mod form that breaks a rule between
+    /// modules (`#mod`, `#module_visibility`). Provisional: not in
     /// `#open_error_categories`.
     pub const MODULE: &str = "module";
+    /// A name that is not bound, bound twice, reserved or private
+    /// (`#bindings_and_scope`, `#reserved_names`, `#private_by_default`,
+    /// `#export`). Provisional: not in `#open_error_categories`.
+    pub const NAME: &str = "name";
+    /// Defines whose values need each other (`#define_dependencies`).
+    /// Provisional: not in `#open_error_categories`.
+    pub const CYCLE: &str = "cycle";
 }
 
 #[derive(Clone, Debug, PartialEq)]
