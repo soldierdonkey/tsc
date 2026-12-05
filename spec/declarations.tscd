@@ -186,6 +186,15 @@
 ;   (#recursive_alias) are errors too
 ;   - Cost: a mention in a branch that never runs at start-up still
 ;     counts. The fix is to move it out of the define's value.
+; - #method_dependencies A call of a trait's method (#methods) is followed
+;   into the entry of the one impl that lookup finds for it (#impl_lookup),
+;   not into the method's other impls. In a generic function, each instance
+;   (#monomorphization) follows its own impl. So what a define uses is
+;   known only once its types are.
+;   why: a call can run only the impl lookup finds. Following every impl
+;   would tie any define that calls a method, such as +, into a cycle
+;   through any impl of it that reads the define, though no run can go
+;   that way
 
 (define SOME_NUMBER : u32 = (+ [u32] 2 5))  ; returns: (); SOME_NUMBER is global           [#define_binds_globally]
 (do (define X : u32 = 1) X)                 ; error: define only appears at the top level  [#top_level_only]
@@ -207,6 +216,13 @@
 (define pick = {fn |b : bool -> u32| (if b PICKED 0_u32)})
 (define PICKED : u32 = (pick false))
     ; error: cycle PICKED -> pick -> PICKED, though the branch that reads it never runs  [#define_dependencies]
+; hypothetical: Add is a prelude trait (#arithmetic_traits)
+(struct Vec2 |x : f64 y : f64|)
+(define ORIGIN : Vec2 = (Vec2 x = (+ 0.0 0.0) y = 0.0))
+(define SHIFTED : Vec2 = (+ ORIGIN ORIGIN))
+(impl [Add Vec2]
+    + = {fn |a : Vec2 b : Vec2 -> Vec2| (Vec2 x = (+ a.x ORIGIN.x) y = (+ a.y SHIFTED.y))})
+    ; error: cycle SHIFTED -> + -> SHIFTED, through this impl; ORIGIN's + is f64's, so no cycle  [#method_dependencies]
 ; as a whole program:
 (define banner : string = (do (print "starting") "hi"))
 (define unused : u32 = (do (print "unused") 1_u32))
@@ -665,9 +681,3 @@ t.first                             ; returns: 1                                
 ;   A field is a <Parameter> (#struct_fields), and no parameter may take a
 ;   keyword's name (#reserved_names). If one may, type must also read as a
 ;   name in c.type, in type = in a call, and in a field pattern.
-; - #open_method_dependencies When a define's value mentions a trait's
-;   method (#methods), which impls' entries (#impl_entries) does finding
-;   what it uses (#define_dependencies) follow? Which impl a call runs is
-;   known only after the type pass (#impl_lookup). The pass could follow
-;   every impl of the method, as it follows a branch that never runs, or
-;   only the impl each call finds, which puts it after the type pass.
