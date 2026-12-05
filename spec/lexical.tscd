@@ -411,3 +411,6 @@ true  ; type: bool  [#bool_literals]
 (struct Wallet |
     owner : string
     balance : i64|)  ; warning: line up the : of each field  [#column_alignment]
+
+;;; open questions #open_lexical
+; Nothing open.

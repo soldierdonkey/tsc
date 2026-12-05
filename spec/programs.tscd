@@ -392,3 +392,43 @@
 ; hypothetical: Canonical is a prelude trait (#canonical_and_magic)
 (define check = {fn [forall T with [Canonical T]] |x : T -> T| x})  ; allowed: a bound only  [#test_only_uses]
 (define label = {fn |n : u32 -> string| (canonical n)})  ; error: release_only, canonical in release code  [#release_only_error]
+
+;;; open questions #open_programs
+; - #open_input_output Input and output beyond print, such as reading input
+;   or files. (old todo)
+; - #open_arguments_exit_codes Command-line arguments, and a way for a
+;   program to choose its own exit code (#exit_codes).
+; - More error management, such as passing a Result.Error along without a
+;   match at every step. (old todo)
+; - #open_macros Macros, so programs can define their own sugar. (old notes:
+;   "macros will come later") What is settled ahead of them
+;   (#generated_forms_bracket, #maximal_munch), and what is open, is in
+;   the todo docs/todo/macros-macro-tokens.md.
+; - #open_standard_library The standard library. (todo) Settled: a small
+;   unqualified prelude, plus qualified modules. Core names come in
+;   automatically. Specialized structures live under std:: and need mod:
+;     unqualified:  primitives, Unit, Never, List, Array, Option,
+;                   Result, Pair, the built-ins (#builtins)
+;     qualified:    (mod std::collections::hash_map), then
+;                   hash_map::HashMap; likewise rb_tree, deque, sets,
+;                   and I/O beyond print (#open_input_output)
+;   The built-in traits live in the prelude (#operators_are_methods). Their
+;   design comes later (#open_prelude_traits). A top-level name the prelude
+;   already has is an error, and a local one warns
+;   (#unique_top_level_names, #shadowing).
+;   why: common code stays short, specialized structures are visible at
+;   the top of each file that uses them, and new structures go under
+;   std:: without taking names in every file
+;   - Cost: two kinds of standard name, and a line between them that has
+;     to be defended. Moving a name across the line later breaks
+;     programs.
+;   Open:
+;   - Is [Map K V] (#map) in the prelude, or does it move to std::?
+;   - Is std a reserved first segment, so a project cannot have a std/
+;     directory? Do the sibling and internal rules (#module_visibility)
+;     apply inside std?
+;   - Is the prelude a real module, std::prelude, that can also be written
+;     qualified?
+; - Can a module re-export items from a module it imports?
+; - #open_project_root How does the compiler find the entry module, and
+;   where is the root of a project with no main (#module_path)?

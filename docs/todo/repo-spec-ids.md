@@ -10,7 +10,7 @@ at `tools/vscode-tsc/`.
 
 - **Area:** `repo`
 - **Added:** 2026-12-04
-- **Progress:** 7/12 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 8/12 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Size
 
@@ -96,7 +96,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
       to their text. Section 10 goes to `examples/`. Check that the spec
       files and examples, concatenated in reading order, hold every
       original line. Commit `repo: split the spec into one file per area`.
-- [ ] **Open questions.** Move each item of section 11 into the
+- [x] **Open questions.** Move each item of section 11 into the
       `;;; open questions` entry of the spec file it concerns, or into a
       todo (11.8.4 into `docs/todo/macros-macro-tokens.md`). Drop 11.9
       after checking all 13 `hypothetical:` comments state their
@@ -226,3 +226,27 @@ None.
   spec" in a commit of their own. `#lints`'s why: line on renumbering now
   says rewording or moving a rule breaks no program. The entry of
   `#builtin_functions_and_forms` kept "this section": it is still true.
+- 2026-12-04, open questions: each spec file now ends with
+  `;;; open questions #open_<area>`, and `spec/open-questions.tscd` is
+  gone. Items went to the file that defines the rules they ask about, so
+  some left the section they sat in: `#open_error_categories` to
+  doc-comments, `#open_long_identifier` and `#open_linting` to lints,
+  `#open_empty_struct` to declarations, `#open_bits_types` and
+  `#open_to_string_text` to builtins, `#open_indirection_rule` to types,
+  and the items of "generics and built-ins" to generics, traits and
+  builtins. Five files have nothing open. `#open_questions` became an
+  entry of conventions saying where open questions go, since the docs cite
+  it, and the opening comment of `spec/conventions.tscd` says so too.
+  `#open_macros` stays in programs as a pointer to
+  `docs/todo/macros-macro-tokens.md`: the spec cites it in three places.
+  Its two open questions were already in that todo, which gained the
+  reason the spec gave for one of them. The 11 `hypothetical:` comments
+  each state their assumption (the 13 counted earlier included the rule
+  of `#example_annotations` that defines the mark, and the list's own
+  intro), so the hypothetical list (open_hypothetical_examples) was
+  dropped and `#example_annotations` says the comment states it. Checks: every line of the old file is in a
+  spec file, except the group headers, the intro, the macros details now
+  in the todo and the hypothetical list; whitespace.js, lints.js and
+  `check-refs.js` report nothing. The step before also found that the id
+  rewrite had turned the float 2.5 in `#open_float_from_integer` into
+  `#syntactic_categories`; that was fixed in a commit of its own.

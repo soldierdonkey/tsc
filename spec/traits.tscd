@@ -819,3 +819,107 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 (impl [forall U with [Show U]] [Marker [Option U]])
     ; warning: the impls overlap as soon as one type has both Shape and
     ; Show (latent_overlap_generic)  [#latent_overlap_warning]
+
+;;; open questions #open_traits
+; - #open_structural_equality Should a program's struct or enum
+;   get a structural == without writing an impl (#equality), and
+;   what about one with a function field? This is the automatic
+;   impls (#open_automatic_impls).
+; - #open_automatic_impls Automatic impls. (todo) == (#equality) and
+;   to_string (#to_string) work only on types with an impl, and a program's
+;   structs and enums get one only by writing it. Automatic impls would give
+;   them one without. Tests do not need them, since they compare canonical
+;   text (#canonical_text). Settled:
+;   - Automatic impls are opt-in. A type gets one only by asking for it
+;     with a derive form, trait by trait. A type that wants its own impl
+;     writes it and does not derive that trait. Deriving a trait and also
+;     writing its impl is an overlap error (#no_overlap).
+;     why: under the overlap rule, a hand-written impl can take the place
+;     of an automatic one only if the automatic one is opt-in
+;   - An automatic impl takes one bound for each type parameter of the
+;     type, not one for each field: the automatic impl for [Tree T] is
+;     bounded by T alone. (A bound for each field would need
+;     [Eq [Box [Tree T]]]. That bound has size 3 and the header [Tree T]
+;     size 2, so #bounds_must_not_grow rejects it. Even if it were allowed,
+;     it leads back to [Eq [Tree T]] and repeats, #goal_stack. The size rule
+;     rejects more than recursive types: a field [List [Option T]] is bigger
+;     than the header [Wrap T] too.) One bound for each parameter always
+;     passes both rules: each bound has size 1, and each parameter appears
+;     once in it and at least once in the header.
+;   Open:
+;   - The syntax of the derive form: a form of its own, or a clause of
+;     struct and enum?
+;   - What do they do: structural == on fields and variants, and which
+;     to_string format (#open_structural_equality, #open_to_string_text)?
+;     What does a struct with a float field get: PartialEq only?
+;   - What if a derived impl's body does not check against its bounds, as
+;     when a concrete field type has no impl, a field's own impl needs a
+;     different trait on T (a [Sorted T] whose Eq needs [Ord T]), or a
+;     field is a function? Leaning: an error at the derive form, the only
+;     answer one bound for each parameter allows. Inferred bounds (below)
+;     would let the second case derive.
+;   - A parameter that is only a tag, as in (struct [Id T] |raw : u64|),
+;     still gets a bound it does not need, and generic code that uses the
+;     impl must repeat it. Writing the impl by hand avoids it. Inferred
+;     bounds (below) would too.
+;   - Can a program derive its own traits (#open_macros)?
+;   - (later) Inferred bounds, as Haskell's deriving does. Each field's
+;     goal is reduced by the impls in scope, with the type parameters
+;     abstract and goals on the type's own recursive group
+;     (#recursive_groups) taken as proved. Goals that reach a bare type
+;     parameter become the bounds.
+;     A goal on a concrete type is checked on the spot, and an error at
+;     the derive form if it fails. [Tree T] still gets [Eq T], [Id T]
+;     gets no bound, and a [Wrapper T] over [Sorted T] gets [Ord T]. The
+;     bounds are still bare parameters, so impl lookup is
+;     unchanged (#impl_lookup).
+;     - For every derive that compiles with one bound for each parameter,
+;       the inferred bounds are implied by those, so they can only be
+;       weaker. The switch then only turns errors into valid programs,
+;       with one exception: overlap counts bounds (#no_overlap), so a weaker
+;       bound can make a derived impl overlap a hand-written one in the
+;       type's own module, such as [Eq [Id Socket]] where Socket has no
+;       Eq. Such pairs already warn as latent overlap (#latent_overlap).
+;     - Cost: the bounds no longer show in the source, so docs and tools
+;       must show them, and they depend on the impls of other modules. A
+;       change to [Sorted T]'s impl would change [Wrapper T]'s bounds.
+;     Caution: keep this switch possible. Before settling anything about
+;     derives, impls or overlap, check that it does not depend on a
+;     derived impl's bounds being exactly one per parameter, or on those
+;     bounds keeping a derived impl apart from another impl.
+; - #open_diagnostic_wording The wording of the new errors and warnings:
+;   - the latent-overlap warnings (#latent_overlap_message); the layout
+;     there is a sketch
+;   - a missing supertrait impl (#supertraits_required): name only the
+;     direct supertrait, or the whole chain from the bound that needed it?
+;   - the expanding-cycle error (#recursive_groups, #no_growing_recursion):
+;     where it points, and whether it lists the whole cycle of parameters
+;   - "contains itself without a Box" (#no_inline_recursion): should it list
+;     the path of fields that leads back to the type?
+;   - a repeated goal (#goal_stack). Leaning: the full chain, each step
+;     naming the impl whose bound led to it, with a hint to bound the
+;     type parameters instead (#repeat_error_site). At the concrete types of
+;     the use, or at an abstract T?
+;   - a bound that grows (#bounds_must_not_grow): the bound and the header,
+;     with their sizes?
+; - #open_function_impls One impl over a function type covers one number of
+;   parameters (#function_types_in_impls), so a trait meant for every
+;   function needs an impl for each. Variadic generics
+;   (#open_variadic_functions) would be the general fix.
+; - #open_structural_cycles (later) Should a repeated goal succeed when the
+;   cycle follows the structure of a type (#goal_stack)? That would let
+;   hand-written bounds name types that refer to each other. It only turns
+;   errors into valid programs, so it can be done at any time. It needs
+;   these rules with it: only a cycle whose every step goes from a type to
+;   one of its own components succeeds (a field type, or the parameter of an
+;   indirection type, #indirection); a supertrait is proved without assuming
+;   the impl's own header; a bound equal to its own header is an error; and
+;   there are still no associated types. Without them, an impl could vouch
+;   for itself, and a supertrait could be implied with no impl behind it.
+;   That the first of these rules is enough is an argument, not a proof.
+;   This alone would not let an automatic impl (#open_automatic_impls) take
+;   a bound for each field. A field bound such as [Eq [Box [Tree T]]] is
+;   bigger than its header, so the check on bounds rejects it before any
+;   goal repeats (#bounds_must_not_grow), and the size rule would have to be
+;   relaxed for automatic impls too. Inferred bounds (#open_automatic_impls)
+;   get most of the same benefit without changing either rule.

@@ -484,3 +484,26 @@ p.first                             ; returns: 1                                
     ; error: Knot contains itself through Pair without a Box;
     ; write [Pair u8 [Box [Knot T]]]  [#pair_inline]
 (struct Pair |x : i32 y : i32|)     ; error: Pair is a built-in name (#pair)              [#unique_top_level_names]
+
+;;; open questions #open_types
+; - #open_char_ordering Can chars be compared with <? (char is not
+;   numerical: #char_not_numerical.)
+; - #open_map How is a [Map K V] built, read and matched? (todo) Its
+;   canonical text is settled with it, listing entries by their keys'
+;   text (#pending_type_text).
+;   So is whether an entry is a [Pair K V] (#pair), or a struct of its own
+;   with key and value fields.
+; - Size types (#size_types_checked_at_32):
+;   - Should a size type literal be checked against the target's width
+;     instead of 32 bits, so 5000000000_usize compiles for 64-bit targets?
+;   - Are 16-bit targets supported? That would lower the floor to 16 bits.
+;   - Should there be a way to ask for the target's width in code?
+; - #open_function_defaults Should a function value keep its defaults in its
+;   type when it is passed around? Today a function type does not record
+;   them (#function_types_no_defaults), and = _ is for a trait's required
+;   methods only (#optional_parameters).
+; - #open_indirection_rule The indirection list (#indirection) is written
+;   out. It should become a general rule, such as a marker trait on the
+;   types that count, so that a program's own containers can count too.
+;   The same definition would serve as the "component" of a structural
+;   cycle (#open_structural_cycles).

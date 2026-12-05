@@ -34,7 +34,7 @@ Settled on 2026-12-02. Change them here if the plan changes.
 
 ## Files
 
-- `spec/open-questions.tscd` (`#open_macros`), and `spec/macros.tscd` once
+- `spec/programs.tscd` (`#open_macros`), and `spec/macros.tscd` once
   there are macro rules
 
 ## The model
@@ -83,11 +83,8 @@ questions lean toward.
 
 Nothing yet. Once the [open questions](#open-questions) are settled:
 
-- `#open_macros` gains a pointer to this todo, and its open question on
-  brackets in templates moves here
-  ([brackets in macro code, c](#brackets-in-macro-code)).
-- `#open_macros`'s question on derives written as macros
-  (`#open_automatic_impls`) notes that a derive needs the item's docs
+- `#open_automatic_impls`'s question on deriving a program's own traits
+  notes that a derive needs the item's docs
   ([the token tree, e](#the-token-tree)).
 
 ## Open questions
@@ -235,7 +232,9 @@ The shape these questions lean toward, with working names
 - [ ] **c. Template brackets (from `#open_macros`).** In a macro's template,
   do `( )` and `{ }` mean the same and go unchecked? Leaning: yes, and both
   read as `Unset`, except that `{fn ...}` reads as `Curly`, since fn always
-  makes a function (`#fn_in_braces`).
+  makes a function (`#fn_in_braces`). Whether most template forms make a
+  function depends on the code passed in, as with an if whose branches are
+  passed, so the template cannot know their bracket.
 
 ### Methods
 
@@ -321,3 +320,9 @@ The parts still open are in [open questions](#open-questions).
   `#token_classes` and `#function_values_are_values` make them identifiers,
   so `Op` holds only the ten punctuation tokens of `#punctuation`
   ([the token tree, c](#the-token-tree)).
+- 2026-12-04, from the spec: when repo-spec-ids spread the open questions
+  over the spec files, `#open_macros` moved here. Its two open questions
+  were already here ([brackets in macro code, c](#brackets-in-macro-code)
+  and [beyond tokens, b](#beyond-tokens)), so they left the spec. Its
+  settled rules were already Decisions. `#open_macros` stays in
+  `spec/programs.tscd` as a pointer to this todo, since the spec cites it.

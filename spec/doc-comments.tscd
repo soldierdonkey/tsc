@@ -766,3 +766,34 @@
 ;:: Shapes and their areas.
 ;:: field side: the side of a square
 (struct Square |side : f64|)  ; error: a module doc takes no field entry  [#module_doc_contents]
+
+;;; open questions #open_doc_comments
+; - #open_error_categories Doc examples and tests (#doc_examples,
+;   #tests). Open:
+;   - Error names and panic kinds, the categories of error: and panics:
+;     (#outcome_category). (todo) Panics will get types, which panics:
+;     will name.
+;     (todo) Warnings use the lint names (#lints). Until errors and panics
+;     are designed, the categories the spec uses are provisional:
+;       error   type_mismatch  a value of the wrong type
+;       error   arity          a call with the wrong number of arguments
+;       error   release_only   a test-only use outside test context, in a
+;                              release build (#release_only_error)
+;       error   uncalled_variant
+;                              a variant with no fields written without a
+;                              call where its value is
+;                              meant (#uncalled_variant)
+;       error   canonical_text a Canonical impl's text fails its check
+;                              (#canonical_text_checks)
+;       panic   explicit       panic was called (#panic)
+;       panic   assertion      an assert or assert_eq failed (#assert,
+;                              #assert_eq)
+;       panic   index          an index past the end of a list (#list_index_panics)
+;       panic   overflow       an integer result that does not fit its
+;                              type (#integer_overflow)
+;       panic   division_by_zero  integer / or % by zero (#integer_division)
+;       panic   bad_bounds     clamp with its lower bound above its
+;                              upper one (#clamp)
+;   - The exact wording of a failure report (#failed_example_report), and of
+;     the line a panic that ends a program writes, whose layout is a
+;     placeholder (#exit_codes).

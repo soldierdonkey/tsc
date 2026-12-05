@@ -627,3 +627,12 @@ t.first                             ; returns: 1                                
     ; ok: [Over (+ M 1)] expands to [Dial (+ (+ M 1) 1)], which flattens  [#alias_value_flattening]
 {fn [forall (M : usize)] |d : [Over (max M 2)] -> usize| 0}
     ; error: (+ (max M 2) 1) cannot be one expression  [#alias_value_flattening]
+
+;;; open questions #open_declarations
+; - #open_empty_struct Is a struct with no fields allowed, such as (struct
+;   Empty)? If so, it would follow variants with no fields
+;   (#fieldless_variant_call): Empty is its constructor, and (Empty) its
+;   value. Its canonical text follows (#pending_type_text).
+; - In (Employee ..source ...), must ..source come first? May it appear
+;   more than once? May the source be any value, or only an identifier?
+;   Positional arguments never come with it (#copy_only_bindings).

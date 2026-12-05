@@ -13,32 +13,28 @@ Paths are repo-relative. `#<id>` names a section or entry of the spec,
 ## The spec
 
 Each area has one spec file, `spec/<area>.tscd`, named in the
-[area index](README.md#area-index). The open questions (`#open_questions`)
-are still one file, `spec/open-questions.tscd`, grouped by spec section
-rather than by area; the table points to each area's items. They move into
-the spec file of each area with step 8 of
-[todo/repo-spec-ids.md](todo/repo-spec-ids.md).
-`#open_hypothetical_examples` lists the `hypothetical:` examples of every
-area.
+[area index](README.md#area-index). Each file ends with its area's open
+questions (`#open_questions`), in an entry `#open_<area>` with the area
+name in snake_case.
 
 | Area | Spec sections | Open questions | Extension files that depend on it |
 | --- | --- | --- | --- |
-| conventions | `#conventions`: headers and ids, grammar notation, example annotations, reasons | none | `ext/build-grammar.js` (header, rule, rule-tag, reference, id, outcome, `why:` and grammar-notation scopes); `ext/extension.js` (header folding, `#header_levels`); `ext/refs.js` (how ids are defined and cited); `ext/whitespace.js` (skips grammar notation and examples whose outcome has a rule tag) |
-| lexical | `#lexical`: comments, tokens and whitespace, literals, naming, layout | `#open_lexical`, `#open_number_literals` | `ext/build-grammar.js` (comment kinds, literal syntax); `ext/whitespace.js` (the checks of `#tokens` and `#layout`, its own lexer); `ext/lints.js` (`long_identifier`, `#long_identifier`); `ext/extension.js` (which comments are headers); `ext/language-configuration.json` (comment and bracket characters); `ext/test/` |
+| conventions | `#conventions`: headers and ids, grammar notation, example annotations, reasons | `#open_conventions`, `#open_questions` | `ext/build-grammar.js` (header, rule, rule-tag, reference, id, outcome, `why:` and grammar-notation scopes); `ext/extension.js` (header folding, `#header_levels`); `ext/refs.js` (how ids are defined and cited); `ext/whitespace.js` (skips grammar notation and examples whose outcome has a rule tag) |
+| lexical | `#lexical`: comments, tokens and whitespace, literals, naming, layout | `#open_lexical` | `ext/build-grammar.js` (comment kinds, literal syntax); `ext/whitespace.js` (the checks of `#tokens` and `#layout`, its own lexer); `ext/lints.js` (`long_identifier`, `#long_identifier`); `ext/extension.js` (which comments are headers); `ext/language-configuration.json` (comment and bracket characters); `ext/test/` |
 | grammar | `#grammar`: token classes, keywords, punctuation, delimiters, categories, worked breakdowns | `#open_grammar` | `ext/build-grammar.js` (`KEYWORDS`, delimiters, `CATEGORIES`); `ext/whitespace.js` (list-index dots, bar pairing, skips `#worked_breakdowns` breakdowns) |
 | types | `#types`: primitive types, Unit and Never, function types, List, Array, Map, Option and Result, Box, Pair | `#open_types` | `ext/build-grammar.js` (primitive and built-in type lists) |
 | declarations | `#declarations`: bindings and scope, define, let, struct, enum, type aliases | `#open_declarations` | `ext/build-grammar.js` (define, let, struct, enum and type forms); `ext/whitespace.js` (`..` field copy, `#copying_fields`) |
-| doc-comments | `#doc_comments` | `#open_error_categories` | `ext/build-grammar.js` (doc entry words, code spans, outcome words, example code); `ext/whitespace.js` and `ext/lints.js` (doc examples checked as code of their own) |
-| lints | `#lint_commands`: form and attachment, which command applies, the lints | `#open_long_identifier`, `#open_linting` | `ext/lints.js` (checked lints and lint commands); `ext/build-grammar.js` (lint command levels); `ext/package.json` (`tsc.lints.enable`) |
+| doc-comments | `#doc_comments` | `#open_doc_comments` | `ext/build-grammar.js` (doc entry words, code spans, outcome words, example code); `ext/whitespace.js` and `ext/lints.js` (doc examples checked as code of their own) |
+| lints | `#lint_commands`: form and attachment, which command applies, the lints | `#open_lints` | `ext/lints.js` (checked lints and lint commands); `ext/build-grammar.js` (lint command levels); `ext/package.json` (`tsc.lints.enable`) |
 | expressions | `#expressions`: literals, calls, do, fn, if, when and unless, match, loop, recur, for | `#open_expressions` | `ext/build-grammar.js` (fn form, named arguments, `@` in signatures); `ext/whitespace.js` (`=>` alignment in match) |
 | patterns | `#patterns`: wildcard, identifiers, literals, constructor, list and array, box, whole-value binding, pins | `#open_patterns` | `ext/build-grammar.js` (`^` pins, `@`, `_`); `ext/whitespace.js` (`..` in list patterns) |
-| generics | `#generics`: type parameters, generic structs and enums, generic functions, type arguments | `#open_generics_builtins` | `ext/build-grammar.js` (`forall` lists, type headers, applied types) |
-| traits | `#traits` | `#open_generics_builtins` | `ext/build-grammar.js` (trait and impl forms, `given`, bounds, method entries) |
-| value-parameters | `#value_parameters` | `#open_value_kinds` | none |
-| builtins | `#builtins`: functions and special forms, arithmetic, comparison, boolean logic, bitwise, casting, lists and arrays, boxes, output and failure | `#open_bits_types`, `#open_generics_builtins` | `ext/build-grammar.js` (`SPECIAL_FORMS`, `BUILTINS`, `OPERATORS`, `ParseError`) |
-| canonical-text | `#canonical_text` | `#open_to_string_text` | `ext/build-grammar.js` (`canonical`, `canonical_of`) |
+| generics | `#generics`: type parameters, generic structs and enums, generic functions, type arguments | `#open_generics` | `ext/build-grammar.js` (`forall` lists, type headers, applied types) |
+| traits | `#traits` | `#open_traits` | `ext/build-grammar.js` (trait and impl forms, `given`, bounds, method entries) |
+| value-parameters | `#value_parameters` | `#open_value_parameters` | none |
+| builtins | `#builtins`: functions and special forms, arithmetic, comparison, boolean logic, bitwise, casting, lists and arrays, boxes, output and failure | `#open_builtins` | `ext/build-grammar.js` (`SPECIAL_FORMS`, `BUILTINS`, `OPERATORS`, `ParseError`) |
+| canonical-text | `#canonical_text` | `#open_canonical_text` | `ext/build-grammar.js` (`canonical`, `canonical_of`) |
 | programs | `#programs`: main, memory, modules and files, mod, visibility, export, sugar, tests, builds | `#open_programs` | `ext/build-grammar.js` (mod form, module paths) |
-| macros | none yet (`#sugar` says macros are planned) | `#open_macros` | none |
+| macros | none yet (`#sugar` says macros are planned) | `docs/todo/macros-macro-tokens.md` (`#open_macros` points to it) | none |
 | examples | `examples/<name>/src/main.tsc`: fizzbuzz, summing_a_list, shapes, parsing_with_result, functions_as_values; `examples/README.md` | none | none (checked like any other code) |
 
 ## Tooling and repo files

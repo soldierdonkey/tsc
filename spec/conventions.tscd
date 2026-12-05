@@ -3,8 +3,8 @@
 ;
 ; The conventions, the lexical rules and the grammar say how this spec and
 ; the language are written down. The sections after them specify the
-; language. Then come complete example programs, and the open questions,
-; which list everything that is still undecided.
+; language. Each file ends with its open questions, which list what is
+; still undecided in its area (#open_questions).
 
 ;;;; how to read the spec #conventions
 
@@ -87,8 +87,8 @@
 ;   names the rule the example exercises. A tag such as
 ;   [#header_levels, #references] names several.
 ; - A comment starting with hypothetical: marks an example that relies on
-;   something the spec does not define yet. Each one is listed with the open
-;   questions (#open_hypothetical_examples).
+;   something the spec does not define yet. The comment states what the
+;   example assumes.
 ; - #prelude_trait_examples The operators and the other built-in
 ;   functions (#builtins) are methods of traits (#traits) that will be
 ;   defined in the prelude (#operators_are_methods,
@@ -113,3 +113,13 @@
 ; - A line starting with why: gives a reason the author stated.
 ; - A line starting with why?: gives a reason added during the rewrite and
 ;   not yet confirmed. Confirm it by deleting the ?, or delete the line.
+
+;;; open questions in the spec #open_questions
+; - Each spec file ends with an entry, open questions, that lists what the
+;   spec does not settle yet in its area. (todo) marks an item still to
+;   design, and (old todo) an item from the previous todo list.
+; - An open question that needs design work of several steps becomes a todo
+;   in docs/todo/, and its item points to the todo.
+
+;;; open questions #open_conventions
+; Nothing open.

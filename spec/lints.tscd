@@ -197,3 +197,14 @@
 ;   the only subset so far.
 ;   why?: debug is the use most often left in by mistake, so it can be
 ;   allowed or denied apart from the rest
+
+;;; open questions #open_lints
+; - #open_long_identifier The lint long_identifier (#long_identifier). Its
+;   name and its limit of 30 characters are provisional.
+; - #open_linting Linting (#lint_commands). Open:
+;   - The wording of each lint's message. Each should name its lint
+;     (#warnings_name_lints) and, where there is a likely fix, say what it
+;     is. (todo)
+;   - Which warnings belong to the compiler, and which to a separate
+;     linter?
+;   - Can a lint be set for a whole project?

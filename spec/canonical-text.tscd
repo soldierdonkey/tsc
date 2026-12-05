@@ -358,3 +358,6 @@ Option.Some [u8]
 (canonical_of (Ratio num = 2 den = 4))  ; returns: "(Ratio num = 2 den = 4)"; Ratio's impl is ignored          [#canonical_of_magic]
     ; warning: magic_string; warning: release_only_error
 (canonical_of 5_u8)                     ; returns: "5"; warning: magic_string; warning: release_only_error        [#canonical_of_test_only]
+
+;;; open questions #open_canonical_text
+; Nothing open.

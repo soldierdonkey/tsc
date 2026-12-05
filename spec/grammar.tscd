@@ -340,3 +340,6 @@ make_adder               ; type: [u32 -> [u32 -> u32]], written bare            
  first_or [i32]             ; <Callee i32>: first_or with T given
                 numbers     ; <Value [List i32]>
                         0   ; Literal; an i32, the type written for fallback (#literal_takes_written_type)
+
+;;; open questions #open_grammar
+; Nothing open.

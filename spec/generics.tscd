@@ -317,3 +317,31 @@ Option.Some [i32]            ; type: [i32 -> [Option i32]]                      
 (as x)                       ; error: nothing settles To                                   [#unsettled_type_parameter]
 (parse [u32] "42")           ; T is given: the argument cannot settle it                   [#unsettled_type_parameter]
 (parse "42")                 ; error: nothing settles T                                    [#unsettled_type_parameter]
+
+;;; open questions #open_generics
+; - May a generic function be passed without its type arguments, so that
+;   the function receiving it gives them? Its parameter would need a type
+;   such as [[forall T] T -> T]. Today every use needs
+;   them (#unsettled_type_parameter).
+; - #open_variadic_functions Are variadic functions allowed? Will the useer
+;   be allowed to define their own?
+;   Built-in product types longer than Pair wait on
+;   them (#when_to_use_pair).
+; - #open_inference_sugar (later) Sugar. Today everything the arguments
+;   cannot settle is written (#settled_by_arguments,
+;   #literal_argument_types). Each item below would only shorten that. It
+;   should only turn errors into valid programs, and never change what a
+;   valid program means:
+;   - a written type settles a type parameter, as in
+;     (let e : [List u8] = (list)); this needs the rule against infinite
+;     types (#no_infinite_types) and a rule for when the arguments settle
+;     the parameter too
+;   - a literal takes the type the other arguments settle, as in (+ x 1)
+;     with x : u32 (#literal_argument_types)
+;   - a bare 0 or 1 at a type parameter means (zero [T]) or (one [T]),
+;     and other bare literals are allowed under a Widen bound (#widen_impls)
+;   - a shorter way to write a bound on one type parameter (#bound_syntax)
+;   - holes in type arguments, as in (as [_] [u32] x), so that a later
+;     parameter can be given alone (#omitted_type_arguments)
+;   Not on this list: (- a) as sugar for (neg a), which is ruled out
+;   (#minus_and_neg).

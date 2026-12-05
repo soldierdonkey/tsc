@@ -320,3 +320,16 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 (impl [forall (N : usize) with [Le N 7]] [Fits [Dial N]] ...)
 (impl [forall (N : usize) with [Lt 7 N]] [Fits [Dial N]] ...)
     ; ok: the bounds cannot both hold, so the impls do not overlap  [#bounds_separate_impls]
+
+;;; open questions #open_value_parameters
+; - #open_value_kinds Should value parameters have other kinds than usize
+;   and bool (#value_parameter_kinds), such as other integer types, char, or
+;   kinds a program declares from its enums? A signed kind needs its own
+;   design: with room on both sides of 0, the reason + needs no bound
+;   (#sum_overflow) does not hold.
+; - #open_bound_branches Should a branch be chosen at compile time by
+;   whether a bound holds, with the bound added in that branch, as in
+;   (if_bound [Lt 0 N] (head xs) d)? A runtime test adds no fact
+;   (#runtime_tests_add_no_facts). It is likely wanted for any bound, not
+;   only Lt and Le: a generic function could take a faster path when T is
+;   a float.

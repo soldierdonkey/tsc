@@ -691,3 +691,18 @@
     ; error: i has no starting value  [#for_defaults]
 (for |i : u32 = 0 i : u32 = 5| (< i 3_u32) (recur i = (+ i 1_u32)) (print "x"))
     ; error: two parameters are named i (#unique_parameters)  [#for_parameters]
+
+;;; open questions #open_expressions
+; - #open_float_from_integer Can an unsuffixed integer literal take a float
+;   type from where it is used, as in (let x : f64 = 5)? A float suffix
+;   already allows it, as in 5_f64 (#suffix_kinds). If so, (let r : f64 =
+;   (if true 5 2.5)) would compile while (if true 5 2.5) does not
+;   (#if_branch_types).
+; - Does an arm that can never apply, such as one after a _ arm, warn?
+; - Literal handling and arithmetic in general. (old todo)
+; - #open_number_literals Refine the number literal rules (#number_literals,
+;   #literal_types). (todo)
+;   - Should a written type reach further into an expression than the
+;     value positions of do, if and match (#literal_takes_written_type)?
+;   - Should an unsuffixed integer literal too large for an i64 become an
+;     i128 or an ibig instead of an error (#default_literal_types)?

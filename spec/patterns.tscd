@@ -331,3 +331,7 @@ _
     ; returns: "has it"; a pin may sit between two ..  [#pin_between_rests]
 (match jane
     ^e @ (Employee ..) => e.name)  ; error: the name before @ always binds  [#no_pin_before_at]
+
+;;; open questions #open_patterns
+; - May the named fields of a constructor pattern appear in any order?
+;   Positional patterns come first, in field order (#pattern_fields).
