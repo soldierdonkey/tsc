@@ -1,0 +1,394 @@
+;;;; programs #programs
+
+;;; main #main
+(define main = {fn |-> Unit| <Value Unit>})
+; - #main_type Every program defines main, a function of type [-> Unit].
+;   Running the program evaluates its defines (#define_evaluation_order),
+;   then calls main.
+; - #exit_codes When main returns, the program exits with code 0. A panic
+;   that ends the program writes one line to standard error,
+;   <file>:<line>: panic (<kind>): <message>, and the program exits with
+;   code 101. The line's layout is a placeholder until the wording of
+;   reports is settled (#open_error_categories).
+;   why: 101 keeps a panic apart from the failure codes a program may
+;   choose later. A program cannot choose its own exit code
+;   yet (#open_arguments_exit_codes)
+; Most examples in this file leave main out (#examples_are_fragments).
+
+(define main = {fn |-> Unit| ()})  ; the smallest program  [#main_type]
+; a different program:
+(define main = {fn |-> Unit| (print "hello world!")})  ; prints: hello world!  [#main_type]
+; a program in main.tsc, whose main ends on line 1 with a panic:
+(define main = {fn |-> Unit| (panic "out of fuel")})
+    ; writes main.tsc:1: panic (explicit): out of fuel to standard error, then exits with 101  [#exit_codes]
+
+;;; memory #memory
+; - #reference_counting Memory is managed by reference counting, which
+;   programs never see.
+;   why: memory management is not a priority
+; - #lifetime_by_reference A value stays alive while anything refers to it.
+;   A function value keeps alive the values its body uses (#closures), even
+;   after the block that bound them has ended.
+; - #acyclic_values Values are acyclic. A value can only refer to values
+;   that existed before it, since nothing is ever mutated through a shared
+;   reference (#bindings_immutable). So reference counting never leaks, and
+;   every value is finite. It also means sharing cannot be observed: two
+;   copies of a box, a list or a function that share memory behave exactly
+;   as two separate values would.
+; - #no_hidden_cycles Two things that look like cycles are not. A named
+;   fn's name is supplied at each call, not stored in the function
+;   value (#fn_name_per_call).
+;   And a function does not keep a top-level name alive: it refers to it
+;   directly, since top-level values live for the whole program
+;   (#closures). So top-level functions that call each other form no
+;   counted cycle.
+; - #box_allocation box (#box_builtins) makes one heap allocation that holds
+;   a T, counted like everything else. A [Box T] is one pointer in size,
+;   whatever T is.
+;   Copies of a box share the allocation, and it is freed when nothing
+;   refers to the box any more, with no code to free it. Running out of
+;   memory panics (#output_and_failure), as for List and the big
+;   types (#big_values_on_heap).
+; - #box_reuse When a box is not used again, a new box built from its
+;   contents is written into its allocation instead of a new one, as the big
+;   types reuse an operand's buffer (#big_values_on_heap). So (box (f (unbox
+;   b))), with b not used afterwards, allocates nothing.
+;   why: updating one node of a tree, the common case for immutable
+;   recursive data, then takes no allocation at each step. Nothing can
+;   observe it: the only code that refers to the value is the code
+;   replacing it
+
+(define is_even = {fn |n : u32 -> bool| (if (== n 0_u32) true (is_odd (- n 1_u32)))})
+(define is_odd = {fn |n : u32 -> bool| (if (== n 0_u32) false (is_even (- n 1_u32)))})
+    ; each refers to the other directly, so there is no counted cycle  [#no_hidden_cycles]
+; with Tree (#box)
+(define bump_leaf = {fn |b : [Box [Tree u8]] -> [Box [Tree u8]]|
+    (match b
+        (box (Tree.Node left = l value = v right = r)) =>
+            (box (Tree.Node [u8] left = l value = (+ v 1_u8) right = r))
+        (box (Tree.Leaf))                              => b)})
+    ; when the caller does not use b again, the new box reuses b's allocation  [#box_reuse]
+; as a whole program:
+(define main = {fn |-> Unit| (do
+    (do
+        (let big : [List i32] = (list 1 2 3))
+        ())                                ; big is freed here, with no code to free it   [#reference_counting]
+    (let add_ten : [u32 -> u32] = {do
+        (let ten : u32 = 10)
+        {fn |y : u32 -> u32| (+ y ten)}})  ; the fn keeps ten alive after its block ends  [#lifetime_by_reference]
+    (print (to_string (add_ten 5))))})     ; prints: 15                                   [#lifetime_by_reference]
+
+;;; modules and files #modules
+; - #file_is_module Each .tsc file is exactly one module.
+; - #module_path A module's path is its file path from the project
+;   root, without .tsc, with each / written as ::.
+;   src/geometry/shapes.tsc has the path geometry::shapes. The project
+;   root is the directory that holds the entry module (#entry_module).
+;   How the compiler finds that file, and where the root of a project
+;   with no main is, are open (#open_project_root).
+; - #directory_namespace A directory is only a namespace. It is not a
+;   module, and has no file of its own. Having both geometry.tsc and a
+;   geometry/ directory is an error.
+; - #path_segments_snake_case Every segment of a path is snake_case
+;   (#naming_conventions). Breaking this is a warning (lint naming, #lints).
+; - #entry_module The file that defines main (#main) is the entry module. It
+;   sits at the project root. No other module may define main.
+
+; src/geometry/shapes.tsc  has the path geometry::shapes              [#module_path]
+; src/geometry.tsc         error: geometry/ is already a directory    [#directory_namespace]
+; src/Geometry/shapes.tsc  warning: path segments are snake_case      [#path_segments_snake_case]
+
+;;; mod #mod
+(mod <Path>) -> Unit
+(mod <Suffix> = <Path>) -> Unit
+<Path>    ; <Identifier>, or <Path>::<Identifier>: a module's path (#module_path)
+<Suffix>  ; one or more trailing segments of the <Path> on the right of =
+; - As with define, the place of a mod in the file does not matter
+;   (#global_scope).
+; - #root_paths A path always starts at the project root. There are no
+;   relative paths.
+; - #default_prefix (mod a::b::c) binds the prefix c, the path's last
+;   segment. It is the same as (mod c = a::b::c).
+; - #suffix_prefix (mod b::c = a::b::c) binds the prefix b::c instead. The
+;   left side must be a suffix of the path: its last segments, in order. Any
+;   other name is an error. There are no free prefixes.
+; - #explicit_default_prefix Writing the default prefix out, as in (mod c =
+;   a::b::c), is a warning (lint explicit_default_prefix, #lints).
+; - #prefix_qualified_access Every item the module exports (#export) is
+;   reachable as prefix::item in the whole file. Nothing is brought in
+;   unqualified. A trait's methods are reached the same way, as
+;   prefix::method (#method_shadowing), except inside an impl, whose entries
+;   name methods bare (#impl_entries).
+; - #prefix_not_value A prefix is not a value. It can only appear on the
+;   left of ::.
+; - #duplicate_imports Two mod forms that bind the same prefix are an error,
+;   and so is importing the same path twice.
+;   why: a prefix always ends in the module's real name, so searching for
+;   c::item finds every use, and searching for a::b::c finds every importer
+;   why: the default is the last segment, not the last two, because
+;   collisions are rare, and internal (#internal_modules) would make many
+;   two-segment prefixes read internal::x
+; - #prefix_name_clashes A prefix may not have the name of a define, struct,
+;   enum, type alias, trait or method of the same module, or a built-in name
+;   (#unique_top_level_names). A local may hide a prefix, with a warning
+;   (#shadowing; lint shadowing).
+; - Impls are not imported by name, and need no mod of their own. A
+;   module finds impls in itself and in every module it can reach by
+;   following mod forms, internal modules included (#impl_search_scope).
+
+; as a whole program, in src/main.tsc:
+(mod geometry::shapes::circle)                   ; binds the prefix circle    [#default_prefix]
+(mod shapes::square = geometry::shapes::square)  ; binds shapes::square       [#suffix_prefix]
+(mod ui::circle = ui::circle)                    ; binds ui::circle, the whole path  [#suffix_prefix]
+(define main = {fn |-> Unit| (do
+    (let c : circle::Circle = (circle::Circle r = 2.0))
+    (print (to_string (circle::area c)))                ; prints: 12.56  [#prefix_qualified_access]
+    (print (to_string (shapes::square::area 3.0)))      ; prints: 9.0    [#prefix_qualified_access]
+    (ui::circle::draw c))})                             ; a different module's draw
+
+(mod ui::circle)                       ; error: circle is already bound           [#duplicate_imports]
+(mod round = geometry::shapes::circle)   ; error: round is not a suffix of the path  [#suffix_prefix]
+(mod circle = geometry::shapes::circle)  ; warning: circle is already the default    [#explicit_default_prefix]
+(mod shapes)                           ; error: no module has the path shapes     [#root_paths]
+(define f = circle)                    ; error: a prefix is not a value           [#prefix_not_value]
+(circle::area)                         ; error: area needs its argument c         [#prefix_qualified_access]
+(define circle = 1.0)                  ; error: circle is already a prefix        [#prefix_name_clashes]
+(do (let circle = 1.0) circle)         ; returns: 1.0; warning: circle is also a prefix  [#prefix_name_clashes]
+
+;;; visibility of modules #module_visibility
+; - #internal_modules A module whose path contains the segment internal can
+;   only be imported by modules whose path starts with the segments before
+;   internal. geometry::internal::common can be imported from
+;   geometry::shapes, but not from main or from render::draw.
+; - #nested_internal If a path contains internal more than once, the rule
+;   for internal applies to each one (#internal_modules).
+; - #no_sibling_imports A module cannot import a module in its own directory
+;   (a sibling). Code that siblings share goes in an internal directory
+;   below them, or in another public directory.
+; - #import_cycles An import cycle, where a module reaches itself by
+;   following mod forms, is an error. The error names every module in
+;   the cycle.
+; - #modules_in_directories Because siblings cannot import each other
+;   (#no_sibling_imports), the entry module cannot import other files at the
+;   project root. Every module except the entry module lives in a directory.
+;   why: dependencies point down or across, never sideways within one
+;   directory, and a directory's internal modules stay private to it
+
+; in src/geometry/shapes.tsc:
+(mod geometry::internal::common)  ; ok: shapes is inside geometry/  [#internal_modules]
+(mod geometry::vectors)           ; error: vectors is a sibling     [#no_sibling_imports]
+; in src/main.tsc:
+(mod geometry::internal::common)  ; error: common is internal to geometry/  [#internal_modules]
+(mod geometry::shapes)            ; ok                                      [#no_sibling_imports]
+(mod config)                      ; error: config is a sibling at the root  [#modules_in_directories]
+; in src/render/draw.tsc:
+(mod geometry::shapes)            ; ok: public, and not a sibling  [#no_sibling_imports]
+(mod geometry::a::internal::b::internal::c)
+    ; error: only modules under geometry/a/internal/b/ may import c  [#nested_internal]
+; if src/geometry/shapes.tsc also held (mod render::draw):
+    ; error: cycle render::draw -> geometry::shapes -> render::draw  [#import_cycles]
+
+;;; export #export
+(export <Identifier> <Identifier>...) -> Unit
+; - #export_anywhere export may appear anywhere in the file, any number
+;   of times.
+; - #exportable_names Each identifier must name a define, struct, enum, type
+;   alias or trait of this module.
+; - #export_includes_parts Exporting a struct exports its type, constructor
+;   and fields. Exporting an enum exports its type and all of its variants.
+;   Exporting a type alias exports its name, which stands for its expansion
+;   (#alias_is_expansion), and nothing else, since an alias is only a type
+;   (#alias_only_a_type). Exporting a trait exports all of its methods. A
+;   method cannot be named in an export form, and a trait cannot be exported
+;   without its methods.
+;   why: an impl outside the module must supply every required method, so
+;   it has to be able to name all of them
+; - #private_by_default A name that is not exported is private. Reaching it
+;   through :: is an error.
+; - #export_once Exporting a name twice, in one form or across forms, is
+;   an error.
+; - #private_in_public Private in public: an exported item may not mention a
+;   private type, type alias or trait anywhere in its public surface. That
+;   covers an exported define's type, an exported struct's field types, an
+;   exported enum's variant fields, an exported alias's expansion, the
+;   bounds in an exported generic's forall list, and an exported trait's
+;   method types and supertraits. Anything private never escapes its module.
+;   A private alias counts as private whatever it expands to: the check is
+;   on names. The error suggests exporting it.
+;   why: every name in a public signature is then one an importer can
+;   reach and look up, in docs and in error messages (#alias_display)
+; - #impl_visibility An impl has no visibility of its own, and is never
+;   exported. It is usable wherever its trait and every type in its header
+;   are usable, and it is found through the search scope
+;   (#impl_search_scope). So:
+;   - an impl of an exported trait for exported types is usable wherever
+;     both are;
+;   - an impl that mentions a private type or a private trait is usable
+;     only in its own module, the only place that type or trait can
+;     appear (#private_in_public);
+;   - an impl in the trait's module for built-in types, or for another
+;     module's types, is usable wherever the trait is.
+
+; in src/geometry/shapes/circle.tsc:
+(struct Circle |r : f64|)
+(enum Shape
+    Round
+    Oval |stretch : f64|)
+(define area = {fn |c : Circle -> f64| (* 3.14 (* c.r c.r))})
+(define helper = {fn |x : f64 -> f64| x})
+(export Circle Shape)  ; two names in one form                   [#export_anywhere]
+(export area)          ; a second export form                    [#export_anywhere]
+(export area)          ; error: area is already exported         [#export_once]
+(export total)         ; error: total is not defined here        [#exportable_names]
+(let local : u32 = 1)
+(export local)         ; error: only a define, struct, enum, type alias or trait  [#exportable_names]
+(trait [Curved T] bend : [T -> f64])
+(impl [Curved Circle]
+    bend = {fn |c : Circle -> f64| (/ 1.0 c.r)})
+(export Curved)        ; exports Curved and its method bend      [#export_includes_parts]
+(export bend)          ; error: bend is a method; export its trait, Curved  [#export_includes_parts]
+(struct Yards |n : f64|)                               ; not exported
+(trait [Secret T] reveal : [T -> f64])                 ; not exported
+(define to_yards = {fn |c : Circle -> Yards| (Yards n = c.r)})
+(define reveal_all = {fn [forall T with [Secret T]] |x : T -> f64| (reveal x)})
+(export to_yards)      ; error: private type Yards in the public signature of to_yards  [#private_in_public]
+(export reveal_all)    ; error: private trait Secret in a public bound of reveal_all    [#private_in_public]
+(type Radii = [List f64])                              ; not exported
+(define radii = {fn |cs : [List Circle] -> Radii| (list [f64])})
+(export radii)         ; error: private type alias Radii in the public signature of radii; export Radii  [#private_in_public]
+(type YardList = [List Yards])
+(export YardList)      ; error: private type Yards in the expansion of YardList         [#private_in_public]
+(type CircleList = [List Circle])
+(export CircleList)    ; exports a name for [List Circle]                               [#export_includes_parts]
+(impl [Secret Circle]
+    reveal = {fn |c : Circle -> f64| c.r})
+    ; allowed: a private trait for an exported type; the impl is usable only here  [#impl_visibility]
+; in src/main.tsc:
+(mod geometry::shapes::circle)
+(circle::area (circle::Circle r = 2.0))  ; returns: 12.56               [#export_includes_parts]
+(circle::Shape.Round)                    ; type: circle::Shape          [#export_includes_parts]
+(circle::helper 1.0)                     ; error: helper is not exported  [#private_by_default]
+(circle::bend (circle::Circle r = 2.0))  ; returns: 0.5; Circle's impl comes with the trait and the type  [#impl_visibility]
+(circle::reveal (circle::Circle r = 2.0))  ; error: reveal is not exported  [#private_by_default]
+
+;;; sugar #sugar
+; - #builtin_sugar All syntactic sugar, such as for (#for) and fancy strings
+;   (#fancy_strings), is built in. Programs cannot define their own yet;
+;   macros are planned (#open_macros).
+
+(for |i : u32 = 0| (< i 1_u32) (recur i = (+ i 1_u32)) (print "once"))
+    ; built-in sugar for a loop (#for_expansion); prints: once  [#builtin_sugar]
+
+;;; tests #tests
+; - #tsc_test tsc test runs every doc example in the project
+;   (#doc_examples). tsc test followed by one or more paths runs only the
+;   examples those paths name. Each path is written as in a mod form (#mod),
+;   and names one of these:
+;   - A directory: every module under it.
+;   - A module (#module_path): every doc in it, its module doc included.
+;   - A module, then :: and a top-level name in it: the doc of that
+;     define, struct, enum, type alias or trait, with the in-place docs
+;     of its fields, variants and methods. A trait's method is a top-level
+;     name too (#method_is_top_level), and names only its own doc.
+;   A path that names none of these is an error. An impl has no name, so
+;   its doc runs only under the path of its module or a directory above.
+;   why: paths are already how a program names modules and their items,
+;   so one item's examples can run without the rest of its module
+; - A path is never ambiguous. A segment after a directory is a module or
+;   a directory, and the two never share a name (#directory_namespace). A
+;   segment after a module is a top-level name, since a module is a file and
+;   holds no modules.
+; - A build compiles the examples and checks what compiling can, but never
+;   runs them (#example_checking). Only tsc test runs them.
+; - Each example runs on its own, as a separate program. A panic stops only
+;   the example it is in, and the run goes on with the next one.
+; - #failed_example_report A failing example is reported at its failing
+;   line, with the outcome that actually happened: the value, the output, or
+;   the panic. The failing line is the one whose returns:, prints: or
+;   panics: was wrong, or, for a panic that no panics: states, the line of
+;   the item that panicked. The run ends with the number of examples that
+;   passed and the number that failed.
+;   - A failing returns: is reported with the file and the line, then the
+;     merged listing of assert_eq (#assert_eq), with the expected text as
+;     left and the value's canonical text as right. The exact wording is
+;     open (#open_error_categories).
+; - When any example fails, tsc test exits with code 1, and otherwise with
+;   code 0.
+; - #canonical_text_checks While examples run, every string that a Canonical
+;   impl returns (#canonical_and_magic) must lex by the lexical rules
+;   (#lexical), hold no comment, and close within itself every ( ) [ ] { }
+;   and | | it opens. A string that does not fails the example, with the
+;   category canonical_text (#open_error_categories). Nothing else about the
+;   text is checked: the law of canonical text (#canonical_follows_equality)
+;   is the programmer's to keep.
+;   why: unmatched delimiters would confuse, and the text should fit the
+;   language's style. More checks would have the compiler judge what is
+;   relevant to a program, which only its programmer can decide
+
+; with src/geometry/shapes.tsc and src/geometry/solids/cube.tsc:
+; tsc test                                 every example in the project   [#tsc_test]
+; tsc test geometry                        a directory: both modules      [#tsc_test]
+; tsc test geometry::shapes                every doc in shapes.tsc        [#tsc_test]
+; tsc test geometry::shapes::area          only area's doc                [#tsc_test]
+; tsc test geometry::shapes::area geometry::solids
+;                                          area's doc, then all of cube   [#tsc_test]
+; tsc test geometry::shapes::volume        error: shapes has no volume    [#tsc_test]
+; tsc test geometry::shapes::Square.side   error: a field has no path     [#tsc_test]
+
+; tsc test on a project whose only doc is double's (#doc_examples):
+;   src/numbers.tsc:5: returns:
+;   --- left
+;   +++ right
+;   -9
+;   +8
+;   0 passed, 1 failed
+; the wording of a report is open (#open_error_categories)  [#failed_example_report]
+; with an impl of Canonical whose text is "(Couple 1 2", under tsc test:
+;   the first example that produces the text fails: canonical_text, ( is
+;   never closed  [#canonical_text_checks]
+
+;;; builds #builds
+; - #dev_and_release tsc build compiles a program as a dev build. tsc build
+;   --release compiles it as a release build. tsc test (#tests) compiles as
+;   a dev build does, and also runs the examples.
+; - #test_only_uses The test-only uses are a call of debug, assert_eq or
+;   canonical_of, and any use of canonical, such as a call or passing it as
+;   a value. They are testing aids: debug and assert_eq (#debug,
+;   #assert_eq), and the canonical text they build (#canonical_text). A
+;   [Canonical T] bound is not a use.
+;   why: generic Canonical impls can build further Canonical impls for dev
+;   builds, so bounds and impls stay legal
+; - #test_context Test context is the code of doc examples (#doc_examples)
+;   and the bodies of Canonical impls (#canonical_and_magic), in every
+;   build, a release build included.
+;   In test context, test-only uses and magic (#magic) are allowed and
+;   never warn.
+;   why: only tests run that code. A release build compiles doc examples
+;   but never runs them (#example_checking), and type-checks Canonical
+;   impls, calls inside them included, but emits no code for them
+;   - Cost: a generic Canonical impl that turns an unbounded T into text
+;     uses magic without a warning, so nothing there suggests a
+;     [Canonical T] bound (#generic_canonical_text).
+; - #release_only_error Outside test context, a test-only use is an error in
+;   a release build (release_only, #open_error_categories), and warns in a
+;   dev build (lint release_only_error). A debug call warns as debug_use,
+;   its subset (#debug_use). Silencing the lint does not lift the release
+;   error. So a release build has no magic, and needs no Canonical impl for
+;   anything a closure captures.
+;   why: string equality and magic are testing aids, so no magic code,
+;   and no text comparison, ships in a release. Release code turns values
+;   into text with ToString only, through to_string and print (#to_string)
+;   why: code that works without warnings should work in both kinds of
+;   build. The lint makes that true by default, and an allow is a visible
+;   choice to give it up
+; - There is no logging form beyond print and to_string. Logging will be
+;   designed with other input and output (#open_input_output).
+
+; as a whole program:
+(define main = {fn |-> Unit| (do
+    (debug 5)  ; dev build: warning: debug_use; release build: error: release_only  [#release_only_error]
+    (print (to_string 5)))})  ; fine in both  [#release_only_error]
+; in a release build:
+; hypothetical: Canonical is a prelude trait (#canonical_and_magic)
+(define check = {fn [forall T with [Canonical T]] |x : T -> T| x})  ; allowed: a bound only  [#test_only_uses]
+(define label = {fn |n : u32 -> string| (canonical n)})  ; error: release_only, canonical in release code  [#release_only_error]

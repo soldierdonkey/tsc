@@ -1,0 +1,768 @@
+;;;; doc comments #doc_comments
+; A doc comment (#doc_comment_syntax) documents a define, struct, enum, type
+; alias, trait or impl, and every part of it. The compiler reads docs,
+; checks that they are complete, and checks their examples.
+
+;;; attachment #doc_attachment
+; - #doc_lines A doc is one or more ;: lines with nothing else between them.
+; - #doc_above_declaration A doc on the lines directly above a
+;   top-level define, struct, enum, type alias, trait or impl documents
+;   it. Nothing may come between them, not even a blank line or an
+;   ordinary comment, except the item's lint commands, which come after
+;   the doc (#lint_after_doc).
+; - #doc_in_place A field or variant on a line of its own may be documented
+;   in place: by a doc on the lines directly above it, or by a doc that
+;   trails it on its line and continues on the lines below. An entry in the
+;   body of a trait or an impl (#traits) is documented in place too, by a
+;   doc on the lines directly above it.
+; - #in_place_docs_one_side In one struct, or in one enum, the in-place docs
+;   are either all above or all trailing. A trailing doc runs until the next
+;   field or variant.
+;   why?: every ;: line between two fields then belongs to exactly one of
+;   them, without a rule about columns
+; - #shared_line_fields A field that shares its line with other fields is
+;   documented by a field entry (#field_entry) in the doc of the struct or
+;   variant that holds it. A variant that shares its line is documented by a
+;   variant entry (#variant_entry) in the enum's doc.
+; - #documented_once Any field or variant may be documented by an entry
+;   instead of in place. Either way, it is documented exactly once.
+; - #doc_documents_nothing A doc that documents nothing is an error: one
+;   above a let, an export, an expression or a blank line, one that
+;   trails anything other than a field or variant, or one at the end of
+;   a file. A ;: line after a lint command of the same item is an error
+;   too (#lint_after_doc).
+;   why: a let is local, so a let-bound fn takes an ordinary comment; a fn
+;   passed as an argument is documented by the param entry of the
+;   parameter that takes it (#function_parameter_docs)
+; - A module's own doc is written with ;:: lines, not ;: (#module_docs).
+
+;: The ratio of a circle's circumference to its diameter.
+(define PI : f64 = 3.14)  ; the doc directly above documents PI  [#doc_above_declaration]
+;: Someone on the payroll.
+(struct Staff |
+    ;: Full legal name.
+    name   : string
+    ;: Age in whole years.
+    age    : u32
+    ;: The department they work in.
+    ;: default: not assigned to one yet
+    dept   : string = "unknown"
+    ;: Yearly pay, in millions.
+    salary : f64|)  ; every field documented above it  [#doc_in_place]
+;: Something a player can attack with.
+(enum Arm
+    Blade |sword : Sword|  ;: A bladed weapon.
+                           ;: field sword: the blade's stats
+    Bow   |damage : f64|   ;: A ranged weapon.
+                           ;: field damage: damage per arrow
+    Fist)                  ;: No weapon at all.
+    ; every variant documented by a trailing doc; the variant's fields share
+    ; its line, so they are field entries  [#doc_in_place, #shared_line_fields]
+;: A point on the grid.
+;: field x: the column, counted from the left
+;: field y: the row, counted from the top
+(struct Cell |x : i32 y : i32|)  ; x and y share a line, so they are entries  [#shared_line_fields]
+;: A size on the screen.
+(struct Extent |
+    ;: Pixels across.
+    width  : u32
+    height : u32|)  ;: Pixels down.
+    ; error: Extent mixes docs above fields with trailing docs  [#in_place_docs_one_side]
+;: A size on the screen.
+;: field width: pixels across
+(struct Span |
+    ;: Pixels across.
+    width : u32
+    ;: Pixels down.
+    height : u32|)  ; error: width is documented twice  [#documented_once]
+;: How many so far.
+(let count : u32 = 0)       ; error: a doc may not document a let  [#doc_documents_nothing]
+(define LIMIT : u32 = 10)   ;: The most allowed.
+    ; error: a doc may only trail a field or a variant  [#doc_documents_nothing]
+
+;;; entries #doc_entries
+; - #doc_summary A doc starts with its summary, the text before its first
+;   entry. The summary is required.
+; - An entry is a ;: line that starts with an entry word in lowercase,
+;   then a name for the words that take one (several names for field,
+;   #field_entry, and main, compile or both for example, #example_kinds),
+;   then a :, then the entry's text. The text continues on the lines below,
+;   up to the next entry or the end of the doc. Any other line is text: in a
+;   summary, "Returns the first item" is not an entry.
+; - type T: describes the type parameter T, from a forall list
+;   (#generic_functions), a type header (#generic_types, #type_aliases) or a
+;   trait header (#trait_declarations).
+; - #param_entry param x: describes the parameter x. param 1: describes the
+;   first parameter of a function define whose value is not a fn literal
+;   (#positional_param_entries) or of a required method
+;   (#required_method_docs), param 2: the second, and so on.
+; - #default_entry default x: describes what leaving out the parameter or
+;   field x means.
+;   In the in-place doc of a field, it is written default:, with no name.
+;   Where parameters go by position, it is written default 1:, default 2:,
+;   matching param 1:.
+; - returns: describes the value a function returns.
+; - errors: describes when a function returns a Result.Error, and what
+;   the error holds.
+; - #panics_entry panics: describes when a function panics
+;   (#output_and_failure). A function doc with no panics: says the function
+;   never panics. panics: never says the same, and is optional.
+; - #example_entries example main:, example:, example main compile: and
+;   example compile: are the example entries. Each is followed by an example
+;   on the lines below (#doc_examples).
+; - #field_entry field x: describes the field x. In an enum's doc, the field
+;   x of the variant V is written field V.x:. One entry may describe several
+;   fields together, such as field x y: or field V.x V.y:. Its names follow
+;   the order of the declaration, and it counts as the field entry of each
+;   of them.
+;   why: fields like x and y, or r g and b, are explained by one phrase,
+;   and writing it once per field adds nothing
+; - #variant_entry variant V: describes the variant V.
+; - #law_entry law: states a property that every impl of a trait must
+;   keep, such as "area is never negative". It appears only in a trait's
+;   doc (#doc_needs_by_kind).
+;   The compiler does not check laws: an impl that breaks one is a bug in
+;   the impl, as with panics: (#panics_unchecked).
+;   why: laws are the contract that makes generic code over a trait
+;   correct, so they get an entry that tools and readers can find
+; - #no_empty_entries No summary or entry may be empty. An example entry
+;   needs at least one line of code.
+; - Each name has at most one entry of each word. returns:, errors: and
+;   panics: appear at most once. law: and the example entries may appear
+;   any number of times.
+; - #entry_order Entries come in this order: type, law:, param and default,
+;   variant and field, returns:, errors:, panics:, then the example entries,
+;   in any mix. Entries of one word follow the order of the declaration, a
+;   shared field entry by its first field. A default entry comes directly
+;   after the entry of its parameter or field, and after a shared field
+;   entry, in field order. In the doc of a method inside an impl, which has
+;   no param entries (#impl_method_docs), default entries come after the
+;   summary, in parameter order.
+; - #entry_must_apply An entry that names something that does not exist, or
+;   a word that does not apply to what the doc documents (#doc_needs,
+;   #function_docs, #trait_docs), is an error.
+; - #code_spans The text of a summary or entry is plain text, not
+;   Markdown. Text between backticks is a code span. A code span that
+;   holds only a name or a path (#mod) is a reference, and must resolve,
+;   or it is an error.
+;   It resolves against the type parameters and parameters of what the
+;   doc documents, then the names in scope in the module. A field is
+;   written Type.field, and a variant Enum.Variant. A code span that
+;   holds anything else is code, and is not checked. The code of an
+;   example is code, not text, so a backtick there starts a fancy string
+;   (#string_literals).
+;   why: renaming or removing a name then breaks every doc that mentions
+;   it, instead of leaving the doc silently wrong
+
+;: Adds y to x.
+;: param x: the starting value
+;: param y: how much to add
+;: default y: adds 5
+;: returns: the sum
+;: panics: never
+;: example main:
+;:   (add_some 2 3)  ; returns: 5
+(define add_some = {fn |x : u32 y : u32 = 5 -> u32| (+ x y)})  ; a complete doc  [#param_entry, #default_entry, #panics_entry]
+;: Adds one to a number.
+;: param x: the number
+;: returns: one more than x
+;: example main:
+;:   (bump 1)  ; returns: 2
+(define bump = {fn |x : u32 -> u32| (+ x 1_u32)})  ; no panics:, so bump never panics  [#panics_entry]
+;: param n: the number
+;: returns: n doubled
+;: example main:
+;:   (twice_of 2)  ; returns: 4
+(define twice_of = {fn |n : u32 -> u32| (* n 2_u32)})  ; error: the doc has no summary  [#doc_summary]
+;: Doubles a number.
+;: returns: n doubled
+;: param n: the number
+;: example main:
+;:   (doubled 2)  ; returns: 4
+(define doubled = {fn |n : u32 -> u32| (* n 2_u32)})  ; error: param n comes before returns:  [#entry_order]
+;: Adds one to a number.
+;: param n: the number
+;: returns: one more than n
+;: example main:
+;:   (plus_one 1)  ; returns: 2
+(define plus_one = {fn |x : u32 -> u32| (+ x 1_u32)})
+    ; error: plus_one has no parameter n, and x is not documented  [#entry_must_apply]
+;: Adds one to a number.
+;: param x:
+;: returns: one more than x
+;: example main:
+;:   (succ 1)  ; returns: 2
+(define succ = {fn |x : u32 -> u32| (+ x 1_u32)})  ; error: param x is empty  [#no_empty_entries]
+;: Returns the larger of `x` and `BASKET_SIZE`, as in `(max x 12)`.
+;: param x: the count to raise to at least one basket
+;: returns: `x`, or `BASKET_SIZE` when x is smaller
+;: example main:
+;:   (at_least_basket 3)  ; returns: 12
+(define at_least_basket = {fn |x : u32 -> u32| (if (> x BASKET_SIZE) x BASKET_SIZE)})
+    ; x and BASKET_SIZE are checked references; (max x 12) is code  [#code_spans]
+;: Returns the name of `who`, from `Staff.name`.
+;: param who: the person
+;: returns: their name
+;: example main:
+;:   (name_of_staff (Staff name = "Ada" age = 36 salary = 1.0))  ; returns: "Ada"
+(define name_of_staff = {fn |who : Staff -> string| who.name})  ; a field reference  [#code_spans]
+;: Returns `n` plus `step`.
+;: param n: the number
+;: returns: one more than n
+;: example main:
+;:   (step_up 1)  ; returns: 2
+(define step_up = {fn |n : u32 -> u32| (+ n 1_u32)})
+    ; error: step does not resolve  [#code_spans]
+
+;;; what a doc needs #doc_needs
+; - #doc_covers_parts Every doc needs a summary (#doc_summary), and an entry
+;   for each part of what it documents, unless that part is documented in
+;   place (#doc_in_place):
+;   - a type entry for each parameter declared in its forall list, type
+;     header or trait header;
+;   - a param entry for each parameter of a function;
+;   - a field entry for each field, and a variant entry for each variant;
+;   - a default entry for each parameter or field with a default, and for
+;     each parameter that a trait marks optional (#optional_parameters).
+;   Only what the declaration itself declares is a part. A type parameter
+;   of the trait around a method, a bound, a supertrait, the parameters of
+;   a parameter's function type, the name of a named fn (#named_functions)
+;   and the bindings in a body take no entries.
+;   why: a doc covers what its declaration adds, and each part is
+;   documented once, where it is declared
+; - #in_place_doc_needs A doc in place is a doc like any other, for the
+;   field, variant or method it documents. So a variant's doc needs entries
+;   for its fields that are not documented in place, and a field's doc
+;   needs default:
+;   (#default_entry) when the field has a default.
+; - #examples_optional Every doc may have examples (#doc_examples).
+; - #doc_needs_by_kind What a doc documents decides which other entries it
+;   needs or allows:
+;     function define    needs returns:, errors: when its output type is
+;                        a Result, panics: when it can panic
+;                        (#panics_entry), and at least one
+;                        example (#function_docs)
+;     method in a trait  as a function define, but a required method
+;                        needs no example (#required_method_docs)
+;     trait              allows law: (#law_entry)
+;     impl               takes no type entries (#impl_docs)
+;     method in an impl  takes no type, param, returns:, errors: or
+;                        panics: entries (#impl_method_docs)
+;   Any other entry is an error (#entry_must_apply). So the doc of a value
+;   define, a struct, an enum, a type alias or a module (#module_docs) holds
+;   a summary, entries for its parts and examples, and nothing else.
+
+;: The most items a basket holds.
+(define BASKET_SIZE : u32 = 12)  ; a value declares no parts: a summary is all it needs  [#doc_covers_parts]
+;: The first few primes.
+;: example main:
+;:   (get FIRST_PRIMES 0)  ; returns: (Option.Some [i32] value = 2)
+(define FIRST_PRIMES = (list 2 3 5))  ; any doc may have examples  [#examples_optional]
+;: How fast light goes, in meters per second.
+;: returns: 299792458
+(define LIGHT_SPEED : u64 = 299792458)  ; error: returns: is only for a function  [#doc_needs_by_kind]
+;: Two values of any types.
+;: type A: the type of the first value
+;: type B: the type of the second value
+;: field first: the first value
+;: field second: the second value
+(struct [Duo A B] |first : A second : B|)  ; [#doc_covers_parts]
+;: A sound to play.
+;: field pitch: how high, in hertz
+;: default pitch: concert A
+;: field length: how long, in milliseconds
+(struct Tone |pitch : u32 = 440 length : u32|)  ; a default, documented by an entry  [#doc_covers_parts]
+;: A sound to play.
+;: field pitch: how high, in hertz
+;: field length: how long, in milliseconds
+(struct Note |pitch : u32 = 440 length : u32|)  ; error: pitch has a default; add default pitch:  [#doc_covers_parts]
+;: A rectangle's size.
+;: field width: pixels across
+(struct Area |width : u32 height : u32|)  ; error: height is not documented  [#doc_covers_parts]
+;: A color.
+;: field r g b: the red, green and blue parts, from 0 to 255
+;: field alpha: how opaque, from 0 to 255
+;: default alpha: fully opaque
+(struct Color |r : u8 g : u8 b : u8 alpha : u8 = 255|)  ; one entry for three fields  [#field_entry]
+;: A spot on a map.
+;: field y x: the coordinates
+(struct Spot |x : i32 y : i32|)  ; error: y and x are out of order  [#field_entry]
+;: A traffic light's color.
+;: variant Red: stop
+;: variant Amber: get ready to stop
+;: variant Green: go
+(enum Light Red Amber Green)  ; variants on one line are documented by entries  [#doc_covers_parts]
+;: A mark drawn on the grid.
+(enum Mark
+    Dot   |at : Cell|              ;: A single point.
+                                   ;: field at: where it is
+    Line  |from : Cell to : Cell|  ;: A straight line.
+                                   ;: field from: one end
+                                   ;: field to: the other end
+    Blank)                         ;: Nothing drawn.
+    ; each variant's doc documents its fields  [#doc_covers_parts, #in_place_doc_needs]
+;: A sound or its absence.
+;: variant Beep: a tone
+;: field Beep.pitch: how high, in hertz
+;: variant Hush: no tone
+(enum Chime
+    Beep |pitch : u32 = 440|
+    Hush)  ; error: Beep.pitch has a default; add default Beep.pitch:  [#doc_covers_parts]
+;: A choice of one of two values.
+;: variant Left: the first kind
+;: variant Right: the second kind
+(enum [Fork L R]
+    Left  |value : L|
+    Right |value : R|)  ; error: L, R, Left.value and Right.value are not documented  [#doc_covers_parts]
+; with Couple (#generic_types):
+;: Two values of one type.
+;: type T: the type of both values
+(type [Twin T] = [Couple T T])    ; a type entry for T                 [#doc_covers_parts]
+;: Two values of one type.
+(type [Double T] = [Couple T T])  ; error: T is not documented         [#doc_covers_parts]
+;: A grid of cells, row by row.
+;: field rows: the rows
+(type Grid = [List [List u8]])  ; error: a type alias has no field rows  [#entry_must_apply]
+
+;;; function defines #function_docs
+; - #function_define A define whose type is a function type is a function
+;   define, and any other define is a value define. A function define's doc
+;   needs the entries a function needs (#doc_needs). main is a function
+;   define like any other, with no exceptions.
+; - #positional_param_entries When the define's value is not a fn literal,
+;   its parameters have no names, and their entries are written param 1:,
+;   param 2:, and so on, in the order of the function type's inputs.
+; - #returns_unit returns: is required even when the output type is Unit.
+;   Write returns: ().
+; - #panics_unchecked The compiler does not check panics: against the body.
+;   It is the author's word, written in the doc style (#doc_style).
+;   why?: whether a function can panic depends on every function it calls,
+;   and the compiler cannot always tell
+; - #function_parameter_docs A parameter of function type is documented by
+;   its param entry alone, which says what the function is given and what it
+;   must return.
+
+;: Returns the first item of a list, or a fallback when the list is empty.
+;: type T: the type of the items
+;: param xs: the list to read
+;: param fallback: what to return when xs is empty
+;: returns: the item at index 0, or fallback
+;: example main:
+;:   (head_or [i32] (list 4 5 6) 0)  ; returns: 4
+;: example main:
+;:   (head_or [i32] (list [i32]) 0)  ; returns: 0
+(define head_or = {fn [forall T] |xs : [List T] fallback : T -> T|
+    (match (get xs 0)
+        (Option.Some value = first) => first
+        (Option.None)               => fallback)})  ; every part is documented  [#doc_covers_parts, #doc_needs_by_kind]
+;: Adds two u32s.
+;: param 1: the first number
+;: param 2: the second number
+;: returns: their sum
+;: example main:
+;:   (sum_u32 2 3)  ; returns: 5
+(define sum_u32 = + [u32])  ; not a fn literal, so parameters go by position  [#positional_param_entries]
+;: Returns n factorial.
+;: param n: the number to take the factorial of
+;: returns: the product of 1 to n, or 1 when n is 0
+;: example main:
+;:   (factorial 5)  ; returns: 120
+(define factorial = {fn fact |n : u64 -> u64|
+    (if (== n 0_u64) 1 (* n (fact (- n 1_u64))))})  ; fact takes no entry  [#doc_covers_parts]
+;: Prints a greeting.
+;: returns: ()
+;: example main:
+;:   (main)  ; prints: hello
+(define main = {fn |-> Unit| (print "hello")})  ; main is documented like any function  [#function_define, #returns_unit]
+;: Wraps n in an Ok.
+;: param n: the number to wrap
+;: returns: n, as an Ok
+;: example main:
+;:   (always_ok 3)  ; returns: (Result.Ok [u32] [string] value = 3)
+(define always_ok = {fn |n : u32 -> [Result u32 string]| (Result.Ok [u32] [string] value = n)})
+    ; error: the output is a Result, so errors: is required  [#doc_needs_by_kind]
+;: Returns its input.
+;: param n: any number
+;: returns: n
+(define same = {fn |n : u32 -> u32| n})  ; error: the doc needs an example  [#doc_needs_by_kind]
+;: Applies a function to a number twice.
+;: param f: given a number, returns the next one
+;: param n: the starting number
+;: returns: f applied to f applied to n
+;: example main:
+;:   (apply_twice {fn |x : u32 -> u32| (+ x 1_u32)} 0)  ; returns: 2
+(define apply_twice = {fn |f : [u32 -> u32] n : u32 -> u32| (f (f n))})
+    ; f's own parameter takes no entry  [#doc_covers_parts, #function_parameter_docs]
+
+;;; traits and impls #trait_docs
+; - #method_docs Every method in a trait's body needs a doc, in
+;   place (#doc_in_place). It is documented like a function
+;   define (#function_docs).
+; - #required_method_docs A required method has no fn, so its parameters go
+;   by position: param 1:, param 2: (#param_entry). Its examples are
+;   optional, since the trait's module may have no impl to run them against.
+;   An auto-implemented method names its parameters from its fn, and needs
+;   an example like any function.
+; - #optional_parameter_default The default entry of a parameter that the
+;   trait marks optional says what leaving it out means. Each impl keeps to
+;   that meaning.
+; - An example in a trait's doc runs in the trait's module (#example_scope),
+;   so it can only use impls that module can find (#impl_search_scope).
+; - #impl_docs An impl's doc is optional, and an impl with no doc gets no
+;   warning (#missing_doc). It takes no type entries.
+;   why: the trait already says what each method does, and an impl's
+;   type parameters only fit its header to the trait's. An impl's doc is
+;   the natural place for examples that run, since the impl's module has
+;   the impl
+; - #impl_method_docs A doc on a method inside an impl is optional too. It
+;   takes no type, param, returns:, errors: or panics: entries, which would
+;   repeat the trait's. It needs a default entry for each default the impl
+;   gives, since the value belongs to the impl (#impl_method_types).
+
+; with (struct Square |side : f64|) in the same module
+;: Things with an area.
+;: type T: the type of the shape
+;: law: (area s) is never negative
+(trait [Shape T]
+    ;: Returns a shape's area.
+    ;: param 1: the shape
+    ;: returns: its area, in square units
+    area : [T -> f64]
+
+    ;: Returns the area of two copies of a shape.
+    ;: param s: the shape
+    ;: returns: twice its area
+    ;: example main:
+    ;:   (double_area (Square side = 2.0))  ; returns: 8.0
+    double_area = {fn |s : T -> f64| (* (area s) 2.0)})
+    ; a law, a required method by position, and an auto-implemented method
+    ; with its example  [#doc_needs_by_kind, #required_method_docs]
+;: Things that can grow.
+;: type T: the type that grows
+(trait [Grow T]
+    ;: Returns a value grown by some amount.
+    ;: param 1: the value to grow
+    ;: param 2: how much to grow it by
+    ;: default 2: grows by one unit
+    ;: returns: the grown value
+    grow : [T f64 = _ -> T])  ; an optional parameter needs its default entry  [#doc_covers_parts, #optional_parameter_default]
+;: Things with a name.
+(trait [Named T]
+    ;: Returns the name.
+    ;: param 1: the thing to name
+    ;: returns: its name
+    name_of : [T -> string])  ; error: the doc needs type T:  [#doc_covers_parts]
+;: Things with a weight.
+;: type T: the type that is weighed
+(trait [Weigh T]
+    weigh : [T -> f64])  ; error: the method weigh is not documented  [#method_docs]
+;: A square's area is its side squared.
+;: example main:
+;:   (area (Square side = 3.0))  ; returns: 9.0
+(impl [Shape Square]
+    area = {fn |s : Square -> f64| (* s.side s.side)})  ; an impl's doc, with an example  [#impl_docs]
+(struct Disc |r : f64|)
+(impl [Shape Disc]
+    area = {fn |d : Disc -> f64| (* 3.14 (* d.r d.r))})  ; no doc, and no warning  [#impl_docs]
+(impl [Grow Square]
+    ;: Grows a square's side.
+    ;: default by: one unit longer
+    grow = {fn |s : Square by : f64 = 1.0 -> Square| (Square side = (+ s.side by))})
+    ; a method doc inside an impl: a summary and the default  [#impl_method_docs]
+(impl [Grow Disc]
+    ;: Grows a disc's radius.
+    ;: param d: the disc
+    ;: default by: one unit wider
+    grow = {fn |d : Disc by : f64 = 1.0 -> Disc| (Disc r = (+ d.r by))})
+    ; error: param repeats the trait's doc  [#impl_method_docs]
+
+;;; examples #doc_examples
+; - #example_code An example is the code on the lines after an example
+;   entry, up to the next entry or the end of the doc. Its ;: is followed
+;   by two spaces more than the entry's (#doc_columns). A blank ;: line
+;   inside an example does not end it. A form spread over lines lays out
+;   its later lines by the layout rules (#layout), counting from the
+;   example's first column.
+; - #example_kinds The example entry says where the code goes, and whether
+;   it runs:
+;     example main:          the lines are the items of one do, which is
+;                            the body of main. Running the example runs
+;                            that do. Its last item may have any type: its
+;                            value is checked by returns:
+;                            (#returns_as_text), then dropped.
+;     example:               the lines are top-level items. Running the
+;                            example calls the main it defines. One that
+;                            defines no main is never run.
+;     example main compile:  as example main:, but never run
+;     example compile:       as example:, but never run
+;   An example that is never run still counts as an example wherever one
+;   is required.
+;   why?: most examples are a call or two, which example main: keeps
+;   short, and an example that needs a helper function or type of its own
+;   uses example:
+;   why: some code should not run as a test, such as code that reads
+;   input or touches files, but its types are still worth checking
+; - #example_scope Each example is a program of its own. Every top-level
+;   name of the documented module is in scope in it, private ones
+;   included. In an example:, the module's main is not in scope, so the
+;   example may define its own. Earlier examples are not in scope.
+;   Declarations in an example take no doc, and missing_doc (#missing_doc)
+;   is not shown for them.
+; - #outcome_words A trailing comment on a line of an example states
+;   outcomes when it starts with an outcome word. Any other trailing comment
+;   is ordinary, and is not checked. One comment may state several outcomes,
+;   separated by ;.
+;     returns: X      the item evaluates to X (#returns_as_text)
+;     type: T         the item has type T
+;     name : T        the item binds name with type T
+;     prints: X       the item writes X to the console (#prints_check)
+;     warning: L ...  the item has a warning of lint L (#lints)
+;     error: E ...    the item has the error E, so the example does not
+;                     compile
+;     panics: P ...   the item stops the example with a panic of kind P
+;                     (#output_and_failure)
+;   An outcome is about the item that ends on its line, except error: and
+;   warning:, which go on the line where the form they are about starts.
+; - #outcome_placement Where outcomes may go:
+;   - returns: and panics: go only on the last item of an example main:,
+;     and never together.
+;   - prints: may go on any item of an example main:.
+;   - In an example:, prints: and panics: go only on the define of main,
+;     which then comes last, and are about everything main does.
+;     returns: is not used, since main returns ().
+;   - type:, name : T, warning: and error: may go on any line.
+;   - An example with an error: is never run, so it has no returns:,
+;     prints: or panics:. Nor does an example under example main compile:
+;     or example compile:.
+;   An outcome where this rule does not allow it is an error.
+; - #outcome_category The first word after error:, warning: or panics: is
+;   the outcome's category: an error's name, a lint (#lints), or a panic's
+;   kind. The category is checked. A comma may follow it, then an
+;   explanation for the reader, which is not checked. Error names and panic
+;   kinds are provisional (#open_error_categories).
+;   why?: the wording of a message can change, and its category does not
+; - #returns_as_text returns: X is checked as text. X is written as an
+;   expression, but is not compiled. The item's value is turned into its
+;   canonical text (#canonical_text): its type's Canonical impl, or magic
+;   where it has none. That text must match X, apart from the spaces
+;   between tokens. So a NaN matches nan, although == calls two NaNs
+;   unequal (#nan_comparison).
+;   why: the expected side is text, so the value is turned into text too
+; - #prints_check prints: X checks all of the item's output, one line of
+;   output per line of the outcome. The first line follows prints:. Each
+;   further line is a comment of its own on the next line: its ; sits in the
+;   column of the ; that starts the comment with prints:, and a : sits in
+;   the column of the : of prints:. A space and the line of output follow
+;   the :, and a : alone is an empty line. The item must write exactly these
+;   lines, in order. Output from an item with no prints: is not checked, and
+;   neither is what debug writes to standard error (#debug).
+; - #errors_stated Every error in an example must be stated by an error: on
+;   its line. A missing error:, or one that does not happen on its line, is
+;   an error.
+;   A warning: that does not happen on its line is an error too. A warning
+;   that no warning: states is shown as usual.
+; - #example_checking Examples are checked in two steps:
+;   - Every build compiles each example with its module, and checks its
+;     type:, name : T, warning: and error: outcomes. A wrong one is an
+;     error.
+;   - tsc test (#tests) also runs the examples, and checks their returns:,
+;     prints: and panics: outcomes. A wrong one, or a panic that no
+;     panics: states, fails the example.
+;   - An example is test context (#test_context) in every build that
+;     compiles it, a release build included.
+; - #example_define_order Before its first line, an example evaluates the
+;   top-level defines it uses, and the defines those use, in the order
+;   that defines are evaluated (#define_evaluation_order). They are found
+;   as cycles are (#define_dependencies). The module's other defines are
+;   not evaluated, so their side effects (#define_side_effects) never
+;   reach its prints:.
+;   why: an example's outcomes then come only from what it uses, and a
+;   broken define fails only the examples that use it
+;   - Cost: an example evaluates fewer defines than the real program
+;     does. The difference shows only for defines it does not use,
+;     which cannot change its values.
+; - #type_outcomes type: T and name : T are checked as types, not as text: T
+;   matches when it is the item's type. A type alias and its expansion are
+;   the same type (#alias_is_expansion), so either matches.
+;   why: a check that cared which one was written would treat an alias
+;   differently from its expansion, which the definition of an alias rules
+;   out (#alias_is_expansion)
+
+;: Returns the larger of two numbers.
+;: param a: one number
+;: param b: the other number
+;: returns: whichever of a and b is larger, or a when they are equal
+;: example main:
+;:   (larger 2 7)  ; returns: 7
+;: example main:
+;:   (larger 2 "7")  ; error: type_mismatch, b is an i32, not a string
+(define larger = {fn |a : i32 b : i32 -> i32| (if (>= a b) a b)})  ; one example shows a mistake  [#outcome_category]
+;: Prints the numbers from n down to 1, one per line.
+;: param n: the number to start from
+;: returns: ()
+;: example main:
+;:   (countdown 3)  ; prints: 3
+;:                  ;       : 2
+;:                  ;       : 1
+;: example main:
+;:   (let start : u32 = 2)
+;:
+;:   (countdown start)  ; prints: 2
+;:                      ;       : 1
+;:   (countdown 0)  ; returns: ()
+;: example:
+;:   (define again = {fn |n : u32 -> Unit| (do (countdown n) (countdown n))})
+;:   (define main = {fn |-> Unit| (again 1)})  ; prints: 1
+;:                                             ;       : 1
+(define countdown = {fn |n : u32 -> Unit|
+    (for |i : u32 = n| (> i 0_u32) (recur i = (- i 1_u32))
+        (print (to_string i)))})
+    ; a blank ;: line, output over several lines, and a helper of the example's own  [#example_code, #example_kinds, #prints_check]
+;: Returns the first item of a list.
+;: type T: the type of the items
+;: param xs: the list to read
+;: returns: the first item of xs
+;: panics: when xs is empty
+;: example main:
+;:   (front [i32] (list 7 8))  ; returns: 7
+;: example main:
+;:   (front [i32] (list [i32]))  ; panics: explicit, the list is empty
+(define front = {fn [forall T] |xs : [List T] -> T|
+    (match (get xs 0)
+        (Option.Some value = x) => x
+        (Option.None)           => (panic "the list is empty"))})  ; the panic is stated on the last item  [#outcome_placement]
+;: Returns n plus one.
+;: param n: the number
+;: returns: one more than n
+;: example main:
+;:   (inc 1)  ; returns: 2
+;: example main:
+;:   (let a : u32 = (inc "one"))  ; error: type_mismatch, "one" is a string
+;:   (inc (inc a 2))              ; error: arity, inc takes one argument
+(define inc = {fn |n : u32 -> u32| (+ n 1_u32)})  ; every error is stated on its line  [#errors_stated]
+;: Returns n plus two.
+;: param n: the number
+;: returns: two more than n
+;: example main:
+;:   (inc_twice "one")
+(define inc_twice = {fn |n : u32 -> u32| (+ n 2_u32)})
+    ; error: the example's type_mismatch is not stated  [#errors_stated]
+;: Doubles a number.
+;: param n: the number to double
+;: returns: n times 2
+;: example main:
+;:   (double 4)  ; returns: 9
+(define double = {fn |n : u32 -> u32| (* n 2_u32)})  ; builds, but fails under tsc test: the example returns 8, not 9  [#example_checking]
+;: Halves a number, rounding down.
+;: param n: the number to halve
+;: returns: n divided by 2
+;: example main:
+;:   (halve 4)  ; returns: 2
+;:   (halve 5)  ; returns: 2
+(define halve = {fn |n : u32 -> u32| (/ n 2_u32)})
+    ; error: returns: may only be on the last item  [#outcome_placement]
+;: Prints the start-up banner.
+;: returns: ()
+;: example main compile:
+;:   (show_banner)  ; type: Unit
+(define show_banner = {fn |-> Unit| (print "welcome")})  ; checked, never run  [#example_kinds]
+;: Prints the closing banner.
+;: returns: ()
+;: example main compile:
+;:   (hide_banner)  ; prints: goodbye
+(define hide_banner = {fn |-> Unit| (print "goodbye")})
+    ; error: an example that never runs cannot check prints:  [#outcome_placement]
+
+;;; missing and incomplete docs #doc_completeness
+; - #missing_doc A define, struct, enum, type alias or trait with no doc at
+;   all, on it or on any of its fields, variants or methods, is a warning
+;   (lint missing_doc, #lints). An impl with no doc is not (#impl_docs).
+; - #complete_docs Once any of its docs is there, the declaration must be
+;   documented in full. Breaking any rule of docs is an error
+;   (#doc_attachment, #doc_entries, #doc_needs, #function_docs,
+;   #trait_docs, #doc_examples).
+;   why?: a missing doc marks code that is not documented yet, which is
+;   normal in a draft; a doc that is there but partial or wrong misleads
+;   whoever reads it
+; - Private declarations follow the same rules as exported ones (#export).
+
+(define triple = {fn |n : u32 -> u32| (* n 3_u32)})  ; warning: triple has no doc  [#missing_doc]
+(struct Gap |
+    ;: Pixels across.
+    width : u32|)  ; error: Gap has a field doc, so it needs a summary too  [#complete_docs]
+;: Returns n tripled.
+;: param n: the number to triple
+(define treble = {fn |n : u32 -> u32| (* n 3_u32)})
+    ; error: the doc needs returns: and an example  [#complete_docs]
+(trait [Shape T] area : [T -> f64])  ; warning: Shape has no doc  [#missing_doc]
+
+;;; style #doc_style
+; The recommended way to write a doc. None of it is checked.
+; - A summary is one sentence, with a capital and a period. A function's
+;   starts with what it does: "Returns ...", "Prints ...". A type's or a
+;   value's says what it is: "A sound to play."
+; - Entry text starts in lowercase and ends without a period, unless it
+;   holds more than one sentence.
+; - returns: says what the value means, not its type, which the signature
+;   already shows.
+; - default says what leaving the parameter or field out means, not only
+;   the value, which the code already shows.
+; - #panics_style panics: lists each cause as a "when ..." clause, separated
+;   by ;. A function that never panics leaves panics: out. It counts panics
+;   in the functions it calls, as far as the author knows.
+; - errors: lists each cause as a "when ..." clause, and says what the
+;   error holds.
+; - #errors_vs_panics Bad input is a Result.Error, documented under
+;   errors:. A panic is for a mistake in the program itself, such as a
+;   broken assumption.
+;   why?: a caller can handle an error, but not a
+;   panic (#output_and_failure)
+; - An example shows typical use first. Edge cases and mistakes come in
+;   later examples.
+
+;: Returns the item at index i.
+;: type T: the type of the items
+;: param xs: the list to read
+;: param i: the index, counted from 0
+;: returns: the item at i
+;: panics: when i is past the end of xs
+;: example main:
+;:   (item_at [i32] (list 4 5 6) 1)  ; returns: 5
+(define item_at = {fn [forall T] |xs : [List T] i : usize -> T|
+    (match (get xs i)
+        (Option.Some value = x) => x
+        (Option.None)           => (panic "index past the end"))})
+    ; follows the panics style (#panics_style), but returning an [Option T] would be better (#errors_vs_panics)  [#panics_style, #errors_vs_panics]
+
+;;; module docs #module_docs
+; - A module doc is one or more ;:: lines with nothing else between them.
+;   It documents the module of its file (#file_is_module).
+; - #module_doc_placement A module doc comes before the module's first form
+;   and before every ;!! line (#module_lint_commands). Blank lines and
+;   ordinary comments may come before or after it. A file has at most one
+;   module doc. A ;:: line anywhere else is an error.
+;   why: what a module is for is the first thing a reader needs, before
+;   its lint settings or its code
+; - #module_doc_contents A module doc follows the rules for entries and
+;   needs (#doc_entries, #doc_needs), with ;:: in place of ;:. A module
+;   declares no parts, so its doc has a summary and examples, which run in
+;   the module like any other (#example_scope).
+; - #missing_module_doc A module with no module doc is a warning (lint
+;   missing_doc, #lints).
+
+; as a whole module, in src/geometry/shapes.tsc:
+; geometry helpers
+;:: Shapes and their areas.
+;:: example main:
+;::   (area (Square side = 2.0))  ; returns: 4.0
+;!! allow layout
+;: A square, by the length of its side.
+(struct Square |side : f64|)  ; the module doc, then ;!! lines, then the first form's doc  [#module_doc_placement]
+; as a whole module:
+;!! allow layout
+;:: Shapes and their areas.
+(struct Square |side : f64|)  ; error: the module doc comes before the ;!! lines  [#module_doc_placement]
+; as a whole module:
+;:: Shapes and their areas.
+;:: field side: the side of a square
+(struct Square |side : f64|)  ; error: a module doc takes no field entry  [#module_doc_contents]

@@ -1,0 +1,322 @@
+;;;; value parameters #value_parameters
+; A value parameter takes a value instead of a type, so a type can carry a
+; number or a flag, such as the length of an array. Its value is always
+; known at compile time. Examples use [Array T N], an array of N items of
+; type T (#array).
+
+;;; declaration #value_parameter_declaration
+(<Identifier> : <Kind>)  ; a value parameter, in a type header, forall list or trait header
+; - #value_parameter_syntax A type header (#generic_types), a forall list
+;   (#generic_functions) or a trait header (#trait_declarations) may declare
+;   value parameters beside its type parameters: (N : usize) or (B : bool).
+;   A value parameter's argument is a value, and the type of that value is
+;   the parameter's kind. A bare name is always a type parameter.
+;   why: the kind is written even where only one could fit, so adding a
+;   kind later changes no program (#open_value_kinds)
+;   why: a reader of the header can tell a number from a type without
+;   reading the body
+; - #value_parameter_kinds The kinds are usize and bool. Any other type
+;   after : is an error.
+;   why: usize is the type of sizes and counts (#size_types), which is what
+;   a number in a type is, and bool covers flags
+; - #value_parameter_naming A value parameter is named in
+;   PascalCase (#pascal_case).
+; - #mixed_parameter_order Value and type parameters may be mixed in any
+;   order. Declaration order is still use order (#omitted_type_arguments,
+;   #trait_parameter_order), so an author puts first the parameters that
+;   callers write.
+; - #value_parameter_not_value A value parameter is not a value. It appears
+;   only in value arguments (#value_arguments), and a body reads it with
+;   value_of (#value_of).
+;   why: a value parameter then stays inside [ ], and its arithmetic is
+;   done at compile time, never at run time
+
+(struct [Dial (Max : usize)] |reading : usize|)  ; Max is a value parameter of kind usize  [#value_parameter_syntax]
+(struct [Gate (Open : bool)] |name : string|)    ; a value parameter of kind bool          [#value_parameter_syntax]
+(struct [Tank (Size : u32)] |level : u32|)
+    ; error: u32 is not a kind; the kinds are usize and bool  [#value_parameter_kinds]
+(struct [Rack (cap : usize)] |level : usize|)
+    ; warning: value parameters are PascalCase  [#value_parameter_naming]
+(struct [Meter (Cap : usize) T] |level : T|)                      ; ok: value and type parameters in any order  [#mixed_parameter_order]
+{fn [forall (N : usize)] |_ : [Dial N] -> usize| (value_of [N])}  ; reads N's value  [#value_parameter_not_value]
+{fn [forall (N : usize)] |_ : [Dial N] -> usize| N}
+    ; error: N is not a value; write (value_of [N])  [#value_parameter_not_value]
+
+;;; value arguments #value_arguments
+<Value Argument>  ; a literal, a value parameter, or (<Operator> <Operand> <Operand>...)
+; - #value_argument_forms A value argument fills a value parameter. It is
+;   written in [ ], like a type argument (#type_arguments): [4], [true],
+;   [N], [(+ N 1)]. It is one of:
+;   - a literal of the parameter's kind, with no suffix: the kind fixes
+;     the literal's type, so [16_usize] is an error;
+;   - a value parameter in scope, of the same kind;
+;   - one expression: an operator applied to literals and value
+;     parameters.
+; - #value_operators The operators are fixed:
+;     (+ A B...)    (min A B...)    (max A B...)    (- A B)    on usize
+;     (and A B...)  (or A B...)     (not A)                    on bool
+;   +, min, max, and and or take two or more operands, - takes two, and
+;   not takes one. A program cannot add an operator.
+;   why: each operator is a law the compiler uses to compare types and to
+;   prove bounds (#bound_facts). +, min and max never shrink when an operand
+;   grows, so bounds carry through them simply
+; - #flat_operands An operand is a literal or a value parameter, never
+;   an expression:
+;   (+ (+ N M) L) is an error. Write (+ N M L).
+;   why: every number in a type is one step from parameters a reader can
+;   see, and comparing two numbers needs no algebra (#equal_value_arguments)
+;   - Cost: a number such as N + (min M L) needs a parameter of its own.
+; - Inside a value argument, the operators are syntax, not names. A local
+;   that hides a built-in name (#shadowing), such as min, never changes what
+;   a type means.
+;   why: a type means the same in every scope
+; - Each value argument is a literal, a parameter or one expression on its
+;   own, so a type may hold several expressions: [Grid T (+ N 1) (max M 2)].
+; - #where_expressions_appear An expression may appear in a type in
+;   a signature or a field, in a type argument, and in an impl
+;   header's output positions (#impl_value_arguments). A bound and
+;   an impl header's input positions hold only literals and value
+;   parameters (#bound_value_arguments).
+; - #parameter_kind_errors A type where a value parameter is expected, a
+;   value where a type parameter is expected, or a value of the wrong kind
+;   is an error that names what was expected and what was found. Where a fix
+;   is likely, such as two arguments swapped, the error suggests it.
+
+; [Array T N] is an array of N items (#array). The rest of this
+; section (#value_parameters) uses its built-ins append, head and
+; rest (#head_rest_append).
+append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [Array T (+ N M)]]
+        ; the output's length is one expression  [#value_argument_forms]
+(define same_length = {fn [forall A B (N : usize)] |xs : [Array A N] ys : [Array B N] -> usize|
+    (value_of [N])})
+    ; one N: the two lengths are equal  [#value_argument_forms]
+{fn [forall (N : usize) (M : usize) (L : usize)] |xs : [Array u8 (+ N M L)] -> u8| ...}
+    ; ok: + takes several operands  [#value_operators]
+{fn [forall (N : usize) (M : usize) (L : usize)] |xs : [Array u8 (+ (+ N M) L)] -> u8| ...}
+    ; error: an operand cannot be an expression; write (+ N M L)  [#flat_operands]
+{fn |xs : [Array u8 16_usize] -> u8| ...}
+    ; error: a value argument's literal takes no suffix  [#value_argument_forms]
+{fn [forall (A : bool) (B : bool)] |g : [Gate (and A B)] -> string| g.name}  ; ok  [#value_operators]
+{fn [forall (A : bool) (B : bool)] |g : [Gate (min A B)] -> string| g.name}
+    ; error: min takes usize operands; write (and A B)  [#value_operators]
+{fn |m : [Meter u8 4] -> u8| m.level}
+    ; error: Cap expects a usize value, found the type u8; did you mean [Meter 4 u8]?  [#parameter_kind_errors]
+{fn |_ : [Dial u8] -> usize| 0}    ; error: Max expects a usize value, found the type u8  [#parameter_kind_errors]
+{fn |_ : [Dial true] -> usize| 0}  ; error: Max expects a usize value, found a bool        [#parameter_kind_errors]
+
+;;; equal value arguments #equal_value_arguments
+; - #normal_form Two value arguments are equal when their normal forms are
+;   the same.
+;   Bounds play no part. To reach the normal form:
+;   - literals fold: an expression of literals is its value, and the
+;     literals among an operator's operands fold into one: (+ N 2 3) is
+;     (+ N 5), and (min N 3 5) is (min N 3);
+;   - repeated operands of min, max, and and or merge: (min N N M) is
+;     (min N M). (+ N N) stays;
+;   - an operand that changes nothing goes, and one that decides the
+;     result becomes it: (+ N 0), (- N 0), (max N 0), (and B true) and
+;     (or B false) are N or B. (min N 0) and (- N N) are 0, (and B false)
+;     is false, and (or B true) is true. An operator left with one
+;     operand is that operand, so (min N N) is N;
+;   - the operands of +, min, max, and and or are sorted, literals first,
+;     then names in alphabetical order.
+;   why: one number has one form, so the order of operands never leaks
+;   into an API, and a type means the same in every scope
+;   why bounds play no part: with [Le M N], (max N M) is N, and the code
+;   should say N (#simplifiable_value)
+; - #nested_expressions_flatten Filling in parameters can put one expression
+;   inside another: at a call (#type_arguments), in an alias's expansion
+;   (#alias_value_flattening), or in an impl's output read off at lookup
+;   (#impl_value_arguments). The result is flattened when it fits in one
+;   expression, then put in normal form:
+;   - the same operator merges: (+ (+ N M) L) is (+ N M L), and likewise
+;     for min, max, and and or;
+;   - literal offsets combine: (- (+ N M 1) 1) is (+ N M), (+ (- N 1) 1)
+;     is N, and (- (- N 1) 1) is (- N 2);
+;   - (not (not B)) is B.
+;   Anything still nested is an error where the parameters are filled in.
+;   Written value arguments never nest (#flat_operands).
+;   why: chained calls work in generic code, and every result can still
+;   be written in a signature
+;   - Cost: N + M - 1 is not one expression, so (rest (append xs ys)) is
+;     an error in generic code. Relaxing this later only accepts more
+;     programs.
+
+{fn [forall (N : usize) (M : usize)] |xs : [Array u8 (+ N M)] -> [Array u8 (+ M N)]| xs}
+    ; ok: (+ N M) and (+ M N) have one normal form  [#normal_form]
+{fn |xs : [Array u8 (+ 2 3)] -> [Array u8 5]| xs}                         ; ok  [#normal_form]
+{fn [forall (N : usize)] |xs : [Array u8 (max N 0)] -> [Array u8 N]| xs}  ; ok  [#normal_form]
+{fn [forall (N : usize) (M : usize) with [Le M N]] |xs : [Array u8 (max N M)] -> [Array u8 N]| xs}
+    ; error: [Array u8 (max N M)] is not [Array u8 N]; warning: (max N M) is N here  [#normal_form, #simplifiable_value]
+{fn [forall T (N : usize) (M : usize) (L : usize)]
+    |a : [Array T N] b : [Array T M] c : [Array T L] -> [Array T (+ N M L)]|
+    (append (append a b) c)}
+    ; ok: (+ (+ N M) L) flattens to (+ N M L)  [#nested_expressions_flatten]
+{fn [forall T (N : usize)] |xs : [Array T N] x : [Array T 1] -> [Array T N]|
+    (rest (append xs x))}
+    ; ok: [Lt 0 (+ N 1)] holds, and (- (+ N 1) 1) flattens to N  [#nested_expressions_flatten]
+{fn [forall T (N : usize) (M : usize) with [Lt 0 N]] |xs : [Array T N] ys : [Array T M] -> T|
+    (head (rest (append xs ys)))}
+    ; error: rest gives (- (+ N M) 1), which cannot be one expression  [#nested_expressions_flatten]
+
+;;; overflow and underflow #value_overflow
+; - #value_argument_fits_kind A value argument whose value does not fit
+;   its kind is a compile error. A usize kind holds 0 to 2^32 - 1 on
+;   every target (#size_types_checked_at_32), so (value_of [N]) always
+;   fits a usize.
+;   why: at run time an overflow panics (#integer_overflow). A value
+;   argument is always known at compile time, so the same fault is an error
+; - #subtraction_needs_bound In generic code, (- A B) is an error unless the
+;   facts in scope prove [Le B A] (#bound_facts). The error suggests that
+;   bound, in its preferred spelling (#literal_bound): [Le M N] for (- N M),
+;   and [Lt 0 N] for (- N 1).
+;   why: a fault in the callee is reported in the callee (#checked_once),
+;   and the bound states what every caller must give
+; - #no_subtraction_in_headers A type header takes no bounds
+;   (#only_functions_take_bounds), so a field cannot use - on a value
+;   parameter. A type that needs a smaller number takes it as a parameter of
+;   its own.
+;   Allowing bounds in type headers later would let fields use -, and
+;   breaks nothing.
+; - #sum_overflow + needs no bound. A sum that does not fit is an error
+;   at the call that makes the numbers concrete, with a trace through
+;   the generic calls between. This is the one exception to checking a
+;   body once (#checked_once). An expression in an impl's output
+;   (#impl_value_arguments) or in value_of (#value_of) overflows the
+;   same way.
+;   why: a usize starts at 0, close to every real number, and ends far
+;   above every real one. Going down is the risky direction, and going up
+;   is not
+;   - Cost: an error can appear in a caller's code for an expression in
+;     the callee.
+
+{fn |xs : [Array u8 (- 2 5)] -> u8| ...}          ; error: (- 2 5) underflows  [#value_argument_fits_kind]
+{fn [forall T (N : usize)] |xs : [Array T N] -> [Array T (- N 1)]| ...}
+    ; error: (- N 1) may underflow; add [Lt 0 N]  [#subtraction_needs_bound]
+(struct [Shorter (N : usize)] |xs : [Array u8 (- N 1)]|)
+    ; error: a type header has no bounds, so (- N 1) cannot be proved  [#no_subtraction_in_headers]
+; with big : [Array u8 4294967295]
+(append big big)
+    ; error: (+ N M) overflows at N = M = 4294967295, in append  [#sum_overflow]
+
+;;; Lt and Le #lt_and_le
+[Lt <Value Argument> <Value Argument>]  ; holds when the first is less than the second
+[Le <Value Argument> <Value Argument>]  ; holds when the first is less than or equal to the second
+; - #lt_le_meaning [Lt A B] holds when A < B, and [Le A B] when A <= B. They
+;   are built-in bounds, written in a forall list like any bound (#bounds).
+;   Each argument is a usize literal or a usize value parameter. A bool is
+;   an error.
+;   Both arguments are inputs.
+; - #lt_le_built_in The compiler decides them (#bound_facts). They have no
+;   methods, and a program writes no impl of them. Lt and Le are top-level
+;   names that no program may take (#unique_top_level_names).
+;   why: an impl for every pair of numbers cannot be written, and a
+;   program's impl could claim that 5 < 3
+; - #no_equality_bound There is no equality bound, and no Gt or Ge. Two
+;   numbers that must be equal are one parameter. [Gt N M] is written [Lt M
+;   N], and [Ge N M] is written [Le M N].
+;   why: one meaning gets one spelling. A bound that N = M says nothing
+;   that one name does not say better, as with outputs (#duplicate_bounds)
+; - #lt_le_supertraits A trait may list Lt and Le as supertraits
+;   (#supertraits), over literals and its own value parameters. An impl must
+;   prove them (#supertraits_required), and a bound on the trait implies
+;   them (#supertraits_implied).
+;   why: bare supertrait parameters (#supertrait_bare_parameters) keep
+;   lookup goals small, and Lt and Le are never looked up. With given, a
+;   trait that settles a number can promise something about it, so its
+;   callers need not
+; - #literal_bound A bound with one literal has a preferred spelling: Lt
+;   for a lower limit, as in [Lt 0 N], and Le for an upper limit, as in [Le
+;   N 64].
+;   The other spelling warns (lint literal_bound, #lints) and suggests the
+;   preferred one.
+;   why: one meaning gets one spelling, and each preferred form reads as
+;   meant: more than 0, at most 64
+
+{fn [forall (N : usize) with [Lt 0 N]] |_ : [Dial N] -> usize| (value_of [(- N 1)])}
+    ; ok: [Lt 0 N] proves (- N 1) safe  [#lt_le_meaning, #subtraction_needs_bound]
+{fn [forall (A : bool) (B : bool) with [Lt A B]] |g : [Gate A] -> string| g.name}
+    ; error: Lt takes usize arguments  [#lt_le_meaning]
+(impl [Lt 5 3])                  ; error: Lt is built in; a program writes no impl of it  [#lt_le_built_in]
+{fn [forall (N : usize) (M : usize) with [Gt N M]] |_ : [Dial N] -> usize| 0}
+    ; error: there is no Gt; write [Lt M N]  [#no_equality_bound]
+(trait [NonEmpty T (N : usize)] given T with [Lt 0 N]
+    items : [T -> [Array u8 N]])
+(impl [NonEmpty string 16] ...)  ; ok: [Lt 0 16] holds                 [#lt_le_supertraits]
+(impl [NonEmpty bool 0] ...)     ; error: [Lt 0 0] does not hold       [#lt_le_supertraits]
+{fn [forall T (N : usize) with [NonEmpty T N]] |t : T -> u8| (head (items t))}
+    ; ok: [NonEmpty T N] implies [Lt 0 N]  [#lt_le_supertraits]
+{fn [forall (N : usize) with [Le 1 N]] |_ : [Dial N] -> usize| 0}
+    ; warning: write [Lt 0 N]  [#literal_bound]
+{fn [forall (N : usize) with [Lt N 65]] |_ : [Dial N] -> usize| 0}
+    ; warning: write [Le N 64]  [#literal_bound]
+
+;;; what bounds prove #bound_facts
+; - #facts_in_scope The facts in scope are the Lt and Le bounds of every
+;   forall list in scope, with those implied through supertraits
+;   (#supertraits_implied). The compiler derives from them by these rules
+;   only, and rejects what they do not prove:
+;   - A bound between two atoms, literals or parameters, is a difference
+;     constraint, A + c <= B. [Lt A B] gives [Le A B], and facts chain
+;     transitively, as paths in a graph.
+;   - Each usize parameter has an interval: its kind's range, narrowed
+;     by the literal facts about it.
+;   - A goal over an expression is broken down by its operator. (+ N c)
+;     and (- N c) are N with an offset. (+ N M...) is at least each
+;     operand. (min N M...) is at most each operand, and at least c when
+;     every operand is. max is the reverse. (- N M) is at most N.
+;   - Each expression has an interval. + adds the lower ends and the
+;     upper ends. min takes the lowest of each, and max the highest.
+;     (- N M) runs from lo N - hi M, at least 0, to hi N - lo M. A
+;     literal is an interval of one point. A sum past 2^32 - 1 is capped
+;     there.
+;   why: it is decidable and cheap, and this list is complete, so a
+;   reader can predict what is proved
+;   - Cost: a true fact outside these rules is not proved.
+; - #goals_at_call At a call, the callee's Lt and Le bounds, with the call's
+;   value arguments filled in, are goals. A concrete goal is computed. Any
+;   other is proved from the facts in scope (#facts_in_scope).
+; - #runtime_tests_add_no_facts A test at run time adds no fact. Both
+;   branches of an if are checked (#if_branch_types), so (if (> (value_of
+;   [N]) 0) (head xs) d) does not prove [Lt 0 N] for (head xs). How to
+;   branch on a bound at compile time is open (#open_bound_branches).
+; - #contradictory_bounds Bounds that the facts in scope prove cannot all
+;   hold (#facts_in_scope), such as [Lt N N], or [Lt 5 N] with [Le N 3], are
+;   an error at the declaration.
+;   why: nothing can make Lt or Le hold later (#lt_le_built_in), so the
+;   function could never be called
+; - #redundant_value_parameters Bounds from which the facts in scope derive
+;   that two parameters are equal (#facts_in_scope), such as [Le N M] with
+;   [Le M N], or that a parameter is one literal, are an error that says to
+;   use one parameter or the literal (#no_equality_bound).
+; - #simplifiable_value An expression that the facts in scope could
+;   simplify, such as (max N M) with [Le M N], warns (lint
+;   simplifiable_value, #lints) and suggests the simpler form. It is still a
+;   different type (#normal_form).
+; - #bounds_separate_impls Two impls kept apart by Lt and Le bounds that the
+;   facts in scope prove cannot all hold do not overlap (#no_overlap). Where
+;   the facts in scope cannot prove it (#facts_in_scope), they overlap. No
+;   impl can make Lt or Le hold, so they never warn as latent overlap
+;   (#latent_overlap). Only inputs unify (#no_overlap), so the ranges must
+;   be on inputs.
+
+{fn [forall T (N : usize) with [Lt 1 N]] |xs : [Array T N] -> [Array T (- N 2)]| ...}
+    ; ok: [Lt 1 N] gives [Le 2 N]  [#facts_in_scope]
+{fn [forall T (N : usize) (M : usize) with [Lt 0 N]] |xs : [Array T N] ys : [Array T M] -> T|
+    (head (append xs ys))}
+    ; ok: [Lt 0 (+ N M)] follows from [Lt 0 N]  [#facts_in_scope, #goals_at_call]
+(define small = {fn [forall (K : usize) with [Le K 64]] |_ : [Dial K] -> usize| (value_of [K])})
+{fn [forall (N : usize) (M : usize) with [Le N 32] [Le M 32]] |d : [Dial (+ N M)] -> usize|
+    (small d)}
+    ; ok: (+ N M) is in [0, 64], by intervals  [#facts_in_scope]
+{fn [forall T (N : usize)] |xs : [Array T N] d : T -> T|
+    (if (> (value_of [N]) 0) (head xs) d)}
+    ; error: [Lt 0 N] is not proved; the test adds no fact  [#runtime_tests_add_no_facts]
+{fn [forall (N : usize) with [Lt 5 N] [Le N 3]] |_ : [Dial N] -> usize| 0}
+    ; error: the bounds cannot all hold  [#contradictory_bounds]
+{fn [forall (N : usize) (M : usize) with [Le N M] [Le M N]] |_ : [Dial N] -> usize| 0}
+    ; error: the bounds make N and M equal; use one parameter  [#redundant_value_parameters]
+(trait [Fits T] fits : [T -> bool])
+(impl [forall (N : usize) with [Le N 7]] [Fits [Dial N]] ...)
+(impl [forall (N : usize) with [Lt 7 N]] [Fits [Dial N]] ...)
+    ; ok: the bounds cannot both hold, so the impls do not overlap  [#bounds_separate_impls]

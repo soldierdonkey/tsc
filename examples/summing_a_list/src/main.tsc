@@ -1,0 +1,21 @@
+;;; summing a list #summing_a_list
+;: Returns the sum of a list of numbers.
+;: param xs: the numbers to add
+;: returns: the total of xs, or 0 when xs is empty
+;: example main:
+;:   (sum (list 3 4 5))  ; returns: 12
+(define sum = {fn |xs : [List i32] -> i32|
+    (loop |i : usize = 0 total : i32 = 0 -> i32|
+        (match (get xs i)
+            (Option.Some value = x) => (recur
+                i = (+ i 1_usize)
+                total = (+ total x))              ; in tail position, so a jump  [#tail_recur_is_jump]
+            (Option.None)           => total))})  ; past the end of xs           [#get_returns_option]
+;: Prints the sums of two lists.
+;: returns: ()
+;: example main:
+;:   (main)  ; prints: 12
+;:           ;       : 0
+(define main = {fn |-> Unit| (do
+    (print (to_string (sum (list 3 4 5))))     ; prints: 12
+    (print (to_string (sum (list [i32])))))})  ; prints: 0; an empty list needs [i32]  [#empty_list]

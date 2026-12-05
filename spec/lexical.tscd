@@ -1,0 +1,413 @@
+;;;; lexical rules #lexical
+
+;;; comments #comments
+; - #comment_syntax A comment starts with ; and runs to the end of the line.
+;   The compiler ignores it, unless it is a doc comment
+;   (#doc_comment_syntax) or a lint command (#lint_command_syntax).
+; - #comment_levels The number of semicolons at the start of a comment sets
+;   its level.
+;   Levels are for readers and editors, for headers and folding. They never
+;   change meaning.
+; - #doc_comment_syntax A comment starting with exactly ;: is a doc comment
+;   for the item below it, and one starting with exactly ;:: is a doc
+;   comment for the whole module. One starting with ;;: is an ordinary
+;   comment. What a doc comment attaches to, and what it must say, has its
+;   own entry (#doc_comments).
+; - #lint_command_syntax A comment starting with exactly ;! is a lint
+;   command for the item below it, and one starting with exactly ;!! is a
+;   lint command for the whole module. One starting with ;;! is an ordinary
+;   comment. What a lint command attaches to, and what it may say, has its
+;   own entry (#lint_commands).
+
+(+ 1 2)  ; a comment after code  [#comment_syntax]
+;: The answer to everything.
+(define ANSWER : u32 = 42)  ; a doc comment, attached to the define below it  [#doc_comment_syntax]
+;;: an ordinary comment, not a doc  [#doc_comment_syntax]
+;: Half of the answer.
+;! allow naming
+(define half_answer : u32 = 21)  ; a lint command, after the doc and above the define  [#lint_command_syntax]
+;;! an ordinary comment, not a lint command  [#lint_command_syntax]
+; this is a level-one comment; at the start of a line, ;; begins a level-two
+; comment, which this file uses as a sub-entry header  [#comment_levels]
+
+;;; tokens and whitespace #tokens
+; - #whitespace_separates Whitespace separates tokens. It is required only
+;   where leaving it out would change the tokens (#required_whitespace).
+;   Everywhere else it is optional, and how much to use is a matter of
+;   layout (#layout).
+; - #arrow_token -> is always a token of its own, even between letters.
+; - #negative_literal_token A token that starts with - followed by a digit
+;   is a number literal. A literal's type suffix (#type_suffix) is part of
+;   the same token.
+; - #line_breaks A line break is whitespace, except that it ends a comment.
+; - #pin_token ^ is always a token of its own. It is written directly before
+;   the name it pins (#pins), with no whitespace between them.
+;   why: ^name then reads as one unit, like -5
+; - #minus_token - is never part of an identifier. Outside a number literal
+;   (#negative_literal_token) and -> (#arrow_token), it is always a token of
+;   its own, even between letters.
+;   why: x-1 then has one reading, x followed by the literal -1
+; - #maximal_munch The lexer always takes the longest token it can (maximal
+;   munch). The symbol tokens are a fixed set:
+;     ->  =>  ==  <=  >=  ::  ..  .  :  =  @  ^  _  +  -  *  /  %  <  >
+;   together with the delimiters (#delimiters). Any other run of symbols is
+;   read as several of these tokens, or is an error. A . belongs to a number
+;   only with a digit after it (#float_literal), so 1..3 is 1, .. and 3.
+;   why: whitespace can then be left out almost everywhere, and since
+;   every token is known in advance, an error can name the token that was
+;   probably meant
+;   Macros (#open_macros), when they come, will have to work within
+;   this set.
+;   They cannot add symbol tokens of their own.
+; - #spacing_categories For spacing, each token falls into one of four
+;   categories. These are separate from the token classes (#token_classes).
+;     brackets    ( ) [ ] { } | |
+;     words       keywords, special forms, identifiers, literals, _, and
+;                 the operators + - * / % == < > <= >=
+;     separators  -> = => @ :, and .. in a pattern (#list_and_array_patterns)
+;     joiners     . :: ^, and .. before a name (#copying_fields)
+;   Layout (#layout) sets the spacing between the categories.
+; - #required_whitespace Whitespace is required between two tokens when
+;   writing them together would lex as different tokens by maximal munch
+;   (#maximal_munch). With the fixed set, this happens:
+;   - between two words: (+ x y), (list _ _ ..)
+;   - between = and a following ==, > or >=: = > written together reads
+;     as =>
+;   - between < or > and a following ==: < == written together reads as
+;     <= =
+;   - between - and a following > or >=: - > written together reads as ->
+;   (- 1) and (-1) differ in their tokens (#negative_literal_token): the
+;   first calls - with one argument, which is an error (#minus_and_neg),
+;   and the second is a literal. That is a different meaning, not a
+;   missing space.
+; - #joiner_spacing Whitespace around . is an error, as it is after ^
+;   (#pin_token). Whitespace around :: or after a .. before a name is a
+;   warning (lint spacing, #lints).
+;   why: otherwise (f a. b) would quietly read a field instead of passing
+;   two values
+
+(+ x y)              ; same as ( + x y )                                  [#whitespace_separates]
+|x: u32|             ; same as |x : u32|; warning: layout (#layout)           [#whitespace_separates]
+first_or[i32]        ; same as first_or [i32] (#type_arguments); warning: layout (#layout)  [#whitespace_separates]
+string->u32          ; three tokens: string -> u32; warning: layout (#layout)  [#arrow_token]
+-5                   ; one token, a literal                               [#negative_literal_token]
+-5_i8                ; one token, a literal with a suffix                 [#negative_literal_token]
+(- 5)                ; a call of - on 5; error: - takes two arguments (#minus_and_neg)  [#negative_literal_token]
+(+ 1
+    2)               ; the line break is just whitespace; returns: 3      [#line_breaks]
+^LUCKY               ; two tokens: ^ and LUCKY                            [#pin_token]
+^ LUCKY              ; error: ^ is written directly before the name       [#pin_token]
+x-1                  ; two tokens: x and the literal -1; warning: layout (#layout)  [#minus_token]
+first-name           ; three tokens: first, - and name; warning: layout (#layout)  [#minus_token]
+(let x=-1)           ; same as (let x = -1); warning: layout (#layout)        [#maximal_munch]
+(let add:[i32 i32 -> i32]=+)
+                     ; same as (let add : [i32 i32 -> i32] = +); warning: layout (#layout)  [#maximal_munch]
+(let numbers : [List i32] = (list 1 2 3))
+(match numbers
+    l@(list 1..3)=>l.0
+    _=>0)            ; same as l @ (list 1 .. 3) => l.0 and _ => 0; warning: layout (#layout)  [#maximal_munch]
+(let gt : [i32 i32 -> bool] =>)
+                     ; error: => is one token; write = >                  [#required_whitespace]
+; with jane : Employee, and (mod geometry::shapes::circle)
+jane . dept          ; error: no whitespace around .                      [#joiner_spacing]
+circle :: Shape      ; warning: no whitespace around ::                   [#joiner_spacing]
+(Employee .. jane)   ; same as (Employee ..jane); warning: no whitespace after ..  [#joiner_spacing]
+
+;;; literals #literals
+
+;; numbers #number_literals
+; - #decimal_integer A decimal integer literal is one or more digits,
+;   optionally preceded by -.
+; - #radix_integer A radix integer literal is 0x followed by hex digits (0
+;   to 9, a to f, A to F), 0o followed by octal digits (0 to 7), or 0b
+;   followed by binary digits (0 and 1), optionally preceded by -. The
+;   prefix is lowercase. A radix literal is always an integer literal.
+; - #float_literal A float literal is digits, a ., and more digits,
+;   optionally preceded by -. A . needs digits on both sides, so 5. and .5
+;   are errors.
+;   why: . already joins names and reads list elements (#punctuation), so a
+;   . with a digit on one side only would have two readings
+; - #exponent A decimal literal may end in an exponent: e, an optional + or
+;   -, and one or more digits. A literal with an exponent is a float
+;   literal, even without a .: 1e10 is a float. A radix literal has no
+;   exponent, since e is a hex digit.
+; - #digit_separator A single _ between two digits separates them and is
+;   ignored: 1_000.
+;   This holds in every run of digits, including radix digits, the part
+;   after the . and the exponent. A _ that is not between two digits is an
+;   error, except before a type suffix (#type_suffix).
+; - #type_suffix A number literal may end in a type suffix: _ followed by
+;   the name of a numerical type (#numerical_types), with no space: 42_u8,
+;   2.5_f32. The _ is required. The suffix gives the literal its type.
+;   Without a suffix, the type comes from where the literal is used
+;   (#literal_types). A type alias is never a suffix, even when its
+;   expansion is a numerical type (#alias_canonical_text).
+; - #suffix_kinds An integer suffix (u8 to u256, ubig, usize, i8 to i256,
+;   ibig, isize) only follows an integer literal. A float suffix (f32 to
+;   f256) follows any number literal, and makes an integer literal a float:
+;   0_f32 is 0.0 as an f32.
+; - #radix_suffix When a radix literal ends in _ and a suffix name, the
+;   suffix wins over the hex digits: 0x1_f32 is 1 as an f32, not 0x1F32.
+;   Write 0x1F32 or 0x1F_32 for the hex number.
+; - #literal_fits_type A literal whose value does not fit its type is an
+;   error, whether the type comes from a suffix or from where the literal is
+;   used (#literal_types). A radix literal is a value, not a bit pattern:
+;   0xFF_i8 is 255, which does not fit in an i8. A float literal, or an
+;   integer literal with a float suffix, is rounded to the nearest value of
+;   its type, and is an error only when it is outside the type's range. It
+;   is rounded once, from its exact decimal value: 0.1_f128 is the f128
+;   nearest to one tenth, not the f64 0.1 widened.
+;   why: a literal never silently means another number; wrap (#wrap)
+;   wraps on purpose
+; - #leading_zero A decimal integer, or the part of a float before the
+;   ., that starts with 0 and has more digits after it is a warning
+;   (lint leading_zero, #lints): 007. 0, 0.5, 0x0F and the exponent in
+;   1e05 are not.
+;   why: in C and several languages that copy it, 010 is octal for 8; the
+;   warning catches numbers written with that habit. Octal is written
+;   0o10.
+; Refining these rules is open (#open_number_literals).
+
+42           ; an integer literal                                  [#decimal_integer]
+-7           ; an integer literal                                  [#decimal_integer]
+0xFF         ; returns: 255                                        [#radix_integer]
+0o17         ; returns: 15                                         [#radix_integer]
+0b1010       ; returns: 10                                         [#radix_integer]
+0XFF         ; error: the prefix is lowercase                      [#radix_integer]
+3.14         ; a float literal                                     [#float_literal]
+5.           ; error: a . needs digits on both sides               [#float_literal]
+.5           ; error: a . needs digits on both sides; write 0.5    [#float_literal]
+1e10         ; type: f64; an exponent makes a float                [#exponent]
+2.5e-3       ; returns: 0.0025                                     [#exponent]
+1e+3         ; returns: 1000.0                                     [#exponent]
+0x1E10       ; returns: 7696; E is a hex digit, not an exponent    [#exponent]
+1_000_000    ; returns: 1000000                                    [#digit_separator]
+0xFF_FF      ; returns: 65535                                      [#digit_separator]
+1__000       ; error: a _ must sit between two digits              [#digit_separator]
+0x_FF        ; error: a _ must sit between two digits              [#digit_separator]
+42_u8        ; type: u8                                            [#type_suffix]
+-5_i8        ; type: i8                                            [#type_suffix]
+2.5_f32      ; type: f32                                           [#type_suffix]
+1_000_u32    ; type: u32                                           [#digit_separator, #type_suffix]
+42u8         ; error: a suffix starts with _; write 42_u8          [#type_suffix]
+0_f32        ; type: f32; returns: 0.0                             [#suffix_kinds]
+0xFF_u8      ; type: u8; returns: 255                              [#suffix_kinds]
+1e10_f32     ; type: f32                                           [#suffix_kinds]
+2.5_u8       ; error: an integer suffix on a float literal         [#suffix_kinds]
+1e10_u32     ; error: 1e10 is a float literal                      [#suffix_kinds]
+42_u128      ; type: u128                                          [#suffix_kinds]
+2.5_f256     ; type: f256                                          [#suffix_kinds]
+2.5_ibig     ; error: an integer suffix on a float literal         [#suffix_kinds]
+42_usize     ; type: usize                                         [#suffix_kinds]
+0x1_f32      ; type: f32; returns: 1.0                             [#radix_suffix]
+0x1_f128     ; type: f128; returns: 1.0, not 0x1F128               [#radix_suffix]
+0x1F_32      ; returns: 7986, which is 0x1F32                    [#radix_suffix]
+0xFF_i8      ; error: 255 does not fit in an i8                    [#literal_fits_type]
+-0x80_i8     ; returns: -128, an i8                                [#literal_fits_type]
+300_u8       ; error: 300 does not fit in a u8                     [#literal_fits_type]
+-1_u8        ; error: a u8 cannot be negative                      [#literal_fits_type]
+-1_ubig      ; error: a ubig cannot be negative                    [#literal_fits_type]
+-1_usize     ; error: a usize cannot be negative                   [#literal_fits_type]
+(let x : u8 = 300)  ; error: 300 does not fit in a u8              [#literal_fits_type]
+0.1_f128     ; the f128 nearest to 0.1, not the f64 0.1 widened    [#literal_fits_type]
+007          ; warning: a leading 0; write 7, or 0o7 for octal     [#leading_zero]
+1e05         ; returns: 100000.0; no warning in an exponent        [#leading_zero]
+
+;; booleans and unit #bool_and_unit_literals
+; - #bool_literals true and false are the two bool literals.
+; - #unit_literal () is the literal for the single value of
+;   Unit (#unit_and_never).
+
+true  ; type: bool  [#bool_literals]
+()    ; type: Unit  [#unit_literal]
+
+;; characters #char_literals
+; - #char_literal_syntax A char literal is a single character between single
+;   quotes: 'c'.
+; - #single_quotes Single quotes never delimit strings.
+; - #unicode_scalar A char is one Unicode scalar value: a code point from
+;   U+0000 to U+10FFFF, other than the surrogates U+D800 to U+DFFF. What
+;   looks like one character can be several scalar values, such as e
+;   followed by a combining accent. A char literal holding more than one is
+;   an error.
+; - #char_not_numerical char is not a numerical type (#numerical_types). (as
+;   [u32] c) gives the code point of c, and (try_as [char] n) turns a u32
+;   back into a char (#casting).
+;   Whether chars can be compared with < is open (#open_char_ordering).
+
+'c'          ; type: char                                     [#char_literal_syntax]
+'hello'      ; error: ' delimits a single char                [#single_quotes]
+'é'          ; type: char; one scalar value, U+00E9           [#unicode_scalar]
+'日'         ; type: char; one scalar value, U+65E5           [#unicode_scalar]
+'e\u{301}'   ; error: two scalar values, e and an accent      [#unicode_scalar]
+(+ 'a' 'b')  ; error: char is not numerical, so + has no impl for it (#arithmetic)  [#char_not_numerical]
+
+;; strings #string_literals
+; - #simple_strings A simple string is written between double quotes:
+;   "hello world!".
+; - #fancy_string_syntax A fancy string is written between backticks: `hello
+;   ${name}`. It may contain ' and " without escapes.
+; - #fancy_string_parameters Inside a fancy string, ${<Identifier>} marks
+;   a parameter.
+; - #fancy_string_is_function A fancy string is not a string. It is a
+;   function value (#fancy_strings).
+; - #utf8_strings A string is a sequence of chars (#unicode_scalar), stored
+;   as UTF-8, and is always valid UTF-8. Source files are UTF-8. Whether len
+;   and get count bytes or chars is open (#open_list_operations).
+
+"hello world!"        ; type: string                   [#simple_strings]
+`say "hi" and 'bye'`  ; ' and " need no escapes        [#fancy_string_syntax]
+`hello ${name}`       ; name is a parameter            [#fancy_string_parameters]
+`hello world!`        ; type: [-> string], not string  [#fancy_string_is_function]
+"日本"                ; type: string; two chars        [#utf8_strings]
+
+;; escapes #escapes
+; - #escape_list A backslash starts an escape. Simple strings, fancy strings
+;   and char literals support the same escapes:
+;     \n  newline         \t  tab           \r  carriage return
+;     \0  null, U+0000    \\  backslash     \`  backtick
+;     \$  dollar sign     \"  double quote  \'  single quote
+;     \u{H}   the char with code point H, in hex (#unicode_escape)
+;     \xHH    the char with code point HH, in hex (#hex_escape)
+; - #unicode_escape \u{H} takes 1 to 6 hex digits between the braces. H must
+;   be a Unicode scalar value (#unicode_scalar).
+; - #hex_escape \xHH takes exactly 2 hex digits, from 00 to 7F.
+;   why?: a higher value is not a char by itself in UTF-8, only one byte
+;   of a longer char (#utf8_strings); \u{H} writes those chars
+; - #null_escape \0 is never the start of a longer escape: "\01" is a null
+;   char followed by 1.
+; - #unknown_escape Any other escape is an error.
+;   why: a mistyped escape is caught, and a new escape can be added later
+;   without changing what existing code means
+; - #escapes_everywhere Every escape works in every kind of literal, even
+;   where it is not needed, such as \$ in a simple string.
+;   why: this keeps learning strings simple
+
+`\nthis is a newline, and this is a backtick: \`!`  ; \n and \` in a fancy string  [#escape_list]
+"she said \"hi\"\n"  ; \" and \n in a simple string                                [#escape_list]
+'\''                 ; a char holding a single quote                               [#escape_list]
+`costs \${price}`    ; \$ stops ${ from marking a parameter; type: [-> string]     [#escape_list]
+"line\r\n"           ; \r\n is a Windows line break                                [#escape_list]
+'\0'                 ; a null char                                                 [#escape_list]
+'\u{E9}'             ; returns: 'é'                                                [#unicode_escape]
+"\u{1F600}"          ; a string holding one char, an emoji                         [#unicode_escape]
+'\u{D800}'           ; error: a surrogate is not a Unicode scalar value            [#unicode_escape]
+'\u{}'               ; error: \u{} needs 1 to 6 hex digits                         [#unicode_escape]
+"\x41"               ; returns: "A"                                                [#hex_escape]
+"\x80"               ; error: \x goes up to 7F; write \u{80}                       [#hex_escape]
+"\01"                ; two chars: a null and 1                                     [#null_escape]
+"\q"                 ; error: \q is not an escape                                  [#unknown_escape]
+"costs \$5"          ; returns: "costs $5"; \$ works though it is not needed       [#escapes_everywhere]
+
+;;; naming conventions #naming_conventions
+; - #pascal_case PascalCase names types, enum variants, constructors, traits
+;   (#traits) and value parameters (#value_parameter_declaration): Employee,
+;   Weapon.Bow, Shape, N.
+; - #snake_case snake_case names values and functions: add_one, person_1.
+; - #screaming_snake_case SCREAMING_SNAKE_CASE names constants. A
+;   constant is a define whose type is a primitive type
+;   (#primitive_types): PI, SOME_NUMBER.
+; - #naming Breaking 1 to 3 is a warning (lint naming, #lints), not
+;   an error.
+; - #long_identifier An identifier longer than 30 characters is a warning
+;   (lint long_identifier, #lints). Each part of a qualified name or a
+;   module path counts on its own. The lint's name and its limit are
+;   provisional (#open_long_identifier).
+;   why: a long name crowds every line it is on, and what it would say
+;   belongs in a doc (#doc_comments)
+
+(struct Employee |name : string|)  ; a type                                           [#pascal_case]
+(type Grid = [List [List u8]])     ; a type alias                                     [#pascal_case]
+(define add_one = {fn |x : u32 -> u32| (+ x 1_u32)})  ; a function                    [#snake_case]
+(define PI : f64 = 3.14)           ; an f64 constant                                  [#screaming_snake_case]
+(define GREETING : string = "hi")  ; string is primitive                              [#screaming_snake_case]
+(define pi : f64 = 3.14)           ; warning: constants are SCREAMING_SNAKE_CASE      [#naming]
+(struct employee |name : string|)  ; warning: types are PascalCase                    [#naming]
+(define AddOne = {fn |x : u32 -> u32| (+ x 1_u32)})  ; warning: functions are snake_case  [#naming]
+(define count_employees_in_every_department = {fn |-> u32| 0})
+    ; warning: the name has 35 characters; the limit is 30  [#long_identifier]
+
+;;; layout #layout
+; The recommended layout. Breaking it is a warning (lint layout, #lints),
+; and an editor can offer to fix it. Whitespace that changes the tokens is
+; covered by the rules for required whitespace (#required_whitespace).
+; - #category_spacing Spacing between the categories (#spacing_categories):
+;     bracket, bracket      none between two openers or two closers: ((
+;                           and )); one space between a closer and an
+;                           opener: ) (
+;     word, bracket         none inside the brackets: (+ and x); one space
+;                           outside them: first_or [i32]
+;     separator, bracket    none inside the brackets, one space outside
+;                           them: [-> u32], -> [u32], |-> Unit|
+;     word, separator       one space: x : u32, a = 1, l @ (list ..)
+;     word, word            one space
+;     joiner                no space on either side: jane.dept,
+;                           circle::Shape, ^LUCKY, ..jane
+; - #indent_width Each level of nesting indents 4 spaces.
+; - #long_forms A form too long for one line keeps its head, and the items
+;   that fit, on its first line. Each remaining item goes on a line of its
+;   own, indented 4 more than the line the form opens on.
+; - A form that opens a body stays at the end of its line, with the body
+;   below it: {fn |...|, (do, (match subject, (loop |...|.
+; - #one_item_per_line A form spread over lines puts one item on each line:
+;   each item of a do, each arm of a match, each variant of an enum, each
+;   binding of a call or a recur, each field of a struct, each entry of a
+;   trait or an impl (#traits). The separator @ of a bar list
+;   (#parameter_separator) takes a line of its own, at the indent of the
+;   parameters around it.
+; - #closers_stack Closers stack at the end of the last line. A closer never
+;   starts a line.
+; - #long_arms An arm too long for one line breaks after =>. Its value goes
+;   on the next line, indented 4 more than the arm.
+; - #trailing_comments A trailing comment has at least two spaces before its
+;   ;. Trailing comments on consecutive lines start in the same column.
+; - #column_alignment In a form spread over lines, one separator on each
+;   item's line sits in the same column, with what comes before it padded
+;   to reach it: the => of each arm of a match, the opening | of each
+;   variant of an enum, and the : of each field or parameter of a bar
+;   list (#parameter_separator).
+;   The padding wins over #category_spacing.
+;   why: lists of one kind line up alike, so a fix has one layout to
+;   reach
+; - #parameter_gap Two spaces may separate the parameters of a signature on
+;   one line:
+;   |x : u32  f : [u32 -> u32]|. This wins over #category_spacing.
+; - #doc_columns Every line of one doc (#doc_attachment) starts its ;: in
+;   the same column. For a doc that trails a field or variant, the lines
+;   below it are indented to the column of the first ;:. The text of an
+;   example (#example_entries) is indented two spaces past the text of its
+;   example entry.
+
+(enum Shape
+    Square |side : i32|
+    Rect   |width : i32 height : i32|)  ; each variant's | in one column  [#column_alignment]
+(struct Account |
+    owner   : string
+    balance : i64|)  ; every field's : in one column  [#column_alignment]
+(struct Span |
+    start : i32
+    stop  : i32
+    @
+    step  : i32 = 1|)  ; @ on a line of its own  [#one_item_per_line]
+; on one line, the same fields read |start : i32 stop : i32 @ step : i32
+; = 1|:
+; one space on each side of @, and none between @ and a bar  [#category_spacing]
+(define area = {fn |shape : Shape -> i32|
+    (match shape
+        (Shape.Square side = s)           => (* s s)
+        (Shape.Rect width = w height = h) => (* w h))})
+    ; 4 spaces per level, => in one column, closers stacked  [#indent_width, #closers_stack, #column_alignment]
+(define describe = {fn |shape : Shape -> string|
+    (match shape
+        (Shape.Square side = s) =>
+            (`a square of side ${side}` (to_string s))
+        (Shape.Rect ..)         => "a rectangle")})  ; the long arm breaks after =>  [#long_arms]
+(+ x y )                   ; warning: no space before a closer      [#category_spacing]
+{fn |->Unit| ()}           ; warning: write |-> Unit|               [#category_spacing]
+(let xs:[List i32] = (list 1 2))  ; warning: write xs : [List i32]  [#category_spacing]
+(do
+    (print "a")
+)                          ; warning: a closer never starts a line  [#closers_stack]
+(struct Wallet |
+    owner : string
+    balance : i64|)  ; warning: line up the : of each field  [#column_alignment]

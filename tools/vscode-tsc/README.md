@@ -1,6 +1,6 @@
 # Typed Symbolic Code (.tsc, .tscd)
 
-Syntax highlighting, folding, whitespace checks and checked rule ids for the draft TSC language, following `typed_symbolic_code.tsc`. Programs are `.tsc` files (language `tsc`); spec documents are `.tscd` files (language `tscd`). Both get every feature below.
+Syntax highlighting, folding, whitespace checks and checked rule ids for the draft TSC language, following the spec in `spec/*.tscd`. Programs are `.tsc` files (language `tsc`); spec documents are `.tscd` files (language `tscd`). Both get every feature below.
 
 - Edit `build-grammar.js` (keywords, special forms, built-ins, primitive and built-in types, grammar categories and lint levels are lists at the top), then run `node build-grammar.js` and reload the VS Code window. It writes `syntaxes/tsc.tmLanguage.json` (`source.tsc`) and `syntaxes/tscd.tmLanguage.json` (`source.tscd`) from one grammar; both use the same scope names.
 - `;;;;` (section), `;;;` (entry) and `;;` (sub-entry) header comments fold. A header with N semicolons runs until the next header with N or more, so sections contain their entries. `;;:` and `;;!` are ordinary comments, not headers. Multi-line `()`, `[]` and `{}` forms also fold.

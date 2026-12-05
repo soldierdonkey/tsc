@@ -1,0 +1,693 @@
+;;;; expressions #expressions
+
+;;; literals #literal_expressions
+
+;; number literals #literal_types
+; - #suffix_gives_type A literal with a type suffix has that type: 200_u8 is
+;   a u8 (#type_suffix).
+; - #literal_takes_written_type A literal without a suffix takes a type
+;   written where it appears:
+;   - the annotation of its define or let
+;   - the declared type of the parameter or field it is bound to, in a call,
+;     a constructor, a recur, or a loop's default
+;   - the output type of the fn or loop whose value it is
+;   - a type argument (#type_arguments), which makes the parameter types it
+;     fills written
+;   A written type also reaches into the value positions of do, if and
+;   match: the last item, both branches, and every arm.
+; - #default_literal_types Anywhere else, an integer literal is an i32, or
+;   an i64 if it is too large for an i32, and a float literal is an f64. An
+;   integer literal too large for an i64 is an error there; it needs a
+;   suffix or a written type, such as _i128 or _ibig. This includes an
+;   argument whose parameter type is a type parameter that the call does not
+;   give (#literal_argument_types): a literal never takes its type from the
+;   other arguments. In (+ x 1) with x : u8, the 1 is an i32, so the call is
+;   an error. A parameter whose type is written in the signature, such as
+;   get's usize index, takes the written type (#literal_takes_written_type).
+;   why?: a literal's type is always written in the code or fixed, never
+;   worked out from its neighbors
+; - #float_literals_stay_float A float literal never takes an integer type.
+;   An integer literal takes a float type from a float suffix
+;   (#suffix_kinds). Whether an unsuffixed integer literal can take a float
+;   type from where it is used is open (#open_float_from_integer).
+; - #literals_not_generic A literal is never a value of a type parameter.
+;   Inside a generic body, a literal where a T is expected keeps its fixed
+;   type, which is an error. Generic code gets 0 and 1 from zero and one
+;   (#zero_and_one), and any other constant by casting a suffixed literal
+;   under a bound (#widen_impls).
+;   why: a generic body is checked once, before T is known
+;   (#bounds_permit_calls), and whether 300 fits a T is known only for
+;   each T
+; Refining these rules is open (#open_number_literals). Sugar that relaxes
+; them may come later (#open_inference_sugar).
+
+(let small : u8 = 200)             ; 200 is a u8, from the annotation              [#literal_takes_written_type]
+(+ small 1)                        ; error: T is u8 from small but i32 from 1; write 1_u8  [#default_literal_types]
+(+ small 1_u8)                     ; returns: 201, a u8                            [#suffix_gives_type]
+(+ [u8] small 1)                   ; returns: 201; [u8] makes + take u8s (#type_arguments)     [#literal_takes_written_type]
+(get (list 4 5) 1)                 ; the 1 is a usize: get's index is written as usize  [#literal_takes_written_type]
+(let ratio : f32 = 0.5)            ; 0.5 is an f32                                 [#literal_takes_written_type]
+(let chosen : u8 = (if true 1 2))  ; 1 and 2 are u8s, through the if               [#literal_takes_written_type]
+(define wide = {fn |-> u64| 7})    ; 7 is a u64, the fn's output type              [#literal_takes_written_type]
+42                                 ; type: i32                                     [#default_literal_types]
+3000000000                         ; type: i64, too large for an i32               [#default_literal_types]
+100000000000000000000              ; error: too large for an i64; write a suffix   [#default_literal_types]
+100000000000000000000_i128         ; type: i128                                    [#suffix_gives_type]
+(let huge : ubig = 100000000000000000000)  ; 10^20 is a ubig, from the annotation  [#literal_takes_written_type]
+2.5                                ; type: f64                                     [#default_literal_types]
+42_u8                              ; type: u8                                      [#suffix_gives_type]
+(let tiny : u8 = 2.5)              ; error: a float literal is never a u8          [#float_literals_stay_float]
+{fn [forall T] |x : T -> T| 0}     ; error: the body is an i32, not a T            [#literals_not_generic]
+
+;; fancy strings #fancy_strings
+; - #fancy_string_value A fancy string is a function value. Each distinct
+;   ${name} is a parameter, in order of first appearance. A call returns the
+;   text with each ${name} replaced by its argument.
+; - #repeated_fancy_parameter When the same name appears more than once, it
+;   is one parameter.
+; - #fancy_parameters_are_strings Every parameter is a string. Convert other
+;   values with to_string (#casting).
+; - #fancy_names_not_bindings ${name} names a parameter. It never reads a
+;   binding called name from the surrounding scope.
+; - #fancy_string_without_parameters A fancy string with no ${} has type
+;   [-> string].
+;   why: the fn it stands for is "extremely messy", which is why the
+;   sugar hides it
+
+`name: ${name}, number: ${num}`  ; type: [string string -> string]  [#fancy_string_value]
+; is equivalent to
+{fn |name : string num : string -> string| (+ (+ "name: " name) (+ ", number: " num))}
+(`name: ${name}, number: ${num}` "jane" "22")  ; returns: "name: jane, number: 22"       [#fancy_string_value]
+(`${b} before ${a}` "1" "2")                   ; returns: "1 before 2"; b appears first  [#fancy_string_value]
+`${a} and ${a} again`                          ; type: [string -> string]                [#repeated_fancy_parameter]
+(`${a} and ${a} again` "x")                    ; returns: "x and x again"                [#repeated_fancy_parameter]
+(`count: ${n}` 5)                              ; error: parameters are strings           [#fancy_parameters_are_strings]
+(`count: ${n}` (to_string 5))                  ; returns: "count: 5"                     [#fancy_parameters_are_strings]
+(do
+    (let name : string = "jane")
+    (`hi ${name}`))  ; error: missing argument; ${name} is a parameter  [#fancy_names_not_bindings]
+`hello`    ; type: [-> string]  [#fancy_string_without_parameters]
+(`hello`)  ; returns: "hello"   [#fancy_string_without_parameters]
+
+;;; calls #calls
+(<Callee T> <Value>... <Binding>...) -> T
+{<Callee T> <Value>... <Binding>...} -> T  ; when T is a function type
+; - #call_evaluation_order A call evaluates its callee, then its arguments
+;   in the order they are written, positional and named alike, then applies
+;   the callee to the arguments. The defaults of left-out parameters come
+;   after the given arguments, in parameter order (#default_evaluation).
+;   Every other form with several parts, such as list, or a constructor and
+;   its ..source (#copying_fields), evaluates them in the order they are
+;   written. The order is guaranteed, and a compiler may change it only
+;   where nothing can tell.
+;   why: the order shows whenever an argument prints or panics. Values
+;   are immutable (#acyclic_values), so nothing else can see it, and
+;   guaranteeing it costs nothing
+; - #positional_arguments Positional arguments bind to parameters from left
+;   to right. A function has a fixed number of parameters, and passing more
+;   is a compile error.
+; - #omitted_arguments A parameter that no argument binds takes its default.
+;   Leaving out a parameter with no default is a compile error. Positional
+;   arguments fill from the left, so a call by position can leave out only
+;   trailing parameters. A binding can skip any parameter with a default, by
+;   naming a later one: (pick y = 6) leaves x at its default.
+; - #no_overloads No name has more than one function behind it: there are
+;   no overloads.
+;   An operator that works on several types, such as +, is one generic
+;   function, the method of a trait (#methods). A call settles its type
+;   parameters from its arguments (#type_arguments), then uses the impl for
+;   those types (#impls). Binding by name never picks between functions.
+; - #named_arguments A <Binding> name = value binds the parameter name.
+;   Positional arguments come first, then bindings, which may come in
+;   any order.
+;   A parameter is bound at most once, and a binding must name a
+;   parameter of the callee.
+;   why: positions stay easy to count, since no binding sits between them
+; - #parameter_separator A bar list of parameters may hold the separator @
+;   once: first, between two parameters, or last. This covers a fn's
+;   signature (#anonymous_functions), a struct's or variant's fields
+;   (#struct_definition, #enum_definition), and a loop's or for's parameters
+;   (#loop, #for). The parameters before @ may be bound by position or by
+;   name, and those after it by name only. With no @, a signature reads as
+;   if @ came last, so every parameter is positional, and a field list as if
+;   @ came first, so every field is name-only (#name_only_fields). A for's
+;   bars are a loop's signature (#for_expansion).
+;   why: the author decides where order is part of the API. A flag or
+;   a long parameter list can require its names, and every program
+;   written without @ keeps its meaning
+;   - Cost: a bar list with no @ means "all positional" in a fn and "all
+;     name-only" in a struct, so a reader has to know which form the bars
+;     belong to.
+;   - Cost: a parameter's name becomes part of its function's API, since
+;     renaming it breaks every call that binds it by name.
+; - #redundant_separator @ in its default place, last in a signature or
+;   first in a field list, changes nothing, and warns (lint
+;   redundant_separator, #lints).
+;   why: a generated or edited list still compiles
+; - #names_known_at_call A call binds by name only when its callee's names
+;   are known where the call is written. They are known for a name bound by
+;   define or let directly to a fn literal, a named fn's own name in its
+;   body (#named_functions), a struct or a variant (#struct_construction,
+;   #enum_construction), and a module path to one of these
+;   (#prefix_qualified_access). Any other callee binds every parameter by
+;   position, in the order of its definition, the ones after @ included. Its
+;   type records no defaults (#function_types_no_defaults), so it may leave
+;   none out, except the optional parameters of a trait's method
+;   (#optional_parameters). That covers a fn literal called directly, a
+;   function passed as an argument, an alias such as (let p = pick), an
+;   accessor (#accessor_positional) and a trait's method.
+;   why: a function type records no names (#function_types_no_names), so
+;   names come from the definition, and a reader checks them there
+;   - Cost: (f x = 1) works in some places only: not when f is an alias
+;     or a parameter of function type.
+
+; with x, y, z : i32
+(+ x y)        ; x + y                                      [#call_evaluation_order]
+(+ (+ x y) z)  ; x + y + z                                  [#call_evaluation_order]
+(list (do (print "a") 1) (do (print "b") 2))  ; prints a, then b  [#call_evaluation_order]
+(+ x y z)      ; error: + takes two arguments               [#positional_arguments]
+(shl 5)        ; returns: 10; n takes its default 1         [#omitted_arguments]
+(shl 5 2)      ; returns: 20                                [#omitted_arguments]
+(- 5)          ; error: - takes two arguments; write (neg 5) (#minus_and_neg)  [#omitted_arguments]
+(+ 1 2)        ; + at i32, using i32's impl; returns: 3     [#no_overloads]
+(+ "a" "b")    ; + at string, using string's impl; returns: "ab"  [#no_overloads]
+(define pick = {fn |x : u32 = 1 y : u32 -> u32| (+ x y)})
+(pick 5 6)     ; returns: 11                                [#positional_arguments]
+(pick 5)       ; error: 5 binds to x, and y has no default  [#omitted_arguments]
+
+(pick y = 6)        ; returns: 7; x is skipped, and takes its default 1  [#omitted_arguments]
+(pick y = 6 x = 2)  ; returns: 8; bindings in any order                  [#named_arguments]
+(pick 2 y = 6)      ; returns: 8; a position, then a binding             [#named_arguments]
+(pick y = 6 2)      ; error: positional arguments come first             [#named_arguments]
+(pick 2 x = 3)      ; error: x is bound twice                            [#named_arguments]
+(pick z = 1)        ; error: pick has no parameter z                     [#named_arguments]
+(define always_one = {fn |-> u32| 1})
+(always_one)    ; returns: 1; a call with no arguments      [#call_evaluation_order]
+(always_one 1)  ; error: always_one takes no arguments      [#positional_arguments]
+(define sorted = {fn |xs : [List u32] @ descending : bool = false -> [List u32]| xs})
+(sorted (list 3 1) descending = true)  ; descending reads at the call   [#parameter_separator]
+(sorted (list 3 1) true)               ; error: descending is name-only  [#parameter_separator]
+(define put = {fn |@ key : string value : u32 -> Unit| ()})
+(put key = "a" value = 1)              ; every parameter is name-only    [#parameter_separator]
+(define half = {fn |x : u32 @ -> u32| (/ x 2_u32)})
+    ; warning: @ is already last in a signature  [#redundant_separator]
+(struct Mark |@ at : u32|)             ; warning: @ is already first in a field list  [#redundant_separator]
+{fn |a : u32 @ b : u32 @ c : u32 -> u32| a}  ; error: one @ per bar list  [#parameter_separator]
+(let p = pick)
+(p 2 6)        ; returns: 8; an alias binds by position          [#names_known_at_call]
+(p y = 6)      ; error: p is an alias, so its names are not known  [#names_known_at_call]
+({fn |x : u32 -> u32| x} x = 1)  ; error: a fn literal called directly takes no names  [#names_known_at_call]
+(define apply_two = {fn |f : [u32 u32 -> u32] -> u32| (f 1 2)})
+(apply_two pick)  ; returns: 3; inside, f binds by position  [#names_known_at_call]
+{fn |f : [u32 u32 -> u32] -> u32| (f x = 1 y = 2)}
+    ; error: f is a parameter, so its names are not known  [#names_known_at_call]
+
+;;; do #do
+(do <Value>... <Value T>) -> T
+{do <Value>... <Value F>} -> F
+(do) -> Unit
+; - #do_order A do block evaluates its items in order.
+; - #do_value The block's value is the value of its last item.
+; - #do_scope A let inside the block binds for the items after it, and the
+;   binding is dropped when the block ends (#bindings_and_scope).
+; - #do_discards Every item but the last is discarded. Discarding a value
+;   that is not Unit or Never warns (#discarded_value; lint
+;   discarded_value). A declaration as the last item warns instead, since
+;   its () is used (#declaration_value; lint declaration_value). Items
+;   after an item of type Never are unreachable, and warn (#unreachable;
+;   lint unreachable).
+; - #empty_do An empty block returns ().
+
+(do
+    (let x : u32 = 2)  ; x is in scope from here on            [#do_scope]
+    (let y : u32 = 3)  ; x and y are in scope                  [#do_scope]
+    (+ x y))           ; returns: 5, then x and y are dropped  [#do_value]
+(do
+    (print "one")
+    (print "two"))  ; prints: one  [#do_order]
+                    ;         two
+(do
+    (+ 1 2)         ; warning: the i32 is discarded  [#do_discards]
+    (print "done")  ; a discarded (), no warning     [#do_discards]
+    3)              ; returns: 3
+(do (let x : u32 = 1))
+    ; returns: (), the value of the let; warning: the let's () is used;
+    ; warning: x is never used  [#do_value, #declaration_value, #unused_binding]
+(do)                    ; returns: ()                       [#empty_do]
+{do
+    (let n : u32 = 10)
+    {fn |x : u32 -> u32| (+ x n)}}  ; type: [u32 -> u32]; a function-valued block  [#braces_for_functions]
+
+;;; fn #fn
+
+;; anonymous functions #anonymous_functions
+{fn <Identifier>? <Forall>? <Signature> <Value T>} -> F
+; The <Identifier> names the function (#named_functions). The <Forall> makes
+; it generic (#generic_functions).
+; - #fn_value fn creates a function value, so it is always written in {
+;   } (#fn_in_braces).
+; - #fn_signature The <Signature> lists the parameters and, after ->, the
+;   single output type. The output type is required (#signature_output).
+; - #fn_body The parameters are bound in the body. The body can be any
+;   value, function or not, and its type must be the output type.
+; - #closures The body may also use any binding in scope where the fn is
+;   written. The function keeps those values alive
+;   (#lifetime_by_reference). A top-level name is not kept alive this way:
+;   the function refers to it directly, since top-level values live for the
+;   whole program (#no_hidden_cycles).
+; - #fn_type The type F of the fn is built from its parameter and output
+;   types: |x : u32 y : u32 -> u32| gives [u32 u32 -> u32].
+; - #parameter_shadowing A parameter may shadow any local in scope where the
+;   fn is written (#shadowing_allowed). When fns nest, the innermost
+;   parameter wins. A parameter that hides a top-level or built-in name
+;   warns (#shadowing; lint shadowing).
+; - #unique_parameters Two parameters of one signature may not have the
+;   same name.
+; - #positional_parameters A parameter is positional unless the separator
+;   @ says otherwise (#parameter_separator): the parameters after an @
+;   are name-only. A call binds by name only where it knows the fn's
+;   names (#names_known_at_call).
+
+{fn |x : u32 y : u32 -> u32| (+ x y)}  ; a simple adder, like + on u32s
+{                                   }  ; a fn is a function value, so it is wrapped in { }
+ fn                                   ; it starts with the keyword fn
+    |                      |          ; its parameters and output are wrapped in | |
+     x : u32 y : u32                  ; each parameter is a name, a : and a type, with no separators
+                     -> u32           ; -> and the one output type
+                             (+ x y)  ; the body: what the function computes and returns
+
+({fn |x : u32 y : u32 -> u32| (+ x y)} 2 3)  ; returns: 5; a fn called directly        [#fn_value]
+{fn |-> Unit| ()}                            ; type: [-> Unit]                         [#fn_type]
+{fn |x : u32 -> u32| (+ x 1_u32)}            ; type: [u32 -> u32]                      [#fn_type]
+{fn |x : u32 -> string| x}                   ; error: the body is a u32, not a string  [#fn_body]
+{fn |x : u32| x}                             ; error: the output type is required      [#fn_signature]
+{fn |x : u32 -> [u32 -> u32]| {fn |y : u32 -> u32| y}}  ; a body that is a function    [#fn_body]
+(define make_adder = {fn |x : u32 -> [u32 -> u32]|
+    {fn |y : u32 -> u32| (+ x y)}})  ; the inner fn uses the outer x  [#closures]
+({make_adder 10} 5)  ; returns: 15; x = 10 lives on in the inner fn  [#closures]
+(define inner_wins = {fn |x : u32 -> [u32 -> u32]|
+    {fn |x : u32 -> u32| x}})  ; the inner x shadows the outer x  [#parameter_shadowing]
+({inner_wins 10} 5)  ; returns: 5; the innermost x wins           [#parameter_shadowing]
+(do
+    (let n : u32 = 1)
+    ({fn |n : u32 -> u32| (* n 2_u32)} 4))  ; returns: 8; the parameter n shadows the let  [#parameter_shadowing]
+{fn |greeting : string -> string| greeting}
+    ; warning: greeting hides a top-level name (#shadowing)  [#parameter_shadowing]
+{fn |x : u32 x : u32 -> u32| x}  ; error: two parameters are named x  [#unique_parameters]
+(define scale = {fn |x : u32 @ by : u32 = 2 -> u32| (* x by)})
+(scale 5)         ; returns: 10  [#positional_parameters]
+(scale 5 by = 3)  ; returns: 15  [#positional_parameters]
+(scale 5 3)       ; error: by is name-only  [#positional_parameters]
+
+;; default parameters #default_parameters
+; - #parameter_default A parameter written name : Type = value has a
+;   default, used when a call leaves it out (#omitted_arguments).
+; - #function_default A default may be a function value. Its fn
+;   brings a second pair of bars into the signature, kept apart by
+;   its { } (#breakdown_fn_default).
+;   why: "bracketing allows this to be possible"
+; - #defaults_see_earlier_parameters A default may use the parameters before
+;   it. As with let (#let_scope), each parameter is visible from the next
+;   parameter on, so a default never sees its own parameter or a later one.
+; - #default_evaluation A default is evaluated at each call that
+;   leaves its parameter out, after the given arguments, in parameter
+;   order (#call_evaluation_order).
+;   why: one rule, whatever the default uses. A default that uses an
+;   earlier parameter has to run at each call anyway, and values are
+;   immutable, so a default kept from call to call would only save time
+
+(define adder_default = {fn |x : u32 y : u32 = 5 -> u32| (+ x y)})
+(adder_default 2)    ; returns: 7; y defaults to 5  [#parameter_default]
+(adder_default 2 3)  ; returns: 5                   [#parameter_default]
+(adder_default)      ; error: x has no default      [#omitted_arguments]
+(define apply_or_inc = {fn |x : u32  f : [u32 -> u32] = {fn |y : u32 -> u32| (+ y 1_u32)} -> u32|
+    (f x)})
+(apply_or_inc 1)                  ; returns: 2, using the default f  [#function_default]
+(apply_or_inc 1 {make_adder 10})  ; returns: 11                      [#function_default]
+(define span = {fn |start : u32 stop : u32 = (+ start 10_u32) -> u32| (- stop start)})
+(span 5)    ; returns: 10; stop defaults to 15, using start  [#defaults_see_earlier_parameters]
+(span 5 7)  ; returns: 2                                     [#defaults_see_earlier_parameters]
+{fn |x : u32 = y y : u32 = 1 -> u32| x}  ; error: y is not visible yet  [#defaults_see_earlier_parameters]
+{fn |x : u32 = x -> u32| x}              ; error: x is not visible in its own default  [#defaults_see_earlier_parameters]
+(define noisy = {fn |n : u32 = (do (print "default") 1_u32) -> u32| n})
+(noisy)    ; prints: default; returns: 1         [#default_evaluation]
+(noisy)    ; prints: default; it runs at each call  [#default_evaluation]
+(noisy 5)  ; returns: 5; the default does not run  [#default_evaluation]
+
+;; named functions #named_functions
+; - #fn_name_binding In {fn name <Signature> <Value T>}, name is bound to
+;   the function itself, and is visible only inside the body.
+; - #fn_self_call The name lets the body call the function itself.
+;   why: factorial in the example below is not bound until after the fn is
+;   evaluated, so without fact the body could not refer to it
+; - #fn_name_local The name is not bound outside the fn.
+; - #fn_name_not_parameter The name may not be the same as one of the
+;   fn's parameters.
+;   why?: the parameter would hide the name, so the fn could not call
+;   itself, and the name would be pointless
+; - #fn_name_shadows The name may shadow a binding outside the
+;   fn (#shadowing_allowed).
+; - #fn_name_per_call The name refers to the function being called. It is
+;   supplied to the body on each call, not stored in the function value, so
+;   a named fn does not refer to itself. An inner fn that captures the name
+;   only refers outward, and returning the name just shares the function.
+;   why: values stay acyclic (#acyclic_values), so reference counting never
+;   leaks; nothing a program can observe changes
+; - #unused_fn_name The name is a binding like any other: a named fn whose
+;   name is never used warns (#unused_binding; lint unused_binding). The fix
+;   is to drop the name.
+
+(do
+    (let factorial = {fn fact |n : u64 -> u64|
+        (if (== n 0_u64)
+            1
+            (* n (fact (- n 1_u64))))})  ; fact is the fn itself  [#fn_name_binding]
+    (factorial 5))                       ; returns: 120           [#fn_self_call]
+(do
+    (let broken = {fn |n : u64 -> u64|
+        (if (== n 0_u64) 1 (* n (broken (- n 1_u64))))})
+    (broken 5))  ; error: broken is not bound inside its own value  [#fn_self_call]
+(do
+    (let factorial = {fn fact |n : u64 -> u64| (if (== n 0_u64) 1 (* n (fact (- n 1_u64))))})
+    (fact 5))  ; error: fact is only bound inside the fn  [#fn_name_local]
+{fn n |n : u64 -> u64| n}  ; error: the fn's name n is also a parameter  [#fn_name_not_parameter]
+(do
+    (let fact = {fn fact |n : u64 -> u64| (if (== n 0_u64) 1 (* n (fact (- n 1_u64))))})
+    (fact 5))  ; returns: 120; inside the body, fact is the fn itself  [#fn_name_shadows]
+(let make = {fn self |n : u64 -> [-> u64]|
+    {fn |-> u64| ({self n})}})
+    ; the inner fn captures self: it refers outward, so there is no cycle  [#fn_name_per_call]
+{fn helper |n : u32 -> u32| (+ n 1_u32)}
+    ; warning: helper is never used; drop the name  [#unused_fn_name]
+
+;;; if #if
+(if <Value bool> <Value T> <Value T>) -> T
+{if <Value bool> <Value F> <Value F>} -> F
+; - #if_condition The condition is a <Value bool>.
+; - #if_branches When the condition is true, the if evaluates the first
+;   branch and returns its value. Otherwise it evaluates and returns the
+;   second. The other branch is never evaluated.
+;   why: this avoids runtime panics 
+; - #if_branch_types Both branches have the same type T. A mismatch is a
+;   compile error, and no choice of brackets fixes it. A Never branch fits
+;   any T (#never_fits_anywhere).
+; - #braced_if The braced form is used exactly when T is a function
+;   type (#parens_vs_braces).
+
+(if (== 5 2) 4 3)                        ; returns: 3                                 [#if_branches]
+(if true "yes" "no")                     ; returns: "yes"                             [#if_branches]
+(if (> 3 2) (print "big") (print "small"))  ; prints: big, and only that              [#if_branches]
+(if 1 2 3)                               ; error: the condition must be a bool        [#if_condition]
+(if true 5 2.5)                          ; error: the branches are an i32 and an f64  [#if_branch_types]
+{if false `hello ${world_name}` "hello world!"}
+    ; error: a [string -> string] and a string; neither ( ) nor { } fixes this        [#if_branch_types]
+{if true {make_adder 1} {make_adder 2}}  ; type: [u32 -> u32]                         [#braced_if]
+(if true {make_adder 1} {make_adder 2})
+    ; error: the branches are functions; write {if ...}  [#braced_if]
+
+;;; when and unless #when_and_unless
+(when <Value bool> <Value Unit>) -> Unit
+(unless <Value bool> <Value Unit>) -> Unit
+; - #when when evaluates its body only if the condition is true.
+; - #unless unless evaluates its body only if the condition is false.
+; - #when_body_unit The body is a single <Value Unit>, and the form returns
+;   (). There is no else branch.
+; - #when_as_if (when c v) is the same as (if c v ()), and (unless c v) is
+;   the same as (if c () v).
+
+(let x : u32 = 5)
+(when (> x 3_u32) (print "x is big"))       ; prints: x is big                                  [#when]
+(unless (> x 3_u32) (print "x is small"))   ; returns: (), and prints nothing                   [#unless]
+(when (> x 3_u32) 7)                        ; error: the body must be Unit, not an i32          [#when_body_unit]
+(when (> x 3_u32) (print "a") (print "b"))  ; error: when takes one body; wrap several in a do  [#when_body_unit]
+(when (> x 3_u32) (do
+    (print "a")
+    (print "b")))  ; prints: a  [#when_body_unit]
+                   ;         b
+(if (> x 3_u32) (print "x is big") ())  ; the same as the first when  [#when_as_if]
+
+;;; match #match
+(match <Value T> <Arm T U>...) -> U
+{match <Value T> <Arm T F>...} -> F
+; A match compares a value against patterns (#patterns) and evaluates the
+; arm that applies.
+
+;; arms and guards #arms_and_guards
+<Pattern T> <Guard>? => <Value U>
+<Pattern T> <Guard>? => next
+; - #arm_parts Each arm has a pattern, an optional guard, and then a value
+;   or next (#next).
+; - #arm_applies An arm applies when its pattern matches and its guard, if
+;   it has one, is true.
+; - #arm_bindings The bindings a pattern makes are visible in that arm's
+;   guard and value only.
+; - #guard_not_if The if of a guard is part of the arm, not an if
+;   form (#if).
+; - #arm_types Every arm's value has the same type U.
+; - #unused_arm_binding A binding that the arm never uses warns
+;   (#unused_binding; lint unused_binding).
+;   Use _ instead (#wildcard).
+
+(let weapon : Weapon = (Weapon.Fist))
+(match weapon
+    (Weapon.Sword sword = sword)          => sword.legendary  ; binds sword      [#arm_bindings]
+    (Weapon.Bow damage = d) if (> d 10.0) => true             ; a guard          [#arm_applies]
+    (Weapon.Bow damage = _)               => false            ; _ binds nothing  [#unused_arm_binding]
+    (Weapon.Fist)                         => false)           ; returns: false   [#arm_parts]
+(match 3
+    n if (> n 2) => "big"
+    n            => "small")  ; returns: "big"; each n is a separate binding  [#arm_bindings]
+(match weapon
+    (Weapon.Bow damage = d) => d
+    _                       => "none")  ; error: an f64 arm and a string arm  [#arm_types]
+(match weapon
+    (Weapon.Bow damage = d) => true
+    _                       => false)  ; warning: d is never used  [#unused_arm_binding]
+(match legend
+    (Weapon.Sword sword = s) if s.legendary => "legendary"
+    _                                       => "ordinary")  ; returns: "legendary"; a guard is any <Value bool>  [#guard_not_if]
+
+;; order and exhaustiveness #match_order
+; - #first_arm_wins Arms are tried in order. The first arm that applies is
+;   chosen, and only its value is evaluated.
+; - #exhaustive_match A match must be exhaustive: for every possible value
+;   of type T, some arm applies. A match that is not exhaustive is a
+;   compile error.
+;   why?: a match always produces a U, so no value may be left without one
+; - #guards_not_exhaustive An arm with a guard does not count
+;   toward exhaustiveness.
+;   why?: its guard may be false, and the compiler cannot know in general
+
+(match 3
+    n if (> n 1) => "more than one"
+    3            => "three"
+    _            => "other")  ; returns: "more than one": the first arm applies first  [#first_arm_wins]
+(match 5
+    1 => "one"
+    2 => "two")  ; error: no arm for the other i32 values  [#exhaustive_match]
+(match true
+    true  => "yes"
+    false => "no")  ; exhaustive without _: bool has two values  [#exhaustive_match]
+(match weapon
+    (Weapon.Sword sword = _)               => false
+    (Weapon.Bow damage = d) if (> d 10.0)  => true
+    (Weapon.Fist)                          => false)
+    ; error: not exhaustive; the guarded arm does not cover every Bow  [#guards_not_exhaustive]
+
+;; next #next
+; - #next_shares_value An arm whose value is next shares the value of the
+;   arm after it. When it applies, the match evaluates the next arm's value
+;   instead, without checking that arm's pattern or guard. Chains of next
+;   arms share the value at the end of the chain.
+; - #next_same_bindings All arms that share one value must bind the same
+;   names, with the same types.
+; - #next_not_last The last arm cannot be next. That is a compile error.
+;   why: the match would have no value for it, so it could not be
+;   exhaustive
+
+(let gunbow : Weapon = (Weapon.Bow damage = 5.0))
+{match gunbow
+    (Weapon.Sword sword = _) => {fn |-> string| "sword"}
+    (Weapon.Bow damage = _)  => next
+    (Weapon.Fist)            => {fn |-> string| "other"}}
+    ; type: [-> string]; gunbow gets the Fist arm's value         [#next_shares_value]
+    ; the Bow and Fist arms both bind nothing, so they may share  [#next_same_bindings]
+(match 2
+    1 => next
+    2 => next
+    3 => "small"
+    _ => "large")  ; returns: "small": 2 shares the 3 arm's value  [#next_shares_value]
+(match gunbow
+    (Weapon.Bow damage = d) if (> d 10.0) => next
+    (Weapon.Bow damage = d)               => (* d 2.0)
+    _                                     => 0.0)
+    ; returns: 10.0; both shared arms bind d : f64  [#next_same_bindings]
+(match gunbow
+    (Weapon.Bow damage = d) => next
+    _                       => "other")
+    ; error: the Bow arm binds d, and the arm it shares with binds nothing  [#next_same_bindings]
+(match 2
+    1 => "one"
+    _ => next)  ; error: the last arm cannot be next  [#next_not_last]
+(match gunbow
+    _ => {fn |-> string| "any"})
+    ; error: the arms are functions; write {match ...}  [#wrong_bracket]
+
+;;; loop #loop
+(loop <Signature> <Value T>) -> T
+; - #loop_defaults Every parameter needs a default, which is its value on
+;   the first pass.
+;   why?: a loop is never called, so nothing else could supply the values
+; - #loop_output_type The output type in the signature is the type of the
+;   whole loop, and is required (#signature_output).
+; - #loop_passes Each pass evaluates the body with the parameters bound. A
+;   recur in the body starts the next pass (#recur).
+; - #loop_value The loop's value is the value of its first pass, where each
+;   recur evaluates to the value of the pass it starts. When recur is only
+;   used in tail position, that is the value of the last pass: the first one
+;   that ends without calling recur.
+; - #braced_loop When the output type is a function type, the loop is
+;   written in { }, and so are the forms inside that produce its
+;   value (#braces_for_functions).
+; - #loop_parameters Loop parameters follow the rules for fn parameters:
+;   they may shadow (#parameter_shadowing), may not repeat a name
+;   (#unique_parameters), their defaults see the parameters before them
+;   (#defaults_see_earlier_parameters), and they are positional unless @
+;   says otherwise (#positional_parameters). The separator decides how recur
+;   binds them (#recur_arguments).
+
+(loop |number : u32 = 1 -> Unit| (do
+    (print (`hello ${number}` (to_string number)))
+    (if (< number 3_u32)
+        (recur number = (+ number 1_u32))
+        (print "loop terminated!"))))  ; prints: hello 1  [#loop_passes]
+                                       ;         hello 2
+                                       ;         hello 3
+                                       ;         loop terminated!
+(loop |n : u32 = 1 -> u32| (if (< n 9_u32) (recur n = (* n 2_u32)) n))
+    ; returns: 16, the value of the pass where n is 16  [#loop_value]
+(loop |i : u32 = 0 total : u32 = 0 -> u32|
+    (if (< i 4_u32)
+        (recur i = (+ i 1_u32) total = (+ total i))
+        total))  ; returns: 6, which is 0 + 1 + 2 + 3  [#loop_passes]
+(loop |n : u32 -> u32| n)  ; error: n has no starting value      [#loop_defaults]
+(loop |n : u32 = 0| n)     ; error: the output type is required  [#loop_output_type]
+{loop |n : u32 = 0 -> [u32 -> u32]|
+    {if (< n 3_u32)
+        {recur n = (+ n 1_u32)}
+        {make_adder n}}}  ; type: [u32 -> u32]; adds 3  [#braced_loop]
+(loop |i : u32 = 0 i : u32 = 1 -> u32| i)  ; error: two parameters are named i  [#loop_parameters]
+(loop |lo : u32 = 2 hi : u32 = (* lo 3_u32) -> u32| hi)  ; returns: 6; hi's default uses lo  [#loop_parameters]
+(loop |@ i : u32 = 0 -> u32| (if (< i 3_u32) (recur i = (+ i 1_u32)) i))
+    ; returns: 3; i is name-only, so recur names it  [#loop_parameters]
+
+;;; recur #recur
+(recur <Value>... <Binding>...) -> T
+; Its arguments are written like a call's (#calls).
+; - #recur_target recur starts a new pass of the innermost loop or fn that
+;   contains it.
+; - #recur_arguments Each argument gives a parameter its value for the
+;   new pass. recur binds them as a call of that loop or fn would
+;   (#positional_arguments, #named_arguments, #parameter_separator):
+;   positional arguments first, filling the parameters before @ from the
+;   left, then bindings. Parameters left out keep their current values,
+;   not their defaults, so a recur by position can leave out only
+;   trailing parameters.
+;   why: recur is a call of its own loop or fn, so it binds the same way
+;   - Cost: two rules for left-out parameters. A call gives them their
+;     defaults, and recur keeps their values.
+; - #recur_names A binding's name must be a parameter of that loop or fn.
+; - #recur_type recur evaluates to the value of the pass it starts, so its
+;   type T is the output type of that loop or fn.
+; - #tail_position A recur is in tail position when its value becomes the
+;   value of the whole pass: it is the body itself, or the last item of a
+;   do, a branch of an if, the body of a when or unless, or an arm value
+;   of a match, where that do, if, when, unless or match is itself in
+;   tail position.
+; - #recur_not_tail recur may appear anywhere, but one that is not in tail
+;   position warns (lint recur_not_tail, #lints).
+;   why: it helps learners avoid stack overflows
+; - #tail_recur_is_jump A recur in tail position runs in constant stack
+;   space: it is a jump, not a call.
+
+(loop |i : u32 = 0 acc : u32 = 1 -> u32|
+    (if (< i 5_u32)
+        (recur i = (+ i 1_u32) acc = (* acc 2_u32))
+        acc))  ; returns: 32  [#recur_arguments]
+(loop |i : u32 = 0 limit : u32 = 3 -> u32|
+    (if (< i limit)
+        (recur i = (+ i 1_u32))  ; limit is left out, so it stays 3  [#recur_arguments]
+        i))                      ; returns: 3
+(loop |i : u32 = 0 acc : u32 = 1 -> u32|
+    (if (< i 5_u32)
+        (recur (+ i 1_u32) (* acc 2_u32))
+        acc))  ; returns: 32; the same loop, by position  [#recur_arguments]
+(loop |i : u32 = 0 @ limit : u32 = 3 -> u32|
+    (if (< i limit)
+        (recur (+ i 1_u32))  ; limit is name-only, and keeps its value  [#recur_arguments]
+        i))                  ; returns: 3
+(loop |i : u32 = 0 @ limit : u32 = 3 -> u32|
+    (if (< i limit) (recur (+ i 1_u32) 4) i))  ; error: limit is name-only  [#recur_arguments]
+(define factorial_2 = {fn |n : u64 acc : u64 = 1 -> u64|
+    (if (== n 0_u64)
+        acc
+        (recur n = (- n 1_u64) acc = (* acc n)))})  ; recur in a fn needs no name  [#recur_target]
+(factorial_2 5)  ; returns: 120  [#tail_recur_is_jump]
+(loop |i : u32 = 0 -> u32|
+    (if (< i 2_u32)
+        (recur i = (+ i 1_u32))         ; a new pass of the outer loop
+        (loop |j : u32 = 10 -> u32|
+            (if (< j 12_u32)
+                (recur j = (+ j 1_u32))  ; a new pass of the inner loop  [#recur_target]
+                (+ i j)))))              ; returns: 14
+(loop |n : u32 = 3 -> u32|
+    (if (== n 0_u32)
+        0
+        (+ n (recur n = (- n 1_u32)))))
+    ; warning: recur is not in tail position; returns: 6  [#recur_type, #recur_not_tail]
+(loop |i : u32 = 0 -> u32|
+    (match (> i 2_u32)
+        true  => i
+        false => (recur i = (+ i 1_u32))))  ; returns: 3; a match arm is a tail position  [#tail_position]
+(loop |i : u32 = 0 -> u32| (if (< i 3_u32) (recur j = 1) i))  ; error: j is not a parameter  [#recur_names]
+(recur n = 1)  ; error: no loop or fn contains this recur                                [#recur_target]
+
+;;; for #for
+(for |<Parameter>...| <Value bool> (recur <Value>... <Binding>...) <Expression Unit>) -> Unit
+; The step (recur ...) is written before the body, but runs after it.
+; - #for_is_loop for is sugar for a loop that returns Unit. Its parameters
+;   are written with no ->, because the output is always Unit.
+; - #for_expansion A for expands to:
+(loop |<Parameter>... -> Unit|
+    (if <Value bool>
+        (do
+            <Expression Unit>
+            (recur <Value>... <Binding>...))
+        ()))
+; - #for_passes The condition is checked before every pass. If it holds,
+;   the body runs, then the step starts the next pass. Otherwise the for
+;   returns ().
+; - #for_defaults As in loop, every parameter needs a
+;   default (#loop_defaults).
+; - #for_parameters As in loop, the parameters follow the rules for fn
+;   parameters (#loop_parameters), @ included, and the step binds them as
+;   recur does (#recur_arguments).
+
+(for |i : u32 = 0| (< i 3_u32) (recur i = (+ i 1_u32))
+    (print (to_string i)))  ; prints: 0  [#for_passes]
+                            ;         1
+                            ;         2
+(for |i : u32 = 10| (< i 3_u32) (recur i = (+ i 1_u32))
+    (print "never"))  ; prints nothing: the condition fails on the first pass  [#for_passes]
+(for |i : u32 = 0 j : u32 = 10| (< i j) (recur i = (+ i 1_u32) j = (- j 1_u32))
+    (print (`${a}-${b}` (to_string i) (to_string j))))
+    ; prints: 0-10, 1-9, 2-8, 3-7 and 4-6, one per line  [#for_expansion]
+(for |i : u32 = 0 j : u32 = 10| (< i j) (recur (+ i 1_u32) (- j 1_u32))
+    (print (`${a}-${b}` (to_string i) (to_string j))))
+    ; the same, with the step by position  [#for_parameters]
+(for |i : u32 = 0 -> Unit| (< i 3_u32) (recur i = (+ i 1_u32)) (print "x"))
+    ; error: for takes no ->          [#for_is_loop]
+(for |i : u32| (< i 3_u32) (recur i = (+ i 1_u32)) (print "x"))
+    ; error: i has no starting value  [#for_defaults]
+(for |i : u32 = 0 i : u32 = 5| (< i 3_u32) (recur i = (+ i 1_u32)) (print "x"))
+    ; error: two parameters are named i (#unique_parameters)  [#for_parameters]

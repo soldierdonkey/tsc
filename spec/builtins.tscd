@@ -1,0 +1,913 @@
+;;;; built-ins #builtins
+
+;;; functions and special forms #builtin_functions_and_forms
+; - #builtin_functions_are_values A built-in that only takes input values
+;   and returns an output, with no side effects, is a function. Like any
+;   function value, it can be bound, passed and returned.
+;   - A result that implicit runtime checks can change counts as a side
+;     effect, since the code alone does not then decide it. canonical_of
+;     has one: magic decides its text, and no code of the program spells
+;     it out (#canonical_of). Checks that only warn or panic, such as
+;     overflow, do not count: they never decide what a call returns, so +
+;     stays a function.
+; - #builtin_special_forms The other built-ins are special forms: print,
+;   panic, assert, assert_eq, debug and canonical_of. Like keywords,
+;   they can only be called, never passed, and no binding may take their
+;   names (#reserved_names). A fn that calls one is still an ordinary
+;   function value.
+; - #operators_are_methods A built-in function that works on several types,
+;   such as +, is the method of a trait (#methods), and each type it works
+;   on has an impl (#impls). The built-in traits will be defined in the
+;   prelude (#open_standard_library), and are not designed yet (todo,
+;   #open_prelude_traits). Until then, each entry of this section names its
+;   traits by their working names, such as Add for +, and lists the types
+;   that implement them. Passing such a function as a value needs type
+;   arguments, because it is generic (#unsettled_type_parameter): + [u32].
+; - #list_array_not_values list and array take any number of arguments, so
+;   neither has a single function type, and neither can be passed as a
+;   value. Wrap one in a fn instead. They are special built-ins, not trait
+;   methods (#list_builtin, #array_builtin).
+; - #cast_target_argument The casts take their target type as a type
+;   argument: (as [i64] x)
+;   (#unsettled_type_parameter, #casting).
+; - #operators_by_impl A program cannot take a built-in name for a method of
+;   its own (#method_not_builtin_name). It gives its own types an operator
+;   by implementing the operator's trait.
+; - #value_of value_of reads a value parameter (#value_parameters):
+;   (value_of [N]) is N's value, a usize or a bool by N's kind. Its argument
+;   is a value argument (#value_arguments), so it may also be a literal or
+;   one expression, which is computed at compile time (#value_overflow). Its
+;   type cannot be written, since it would need a forall over kinds, so it
+;   is a special built-in, like list (#list_array_not_values). It is still a
+;   function: once its argument is given, it can be passed, as value_of [N].
+;   why: a type argument becomes a value the same way in zero [T] and the
+;   casts (#unsettled_type_parameter). A value parameter stays inside [ ],
+;   and an expression in it is never runtime arithmetic
+
+(define add_u32 = + [u32])     ; add_u32 : [u32 u32 -> u32]                    [#operators_are_methods]
+(define join = + [string])     ; + as string concatenation                     [#operators_are_methods]
+(define plus = +)              ; error: nothing settles T; write + [T]         [#operators_are_methods]
+(define combine = {fn [forall T] |a : T b : T f : [T T -> T] -> T| (f a b)})
+(combine [i32] 2 3 + [i32])    ; returns: 5; + [i32] is passed like any function  [#builtin_functions_are_values]
+(combine [string] "ab" "cd" + [string])  ; returns: "abcd"                        [#operators_are_methods]
+(combine [i32] 2 3 max [i32])  ; returns: 3                                       [#builtin_functions_are_values]
+(define three = {fn |a : i32 b : i32 c : i32 -> [List i32]| (list a b c)})
+(three 1 2 3)                  ; returns: (list 1 2 3); list wrapped in a fn     [#list_array_not_values]
+(define bad_three : [i32 i32 i32 -> [List i32]] = list)
+    ; error: list cannot be passed as a value  [#list_array_not_values]
+(define say : [string -> Unit] = print)  ; error: print is a special form                     [#builtin_special_forms]
+(define shout = {fn |s : string -> Unit| (print s)})  ; a fn that calls print is fine         [#builtin_special_forms]
+(as [i64] 5)                                          ; the target type is a type argument    [#cast_target_argument]
+(struct Vec2 |x : f64 y : f64|)
+; hypothetical: Add is a prelude trait (#arithmetic)
+(impl [Add Vec2]
+    + = {fn |a : Vec2 b : Vec2 -> Vec2| (Vec2 x = (+ a.x b.x) y = (+ a.y b.y))})
+(+ (Vec2 x = 1.0 y = 2.0) (Vec2 x = 3.0 y = 4.0))  ; returns: (Vec2 x = 4.0 y = 6.0)       [#operators_by_impl]
+; with Dial (#value_parameter_declaration):
+(define dial_max = {fn [forall (N : usize)] |_ : [Dial N] -> usize| (value_of [N])})
+(dial_max (Dial [10] reading = 3))  ; returns: 10                                [#value_of]
+(value_of [(+ 2 3)])                ; returns: 5; computed at compile time       [#value_of]
+value_of [4]                        ; type: [-> usize]; given, not called        [#value_of]
+(value_of [u8])                     ; error: u8 is a type, not a value argument  [#value_of]
+
+;;; arithmetic #arithmetic
+(+ a b)        ; addition; numerical types and string
+(- a b)        ; subtraction; numerical types
+(* a b)        ; multiplication; numerical types
+(/ a b)        ; division; numerical types
+(% a b)        ; remainder, with the sign of a; numerical types
+(pow a n)      ; a to the power n, a u32; numerical types
+(powf a b)     ; a to the power b; float types
+(abs a)        ; absolute value; numerical types
+(min a b)      ; the smaller of a and b; numerical types
+(max a b)      ; the larger of a and b; numerical types
+(clamp a b c)  ; a, kept between b and c; numerical types
+(neg a)        ; negation; signed integer types and float types
+(zero [T])     ; the T that is 0; numerical types
+(one [T])      ; the T that is 1; numerical types
+; - #arithmetic_operand_types All operands have the same type, which is also
+;   the type of the result, except pow's exponent, which is a u32 (#pow).
+; - #minus_and_neg - always takes two arguments. Negation is neg. The
+;   signed integer types, isize and ibig included, and the float types
+;   implement it. The unsigned types, usize and ubig included, do not.
+;   There is no sugar:
+;   (- a) is an error.
+;   why: - is then an ordinary method of two parameters, with no default
+;   that fills a first parameter, and negating an unsigned value is a
+;   compile error instead of an overflow
+; - #string_plus + on two strings joins them. Whether that stays, or joining
+;   gets a name of its own, is open (#open_prelude_traits).
+; - #integer_division / on integers gives an integer
+;   (#arithmetic_operand_types), rounded toward zero:
+;   (/ -7 2) is -3. % gives the remainder, with the sign of a, so a is
+;   always (+ (* (/ a b) b) (% a b)). Float % does the same. Integer / or
+;   % by zero panics with kind division_by_zero. Float division follows
+;   IEEE 754: (/ 1.0 0.0) is inf, (/ -1.0 0.0) is -inf, and (/ 0.0 0.0)
+;   is nan.
+;   why: rounding toward zero is native on hardware, fits the trait name
+;   Remainder (#arithmetic_traits), and keeps integer and float % alike
+;   - Cost: % is negative for a negative a, so wrapping an index around
+;     a ring needs a modulo. Floor and Euclidean division and modulo will
+;     come later as named functions. (todo)
+; - #clamp (clamp a b c) returns b if a < b, c if a > c, and a otherwise.
+;   When b > c, it panics with kind bad_bounds. When any of a, b and c is a
+;   NaN, it returns nan, since every ordering with a NaN is false
+;   (#nan_comparison) and the check against b > c does not see it.
+;   why: b > c is a bug in the caller, and no answer would mean anything
+; - #zero_and_one zero and one take no arguments, so their T is always
+;   given (#unsettled_type_parameter).
+;   They are how a generic body writes 0 and 1, since a literal is never
+;   a value of a type parameter (#literals_not_generic).
+; - #arithmetic_traits All of these are methods of prelude traits
+;   (#operators_are_methods, todo), one trait for each operation: Add for +,
+;   Subtract, Multiply, Divide, Remainder, Pow, Powf, Abs, Neg, Zero and
+;   One. Powf is a working name (#open_prelude_traits).
+;   Whether min, max and clamp move to Ord (#comparison_traits) is open
+;   (#open_prelude_traits). Every impl on an integer type follows the
+;   integer rules on division and overflow (#integer_division,
+;   #integer_overflow), and each trait's doc says so.
+;   Each operator's trait has one parameter: + is [T T -> T], with both
+;   operands and the result one type. Arithmetic over mixed types, such
+;   as a vector times a number, uses prelude traits with given
+;   (#trait_inputs), each under its own name, such as scale. Which ones
+;   exist is open (#open_prelude_traits).
+;   why: (+ [u32] x 1), + [u32] as a value, the literal rule
+;   (#literal_argument_types) and the mismatch errors stay as they are, and
+;   libraries still share one name for each common mixed operation
+;   - Cost: (* v 2.0) is never possible, and the prelude grows.
+; - #integer_overflow On the integer types, a result that does not fit
+;   the type panics with kind overflow, in every build, a release build
+;   included. This covers +, - and *, and also neg and abs of the most
+;   negative value, pow, and (/ a -1) when a is the most negative
+;   value. A ubig overflows only below 0, and an ibig never
+;   (#big_types). A float result too large for its type gives inf or
+;   -inf instead (#fixed_size_floats).
+;   why: dev and release builds then return the same values, so a passing
+;   test covers a release build. The check only panics, so + stays a
+;   function (#builtin_functions_are_values), and wrap (#wrap) stays the way
+;   to wrap on purpose
+;   - Cost: a check on every integer +, - and * in a release build.
+;   - Saturating arithmetic, and wrapping versions of +, - and *, will
+;     come later as separate functions. (todo)
+;   - An expression of constants that is sure to overflow, such as
+;     (+ 255_u8 1_u8), also warns when compiled (lint constant_overflow,
+;     #lints). If it runs, it still panics.
+; - #pow pow : [T u32 -> T], on every numerical type, raises a to a whole
+;   power, so its exponent is never negative. (pow 0 0) is 1, so (pow x 0)
+;   is 1 for every x. powf : [T T -> T], on the float types only, takes a
+;   float exponent, which may be fractional or negative.
+;   why: a whole power takes a few multiplications, and a float exponent
+;   goes through exp and log. Two names make the cost visible:
+;   (pow 2.0 3) is the fast path, and powf says it is not. A negative
+;   exponent is a compile error, not a runtime failure, as negating an
+;   unsigned value is (#minus_and_neg)
+
+(+ 2 3)          ; returns: 5                                           [#arithmetic_operand_types]
+(+ 2 "cd")       ; error: an i32 and a string                           [#arithmetic_operand_types]
+(let small : u8 = 1)
+(+ small 2.0)    ; error: a u8 and an f64; nothing converts implicitly  [#arithmetic_operand_types]
+(- 7 2)          ; returns: 5                                           [#arithmetic_operand_types]
+(neg 5)          ; returns: -5                                          [#minus_and_neg]
+(- 5)            ; error: - takes two arguments; write (neg 5)          [#minus_and_neg]
+(neg 5_u32)      ; error: u32 has no Neg impl                           [#minus_and_neg]
+(zero [u32])     ; returns: 0, a u32                                    [#zero_and_one]
+(one [f64])      ; returns: 1.0                                         [#zero_and_one]
+(zero)           ; error: nothing settles T                             [#zero_and_one]
+(+ "ab" "cd")    ; returns: "abcd"                                      [#string_plus]
+(/ 7.0 2.0)      ; returns: 3.5                                         [#integer_division]
+(/ 7 2)          ; returns: 3, an i32                                   [#integer_division]
+(/ -7 2)         ; returns: -3; rounded toward zero                     [#integer_division]
+(% -7 2)         ; returns: -1; the sign of a                           [#integer_division]
+(% 7 -2)         ; returns: 1                                           [#integer_division]
+(% -7.5 2.0)     ; returns: -1.5                                        [#integer_division]
+(/ 1 0)          ; panics: division_by_zero                             [#integer_division]
+(/ 1.0 0.0)      ; returns: inf                                         [#integer_division]
+(/ 0.0 0.0)      ; returns: nan                                         [#integer_division]
+(* 2.5 2.0)      ; returns: 5.0                                         [#arithmetic_operand_types]
+(% 7 3)          ; returns: 1                                           [#arithmetic_operand_types]
+(pow 2 10)       ; returns: 1024; 10 is a u32                           [#pow]
+(pow 2.0 3)      ; returns: 8.0                                         [#pow]
+(pow 0 0)        ; returns: 1                                           [#pow]
+(pow 2 -1)       ; error: -1 is not a u32                               [#pow]
+(pow 2.0 0.5)    ; error: 0.5 is not a u32; use powf                    [#pow]
+(powf 2.0 0.5)   ; returns: 1.4142135623730951                          [#pow]
+(powf 2.0 -1.0)  ; returns: 0.5                                         [#pow]
+(powf 2 3)       ; error: i32 has no Powf impl; powf is for floats      [#pow]
+(+ 255_u8 1_u8)  ; panics: overflow; warning: constant_overflow         [#integer_overflow]
+(neg -128_i8)    ; panics: overflow; warning: constant_overflow         [#integer_overflow]
+(wrap [u8] (+ 255 1))  ; returns: 0; the sum is an i32, then wrapped    [#integer_overflow]
+; with n : u8 holding 200
+(* n 2_u8)       ; panics: overflow                                     [#integer_overflow]
+(abs -4)         ; returns: 4                                           [#arithmetic_operand_types]
+(min 3 8)        ; returns: 3                                           [#arithmetic_operand_types]
+(max 3 8)        ; returns: 8                                           [#arithmetic_operand_types]
+(clamp 15 0 10)  ; returns: 10                                          [#clamp]
+(clamp -5 0 10)  ; returns: 0                                           [#clamp]
+(clamp 5 0 10)   ; returns: 5                                           [#clamp]
+(clamp 5 10 0)   ; panics: bad_bounds, 10 > 0                           [#clamp]
+(clamp 5.0 (/ 0.0 0.0) 10.0)  ; returns: nan                            [#clamp]
+; hypothetical: Add and Zero are prelude traits (#arithmetic_traits)
+(define sum_of = {fn [forall T with [Add T] [Zero T]] |xs : [List T] -> T|
+    (loop |i : usize = 0 total : T = (zero [T]) -> T|
+        (match (get xs i)
+            (Option.Some value = x) => (recur i = (+ i 1_usize) total = (+ total x))
+            (Option.None)           => total))})  ; the body's 0 is (zero [T])  [#zero_and_one]
+(sum_of (list 1.5 2.5))  ; returns: 4.0; T is f64                       [#zero_and_one]
+; hypothetical: Add is a prelude trait (#arithmetic_traits)
+{fn [forall T with [Add T]] |x : T -> T| (+ x 1)}
+    ; error: T is T from x but i32 from 1; a literal is never a T (#literals_not_generic)  [#zero_and_one]
+
+;;; comparison #comparison
+(== a b)  ; equal
+(< a b)   ; a < b
+(> a b)   ; a > b
+(<= a b)  ; a <= b
+(>= a b)  ; a >= b
+(bineq a b)  ; the same binary representation
+; - #comparison_operand_types Both operands have the same type, and the
+;   result is a bool.
+; - #equality == is the method of PartialEq (#comparison_traits), and works
+;   on the types that implement it. The built-in types do, with [List T],
+;   [Array T N], [Option T], [Result T E], [Pair A B] and [Box T] bounded on
+;   their type arguments, as in [forall T with [PartialEq T]] [PartialEq
+;   [List T]].
+;   A pair's impl bounds both of its types:
+;   [forall A B with [PartialEq A] [PartialEq B]] [PartialEq [Pair A B]]
+;   (#pair_equality). An array's impl covers every length:
+;   [forall T (N : usize) with [PartialEq T]] [PartialEq [Array T N]]. A
+;   program's struct or enum has == only from a hand-written impl.
+;   Whether a type can get one automatically is open
+;   (#open_automatic_impls). No function type has ==, so comparing functions
+;   is a compile error.
+;   why: whether two functions are equal cannot be decided in general
+;   why: tests compare canonical text (#returns_as_text, #assert_eq), so no
+;   type needs == just to be tested
+; - #nan_comparison NaN is not equal to NaN, and every ordering comparison
+;   that involves a quiet NaN is false. A signaling NaN panics at once in
+;   any operation that receives it as an operand: arithmetic, a
+;   comparison, bineq, a cast, to_string, or turning it into canonical
+;   text (#canonical_text). It never propagates, so only quiet NaNs reach
+;   a comparison.
+;   When the check runs is open (#open_prelude_traits).
+;   why: this follows IEEE 754 floating point
+; - #ordering_numerical_only <, >, <= and >= work on numerical types
+;   only. Whether string, char and bool get them is open
+;   (#open_char_ordering, #open_prelude_traits).
+; - #comparison_traits These are methods of prelude traits
+;   (#operators_are_methods, todo). The working design is four traits,
+;   linked by supertraits (#supertraits): == is the method of PartialEq,
+;   and < of PartialOrd, whose >, <= and >= are auto-implemented from <.
+;   Eq, over PartialEq, and Ord, over Eq and PartialOrd, add no operators,
+;   only promises: that == is reflexive, and that every pair is ordered.
+;   The float types implement only PartialEq and PartialOrd, since NaN
+;   breaks both promises. Every other type with == implements Eq too, and
+;   every other ordered type Ord. No function type implements any of them
+;   (#functions_not_comparable). The names and the split are to be
+;   confirmed (#open_prelude_traits).
+;   - Map keys, sets and sorting will require Eq or Ord, so floats cannot
+;     be used there without a wrapper type.
+; - #bineq bineq compares the binary representations of two values: the
+;   integers, the floats, bool and char. (bineq 0.0 -0.0) is false and
+;   (bineq nan nan) is true, where == gives true and false. ubig and ibig
+;   compare by value, never by their buffers. string has no bineq: ==
+;   already compares strings exactly.
+;   - bineq is the method of a prelude trait that these types implement.
+;     Like +, it is generic, so passing it as a value needs a type
+;     argument: bineq [f64] (#operators_are_methods). The trait's name and
+;     design are open (#open_prelude_traits).
+;   - The trait should become closed, so that programs may not implement
+;     it, once closed traits are designed. Until then a program can
+;     implement it for its own types.
+;   why: binary representation is then exact, with no layout to define,
+;   and widening it later breaks no program
+
+(== 2 2)                            ; returns: true                        [#comparison_operand_types]
+(== 2 "2")                          ; error: an i32 and a string           [#comparison_operand_types]
+(== "a" "b")                        ; returns: false                       [#equality]
+(== {make_adder 1} {make_adder 1})  ; error: functions cannot be compared  [#equality]
+; Point has an impl, and Size has none
+; hypothetical: PartialEq is a prelude trait (#comparison_traits)
+(struct Point |x : i32 y : i32|)
+(struct Size |wide : i32|)
+(impl [PartialEq Point]
+    == = {fn |a : Point b : Point -> bool| (and (== a.x b.x) (== a.y b.y))})
+(== (Point x = 1 y = 2) (Point x = 1 y = 2))  ; returns: true                          [#equality]
+(== (list 1 2) (list 1 2))                    ; returns: true                          [#equality]
+(== (array 1 2) (array 1 2))                  ; returns: true                          [#equality]
+(== (array 1 2) (array 1 2 3))                ; error: an [Array i32 2] and an [Array i32 3]  [#comparison_operand_types]
+(== (Size wide = 1) (Size wide = 1))          ; error: Size has no PartialEq impl      [#equality]
+(== (Weapon.Fist) (Weapon.Fist))              ; error: Weapon has no PartialEq impl    [#equality]
+(match weapon
+    (Weapon.Fist) => "fist"
+    _             => "armed")                 ; a variant check, with no impl (#fieldless_variant_pattern)  [#equality]
+(let nan : f64 = (/ 0.0 0.0))  ; a NaN (#integer_division)
+(== nan nan)  ; returns: false                     [#nan_comparison]
+(bineq 0.0 -0.0)          ; returns: false; == calls them equal       [#bineq]
+(bineq nan nan)           ; returns: true                             [#bineq]
+(bineq "a" "a")           ; error: string has no bineq; use ==        [#bineq]
+(let same = bineq)        ; error: nothing settles T; write bineq [T]  [#bineq]
+(let same = bineq [f64])  ; same : [f64 f64 -> bool]                   [#bineq]
+(< 2 3)       ; returns: true                      [#ordering_numerical_only]
+(>= 3 3)      ; returns: true                      [#ordering_numerical_only]
+(<= 4 3)      ; returns: false                     [#ordering_numerical_only]
+(> 2.5 2.4)   ; returns: true                      [#ordering_numerical_only]
+(< "a" "b")   ; error: < needs numerical operands  [#ordering_numerical_only]
+(< nan 1.0)   ; returns: false                     [#nan_comparison]
+(>= nan nan)  ; returns: false                     [#nan_comparison]
+
+;;; boolean logic #boolean_logic
+(not a)    ; logical not
+(and a b)  ; logical and
+(or a b)   ; logical or
+(xor a b)  ; logical exclusive or
+; - #boolean_operands The operands and the result are bools.
+; - #eager_logic and, or and xor are eager. As functions
+;   (#builtin_functions_are_values), they evaluate both operands before the
+;   call, even when the first one decides the result.
+; - #logic_not_methods These are plain functions on bool, not trait
+;   methods (#operators_are_methods), so they are passed as values without
+;   type arguments.
+
+(not true)                    ; returns: false                                             [#boolean_operands]
+(and true false)              ; returns: false                                             [#boolean_operands]
+(or true false)               ; returns: true                                              [#boolean_operands]
+(xor true true)               ; returns: false                                             [#boolean_operands]
+(and 1 0)                     ; error: the operands must be bools                          [#boolean_operands]
+(define both = and)           ; both : [bool bool -> bool]; no type arguments are needed   [#logic_not_methods]
+(or true (do (print "evaluated") false))  ; prints: evaluated; returns: true               [#eager_logic]
+(let numbers : [List i32] = (list 1 2 3))
+(and false (== numbers.9 1))  ; panics: index out of range; the second operand still runs  [#eager_logic]
+
+;;; bitwise #bitwise
+(bit_not a)    ; bitwise not
+(bit_and a b)  ; bitwise and
+(bit_or a b)   ; bitwise or
+(bit_xor a b)  ; bitwise exclusive or
+(shl a n)      ; shift a left by n bits
+(shr a n)      ; shift a right by n bits
+; - #bitwise_stack_types These work on all stack types, which include the
+;   fixed-size integer types (#fixed_size_integers) and the size types
+;   (#size_types). What else counts as a stack type, including whether ubig
+;   and ibig do, is open (#open_bits_types).
+; - #shift_amount n defaults to 1 in shl and shr. n is written as a
+;   u32 in their signatures, so an unsuffixed literal there is a
+;   u32 (#literal_takes_written_type).
+; - #bits_trait These are methods of a prelude trait
+;   (#operators_are_methods, todo), with the working name Bits. The trait
+;   marks n optional, and each impl gives the default 1
+;   (#optional_parameters). Which types implement it is open
+;   (#bitwise_stack_types, #open_bits_types).
+
+(let b : u8 = 12)  ; binary 00001100                [#bitwise_stack_types]
+(bit_and b 10_u8)  ; returns: 8, binary 00001000    [#bitwise_stack_types]
+(bit_or b 10_u8)   ; returns: 14, binary 00001110   [#bitwise_stack_types]
+(bit_xor b 10_u8)  ; returns: 6, binary 00000110    [#bitwise_stack_types]
+(bit_not b)        ; returns: 243, binary 11110011  [#bitwise_stack_types]
+(shl b 2)          ; returns: 48; the 2 is a u32    [#shift_amount]
+(shr b 2)          ; returns: 3                     [#bitwise_stack_types]
+(shl b)            ; returns: 24                    [#shift_amount]
+
+;;; casting and conversion #casting
+(as [<Type>] a)      ; widening
+(try_as [<Type>] a)  ; checked: returns [Option <Type>]
+(wrap [<Type>] a)    ; wrapping: wraps around on overflow
+(parse [<Type>] a)   ; parsing a string: returns [Result <Type> ParseError]
+(to_string a)        ; display text: types that implement ToString
+; - #casts_are_methods The casts are the only way to change a value's
+;   type (#no_implicit_conversions). Each cast is the method of a
+;   trait over two types, the target first and the source second: as
+;   is the method of [Widen To From] (#trait_parameter_order). No
+;   argument settles the target, so a call gives it as its first type
+;   argument (#unsettled_type_parameter), and the source type comes
+;   from the argument.
+; - #as_widens as only compiles when the target type is wider than the
+;   value's type, so it never fails. u32 is wider than char: (as [u32]
+;   c) gives the code point of c (#char_not_numerical). Within each
+;   family, a larger type is wider: u8 to u256 then ubig, i8 to i256
+;   then ibig, and f32 to f256. usize sits between u32 and u64, and
+;   isize between i32 and i64, since a size type is 32 bits on some
+;   targets and 64 on others (#size_types_checked_at_32). ibig is also
+;   wider than every u type and ubig. Which other conversions count as
+;   wider is open (#open_widen_pairs).
+; - #try_as try_as returns Option.None when the value does not fit the
+;   target type.
+; - #wrap wrap wraps around on overflow. It is native for numerical types.
+;   Its target may not be ubig or ibig: a big type has no size to wrap at. A
+;   size type wraps at the target's width (#size_types_checked_at_32).
+;   - Plain +, - and * never wrap: they panic on
+;     overflow (#integer_overflow).
+;     Wrapping and saturating versions of them will come as separate
+;     functions. (todo)
+; - #parse parse reads a string as a value of the target type. It returns
+;   Result.Error, holding a ParseError (#parse_error), when the string is
+;   not a valid value of that type. The numerical types, bool and char
+;   implement it.
+;   - A number is read in the literal syntax (#number_literals), without a
+;     type suffix: a leading -, _ between digits, 0x, 0o and 0b, and for a
+;     float a . and an exponent. A float also reads inf, -inf and nan.
+;     Whitespace and a leading + are not accepted.
+;   - A bool reads true or false. A char reads exactly one character,
+;     raw, as to_string writes it (#to_string).
+;   - So every text that to_string gives for these types reads back as
+;     the same value, a NaN as a NaN.
+;   why: one number syntax for code and input, and what a program
+;   writes, it can read. Every character a number accepts is ASCII, so a
+;   position in it is the same in bytes and in chars (#open_list_operations)
+; - #to_string to_string turns a value into display text, the text a program
+;   shows its users. It is the method of the prelude trait ToString,
+;   to_string : [T -> string], and works on the types that implement it.
+;   The primitive types and Unit do: a number gives its canonical text
+;   (#number_text, #float_text), a bool gives true or false, a string or
+;   char gives its raw contents, and Unit gives (). Which other built-in
+;   types implement it, and with what text, is open (#open_to_string_text).
+;   A program's type gets it from a hand-written impl.
+;   - ToString and Canonical (#canonical_and_magic) are unrelated: neither
+;     implies the other. Tests, asserts and debug never use ToString.
+;   why: display text and canonical text are different jobs. A display
+;   can say anything, so tests cannot compare by it
+; - #widen_impls Widen has one impl for each pair that as calls wider
+;   (#as_widens), and an identity impl, [Widen T T], for every numerical
+;   type. A generic body writes a constant other than 0 and 1
+;   (#zero_and_one) by casting a suffixed literal under a bound: (as [T]
+;   10_u8) with [Widen T u8]. The identity impls let T be u8 itself there.
+;   The source type limits which types the generic accepts: u8 does not
+;   widen to i8.
+; - #cast_traits The traits are prelude traits (#operators_are_methods,
+;   todo). Widen and ToString (#to_string) are decided. The working names
+;   for the others are TryAs and Wrap, shaped like Widen, and Parse for
+;   parse. Which pairs each has, and whether a program may add Widen impls
+;   for its own types, is open (#open_widen_pairs, #open_prelude_traits).
+; - #parse_error ParseError is a built-in enum, defined as if by:
+;     (enum ParseError Empty Invalid |at : usize| OutOfRange)
+;   - Empty: the string is empty.
+;   - Invalid: the character at position at, counted in characters from
+;     0, cannot be read there. A type suffix is Invalid at its _.
+;   - OutOfRange: the string is valid syntax, but its value does not fit
+;     the type, as the same literal in code would not (#literal_fits_type):
+;     "300" for a u8, or "-1" for a u32.
+;   ParseError implements PartialEq, Eq and Canonical, and not ToString.
+;   Its canonical text follows from the enum (#constructed_value_text).
+;   why: a program can match on why a parse failed and report where,
+;   and its text holds no message wording for tests to depend on. Display
+;   text is the program's to choose, as for any enum
+;   - at is a usize, as list indices are (#list_indices).
+
+(let n : u32 = 7)
+(let m : u64 = n)                 ; error: nothing converts implicitly; write (as [u64] n)       [#casts_are_methods]
+(as u64 n)                        ; error: u64 is a type, not a value; write [u64]               [#casts_are_methods]
+(as [i64] 5)                      ; returns: 5 as an i64; i64 is wider than i32                  [#as_widens]
+(as [u8] 5)                       ; error: u8 is not wider than i32                              [#as_widens]
+(try_as [u8] 200)                 ; returns: (Option.Some [u8] value = 200)                      [#try_as]
+(try_as [u8] 300)                 ; returns: (Option.None [u8]): 300 does not fit in a u8        [#try_as]
+(as [u32] 'A')                    ; returns: 65, the code point of A                             [#as_widens]
+(try_as [char] 65_u32)            ; returns: (Option.Some [char] value = 'A')                    [#try_as]
+(try_as [char] 0xD800_u32)        ; returns: (Option.None [char]): a surrogate is not a char     [#try_as]
+(as [i128] 5)                     ; returns: 5 as an i128                                        [#as_widens]
+(as [ibig] 7_u64)                 ; returns: 7 as an ibig; ibig holds every integer              [#as_widens]
+(as [f256] 2.5)                   ; returns: 2.5 as an f256                                      [#as_widens]
+(as [u64] 7_ubig)                 ; error: u64 is not wider than ubig; use try_as                [#as_widens]
+(as [usize] 7_u32)                ; returns: 7 as a usize; a usize has at least 32 bits          [#as_widens]
+(as [u64] 7_usize)                ; returns: 7 as a u64; a usize has at most 64 bits             [#as_widens]
+(as [usize] 7_u64)                ; error: a usize may have only 32 bits; use try_as             [#as_widens]
+(as [isize] 7_usize)              ; error: isize is not in the u family; use try_as (#open_widen_pairs)     [#as_widens]
+(try_as [u64] (pow [ubig] 2 64))  ; returns: (Option.None [u64]): 2^64 does not fit         [#try_as]
+(try_as [usize] 5000000000_u64)   ; returns: (Option.None [usize]) on a 32-bit target only  [#try_as]
+(wrap [u8] 300)                   ; returns: 44, which is 300 - 256                              [#wrap]
+(wrap [u64] (pow [ubig] 2 64))    ; returns: 0                                            [#wrap]
+(wrap [ubig] -5)                  ; error: ubig has no size to wrap at                           [#wrap]
+(wrap [usize] -1)                 ; returns: 2^32 - 1 or 2^64 - 1, by the target's width         [#wrap]
+(parse [u32] "42")                ; returns: (Result.Ok [u32] [ParseError] value = 42)           [#parse]
+(parse [u32] "forty-two")         ; returns: (Result.Error [u32] [ParseError] error = (ParseError.Invalid at = 0))  [#parse_error]
+(parse [u32] "4x")                ; returns: (Result.Error [u32] [ParseError] error = (ParseError.Invalid at = 1))  [#parse_error]
+(parse [u32] "")                  ; returns: (Result.Error [u32] [ParseError] error = (ParseError.Empty))       [#parse_error]
+(parse [u8] "300")                ; returns: (Result.Error [u8] [ParseError] error = (ParseError.OutOfRange))   [#parse_error]
+(parse [u32] "-1")                ; returns: (Result.Error [u32] [ParseError] error = (ParseError.OutOfRange))  [#parse_error]
+(parse [u8] "5_u8")               ; returns: (Result.Error [u8] [ParseError] error = (ParseError.Invalid at = 1))   [#parse_error]
+(parse [u32] " 5")                ; returns: (Result.Error [u32] [ParseError] error = (ParseError.Invalid at = 0))  [#parse]
+(parse [u32] "1_000")             ; returns: (Result.Ok [u32] [ParseError] value = 1000)         [#parse]
+(parse [u32] "0xFF")              ; returns: (Result.Ok [u32] [ParseError] value = 255)          [#parse]
+(parse [f64] "1e-05")             ; returns: (Result.Ok [f64] [ParseError] value = 1e-05)        [#parse]
+(parse [f64] "-inf")              ; returns: (Result.Ok [f64] [ParseError] value = -inf)         [#parse]
+(parse [bool] "true")             ; returns: (Result.Ok [bool] [ParseError] value = true)        [#parse]
+(parse [char] "c")                ; returns: (Result.Ok [char] [ParseError] value = 'c')         [#parse]
+(parse [char] "ab")               ; returns: (Result.Error [char] [ParseError] error = (ParseError.Invalid at = 1))  [#parse_error]
+(to_string 42)                    ; returns: "42"                                                [#to_string]
+(to_string 5_u8)                  ; returns: "5"                                                 [#to_string]
+(to_string true)                  ; returns: "true"                                              [#to_string]
+(to_string 'c')                   ; returns: "c"                                                 [#to_string]
+(to_string "hi")                  ; returns: "hi"                                                [#to_string]
+(to_string ())                    ; returns: "()"                                                [#to_string]
+(to_string excalibur)             ; error: Sword has no ToString impl                            [#to_string]
+(as [i64] [u32] n)                ; returns: 7 as an i64; both type arguments given              [#casts_are_methods]
+(as n)                            ; error: nothing settles To                                    [#casts_are_methods]
+(as [u32] n)                      ; returns: 7; the identity impl [Widen u32 u32]                [#widen_impls]
+; hypothetical: Multiply and Widen are prelude traits
+; (#arithmetic_traits, #cast_traits)
+(define tenfold = {fn [forall T with [Multiply T] [Widen T u8]] |x : T -> T|
+    (* x (as [T] 10_u8))})        ; a constant in a generic body                                 [#widen_impls]
+(tenfold 7_u8)                    ; returns: 70; T is u8, through the identity impl              [#widen_impls]
+(tenfold 7_i8)                    ; error: i8 has no [Widen i8 u8] impl                          [#widen_impls]
+
+;;; lists and arrays #list_array_builtins
+
+;; list #list_builtin
+(list <Value T>...) -> [List T]
+(list [T] <Value T>...) -> [List T]
+; - #list_returns_arguments list returns a list of its arguments, in order.
+; - #list_variadic list takes any number of arguments. It cannot be passed
+;   as a value (#list_array_not_values).
+; - #empty_list (list [T]) is an empty [List T]. With no arguments, list
+;   needs its type argument, since nothing else settles T
+;   (#unsettled_type_parameter). With arguments, they settle T, or [T] gives
+;   it, as for a generic function (#omitted_type_arguments).
+; - #list_special_builtin list is a special built-in: neither a trait method
+;   nor a generic function, since it takes any number of arguments. That may
+;   change if variadic functions arrive (#open_variadic_functions).
+
+(list 1 2 3)                ; type: [List i32]                                  [#list_returns_arguments]
+(list "a" "b")              ; type: [List string]                               [#list_returns_arguments]
+(list (list 1) (list 2 3))  ; type: [List [List i32]]; two arguments            [#list_variadic]
+(list [u8] 1 2)             ; type: [List u8]; [u8] makes 1 and 2 u8s (#literal_takes_written_type)  [#list_variadic]
+(let empty = (list [u8]))   ; empty : [List u8]                                 [#empty_list]
+(let none_yet : [List u8] = (list))
+    ; error: list has no arguments, so it needs [T]; the annotation does not count (#settled_by_arguments)  [#empty_list]
+
+;; get #get
+(get <Value C> <Value usize>) -> [Option T]  ; C is a [List T] or an [Array T N]
+; - #get_returns_option get returns (Option.Some [T] value = x) when x
+;   is the item at the index, and (Option.None [T]) when the index is
+;   out of range.
+; - #get_runtime_index The index can be any usize value, not just a literal
+;   (compare #list_literal_indexing and #array_literal_indexing). It is
+;   written as usize in get's type, so an unsuffixed literal index is a
+;   usize (#literal_takes_written_type).
+; - #get_trait get is the method of the prelude trait Get, declared as
+;   if by:
+;     (trait [Get C T] given C
+;         get : [C usize -> [Option T]])
+;     (impl [forall T] [Get [List T] T] ...)
+;     (impl [forall T (N : usize)] [Get [Array T N] T] ...)
+;   So for a list, get is a [[List T] usize -> [Option T]]. T is Get's
+;   output (#trait_inputs), settled by the container's type. Get is a
+;   working name (#open_prelude_traits).
+;   why: lists and arrays share one name, generic code can read either,
+;   and a program's own containers can implement Get too, as they can
+;   Unwrap (#unbox)
+; - #get_only_runtime_read get is the only read that takes an index known
+;   only at run time.
+;   Whether lists and arrays should also have a read that panics, or one
+;   that takes a default, is open (#open_panicking_read).
+
+(let numbers : [List i32] = (list 1 2 3))
+(get numbers 1)                ; returns: (Option.Some [i32] value = 2)           [#get_returns_option]
+(get numbers 5)                ; returns: (Option.None [i32]): 5 is out of range  [#get_returns_option]
+(get numbers (+ [usize] 1 1))  ; returns: (Option.Some [i32] value = 3)           [#get_runtime_index]
+(get numbers (+ 1 1))          ; error: (+ 1 1) is an i32, not a usize            [#get_runtime_index]
+(get (array 4 5 6) 2)          ; returns: (Option.Some [i32] value = 6)           [#get_trait]
+get [List i32]                 ; type: [[List i32] usize -> [Option i32]]         [#get_trait]
+(define read = get)            ; error: nothing settles C; write get [C]          [#get_trait]
+; hypothetical: len is not defined yet (#open_list_operations)
+(len numbers)  ; returns: 3
+
+;; array #array_builtin
+(array <Value T>...) -> [Array T N]
+(array [T] <Value T>...) -> [Array T N]
+; - #array_returns_arguments array returns an array of its arguments, in
+;   order (#array). N is the number of arguments.
+; - #array_like_list array works as list does (#list_variadic, #empty_list,
+;   #list_special_builtin): it takes any number of arguments, cannot be
+;   passed as a value, and is a special built-in.
+;   (array [T]) is the empty [Array T 0], and needs its type argument for
+;   the same reason.
+; - #array_length_from_count An annotation never settles T or N
+;   (#settled_by_arguments). N always comes from the count of arguments.
+
+(array 1 2 3)                 ; type: [Array i32 3]                     [#array_returns_arguments]
+(array [u8] 255 0 0)          ; type: [Array u8 3]; [u8] makes them u8s  [#array_like_list]
+(let none = (array [u8]))     ; none : [Array u8 0]                     [#array_like_list]
+(let none_yet : [Array u8 0] = (array))
+    ; error: array has no arguments, so it needs [T]; the annotation does not count (#settled_by_arguments)  [#array_length_from_count]
+(define make = array)         ; error: array cannot be passed as a value  [#array_like_list]
+
+;; fill and build #fill_and_build
+(fill [N] <Value T>) -> [Array T N]
+(build [N] <Value [usize -> T]>) -> [Array T N]
+; - #fill fill returns an array of N copies of its value. Its type is
+;   [[forall (N : usize) T] T -> [Array T N]]. Nothing settles N, so a
+;   call gives it (#unsettled_type_parameter), and N comes first so that it
+;   can (#omitted_type_arguments):
+;   (fill [4] 0). build, to_array, take, drop, at and set_at put their
+;   value parameters first for the same reason.
+; - #build build calls f with each index from 0 up to N - 1, in order, and
+;   returns the results as an array. Its type is
+;   [[forall (N : usize) T] [usize -> T] -> [Array T N]].
+; - #built_array_length N may be a literal, a value parameter or one
+;   expression (#value_arguments), so generic code builds an array of any
+;   length it can name. fill and build are plain generic functions.
+
+(fill [4] 0)                                   ; returns: (array 0 0 0 0)  [#fill]
+(fill 0)                                       ; error: nothing settles N; write (fill [N] 0)  [#fill]
+(build [4] {fn |i : usize -> usize| (* i i)})  ; returns: (array 0 1 4 9)  [#build]
+(define blank = {fn [forall (N : usize)] |-> [Array u8 N]| (fill [N] 0_u8)})
+(blank [3])                                    ; returns: (array 0 0 0)    [#built_array_length]
+
+;; to_list and to_array #to_list_to_array
+(to_list <Value [Array T N]>) -> [List T]
+(to_array [N] <Value [List T]>) -> [Option [Array T N]]
+; - #to_list to_list returns a list of an array's items, in order. Its type
+;   is [[forall T (N : usize)] [Array T N] -> [List T]]. The list keeps its
+;   items on the heap (#list), and its type no longer holds the length.
+; - #to_array to_array returns the list's items as an array when the list
+;   has exactly N items, and Option.None otherwise. Its type is [[forall (N
+;   : usize) T] [List T] -> [Option [Array T N]]].
+; - They are the only conversions between lists and
+;   arrays (#list_array_conversion).
+;   Work on a whole array goes through the functions that keep N
+;   (#head_rest_append, #take_drop_split, #at_set_set_at, #map_fold_zip). A
+;   list is the way to reach code written for lists.
+
+(to_list (array 1 2 3))      ; returns: (list 1 2 3)                                       [#to_list]
+(to_array [3] (list 1 2 3))  ; returns: (Option.Some [Array i32 3] value = (array 1 2 3))  [#to_array]
+(to_array [2] (list 1 2 3))  ; returns: (Option.None [Array i32 2])                        [#to_array]
+
+;; head, rest and append #head_rest_append
+(head <Value [Array T N]>) -> T
+(rest <Value [Array T N]>) -> [Array T (- N 1)]
+(append <Value [Array T N]> <Value [Array T M]>) -> [Array T (+ N M)]
+; - #head_and_rest head returns an array's first item, and rest the array
+;   without it.
+;   Their types are [[forall T (N : usize) with [Lt 0 N]] [Array T N] -> T]
+;   and [[forall T (N : usize) with [Lt 0 N]] [Array T N] -> [Array T (-
+;   N 1)]].
+;   The bound is computed or proved like any other (#goals_at_call).
+; - #append append returns the items of its first array, then those of its
+;   second. Its type is
+;   [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [Array T
+;   (+ N M)]].
+;   It needs no bound (#sum_overflow).
+; - Generic code cannot recurse on N (#recursive_groups,
+;   #no_growing_recursion). These functions, take, drop and split
+;   (#take_drop_split) and map, fold and zip (#map_fold_zip) are how it
+;   takes arrays apart and joins them. Each output's length is one
+;   expression, so chained calls flatten (#nested_expressions_flatten),
+;   within the limit there:
+;   (rest (append xs ys)) needs (- (+ N M) 1), which take and drop avoid.
+
+(head (array 1 2 3))            ; returns: 1                          [#head_and_rest]
+(rest (array 1 2 3))            ; returns: (array 2 3)                [#head_and_rest]
+(head (array [u8]))             ; error: [Lt 0 0] does not hold       [#head_and_rest]
+(append (array 1 2) (array 3))  ; returns: (array 1 2 3)              [#append]
+{fn [forall T (N : usize)] |xs : [Array T N] -> T| (head xs)}
+    ; error: [Lt 0 N] is not proved  [#head_and_rest]
+
+;; take, drop and split #take_drop_split
+(take [N] [M] <Value [Array T (+ N M)]>) -> [Array T N]
+(drop [N] [M] <Value [Array T (+ N M)]>) -> [Array T M]
+(split [N] [M] <Value [Array T (+ N M)]>) -> [Pair [Array T N] [Array T M]]
+; - #take_and_drop take returns the first N items of an array of N + M
+;   items, and drop the last M. Their types are [[forall (N : usize) (M :
+;   usize) T] [Array T (+ N M)] -> [Array T N]] and the same with [Array T
+;   M] as the output.
+; - #take_drop_lengths The input's length is an expression, which never
+;   settles N or M (#settled_by_arguments), so a call gives both, and the
+;   array's type must then equal [Array T (+ N M)] (#equal_value_arguments).
+;   None of the three needs a bound.
+;   why: the call names where it cuts, and each output's length is a bare
+;   parameter
+; - #split split returns both parts at once, as a pair (#pair): first the
+;   first N items, then the last M. Its type is [[forall (N : usize) (M :
+;   usize) T] [Array T (+ N M)] -> [Pair [Array T N] [Array T M]]].
+;   (split [N] [M] a) holds the same arrays as (take [N] [M] a) and
+;   (drop [N] [M] a).
+;   why: a program that wants both halves makes one call
+
+(let five = (array 1 2 3 4 5))
+(take [2] [3] five)  ; returns: (array 1 2)    [#take_and_drop]
+(drop [2] [3] five)  ; returns: (array 3 4 5)  [#take_and_drop]
+(take [2] [2] five)  ; error: five is an [Array i32 5], not an [Array i32 4]  [#take_drop_lengths]
+(take five)          ; error: nothing settles N or M; write (take [N] [M] five)    [#take_drop_lengths]
+(split [2] [3] five)
+    ; returns: (Pair [Array i32 2] [Array i32 3] first = (array 1 2) second = (array 3 4 5))  [#split]
+(match (split [2] [3] five)
+    (Pair front back) => (append back front))
+    ; returns: (array 3 4 5 1 2)  [#split]
+{fn [forall T (N : usize) with [Lt 0 N]] |xs : [Array T N] -> [Array T (- N 1)]|
+    (drop [1] [(- N 1)] xs)}
+    ; ok: (+ 1 (- N 1)) flattens to N, and [Lt 0 N] proves (- N 1)  [#take_drop_lengths]
+
+;; at, set and set_at #at_set_set_at
+(at [I] <Value [Array T N]>) -> T
+(set <Value [Array T N]> <Value usize> <Value T>) -> [Option [Array T N]]
+(set_at [I] <Value [Array T N]> <Value T>) -> [Array T N]
+; - #at at returns item I, where I is a value argument. Its type is
+;   [[forall (I : usize) T (N : usize) with [Lt I N]] [Array T N] -> T].
+;   The bound is computed or proved like any other (#goals_at_call), so at
+;   never fails. It reads at an index that is a value parameter, which a
+;   literal index (#array_literal_indexing) cannot be.
+; - #set_returns_new_array Values are immutable (#bindings_immutable), so
+;   set and set_at return a new array: the same items, with the one at the
+;   index replaced.
+; - #set set takes an index known only at run time. It returns the new array
+;   in Option.Some, or Option.None when the index is out of range, as get
+;   does (#get). Its type is
+;   [[forall T (N : usize)] [Array T N] usize T -> [Option [Array T N]]].
+; - #set_at set_at takes its index as a value argument, under [Lt I N], so
+;   it never fails. Its type is [[forall (I : usize) T (N : usize) with [Lt
+;   I N]] [Array T N] T -> [Array T N]].
+; - None of them panics.
+
+(let rgb = (array [u8] 255 128 0))
+(at [1] rgb)           ; returns: 128                        [#at]
+(at [3] rgb)           ; error: [Lt 3 3] does not hold       [#at]
+{fn [forall T (I : usize) (N : usize) with [Lt I N]] |a : [Array T N] -> T| (at [I] a)}
+    ; ok: the bound is in scope  [#at]
+(set rgb 2 64_u8)      ; returns: (Option.Some [Array u8 3] value = (array 255 128 64))  [#set]
+(set rgb 5 64_u8)      ; returns: (Option.None [Array u8 3])   [#set]
+(set_at [0] rgb 0_u8)  ; returns: (array 0 128 0)              [#set_at]
+rgb                    ; returns: (array 255 128 0); unchanged  [#set_returns_new_array]
+
+;; map, fold and zip #map_fold_zip
+(map <Value C> <Value F>) -> Out
+(fold <Value C> <Value U> <Value [U T -> U]>) -> U
+(zip <Value A> <Value B> <Value F>) -> Out
+; - #map_items map calls f on each item, in order, and returns the results
+;   in a container of the same shape. For an [Array T N] and an f : [T ->
+;   U], that is an [Array U N]: the length stays in the type.
+; - #fold fold calls step with the value so far, starting from init, and
+;   each item in order, and returns the last result, or init when there are
+;   no items. Its output holds no length.
+; - #zip zip calls f on the two items at each index of two containers, and
+;   returns the results. For an [Array A N], an [Array B N] and an
+;   f : [A B -> C], that is an [Array C N]. Arrays of different lengths
+;   have no impl, so zipping them is a compile error. Passing Pair's
+;   constructor (#pair), with its type arguments, as f gives pairs.
+;   why: an f covers pairs and every other way to combine two items, so
+;   zip needs no second form
+; - #map_fold_zip_traits They are the methods of prelude traits, declared as
+;   if by:
+;     (trait [MapItems C F Out] given C F
+;         map : [C F -> Out])
+;     (trait [Fold C T] given C
+;         fold : [[forall U] C U [U T -> U] -> U])
+;     (trait [Zip A B F Out] given A B F
+;         zip : [A B F -> Out])
+;     (impl [forall T U (N : usize)] [MapItems [Array T N] [T -> U] [Array U
+;     N]] ...)
+;     (impl [forall T (N : usize)] [Fold [Array T N] T] ...)
+;     (impl [forall A B C (N : usize)] [Zip [Array A N] [Array B N] [A B ->
+;     C] [Array C N]] ...)
+;   MapItems, Fold and Zip are working names (#open_prelude_traits). map's
+;   trait cannot be named Map, the name of a type (#map). Lists get impls
+;   when the list operations are designed (#open_list_operations).
+;   why: one name for each operation on every container, as get has
+;   (#get_trait)
+
+(let xs = (array 1 2 3))
+(map xs {fn |x : i32 -> i32| (* x 10)})           ; returns: (array 10 20 30)  [#map_items]
+(map xs to_string [i32])                          ; type: [Array string 3]     [#map_items]
+(fold xs 0 + [i32])                               ; returns: 6                 [#fold]
+(zip xs (array 4 5 6) + [i32])                    ; returns: (array 5 7 9)     [#zip]
+(zip xs (array 4 5) + [i32])                      ; error: no Zip impl takes arrays of lengths 3 and 2  [#zip]
+(zip xs (array "a" "b" "c") Pair [i32] [string])  ; type: [Array [Pair i32 string] 3]  [#zip]
+
+;;; boxes #box_builtins
+(box <Value T>) -> [Box T]
+(unbox <Value [Box T]>) -> T
+; - #box_function box puts a value on the heap and returns a [Box T] that
+;   refers to it (#box, #box_allocation). Its type is [[forall T] T ->
+;   [Box T]].
+; - #unbox unbox returns the value inside a box. Anything in the value that
+;   is on the heap, such as a list or another box, is shared, not copied.
+;   unbox is the method of the prelude trait Unwrap, declared as if by:
+;     (trait [Unwrap B T] given B
+;         unbox : [B -> T])
+;     (impl [forall T] [Unwrap [Box T] T] ...)
+;   So for a box, unbox is a [[Box T] -> T]. T is Unwrap's output
+;   (#trait_inputs), settled by the box's type. Unwrap is a working name
+;   (#open_prelude_traits).
+;   why: any container a program defines can implement Unwrap and share
+;   the box's method
+; - #box_plain_generic box is a plain generic function, not a trait method,
+;   so its type argument may be left out when the argument settles T
+;   (#omitted_type_arguments). unbox needs none either: the argument settles
+;   B, and B settles T. box is a built-in name and unbox a prelude name, so
+;   no program can take them (#unique_top_level_names).
+; - A pattern can also read through a box (#box_patterns).
+; - #box_copy_shares Copying a box, by binding it, passing it or copying a
+;   field with ..source (#copying_fields), copies the pointer. Both copies
+;   share the value inside. This cannot be observed (#acyclic_values).
+; - #box_identity_hidden A box's identity cannot be observed: no operation
+;   tells whether two boxes are the same allocation. == on boxes compares
+;   their contents.
+;   A compiler may skip the comparison when both boxes are the same
+;   allocation only when T's == is reflexive (#comparison_traits): a [Box
+;   f64] that holds NaN is still not equal to itself.
+; Canonical text, which debug writes, shows a box as (box ...) around its
+; contents (#constructed_value_text). What to_string shows for a box is
+; open (#open_to_string_text).
+
+(let b = (box 5_u8))         ; b : [Box u8]                                     [#box_function]
+(unbox b)                    ; returns: 5                                       [#unbox]
+(box [u64] 5)                ; type: [Box u64]; [u64] makes the 5 a u64         [#box_plain_generic]
+(+ b 1_u8)                   ; error: T is [Box u8] from b but u8 from 1_u8     [#unbox]
+(+ (unbox b) 1_u8)           ; returns: 6                                       [#unbox]
+(let c = b)                  ; c and b share one allocation, unobservably       [#box_copy_shares]
+(== b (box 5_u8))            ; returns: true: the contents are equal            [#box_identity_hidden]
+(let leaf = (box (Tree.Leaf [u8])))  ; with Tree (#box), leaf : [Box [Tree u8]]  [#box_function]
+; hypothetical: Unwrap is a prelude trait (#unbox)
+(struct [Jar T] |item : T|)
+(impl [forall T] [Unwrap [Jar T] T]
+    unbox = {fn |j : [Jar T] -> T| j.item})
+(unbox (Jar [u8] item = 3))  ; returns: 3; T is u8, settled from [Jar u8]       [#unbox]
+
+;;; output and failure #output_and_failure
+(print <Value string>) -> Unit
+(panic <Value string>?) -> Never
+(assert <Value bool> <Value string>?) -> Unit
+(assert_eq <Value T> <Value T> <Value string>?) -> Unit
+(debug <Value>) -> Unit
+; All five are special forms (#builtin_special_forms).
+; - #print print writes its string to the console, then a newline. It only
+;   takes a string; convert other values with to_string (#casting).
+; - #panic panic stops the program with its message, which defaults to
+;   "panic". It never returns.
+; - #assert assert does nothing when its condition is true. When it is
+;   false, it panics with its message, which defaults to "assertion failed".
+; - #debug debug writes a value of any type to standard error: its canonical
+;   text (#canonical_text), laid out as canonical text is
+;   (#canonical_layout), then a newline. A type with no Canonical impl uses
+;   magic, which warns as any magic does (#magic_string).
+;   It does not write to the console that print writes to, and prints:
+;   never checks it (#prints_check).
+;   - A setting that adds the source location, depending on the editor
+;     in use, may come later.
+;   why: debug is for finding out what a value is. Canonical text keeps
+;   unequal values apart, which display text need not, and it matches
+;   returns: text, so debug output can be pasted into an example
+; - #debug_test_only debug is an anti-pattern outside of debugging. It is
+;   test-only (#test_only_uses): outside test context, a release build
+;   rejects it and a dev build warns (lint debug_use, #release_only_error).
+;   why: it can result in nonsense being printed
+; - #assert_eq assert_eq compares its two values, which have the same type,
+;   by their canonical text (#canonical_text), not by ==. When the texts
+;   match, it does nothing. Otherwise it panics with kind assertion
+;   (#open_error_categories) and the message assertion failed, then : and
+;   its own message if it has one.
+;   The two texts follow, laid out as canonical text is (#canonical_layout),
+;   in one merged listing: --- left and +++ right, then the lines of the
+;   texts, each unchanged line once, and each differing line as a - line for
+;   the left value, then a + line for the right.
+;   why: a test compares a value with text (#returns_as_text), so an assert
+;   that needs no equality impl compares the same way. == keeps one meaning
+;   everywhere, and the failure can show both sides as text
+;   - Later: elide long unchanged stretches of a list with ... in the
+;     listing.
+; - #assert_eq_test_only assert_eq is a testing tool, so it is test-only
+;   (#test_only_uses): outside test context, a release build rejects it and
+;   a dev build warns (lint release_only_error, #release_only_error). Code
+;   that ships uses (assert (== a b)), with the type's own ==.
+;   why: string equality is a testing tool, and runtime equality is a
+;   trait. Rejecting it whatever its operands keeps its legality from
+;   depending on their types
+; - #prefer_assert When the type of assert_eq's values has == (#equality),
+;   assert_eq warns (lint prefer_assert), in tests and doc examples too:
+;   (assert (== a b)) is the stronger check, since it compares by the
+;   type's equality, not by text. When the values hold floats, the warning
+;   notes where text and == differ: nan equals nan as text, and 0.0 equals
+;   -0.0 only under ==. A test that wants text comparison silences the
+;   lint (#lint_commands).
+;   - Once the derive form is designed (#open_automatic_impls): warn for
+;     types that could derive == too.
+
+(print "hello")                 ; prints: hello                         [#print]
+(print 42)                      ; error: print takes a string           [#print]
+(print (to_string 42))          ; prints: 42                            [#print]
+(panic)                         ; panics: panic                         [#panic]
+(panic "out of fuel")           ; panics: out of fuel                   [#panic]
+(assert (== 1 1))               ; returns: ()                           [#assert]
+(assert (== 1 2))               ; panics: assertion failed              [#assert]
+(assert (== 1 2) "math broke")  ; panics: math broke                    [#assert]
+(let assert_eq = 1)             ; error: assert_eq is a special form    [#reserved_names]
+; in a dev build, where Size has no Canonical impl:
+(struct Size |wide : i32|)
+(assert_eq 2 (+ 1 1))         ; returns: (); warning: release_only_error; warning: prefer_assert  [#assert_eq_test_only, #prefer_assert]
+(assert_eq 1 2 "math broke")  ; panics: assertion failed: math broke                            [#assert_eq]
+(assert_eq 5_u8 5)            ; error: a u8 and an i32                                         [#assert_eq]
+(debug (list 1 2))            ; writes (list 1 2) to standard error; warning: debug_use         [#debug, #debug_test_only]
+(debug (Size wide = 1))       ; warning: debug_use; warning: magic_string                       [#debug]
+; in a doc example, where neither magic nor assert_eq warns (#test_context):
+(struct Team |name : string lead : Hacker|)
+(assert_eq
+    (Team name = "core" lead = (Hacker skill = "locks" salary = 1.0))
+    (Team name = "core" lead = (Hacker skill = "locks" salary = 2.0))
+    "teams differ")
+    ; panics: assertion failed: teams differ, then the listing:  [#assert_eq]
+    ;   --- left
+    ;   +++ right
+    ;    (Team
+    ;        name = "core"
+    ;   -    lead = (Hacker skill = "locks" salary = 1.0))
+    ;   +    lead = (Hacker skill = "locks" salary = 2.0))
+; as a whole program, with tsc build --release:
+(define main = {fn |-> Unit| (debug "left in by mistake")})
+    ; error: release_only, debug is not allowed in a release build  [#debug_test_only, #release_only_error]

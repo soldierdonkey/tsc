@@ -1,0 +1,319 @@
+;;;; generics #generics
+
+;;; type parameters #type_parameters
+; - #declared_type_parameters Every type parameter must be declared: in a
+;   type header for a struct or enum (#generic_types), or in a forall list
+;   for a function (#generic_functions).
+; - #no_reused_type_parameters A type parameter may not reuse the name of a
+;   type parameter that is already in scope, such as one from an enclosing
+;   generic fn.
+;   why: it promotes messy code for no benefit
+; - #type_parameter_not_a_type A type parameter may not have the name of an
+;   existing type, built-in or defined, a type alias (#type_aliases)
+;   included. The error suggests the type's first letter, or its name with
+;   the suffix Type: E or EmployeeType for Employee.
+; - #type_parameter_not_a_trait A type parameter may not have the name of a
+;   trait either (#trait_names).
+; - #value_parameters_in_generics A forall list, type header or trait
+;   header may also declare value parameters, whose arguments are values,
+;   not types (#value_parameters). A rule of generics (#generics) that
+;   speaks of type parameters and type arguments holds for value parameters
+;   and value arguments too, unless it says otherwise. Value parameters
+;   have their own entry (#value_parameters), which gives the differences:
+;   a kind, a value for an argument, and an expression only in some
+;   positions (#where_expressions_appear).
+;   why: a value parameter stands where a type parameter does, so each
+;   rule is stated once
+; A forall list may bound its type parameters by traits. That is how a
+; generic function requires an operation such as + (#bounds).
+
+(struct Crate |item : T|)  ; error: T is not declared; write (struct [Crate T] |item : T|)  [#declared_type_parameters]
+{fn |x : T -> T| x}      ; error: T is not declared; write {fn [forall T] |x : T -> T| x}  [#declared_type_parameters]
+{fn [forall T] |x : T -> T| (do
+    (let keep_x = {fn [forall U] |y : U -> T| x})
+    (keep_x [i32] 1))}  ; fine: U is a new name  [#no_reused_type_parameters]
+{fn [forall T] |x : T -> T| (do
+    (let keep_x = {fn [forall T] |y : T -> T| y})
+    (keep_x [i32] 1))}  ; error: T is already a type parameter here  [#no_reused_type_parameters]
+(struct [Holder Employee] |item : Employee|)
+    ; error: Employee is an existing type; write E or EmployeeType  [#type_parameter_not_a_type]
+{fn [forall string] |x : string -> string| x}
+    ; error: string is a built-in type; write S or StringType     [#type_parameter_not_a_type]
+
+;;; generic structs and enums #generic_types
+(struct <Type Header> <Fields>) -> Unit
+(enum <Type Header> <Definition>...) -> Unit
+; - #type_header In the header [Name T U...], Name is the new generic
+;   type and T U... are its type parameters. They can be used as types in
+;   every field.
+; - #generic_type_use A generic type is used by giving it type arguments:
+;   [Couple i32 string].
+; - #generic_constructors A generic struct's or variant's constructor is a
+;   generic function (#constructor_is_function), and its type parameters are
+;   those of the type header, in order. Its type arguments are written after
+;   its name (#type_arguments):
+;   (Couple [i32] [string] first = 1 ...). Like any generic call, it may
+;   leave out the ones its fields settle (#omitted_type_arguments). Only
+;   a field the call binds settles a type parameter: a field left at its
+;   default does not (#settled_by_arguments). A variant with no fields
+;   has no field to settle them, so its call gives them all:
+;   (Option.None [string]).
+; - #generic_accessors A generic struct's accessors are generic functions:
+;   Couple.first has type [[forall A B] [Couple A B] -> A]. A call leaves
+;   out the type arguments its argument settles (#omitted_type_arguments),
+;   so (Couple.first p) needs none. name.field needs none either, since the
+;   type of name is already known.
+;   why: constructors and accessors are then no exception to the rules
+;   for generic functions
+; - #recursive_groups A type may refer to itself, directly or through other
+;   types, as long as it never does so at a bigger type. A recursive group
+;   is a set of types that mention each other. Build a graph with one node
+;   for each type parameter of the group's members. For each mention of a
+;   member inside the group, and each of its type arguments i:
+;   - a parameter X passed exactly as argument i adds a plain edge from X
+;     to the member's parameter i;
+;   - a parameter X nested inside argument i, as in [List X], adds an
+;     expanding edge from X to the member's parameter i.
+;   A value parameter inside an expression, as in (+ X 1) or (- X 1), is
+;   nested, whatever the operator (#value_arguments).
+;   A cycle that contains an expanding edge is an error. An argument with
+;   no type parameter in it adds no edge. The same check applies to
+;   generic functions that call themselves (#no_growing_recursion).
+;   why: it rejects exactly the definitions that need infinitely many
+;   types. A type, and everything it contains, then involves only finitely
+;   many distinct types, so walking its structure always finishes
+; - #no_bounds_in_headers Whether a type may contain itself without a Box is
+;   a separate rule (#no_inline_recursion). No bounds may be written in a
+;   type header (#only_functions_take_bounds).
+
+(struct [Couple A B] |
+    first  : A
+    second : B|)  ; A and B are used as field types  [#type_header]
+(let p : [Couple i32 string] = (Couple [i32] [string] first = 1 second = "one"))
+                                         ; the type [Couple i32 string], built with [i32] [string]  [#generic_type_use, #generic_constructors]
+(Couple [u8] [string] first = 1 second = "one")  ; type: [Couple u8 string]; 1 is a u8 (#literal_takes_written_type)  [#generic_constructors]
+(Couple first = 1 second = "one")        ; type: [Couple i32 string]; the fields settle A and B  [#generic_constructors]
+(Couple [u8] first = 1 second = "one")   ; type: [Couple u8 string]; A is given, second settles B  [#generic_constructors]
+(Couple [i32] [string] [bool] first = 1 second = "one")
+                                         ; error: Couple takes two type arguments            [#generic_constructors]
+p.second                                 ; returns: "one"                                    [#type_header]
+(let q : [Couple i32] = p)               ; error: Couple takes two type arguments            [#generic_type_use]
+(let none_yet = (Option.None [string]))  ; none_yet : [Option string]                        [#generic_constructors]
+(let not_yet : [Option string] = (Option.None))
+                                         ; error: Option.None needs its type argument        [#generic_constructors]
+(Couple.first [i32] [string] p)          ; returns: 1                                        [#generic_accessors]
+Couple.first                             ; type: [[forall A B] [Couple A B] -> A]            [#generic_accessors]
+(Couple.first p)                         ; returns: 1; p settles A and B                     [#generic_accessors]
+(enum [Either L R]
+    Left  |value : L|
+    Right |value : R|)  ; a generic enum  [#type_header]
+(let e = (Either.Right [i32] [string] value = "r"))  ; e : [Either i32 string]  [#generic_constructors]
+(Either.Right [i32] value = "r")  ; the same value: L comes first, so it is given, and "r" settles R  [#generic_constructors]
+(Either.Right value = "r")        ; error: nothing settles L                                         [#generic_constructors]
+(enum [Tree T]
+    Leaf
+    Node |left : [Box [Tree T]] value : T right : [Box [Tree T]]|)
+    ; ok: each mention passes T as T, an edge that does not expand  [#recursive_groups]
+(let tree = (Tree.Node [i32]
+    left = (box (Tree.Leaf [i32]))
+    value = 5
+    right = (box (Tree.Leaf [i32]))))  ; the children are boxed (#box)  [#generic_constructors]
+(struct [Flip A B] |swap : [Option [Box [Flip B A]]]|)
+    ; ok: A -> B -> A, and no edge expands  [#recursive_groups]
+(struct [Mixed A B] |kid : [Option [Box [Mixed [List u8] A]]]|)
+    ; ok: [List u8] holds no type parameter, so it adds no edge  [#recursive_groups]
+(enum [Nest T]
+    Flat |value : T|
+    Deep |inner : [Box [Nest [List T]]]|)
+    ; error: T becomes [List T] here, so the edge T -> T expands  [#recursive_groups]
+(struct [Links (N : usize)] |next : [Option [Box [Links (+ N 1)]]]|)
+    ; error: N becomes (+ N 1) here, so the edge N -> N expands  [#recursive_groups]
+
+;;; generic functions #generic_functions
+{fn <Identifier>? <Forall> <Signature> <Value T>} -> [<Forall> <Type>... -> <Type>]
+; - #forall_list [forall T U...] declares the function's type parameters,
+;   which can be used as types in its signature and body.
+; - #forall_in_type The function's type starts with the same forall list.
+; - #type_parameters_per_call Each call fills the type parameters: from the
+;   type arguments it writes, and from its arguments for the rest
+;   (#type_arguments). Each parameter has one type throughout the call.
+; - #generic_value_parens Inside the body, a value whose type is a
+;   type parameter is not known to be a function, so it is produced in
+;   ( ) (#bracket_by_known_type).
+;   why: T is not known to be a function there
+; - #forall_bounds A forall list may end with the keyword with and one or
+;   more bounds: [forall T U with [Shape T]]. A bound says which traits the
+;   type parameters must implement (#bounds). The bounds are part of the
+;   function's type.
+; - #checked_once The body is checked once, where the function is
+;   written, against its bounds. It is never checked again for each
+;   call (#bounds_permit_calls). The one exception is an overflow of +
+;   over value parameters, found at the call that makes the numbers
+;   concrete (#sum_overflow).
+; - #monomorphization Generics are monomorphized: each distinct set of type
+;   and value arguments a function is used with gets its own compiled copy,
+;   and every trait method the body calls resolves to an impl at compile
+;   time (#impls).
+;   There are no runtime dictionaries.
+; - #no_growing_recursion A generic function may not call itself, directly
+;   or through other generic functions, at ever bigger types: that would
+;   need infinitely many copies. The check is the graph of recursive groups
+;   (#recursive_groups), built from a group of generic functions that call
+;   each other, with each call in place of a mention, using the call's
+;   settled type and value arguments (#type_arguments). A call in a branch
+;   that never runs still counts.
+
+(define first_or = {fn [forall T] |xs : [List T] fallback : T -> T|
+    (match (get xs 0)  ; ( ) even though T could be a function  [#generic_value_parens]
+        (Option.Some value = first) => first
+        (Option.None)               => fallback)})
+first_or                                     ; type: [[forall T] [List T] T -> T]           [#forall_in_type]
+(first_or [i32] (list 4 5 6) 0)              ; returns: 4; T is i32                         [#type_parameters_per_call]
+(first_or [string] (list [string]) "none")   ; returns: "none"; T is string                 [#type_parameters_per_call]
+(first_or [i32] (list 1 2) "none")           ; error: fallback is an i32 here, not a string  [#type_parameters_per_call]
+(first_or (list 4 5 6) 0)                    ; returns: 4; T is i32, settled by the arguments  [#type_parameters_per_call]
+{first_or [u32 -> u32] (list {make_adder 1}) {make_adder 2}}
+    ; type: [u32 -> u32]; at this call T is a function, so { }  [#bracket_by_known_type]
+(define apply = {fn [forall T U] |x : T f : [T -> U] -> U| (f x)})
+(apply [i32] [bool] 3 {fn |n : i32 -> bool| (> n 2)})  ; returns: true; T is i32, U is bool  [#type_parameters_per_call]
+(apply [Employee] [string] jane Employee.name)
+    ; returns: "jane"; an accessor is a function (#struct_field_access)  [#forall_list]
+(define pair_up = {fn [forall A B] |a : A b : B -> [Couple A B]| (Couple [A] [B] first = a second = b)})
+(pair_up [i32] [string] 1 "one")             ; type: [Couple i32 string]                    [#forall_list]
+(trait [Shape T] area : [T -> f64])
+(define total_area = {fn [forall T with [Shape T]] |a : T b : T -> f64| (+ (area a) (area b))})
+total_area                                   ; type: [[forall T with [Shape T]] T T -> f64]  [#forall_bounds]
+(define depth = {fn [forall T] |x : T n : u32 -> u32|
+    (if (== n 0_u32) 0_u32 (depth (list x) (- n 1_u32)))})
+    ; error: depth calls itself with T as [List T], so T -> T expands  [#no_growing_recursion]
+(define trade = {fn [forall A B] |a : A b : B n : u32 -> u32|
+    (if (== n 0_u32) 0_u32 (trade b a (- n 1_u32)))})
+    ; ok: A and B only trade places, and no edge expands  [#no_growing_recursion]
+
+;;; type arguments #type_arguments
+<Identifier> <Type Argument> <Type Argument>...
+; - #type_argument_order A name followed by type arguments is that name with
+;   its type parameters filled in, in the order of its forall list
+;   (#generic_functions) or type header (#generic_types), starting from the
+;   first. first_or [i32] is a [[List i32] i32 -> i32].
+; - #type_arguments_in_calls In the callee position, this is a call:
+;   (first_or [i32] xs 0) calls first_or [i32]. A [ ] directly after a name
+;   belongs to that name, so in (combine [i32] 2 3 + [i32]) the second [i32]
+;   belongs to +.
+; - #one_argument_per_bracket Each [ ] holds exactly one type or one value
+;   argument (#value_arguments): [u32], [List i32], [u32 -> u32], [4]. A
+;   bracketed type with no arguments is that type, so [u32] is u32.
+; - #omitted_type_arguments A call of a generic function may leave type
+;   arguments out. The ones it writes fill the forall list from the
+;   left, and the call's arguments settle the rest. To give a later
+;   parameter, a call gives every parameter before it. Giving too many
+;   is a compile error.
+;   why: it is the order rule of traits (#trait_parameter_order): an author
+;   puts the parameters that callers write first, and which parameter a type
+;   argument fills never changes silently Constructors and accessors follow
+;   this rule too (#generic_constructors, #generic_accessors).
+; - Type arguments follow only a name (#dot_left_side).
+; - #no_pattern_type_arguments Patterns take no type arguments. A pattern
+;   gets its types from the value it is matched against.
+; - #settled_by_arguments A type parameter that is not given is settled by
+;   the call's arguments, directly or through a functional dependency
+;   (#trait_inputs), and by nothing else. The type expected where the call
+;   appears never settles it, even when that type is written: an annotation,
+;   a declared parameter type, a fn's output type.
+;   why: a call's types always follow from what is written in the call,
+;   with no rule for working a type out from its surroundings
+;   A dependency keeps this: an output follows from the arguments' types
+;   through an impl, and that impl's module is always in the caller's
+;   search scope (#impl_search_scope), so it never depends on where the
+;   call is.
+;   - Cost: a reader finds an output's type by finding the impl, not by
+;     reading the call alone.
+;   A written type still reaches a literal (#literal_takes_written_type), so
+;   (let n : u8 = 200) compiles, while (let e : [List u8] = (list)) does
+;   not. Closing that gap is sugar for later (#open_inference_sugar).
+;   An argument never settles a value parameter through an expression
+;   (#value_parameters_in_generics): 4 against (+ N 1) is solving, not
+;   matching. The call gives N instead, as in (f [3] xs).
+; - #unsettled_type_parameter A type parameter that neither the arguments
+;   nor a functional dependency (#trait_inputs) can settle must be given.
+;   That covers a parameter that appears only in the output type, as in
+;   parse, zero and the casts (#casts_are_methods), list with no
+;   arguments (#empty_list), a variant with no fields
+;   (#generic_constructors), and a trait parameter that a method does not
+;   mention (#unmentioned_trait_parameters). A generic function used as a
+;   value, not called, has no arguments, so it needs every type argument
+;   that no dependency settles: + [u32], first_or [i32], unbox [[Box
+;   u8]], whose T the box settles, and a generic constructor, such as
+;   Option.Some [i32] (#constructor_is_function).
+; - #type_argument_conflicts A given type argument and an argument that
+;   disagree are an error. Two arguments that settle one type parameter
+;   differently are an error that names both. Nothing is widened to
+;   make them agree (#no_implicit_conversions). An output may be given
+;   too, and one that disagrees with the impl that settles it is an
+;   error (#lookup_by_inputs).
+; - #literal_argument_types An unsuffixed literal argument takes its
+;   parameter's type only when that type is written: in the signature, or by
+;   a type argument at the call (#literal_takes_written_type). When the
+;   parameter's type is a type parameter that the call does not give, the
+;   literal keeps its fixed type (#default_literal_types) and helps settle
+;   the parameter like any other argument. A literal never takes its type
+;   from the other arguments.
+; - #no_infinite_types A type parameter cannot be settled as a type that
+;   contains it, such as T = [List T]. The error points at the argument that
+;   settled it.
+;   While types come from arguments only (#settled_by_arguments), every
+;   argument's type is already known, so this cannot come up yet. The rule
+;   is stated so that it is in place if settling by arguments is ever
+;   relaxed (#settled_by_arguments, #open_inference_sugar).
+;   why?: every type in a call follows from the call itself: its type
+;   arguments and the types of its arguments. A reader never has to look
+;   at where the call is used
+;   why?: [ ] never wrap an expression (#brackets_wrap_types), so a type
+;   argument is never mistaken for a value, even for a name such as Employee
+;   that is both a type and a constructor
+
+(let numbers : [List i32] = (list 1 2 3))
+(first_or [i32] numbers 0)         ; returns: 1                                [#type_arguments_in_calls]
+(first_or numbers 0)               ; returns: 1; T is i32, settled by numbers  [#omitted_type_arguments]
+first_or [i32]                     ; type: [[List i32] i32 -> i32]             [#type_argument_order]
+(let first_num = first_or [i32])   ; a generic function, passed as a value     [#type_argument_order]
+(let first_any = first_or)         ; error: nothing settles T; write first_or [T]  [#unsettled_type_parameter]
+(pair_up [i32] [string] 1 "one")   ; two type arguments, in forall order      [#type_argument_order]
+(pair_up 1 "one")                  ; type: [Couple i32 string]; A and B settled by the arguments  [#omitted_type_arguments]
+(pair_up [i64] 1 "one")            ; type: [Couple i64 string]; A is given, so the 1 is an i64  [#omitted_type_arguments, #literal_argument_types]
+(let n : i32 = 1)
+(pair_up [i64] n "one")            ; error: A is i64, but the argument n is an i32  [#type_argument_conflicts]
+(pair_up [i32] [string] [bool] 1 "one")  ; error: pair_up takes two type arguments  [#omitted_type_arguments]
+(pair_up [i32 string] 1 "one")
+    ; error: [i32 string] reads as i32 applied to string; one type per [ ]  [#one_argument_per_bracket]
+(identity [Employee] jane)         ; returns: jane; [Employee] is the type    [#type_arguments_in_calls]
+(identity Employee jane)
+    ; error: identity takes one argument; here Employee is the constructor, a value  [#type_arguments_in_calls]
+{fn [forall T] |x : T -> T| x} [i32]
+    ; error: type arguments follow a name; bind the fn first  [#dot_left_side]
+(match (Option.Some 3)
+    (Option.Some v) => v
+    (Option.None)   => 0)  ; returns: 3; the pattern takes no type arguments  [#no_pattern_type_arguments]
+(let x : u32 = 7)
+(+ x x)                      ; returns: 14; T is u32, settled by the arguments             [#omitted_type_arguments]
+(+ x "b")                    ; error: T is u32 from x but string from "b"                  [#type_argument_conflicts]
+(+ x 1)                      ; error: T is u32 from x but i32 from 1; write 1_u32          [#literal_argument_types]
+(+ x 1_u32)                  ; returns: 8                                                  [#literal_argument_types]
+(+ [u32] x 1)                ; returns: 8; [u32] makes the 1 a u32                         [#literal_argument_types]
+(get (list 4 5) 1)           ; returns: (Option.Some [i32] value = 5); the index is written as usize  [#literal_argument_types]
+(let empty = (list [u8]))    ; empty : [List u8]                                           [#unsettled_type_parameter]
+(let none_yet : [List u8] = (list))
+    ; error: nothing settles T; the annotation does not count; write (list [u8])  [#settled_by_arguments]
+(let total : u64 = (+ 2 3))  ; error: (+ 2 3) is an i32; the u64 does not settle T         [#settled_by_arguments]
+(define add_u32 = + [u32])   ; add_u32 : [u32 u32 -> u32]                                  [#unsettled_type_parameter]
+(define plus = +)            ; error: nothing settles T; write + [T]                       [#unsettled_type_parameter]
+Option.Some [i32]            ; type: [i32 -> [Option i32]]                                 [#unsettled_type_parameter]
+(map (array 1 2) Option.Some [i32])  ; returns: (array (Option.Some [i32] value = 1) (Option.Some [i32] value = 2))  [#unsettled_type_parameter]
+(map (array 1 2) Option.Some)        ; error: nothing settles T; write Option.Some [i32]  [#unsettled_type_parameter]
+(define add : [u32 u32 -> u32] = +)
+    ; error: the annotation does not settle T; write + [u32]  [#settled_by_arguments]
+(as [i64] x)                 ; returns: 7 as an i64; To is given, From is settled by x     [#omitted_type_arguments]
+(as [i64] [u32] x)           ; the same, with both given                                   [#omitted_type_arguments]
+(as x)                       ; error: nothing settles To                                   [#unsettled_type_parameter]
+(parse [u32] "42")           ; T is given: the argument cannot settle it                   [#unsettled_type_parameter]
+(parse "42")                 ; error: nothing settles T                                    [#unsettled_type_parameter]

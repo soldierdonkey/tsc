@@ -1,0 +1,486 @@
+;;;; types #types
+
+;;; primitive types #primitive_types
+u8      ; unsigned 8-bit integer
+u16     ; unsigned 16-bit integer
+u32     ; unsigned 32-bit integer
+u64     ; unsigned 64-bit integer
+u128    ; unsigned 128-bit integer, a quad
+u256    ; unsigned 256-bit integer, an oct
+ubig    ; unsigned integer of any size
+usize   ; unsigned integer the width of an address on the target
+i8      ; signed 8-bit integer
+i16     ; signed 16-bit integer
+i32     ; signed 32-bit integer
+i64     ; signed 64-bit integer
+i128    ; signed 128-bit integer, a quad
+i256    ; signed 256-bit integer, an oct
+ibig    ; signed integer of any size
+isize   ; signed integer the width of an address on the target
+f32     ; 32-bit float
+f64     ; 64-bit float
+f128    ; 128-bit float, a quad
+f256    ; 256-bit float, an oct
+bool    ; true or false
+char    ; a character, written 'c' (#char_literals)
+string  ; text, written "like this" (#string_literals)
+; - #primitive_names_lowercase Primitive type names are lowercase.
+; - #numerical_types The integer and float types are the numerical types.
+;   bool and char are not (#char_not_numerical).
+; - #no_implicit_conversions There are no implicit conversions. A value
+;   changes type only through an explicit cast (#casting). The casts are
+;   methods of traits over a target and a source type, such as [Widen To
+;   From] (#methods, #casts_are_methods).
+;   why: every change of type is visible in the code
+; - #fixed_size_integers u8 to u256 and i8 to i256 are the fixed-size
+;   integer types. A u type of N bits holds 0 to 2^N - 1. An i type of N
+;   bits holds -2^(N-1) to 2^(N-1) - 1, in two's complement.
+; - #fixed_size_floats f32 to f256 are the fixed-size float types: the IEEE
+;   754 binary32, binary64, binary128 and binary256 formats. Their
+;   significands hold 24, 53, 113 and 237 bits. Their arithmetic follows
+;   IEEE 754: a result too large for the type gives inf or -inf, and
+;   division by zero gives inf, -inf or nan (#integer_division).
+; - A fixed-size type gives the same results on every target. Where the
+;   hardware lacks a type, the compiler emulates it in software, which is
+;   slower. Most hardware lacks f128, and none has f256.
+;   why: a program's results do not depend on the machine it runs on
+; - #big_types ubig and ibig are the big types. A ubig holds any integer
+;   from 0 up, and an ibig any integer. Each grows to fit its value, so an
+;   ibig never overflows, and a ubig overflows only below 0, like any
+;   unsigned type.
+;   Overflow panics (#integer_overflow).
+; - #big_values_on_heap A big type value's size is not known at compile
+;   time. Its digits sit on the heap in a buffer with a length and a
+;   capacity, as a List keeps its elements (#list). Every big value is on
+;   the heap, however small: 0 has a buffer too. When a result outgrows the
+;   capacity, the capacity doubles. When a result falls to a quarter of the
+;   capacity or less, the buffer shrinks to twice the result's length, so
+;   the value fills it half way. When an operand is not used again
+;   (#memory), the result is written into that operand's buffer. Running out
+;   of memory panics (#output_and_failure).
+;   why: a loop that grows one value, such as a factorial, takes linear
+;   time overall, instead of copying the value at every step. Shrinking
+;   at a quarter, not at a half, leaves room on both sides, so a value
+;   that moves back and forth across a boundary does not reallocate each
+;   time. One layout for every value keeps the big types simple.
+; - #size_types usize and isize are the size types. Their width W is the
+;   width of a memory address on the target: 32 or 64 bits. A usize holds 0
+;   to 2^W - 1, and an isize holds -2^(W-1) to 2^(W-1) - 1, in two's
+;   complement. They are meant for sizes, counts and offsets in memory.
+;   why: they match what the machine uses to address memory, so they
+;   need no conversion there
+; - #size_types_checked_at_32 The size types are the only numerical types
+;   whose range depends on the target. The compiler checks them against the
+;   narrowest width, 32 bits: a literal of a size type must fit in 32 bits
+;   (#literal_fits_type), and as accepts a conversion only when it widens on
+;   every target (#as_widens).
+;   A value argument of kind usize is checked at 32 bits
+;   too (#value_argument_fits_kind).
+;   Arithmetic, overflow and wrap (#wrap) use the target's own width, so
+;   a result past 32 bits can differ between targets.
+;   why: a program that compiles for one target compiles for every
+;   target; only values past 32 bits are not portable
+; Floats of any precision are not built in. They will likely come from
+; the standard library (#open_standard_library) or a specific custom
+; math library.
+; Integers of any fixed width, such as [u 24] or [u N], are not part of the
+; language either. An exact width is a struct around a wider type, masked by
+; hand, and wrap (#wrap) or a range check enforces its limit.
+; why: without fields packed to the bit, a [u 5] would take a whole byte,
+; so registers and file formats would still be packed by hand. What is
+; left does not pay for a width checked outside type headers
+; (#only_functions_take_bounds), a second spelling of u8, an open-ended
+; list of literal suffixes, and a built-in name i that every loop index
+; would hide
+
+(let count : u32 = 3)                 ; u32 is primitive, so lowercase               [#primitive_names_lowercase]
+(+ 2.5 1.5)                           ; f64 is numerical; returns: 4.0               [#numerical_types]
+(+ true false)                        ; error: bool is not numerical; + has no impl for it  [#numerical_types]
+(let wide : u64 = count)              ; error: count is a u32; write (as [u64] count)  [#no_implicit_conversions]
+(let wider : u64 = (as [u64] count))  ; the explicit cast                              [#no_implicit_conversions]
+340282366920938463463374607431768211455_u128  ; the largest u128, 2^128 - 1          [#fixed_size_integers]
+340282366920938463463374607431768211456_u128  ; error: 2^128 does not fit in a u128  [#fixed_size_integers]
+-1_i256                               ; type: i256                                   [#fixed_size_integers]
+1e400_f128                            ; type: f128                                   [#fixed_size_floats]
+1e400_f64                             ; error: outside the range of an f64           [#fixed_size_floats]
+(* 1e308 10.0)                        ; returns: inf; too large for an f64           [#fixed_size_floats]
+(pow [ubig] 2 200)                    ; returns: 2^200, a ubig; it grows to fit      [#big_types]
+(* (pow [ibig] 10 40) -3_ibig)        ; returns: -3 * 10^40, an ibig                 [#big_types]
+(- 2_ubig 3_ubig)                     ; panics: overflow, a ubig is never below 0; warning: constant_overflow  [#big_types]
+(let size : usize = 4096)             ; usize is a size type                         [#size_types]
+-1_isize                              ; type: isize                                  [#size_types]
+4294967295_usize                      ; the largest usize literal, 2^32 - 1          [#size_types_checked_at_32]
+4294967296_usize                      ; error: 2^32 does not fit a 32-bit usize      [#size_types_checked_at_32]
+(* [usize] 65536 65536)               ; 2^32 on a 64-bit target; overflows on 32 bits  [#size_types_checked_at_32]
+
+;;; Unit and Never #unit_and_never
+Unit   ; a type with exactly one value, written ()
+Never  ; a type with no values
+; - #unit_value () is the value of an empty expression, such as (do) (#do).
+; - #discarded_value Discarding a Unit or Never value never warns.
+;   Discarding a value of any other type warns (#do_discards; lint
+;   discarded_value, #lints).
+;   why: a discarded non-Unit value was computed for nothing, which is
+;   usually a mistake
+;   why: a Never expression produces no value, so nothing is discarded
+; - #never_has_no_value No expression of type Never produces a value. panic
+;   returns Never (#output_and_failure).
+; - #never_fits_anywhere A Never value fits wherever a value of any other
+;   type is expected: as an if branch, a match arm, a let's value, an
+;   argument or a function's result.
+;   why?: no Never value is ever produced, so it can never be a value of
+;   the wrong type
+; - #unreachable Code that can only run after a Never expression is
+;   unreachable, and warns (lint unreachable, #lints). In a do (#do), every
+;   item after an item of type Never is unreachable.
+;   why: unreachable code never runs, so it is usually a mistake, such as
+;   a panic left in by accident
+
+()                  ; type: Unit                                  [#unit_value]
+(do)                ; returns: ()                                 [#unit_value]
+(do (print "a") 1)  ; print's () is discarded without a warning   [#discarded_value]
+(do (+ 1 2) 1)      ; warning: the i32 from (+ 1 2) is discarded  [#discarded_value]
+(panic "stop")      ; type: Never; panics: stop                   [#never_has_no_value]
+(if true 5 (panic))                ; returns: 5; the branches fit as i32s  [#never_fits_anywhere]
+(let size : u32 = (panic "no size"))  ; panics: no size                    [#never_fits_anywhere]
+(do
+    (panic "stop")  ; the Never is discarded without a warning  [#discarded_value]
+    (print "after")
+    1)  ; panics: stop; warning: (print "after") and 1 are unreachable  [#unreachable]
+
+;;; function types #function_types
+[T... -> U]  ; a function from parameters of types T... to a U
+; - #function_type_syntax A bracketed type whose outermost level contains ->
+;   is a function type.
+; - #one_output_type A function has exactly one output type.
+; - #function_values_in_braces A value of a function type is produced in {
+;   } (#parens_vs_braces).
+; - #emptiest_function_type [-> Unit] takes nothing and returns Unit. It is
+;   the emptiest function type.
+; - #generic_function_type The type of a generic function starts with its
+;   forall list: [[forall T] T -> T] (#generic_functions).
+; - #functions_not_comparable Function values cannot be compared: no
+;   function type has ==, and none ever will (#equality). The one exception
+;   is canonical text (#function_text): returns: and assert_eq compare two
+;   functions by their text, and neither ever runs in a release build
+;   (#test_context, #release_only_error).
+; - #function_value_size A function value is a fixed size, whatever
+;   its type: it refers to its body and the values it keeps alive
+;   (#lifetime_by_reference). So a function type counts as
+;   indirection (#indirection).
+; - #function_types_no_defaults A function type does not record which
+;   parameters have defaults. Only a required method's type in a
+;   trait may mark a parameter optional (#optional_parameters).
+;   Whether a function value should keep its defaults in its type is
+;   open (#open_function_defaults).
+; - #function_types_no_names A function type does not record parameter
+;   names, nor which parameters are name-only (#parameter_separator). A call
+;   through a function value binds every parameter by position, in the order
+;   of its definition (#names_known_at_call).
+;   why: two functions that differ only in names have one type, so the
+;   type needs no rules for comparing or joining names, as with defaults
+
+[u32 u32 -> u32]                ; two u32 parameters, a u32 output                           [#function_type_syntax]
+[u32 -> [u32 -> u32]]           ; returns: a function                                        [#function_type_syntax]
+[[u32 -> u32] u32 -> u32]       ; takes a function as its first parameter                    [#function_type_syntax]
+[List [u32 -> u32]]             ; not a function type: the -> is not at the outermost level  [#function_type_syntax]
+[u32 -> u32 bool]               ; error: a function has one output type                      [#one_output_type]
+(if true {fn |-> u32| 1} {fn |-> u32| 2})  ; error: the value is a [-> u32]; write {if ...}  [#function_values_in_braces]
+{fn |-> Unit| ()}               ; type: [-> Unit]                                            [#emptiest_function_type]
+{fn [forall T] |x : T -> T| x}  ; type: [[forall T] T -> T]                                  [#generic_function_type]
+(== {fn |-> u32| 1} {fn |-> u32| 1})  ; error: functions cannot be compared                  [#functions_not_comparable]
+(== {make_adder 1} {make_adder 1})         ; error: functions cannot be compared             [#functions_not_comparable]
+(assert_eq {make_adder 1} {make_adder 1})  ; returns: (); the same text                      [#functions_not_comparable]
+(assert_eq {make_adder 1} {make_adder 2})  ; panics: assertion failed                        [#functions_not_comparable]
+{fn |x : u32 n : u32 = 1 -> u32| x}   ; type: [u32 u32 -> u32]; the default is not in the type  [#function_types_no_defaults]
+{fn |x : u32 @ n : u32 -> u32| x}     ; type: [u32 u32 -> u32]; n's name is not in the type    [#function_types_no_names]
+
+;;; List #list
+
+;; the type #list_type
+[List T]  ; an ordered list of values of type T
+; - #list_elements_same_type All elements of a list have the same type T.
+; - #list_indices Indices are usize and start at 0, as an array's
+;   are (#array_indices).
+; - #list_building list builds a list (#list_builtin), and get reads an
+;   element safely (#get).
+
+(let numbers : [List i32] = (list 1 2 3))  ; three i32s                          [#list_elements_same_type]
+(list 1 "two")   ; error: an i32 and a string in one list                        [#list_elements_same_type]
+(get numbers 0)  ; returns: (Option.Some [i32] value = 1); index 0 is the first  [#list_indices]
+(let j : i32 = 1)
+(get numbers j)  ; error: j is an i32, and an index is a usize                  [#list_indices]
+(get numbers 2)  ; returns: (Option.Some [i32] value = 3)                       [#list_building]
+
+;; literal indexing #list_literal_indexing
+; - #list_dot_index name.N, where name is bound to a list and N is an
+;   integer literal, returns element N.
+; - #list_index_panics If N is out of range, name.N panics.
+; - #list_index_literal N must be a literal. For any other index, use
+;   get (#get).
+; - On an array, name.N is checked against the array's length when the
+;   program compiles, so it never panics (#array_literal_indexing).
+
+numbers.0        ; returns: 1                                                   [#list_dot_index]
+numbers.2        ; returns: 3                                                   [#list_dot_index]
+numbers.3        ; panics: index out of range                                   [#list_index_panics]
+(let i : usize = 1)
+numbers.i        ; error: numbers.i is field access, and a list has no field i  [#list_index_literal]
+(get numbers i)  ; returns: (Option.Some [i32] value = 2)                       [#list_index_literal]
+(list 7 8 9).0   ; error: . must follow an identifier                           [#dot_left_side]
+
+;;; Array #array
+
+;; the type #array_type
+[Array T N]  ; N items of type T, stored inline
+; - #array_parameters Array is a built-in generic type, as if declared
+;   [Array T (N : usize)]: a type parameter T and a value parameter N of
+;   kind usize (#value_parameter_declaration).
+;   All of its items have type T.
+; - #array_length_in_type N is the array's length, and it is part of the
+;   type: [Array u8 3] and [Array u8 4] are different types. N may be 0. An
+;   [Array T 0] has exactly one value, the empty array.
+;   why: generic code over N then needs [Lt 0 N] only to read an item,
+;   and a type header has no bounds (#no_subtraction_in_headers), so a field
+;   could not forbid 0 anyway
+; - #arrays_inline An array keeps its items inline, one after another, with
+;   no heap buffer. An [Array T N] is N times the size of a T. It is not
+;   indirection (#indirection), so a type may not contain itself through an
+;   array (#enums_inline).
+;   why: a small array inside a struct costs no allocation
+; - #array_indices Indices are usize and start at 0, as a list's are
+;   (#list_indices). The length is (value_of [N]) (#value_of), so an index
+;   and the length share a type.
+; - Array is built in, and so are its functions (#list_array_builtins):
+;   array, fill, build and to_array build one; a literal index
+;   (#array_literal_indexing), at and get read it; head, rest, take, drop,
+;   split and append take it apart and join it; set and set_at replace an
+;   item; map, fold and zip work on every item; and to_list turns it into a
+;   list. An array pattern matches one (#list_and_array_patterns).
+;   why: generic code cannot recurse on N (#recursive_groups,
+;   #no_growing_recursion), so it can take an array apart only through
+;   functions the compiler gives it
+; - #large_array A concrete array type over 64 KiB warns (lint large_array,
+;   #lints), and the warning suggests a Box around it (#box_type). There is
+;   no hard limit.
+;   why: an inline array that large sits wherever its value does, so a
+;   megabyte in a let is a megabyte on the stack; a Box puts it on the
+;   heap
+; - #list_array_conversion Nothing turns a list into an array, or an array
+;   into a list, without a call (#no_implicit_conversions): to_list and
+;   to_array (#to_list_to_array).
+
+(let rgb = (array [u8] 255 128 0))           ; rgb : [Array u8 3]                     [#array_parameters]
+(let none = (array [u8]))                    ; none : [Array u8 0], the empty array   [#array_length_in_type]
+(let four : [Array u8 4] = rgb)              ; error: rgb is an [Array u8 3], not an [Array u8 4]  [#array_length_in_type]
+(struct Pixel |rgb : [Array u8 3] alpha : u8|)  ; four bytes inline, no allocation   [#arrays_inline]
+(struct [Trie T] |value : T kids : [Array [Trie T] 2]|)
+    ; error: Trie contains itself through Array without a Box;
+    ; write [Array [Box [Trie T]] 2]  [#arrays_inline, #enums_inline]
+(define length = {fn [forall T (N : usize)] |_ : [Array T N] -> usize| (value_of [N])})
+(length rgb)                                 ; returns: 3, a usize, as an index is    [#array_indices]
+(let table : [Array u8 1000000] = (fill [1000000] 0_u8))
+    ; warning: large_array, a megabyte inline; write [Box [Array u8 1000000]]  [#large_array]
+(let l : [List u8] = rgb)                    ; error: rgb is an array; write (to_list rgb)  [#list_array_conversion]
+
+;; literal indexing #array_literal_indexing
+; - #array_dot_index name.N, where name is bound to an array and N is an
+;   integer literal, returns item N, as for a list (#list_dot_index).
+; - #array_index_bound N must be less than the array's length: [Lt N Len]
+;   must hold, where Len is the length in the array's type. It is computed
+;   when the length is concrete, and proved from the facts in scope when it
+;   is a value parameter, as a call's bounds are (#goals_at_call). Otherwise
+;   name.N is a compile error. A literal index on an array never panics.
+;   why: the length is in the type, so a wrong index is known before the
+;   program runs, and this is what the length in the type is for
+; - For an index that is a value parameter, use at. For an index known
+;   only at run time, use get (#at_set_set_at, #get).
+
+rgb.0   ; returns: 255                                  [#array_dot_index]
+rgb.2   ; returns: 0                                    [#array_dot_index]
+rgb.3   ; error: 3 is not less than 3, rgb's length     [#array_index_bound]
+none.0  ; error: 0 is not less than 0; none is empty    [#array_index_bound]
+{fn [forall (N : usize)] |a : [Array u8 N] -> u8| a.0}
+    ; error: [Lt 0 N] is not proved  [#array_index_bound]
+{fn [forall (N : usize) with [Lt 0 N]] |a : [Array u8 N] -> u8| a.0}
+    ; ok: the bound proves it  [#array_index_bound]
+{fn [forall (N : usize) with [Lt 1 N]] |a : [Array u8 N] -> u8| (+ a.0 a.1)}
+    ; ok: [Lt 1 N] gives [Lt 0 N] too  [#array_index_bound]
+
+;;; Map #map (todo)
+[Map K V]  ; a map from keys of type K to values of type V
+; Maps cannot be built or read yet (#open_map).
+; - #map_on_heap A Map keeps its contents on the heap in a buffer, as a List
+;   keeps its elements (#big_values_on_heap). So a [Map K V] is a fixed size
+;   whatever K and V are, and counts as indirection (#indirection).
+
+;;; Option and Result #option_and_result
+[Option T]    ; either a T or nothing
+[Result T E]  ; either a success T or an error E
+; Both are built-in generic enums (#enum, #generic_types), defined as if by:
+(enum [Option T] Some |value : T @| None)
+(enum [Result T E] Ok |value : T| Error |error : E|)
+; - #option_result_variants Their variants are qualified like
+;   any other: Option.Some, Option.None, Result.Ok and
+;   Result.Error (#enum_construction).
+; - #option_none_constructor Option.None has no fields, so its constructor
+;   has no parameters (#fieldless_variant): Option.None [i32] is a [->
+;   [Option i32]], and (Option.None [i32]) is the value.
+; - #option_type_arguments Like any generic constructor, they leave out the
+;   type arguments their fields settle (#omitted_type_arguments):
+;   (Option.Some 5) is an [Option i32]. Option.None has no fields, so its
+;   call always takes the type argument:
+;   (Option.None [i32]).
+;   Result.Ok takes both T and E, since no field settles E and E comes
+;   after T. Result.Error takes only T: its error settles E.
+; - #option_some_positional Option.Some's field is positional
+;   (#parameter_separator), so (Option.Some 5) is (Option.Some value = 5),
+;   and a pattern matches it as (Option.Some v)
+;   (#constructor_patterns). Result's fields are name-only, as fields are by
+;   default (#struct_construction).
+;   why: Option.Some holds one value, so its position loses nothing
+; - Like any enum, they hold their fields inline: an Option.Some is as big
+;   as its value. They are not indirection, so a type that contains itself
+;   through one of them needs a Box (#enums_inline).
+
+(Option.Some 5)                                   ; type: [Option i32]; 5 settles T            [#option_type_arguments, #option_some_positional]
+(Option.Some [u8] 5)                              ; type: [Option u8]; [u8] makes the 5 a u8   [#option_type_arguments]
+(Option.Some [i32] value = 5)                     ; the same value as (Option.Some 5), in full  [#option_some_positional]
+(let none : [Option i32] = (Option.None [i32]))   ; a call with no arguments                   [#option_none_constructor]
+(let failed = (Result.Error [u32] error = "bad input"))
+                                                  ; failed : [Result u32 string]; "bad input" settles E  [#option_type_arguments]
+(Result.Ok [u32] [string] value = 1)              ; type: [Result u32 string]                  [#option_type_arguments]
+(Result.Ok value = 1)                             ; error: nothing settles E; write Result.Ok [i32] [E]  [#option_type_arguments]
+(Result.Error [u32] "bad input")                  ; error: error is name-only; write error = "bad input"  [#option_some_positional]
+(Some 5)                                          ; error: write Option.Some                   [#option_result_variants]
+(let none : [Option i32] = Option.None [i32])     ; error: uncalled_variant; write (Option.None [i32])  [#option_none_constructor, #uncalled_variant]
+(Option.None)                                     ; error: Option.None needs its type argument  [#option_type_arguments]
+
+;;; Box #box
+[Box T]  ; a T stored on the heap, behind a pointer
+; - #box_type Box is a built-in generic type. A [Box T] is built
+;   with box and read with unbox (#box_builtins), or with a box
+;   pattern (#box_patterns). It is one pointer in size, whatever T
+;   is (#box_allocation).
+;   why: no new grammar; a Box is a type, so it goes wherever a type can,
+;   and the allocation is visible where it happens
+; - #no_inline_recursion Every type has a fixed size, so a type may not
+;   contain itself inline.
+;   A struct or enum that reaches itself by walking its fields, directly
+;   or through other types, before passing through indirection
+;   (#indirection) is an error.
+;   why: the cost of indirection is written where it is paid; nothing
+;   boxes a field automatically, which would hide an allocation
+; - #box_not_transparent A reading never sees through a box by itself. A
+;   [Box T] is not a T: unbox it, or match it with a box pattern.
+;   why?: seeing through would be an implicit
+;   conversion (#no_implicit_conversions)
+; - #indirection Box, List, Map and function types are indirection. Each is
+;   a fixed size whatever its parameters are (#list, #map_on_heap,
+;   #function_value_size), so a type may contain itself through any of them,
+;   and the walk that finds inline recursion (#no_inline_recursion) stops
+;   there. This list is written out for now. It will be expressed more
+;   generally later, so that a program's own containers can count too
+;   (#open_indirection_rule). An array is not indirection: it holds its
+;   items inline (#arrays_inline).
+;   - Cost: List and Map are committed to keeping their contents off the
+;     inline value.
+; - #enums_inline An enum such as Option is inline
+;   (#option_some_positional), so [Option [Tree T]] inside Tree is an error.
+;   The error suggests [Option [Box [Tree T]]]. A program's own [Maybe T]
+;   behaves exactly like Option. An array is inline too (#arrays_inline), so
+;   [Array [Tree T] 2] inside Tree is an error, and the error suggests
+;   [Array [Box [Tree T]] 2].
+; - #uninhabited A type with no finite value is a warning (lint
+;   uninhabited, #lints).
+;   The check, repeated until nothing changes: a struct can have a value
+;   if all its fields can, and an enum if some variant's fields all can.
+;   Type parameters are assumed to have values. Unit, the numerical types,
+;   bool, char and string always do, and Never never does. [List X] and
+;   [Map K V] always do (the empty one), as do [Option X] (None) and
+;   function types (a body can panic). [Box X] has one only if X does.
+;   [Array X N] has one if X does or N is 0. An N that is a value
+;   parameter is assumed to allow one, as a type parameter is, since it
+;   may be 0.
+;   why: values are acyclic (#acyclic_values), so a type whose every value
+;   needs another value of the same type can never be built; that is a
+;   mistake, cheap to find A type meant to be empty is written Never
+;   (#unit_and_never), and the check does not apply to it.
+; - Which types may refer to themselves at which type arguments is set by
+;   the rules for recursive groups (#recursive_groups).
+
+(enum [Tree T]
+    Leaf
+    Node |left : [Box [Tree T]] value : T right : [Box [Tree T]]|)  ; ok: through Box  [#no_inline_recursion]
+(struct Loop |next : Loop|)  ; error: Loop contains itself without a Box               [#no_inline_recursion]
+(struct Ping |pong : Pong|)
+(struct Pong |ping : Ping|)  ; error: Ping contains itself through Pong without a Box  [#no_inline_recursion]
+(struct [Rose T] |value : T kids : [List [Rose T]]|)  ; ok: List is indirection         [#indirection]
+(struct Stream |head : u8 next : [-> Stream]|)        ; ok: a lazy stream               [#indirection]
+(struct [Forest T] |trees : [List [Box [Tree T]]]|)   ; ok, but the Box is not needed   [#indirection]
+(struct [Link T] |value : T next : [Option [Link T]]|)
+    ; error: Link contains itself through Option without a Box;
+    ; write [Option [Box [Link T]]]  [#enums_inline]
+(struct [Chain T] |value : T next : [Option [Box [Chain T]]]|)  ; ok                   [#enums_inline]
+(struct Spiral |next : [Box Spiral]|)  ; warning: Spiral has no finite value           [#uninhabited]
+(struct Bush |kids : [List Bush]|)     ; ok: the empty list ends it                    [#uninhabited]
+(struct Husk |none : [Array Never 2]|) ; warning: Husk has no finite value             [#uninhabited]
+(struct Pod |none : [Array Never 0]|)  ; ok: the empty array is a value                [#uninhabited]
+(let leaf = (box (Tree.Leaf [u8])))    ; leaf : [Box [Tree u8]]                        [#box_type]
+(let t = (Tree.Node [u8] left = leaf value = 1_u8 right = leaf))  ; t : [Tree u8]      [#box_type]
+(let l : [Tree u8] = leaf)             ; error: leaf is a [Box [Tree u8]], not a [Tree u8]  [#box_not_transparent]
+(unbox leaf)                           ; returns: (Tree.Leaf [u8])                     [#box_type]
+
+;;; Pair #pair
+[Pair A B]  ; an A and a B, held together
+; Pair is a built-in generic struct (#struct, #generic_types), defined as
+; if by:
+(struct [Pair A B] |first : A second : B @|)
+; - #pair_is_a_struct Like any generic struct, a pair is built by calling
+;   its constructor (#struct_construction, #generic_constructors), read
+;   with p.first or Pair.first (#struct_field_access,
+;   #generic_accessors), copied with .. (#copying_fields), and matched by
+;   a constructor pattern (#constructor_patterns).
+; - #when_to_use_pair Pair holds two values that have no better names,
+;   such as the two results of one function (#one_output_type). Two values
+;   whose parts mean something read better as a struct of their own, whose
+;   field names say what each part is. Only Pair is built in: three or
+;   more values take a struct. Longer built-in product types wait on
+;   variadics (#open_variadic_functions).
+;   why: one shared type lets libraries pass pairs to each other, and
+;   lets the prelude return two things, as split does (#take_drop_split)
+;   why: first and second say only the order, which is all a pair knows
+;   - Cost: no program can define a top-level Pair
+;     (#unique_top_level_names).
+; - #pair_fields_positional Both fields are positional
+;   (#parameter_separator), and they settle A and B
+;   (#omitted_type_arguments), so (Pair 1 "one") builds a [Pair i32 string],
+;   and (Pair a b) matches a pair (#constructor_patterns).
+;   why: the names say only the order (#when_to_use_pair), so positions lose
+;   nothing
+; - #pair_inline Like any struct, a pair holds its parts inline. It is not
+;   indirection, so a type that contains itself through one needs a Box
+;   (#enums_inline).
+; - #pair_equality A pair has == when both of its types do
+;   (#equality). Whether pairs, like the other containers, can be
+;   ordered is open (#open_prelude_traits). Its canonical text is a
+;   struct's (#constructed_value_text), with no path, since Pair is
+;   built in (#full_paths).
+
+(define div_rem = {fn |a : u32 b : u32 -> [Pair u32 u32]| (Pair (/ a b) (% a b))})
+(div_rem 7 2)                       ; returns: (Pair [u32] [u32] first = 3 second = 1)  [#when_to_use_pair, #pair_equality]
+(let p = (Pair 1 "one"))            ; p : [Pair i32 string]                             [#pair_fields_positional]
+(Pair [u8] 1 "one")                 ; type: [Pair u8 string]; [u8] gives A, so 1 is a u8  [#pair_fields_positional]
+(Pair first = 1 second = "one")     ; the same value as p, with its fields named        [#pair_is_a_struct]
+(Pair [i32] [string] first = 1 second = "one")  ; the same again, written in full       [#pair_is_a_struct]
+p.first                             ; returns: 1                                        [#pair_is_a_struct]
+(Pair.second p)                     ; returns: "one"; p settles A and B                 [#pair_is_a_struct]
+(match p
+    (Pair n _) => n)                ; returns: 1; matched by position                   [#pair_fields_positional]
+(== p (Pair 1 "one"))               ; returns: true                                     [#pair_equality]
+(let q = (Pair 1 {fn |-> u8| 0}))   ; q : [Pair i32 [-> u8]]
+(== q q)                            ; error: [-> u8] has no ==, so q's type has none    [#pair_equality]
+(struct [Knot T] |value : T next : [Pair u8 [Knot T]]|)
+    ; error: Knot contains itself through Pair without a Box;
+    ; write [Pair u8 [Box [Knot T]]]  [#pair_inline]
+(struct Pair |x : i32 y : i32|)     ; error: Pair is a built-in name (#pair)              [#unique_top_level_names]

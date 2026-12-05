@@ -1,0 +1,333 @@
+;;;; patterns #patterns
+; A pattern either matches a value or does not. A pattern that matches may
+; bind names, which are visible in its arm's guard and
+; value (#arm_bindings).
+; Examples use jane, the Employee (#struct_construction).
+
+;;; wildcard #wildcard
+_
+; - #wildcard_pattern _ matches any one value and binds nothing.
+
+(match 42
+    _ => "anything")  ; returns: "anything"  [#wildcard_pattern]
+(match (list 1 2)
+    (list _ _) => "two items"
+    _          => "other")  ; returns: "two items"; each _ matches one element  [#wildcard_pattern]
+
+;;; identifiers #identifier_patterns
+<Identifier>
+; - #identifier_binds An identifier matches any value, and binds it to
+;   that name. If a local binding has the same name, the new binding
+;   shadows it (#shadowing_allowed).
+; - #unpinned_name An identifier that names a top-level or built-in name
+;   does not bind.
+;   It matches only a value equal to that name's value by == (#equality), so
+;   the value's type must implement PartialEq. It warns unless it is
+;   pinned (#pins; lint unpinned_name, #lints).
+;   why?: a pattern never hides a top-level name (#shadowing), and the
+;   warning makes every comparison visible as ^
+; - #unique_pattern_names One pattern may not bind the same name twice. To
+;   require two parts to be equal, bind them to different names and compare
+;   them in a guard.
+
+(match 4
+    n => (* n 2))  ; returns: 8; n binds 4  [#identifier_binds]
+(do
+    (let target : i32 = 3)
+    (match 5
+        target => "hit"
+        _      => "miss"))
+    ; returns: "hit": target binds 5, shadowing the let;
+    ; warning: target is never used (#unused_arm_binding)  [#identifier_binds]
+(do
+    (let target : i32 = 3)
+    (match 5
+        ^target => "hit"
+        _       => "miss"))  ; returns: "miss": ^target compares with 3  [#pin_compares]
+(do
+    (let target : i32 = 3)
+    (match 5
+        n => (+ n target)))  ; returns: 8: n binds, and target is the let  [#identifier_binds]
+(define LUCKY : i32 = 7)
+(match 7
+    ^LUCKY => "lucky"
+    _      => "plain")  ; returns: "lucky"; LUCKY is pinned, so it compares  [#unpinned_name]
+(match 7
+    LUCKY => "lucky"
+    _     => "plain")
+    ; returns: "lucky"; warning: LUCKY is top-level, so it compares; write ^LUCKY  [#unpinned_name]
+(match (list 1 1)
+    (list x x) => "same"
+    _          => "different")  ; error: x is bound twice in one pattern  [#unique_pattern_names]
+(match (list 1 1)
+    (list x y) if (== x y) => "same"
+    _                      => "different")  ; returns: "same"  [#unique_pattern_names]
+
+;;; literals #literal_patterns
+<Literal>
+; - #literal_matches_equal A literal matches a value equal to it.
+
+(match 'c'
+    'a' => 1
+    'c' => 3
+    _   => 0)  ; returns: 3  [#literal_matches_equal]
+(match "hi"
+    "hi" => true
+    _    => false)  ; returns: true  [#literal_matches_equal]
+(match (Option.Some [i32] value = 0)
+    (Option.Some value = 0) => "zero"
+    (Option.Some value = _) => "other"
+    (Option.None)           => "none")  ; returns: "zero"; a literal inside a pattern  [#literal_matches_equal]
+
+;;; constructor patterns #constructor_patterns
+(<Identifier> <Pattern>... <Field Pattern>...)
+(<Identifier> <Pattern>... <Field Pattern>... ..)
+; - #constructor_matches A constructor pattern matches a struct or variant
+;   value built by that constructor when each listed field's value matches
+;   its pattern.
+; - #full_constructor_name The constructor's name is written in full, as
+;   when building:
+;   (Option.Some v), not (Some v).
+; - #pattern_fields A field is matched as it is bound when building
+;   (#field_binding): by name, written name = pattern, or, for a field
+;   before @, by a pattern in its position. Positional patterns come
+;   first and fill the fields from the left, then field patterns. A field
+;   is matched at most once, and a name-only field matched by position is
+;   an error.
+;   why: a pattern is written as the value is built, so (Option.Some 5)
+;   is matched by (Option.Some v)
+; - #skipping_fields Every field must be listed, unless the pattern ends
+;   with .., which skips the remaining fields. .. may only come last.
+; - #fieldless_variant_pattern A variant with no fields is matched as it is
+;   built, by a call with no fields: (Weapon.Fist). Like every constructor
+;   pattern, it checks only which variant the value is, so its enum needs no
+;   PartialEq impl (#equality). Written bare, as Weapon.Fist, or pinned, as
+;   ^Weapon.Fist, it is the error uncalled_variant (#uncalled_variant),
+;   which suggests (Weapon.Fist).
+;   why: a pattern is written as the value is built (#pattern_fields)
+; - #no_pattern_through_box A constructor pattern never sees through a box:
+;   a field of type [Box T] is matched by a box pattern (#box_patterns), not
+;   by a pattern for T.
+
+(match (Option.Some 3)
+    (Option.Some v) => v
+    (Option.None)   => 0)  ; returns: 3; the field is positional  [#constructor_matches, #pattern_fields]
+(match (Option.Some 3)
+    (Option.Some value = v) => v
+    (Option.None)           => 0)  ; returns: 3; a positional field may be named too  [#pattern_fields]
+(match (Option.Some (Option.Some 3))
+    (Option.Some (Option.Some x)) => x
+    (Option.Some (Option.None))   => 0
+    (Option.None)                 => -1)
+    ; returns: 3; patterns nest  [#constructor_matches]
+(match (Range 0 10)
+    (Range 0 stop = s ..) => s
+    _                     => 0)  ; returns: 10; a position, then a name, then ..  [#pattern_fields]
+(match (Person.Hacker person = (Hacker skill = "backdoors" salary = 1.0))
+    (Person.Hacker person = (Hacker skill = s ..))     => s
+    (Person.Employee person = (Employee name = n ..))  => n)
+    ; returns: "backdoors"  [#constructor_matches]
+(match (Option.Some 3)
+    (Some v) => v
+    _        => 0)  ; error: write Option.Some  [#full_constructor_name]
+(match (Weapon.Bow damage = 5.0)
+    (Weapon.Bow d) => d
+    _              => 0.0)  ; error: damage is name-only; write damage = d  [#pattern_fields]
+(match (Range 0 10)
+    (Range stop = s 0 ..) => s
+    _                     => 0)  ; error: positional patterns come first  [#pattern_fields]
+(match (Option.Some 3)
+    (Option.Some v value = w) => v
+    _                         => 0)  ; error: value is matched twice  [#pattern_fields]
+(match jane
+    (Employee name = n age = _ dept = _ salary = _) => n)
+    ; returns: "jane"; every field is listed  [#skipping_fields]
+(match jane
+    (Employee name = n ..) => n)  ; returns: "jane"; .. skips the other fields  [#skipping_fields]
+(match jane
+    (Employee dept = "unknown" ..) => "unassigned"
+    _                              => "assigned")  ; returns: "unassigned"  [#constructor_matches]
+(match jane
+    (Employee name = n) => n)  ; error: age, dept and salary are not listed  [#skipping_fields]
+(match jane
+    (Employee .. name = n) => n)  ; error: .. must come last  [#skipping_fields]
+(do
+    (let nothing : [Option i32] = (Option.None [i32]))
+    (match nothing
+        (Option.None)   => "none"
+        (Option.Some _) => "some"))  ; returns: "none"  [#fieldless_variant_pattern]
+(match bare_hands
+    (Weapon.Fist) => "fist"
+    _             => "armed")  ; returns: "fist"; Weapon has no ==, and needs none  [#fieldless_variant_pattern]
+(match bare_hands
+    Weapon.Fist => "fist"
+    _           => "armed")  ; error: uncalled_variant; write (Weapon.Fist)  [#fieldless_variant_pattern]
+(match bare_hands
+    ^Weapon.Fist => "fist"
+    _            => "armed")  ; error: uncalled_variant; write (Weapon.Fist)  [#fieldless_variant_pattern]
+
+;;; list and array patterns #list_and_array_patterns
+(list <Pattern>...)
+(array <Pattern>...)
+; - #list_patterns (list p...) matches a list whose elements match the
+;   patterns, in order.
+;   Without .., the list must have exactly as many elements as there are
+;   patterns.
+; - #rest_pattern .. matches zero or more elements and binds nothing.
+; - #several_rest_patterns .. may appear more than once, as long as no
+;   binding sits between two of them.
+;   why: otherwise which element the binding refers to is ambiguous
+; - #array_patterns (array p...) matches an array (#array) by the
+;   same rules, item by item, with .. as for lists
+;   (#rest_pattern, #several_rest_patterns).
+; - #array_pattern_fit An array's length is in its type, so whether an array
+;   pattern fits is known when the program compiles. Without .., the pattern
+;   has exactly as many items as the array. With .., the k patterns outside
+;   the .. must fit: [Le k N] for an [Array T N], computed for a concrete N
+;   and proved from the facts in scope for a generic one (#bound_facts). A
+;   pattern that does not fit is a compile error. So a length never makes an
+;   array pattern fail to match; only its items can.
+;   why: an array pattern that could never match is a mistake the type
+;   already shows
+; - No pattern binds part of an array as an array: .. binds nothing. take
+;   and drop do that (#take_drop_split).
+;   why: a .. that bound the rest would give it a length such as (- N 2),
+;   and patterns would start making value expressions
+
+(let numbers : [List i32] = (list 1 2 3))
+(match numbers
+    (list 1 2 3)  => true    ; exactly 1, 2, 3                                [#list_patterns]
+    (list 1 2 ..) => true    ; starts with 1, 2                               [#rest_pattern]
+    (list 1 .. 3) => false   ; starts with 1, ends with 3                     [#rest_pattern]
+    _             => false)  ; returns: true; _ is needed for exhaustiveness  [#exhaustive_match]
+(match (list 1 2 3 4 5)
+    (list 1 .. 3 .. 5)     => true                 ; 1, any, 3, any, 5; 3 binds nothing    [#several_rest_patterns]
+    (list a b .. e f)      => (> (+ a b) (+ e f))  ; binds the first two and the last two  [#rest_pattern]
+    l @ (list 1 .. 3 .. 2) => (== l.2 5)           ; binds the whole list to l (#whole_value_binding)
+    _                      => false)               ; returns: true, from the first arm     [#first_arm_wins]
+(match numbers
+    (list)        => "empty"
+    (list _)      => "one"
+    (list _ _ ..) => "two or more")  ; returns: "two or more"; exhaustive with no final _  [#list_patterns]
+(match numbers
+    (list 1 3) => "one, three"
+    _          => "other")  ; returns: "other": without .., the length must match  [#list_patterns]
+(match numbers
+    (list a .. b .. c) => b
+    _                  => 0)
+    ; error: b sits between two .., so the element it binds is ambiguous  [#several_rest_patterns]
+(match (array [u8] 255 0 0)
+    (array 255 _ _) => "red"
+    (array _ ..)    => "other")  ; returns: "red"; exhaustive with no final _  [#array_patterns, #array_pattern_fit]
+(match (array 1 2 3)
+    (array a _ c) => (+ a c))    ; returns: 4; one arm is exhaustive  [#array_pattern_fit]
+(match (array 1 2 3)
+    (array a b) => (+ a b))      ; error: 2 items, and the array has 3  [#array_pattern_fit]
+{fn [forall (N : usize) with [Lt 1 N]] |xs : [Array i32 N] -> i32|
+    (match xs
+        (array a b ..) => (+ a b))}
+    ; ok: [Lt 1 N] gives [Le 2 N], so the two items fit  [#array_pattern_fit]
+{fn [forall (N : usize)] |xs : [Array i32 N] -> i32|
+    (match xs
+        (array a ..) => a)}
+    ; error: [Le 1 N] is not proved; N may be 0  [#array_pattern_fit]
+
+;;; box patterns #box_patterns
+(box <Pattern T>)
+; - #box_pattern (box p) matches a [Box T] (#box) when the value inside the
+;   box matches p. It mirrors (box x), which builds a box (#box_builtins),
+;   as a constructor pattern mirrors building (#full_constructor_name).
+; - #box_pattern_one_field It takes exactly one pattern, in a fixed place,
+;   not name = pattern.
+; - #nested_box_patterns Box patterns nest: inside a constructor pattern, a
+;   list or array pattern or another box pattern, and around any pattern.
+; - A pattern (box ...) is always a box pattern, never a constructor
+;   pattern (#constructor_patterns). A constructor pattern names a struct or
+;   a qualified variant, which are capitalized (#pascal_case), and box is a
+;   built-in name that no constructor can take (#unique_top_level_names).
+; - #only_box_sees_through (box p) matches only a [Box T]. No other
+;   pattern sees through a box: a pattern for a T against a [Box T] is a
+;   type error (#no_pattern_through_box).
+;   why?: seeing through would be an implicit conversion, and it would be
+;   unclear whether left = l binds the box or its contents
+; - #unbox_then_match A boxed value can also be read with unbox and then
+;   matched, like any function result (#box_builtins).
+;   why: unbox needs no rule of its own; the pattern is what lets
+;   patterns nest through boxes, which every recursive type needs
+
+; with Tree (#box)
+(let leaf = (box (Tree.Leaf [u8])))
+(let t = (Tree.Node [u8] left = leaf value = 1_u8 right = leaf))
+(match t
+    (Tree.Node left = (box (Tree.Leaf)) right = (box (Tree.Leaf)) ..) => "two leaves"
+    _                                                                 => "other")
+    ; returns: "two leaves"; a box pattern inside a constructor pattern  [#nested_box_patterns]
+(match leaf
+    (box (Tree.Node value = v ..)) => v
+    (box (Tree.Leaf))              => 0_u8)  ; returns: 0; matching a [Box [Tree u8]]  [#box_pattern]
+(match (unbox leaf)
+    (Tree.Leaf)    => "leaf"
+    (Tree.Node ..) => "node")  ; returns: "leaf"; unbox first, then match  [#unbox_then_match]
+(match t
+    (Tree.Node left = (Tree.Leaf) ..) => "leaf on the left"
+    _                                 => "other")
+    ; error: left is a [Box [Tree u8]]; write (box (Tree.Leaf))  [#only_box_sees_through]
+(match leaf
+    (box value = v) => v
+    _               => 0_u8)  ; error: a box pattern takes one pattern, not name = pattern  [#box_pattern_one_field]
+
+;;; whole-value binding #whole_value_binding
+<Identifier> @ <Pattern>
+; - #at_binding name @ pattern matches when pattern does, and also binds the
+;   whole value to name.
+
+(match (Option.Some [i32] value = 4)
+    whole @ (Option.Some value = v) if (> v 3) => whole
+    _                                          => (Option.None [i32]))
+    ; returns: (Option.Some [i32] value = 4)  [#at_binding]
+(match (list 1 2 3)
+    all @ (list 1 ..) => all.1
+    _                 => 0)  ; returns: 2; all is the whole list  [#at_binding]
+(match jane
+    e @ (Employee age = a ..) if (> a 18_u32) => e.name
+    _                                         => "minor")  ; returns: "jane"  [#at_binding]
+
+;;; pins #pins
+<Pin>
+; - #pin_compares ^name matches only a value equal to the value bound to
+;   name, by == (#equality), so the value's type must implement PartialEq,
+;   and pinning a function is an error (#functions_not_comparable). A pin
+;   binds nothing.
+; - #pin_needs_binding The pinned name must already be bound outside the
+;   pattern: a local, or a top-level or built-in name. Pinning anything else
+;   is an error.
+; - #pin_between_rests Since a pin binds nothing, it may sit between two ..
+;   in a list or array pattern (#several_rest_patterns).
+; - #no_pin_before_at The name before @ always binds (#whole_value_binding),
+;   so it cannot be pinned.
+;   why?: with ^, a pattern's meaning is visible from the pattern alone.
+;   Adding a define or a let elsewhere never turns a binding into a
+;   comparison
+
+(do
+    (let limit : i32 = 3)
+    (match (Option.Some [i32] value = 3)
+        (Option.Some value = ^limit) => "at the limit"
+        _                            => "elsewhere"))
+    ; returns: "at the limit"; a pin inside a constructor pattern  [#pin_compares]
+(do
+    (let f = {fn |-> u32| 1})
+    (match f
+        ^f => 1
+        _  => 0))  ; error: functions cannot be compared  [#pin_compares]
+(match 5
+    ^missing => 1
+    _        => 0)  ; error: missing is not bound  [#pin_needs_binding]
+(do
+    (let middle : i32 = 3)
+    (match (list 1 2 3 4 5)
+        (list 1 .. ^middle .. 5) => "has it"
+        _                        => "lacks it"))
+    ; returns: "has it"; a pin may sit between two ..  [#pin_between_rests]
+(match jane
+    ^e @ (Employee ..) => e.name)  ; error: the name before @ always binds  [#no_pin_before_at]

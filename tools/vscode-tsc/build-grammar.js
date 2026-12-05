@@ -2,8 +2,8 @@
 // syntaxes/tscd.tmLanguage.json (source.tscd, spec documents) from one
 // grammar. Run: node build-grammar.js
 //
-// Follows typed_symbolic_code.tsc (the working-draft spec). Section numbers in
-// the comments below point into it.
+// Follows the working-draft spec in spec/*.tscd. The #ids in the comments
+// below point into it.
 //
 // Delimiters (#delimiters):
 //   ( ... )   a value that is not a function   -> the head is the callee
@@ -784,8 +784,8 @@ const grammar = {
 // ---- the two grammars ----------------------------------------------------
 
 // Grammar notation (#grammar_notation: <Category T>, X..., X?) is part of spec documents
-// only. Until the spec is split into .tscd files (repo-spec-ids), the .tsc
-// grammar keeps it too, since the spec is still typed_symbolic_code.tsc.
+// only. Until repo-spec-ids checks the example programs for leftover
+// notation, the .tsc grammar keeps it too.
 const NOTATION_IN_TSC = true;
 
 // A copy of the grammar without grammar notation: drops #category and every

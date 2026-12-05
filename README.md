@@ -8,7 +8,8 @@ TSC programs yet.
 
 | Path | What it is |
 | --- | --- |
-| `typed_symbolic_code.tsc` | The language specification, one file. The conventions, the lexical rules and the grammar (`#conventions`, `#lexical`, `#grammar`) say how the file and the language are written down. The sections after them specify the language. The example programs (`#example_programs`) are complete programs, and the open questions (`#open_questions`) list everything still undecided. |
+| `spec/` | The language specification, one `.tscd` file per area. The conventions, the lexical rules and the grammar (`#conventions`, `#lexical`, `#grammar`) say how the spec and the language are written down. The files after them specify the language. The open questions (`#open_questions`, `spec/open-questions.tscd`) list everything still undecided. |
+| `examples/` | Complete example programs, one project folder each, its entry module in `src/main.tsc`. |
 | `tools/vscode-tsc/` | VS Code extension: syntax highlighting, header folding, whitespace checks with quick fixes, and lints. See [tools/vscode-tsc/README.md](tools/vscode-tsc/README.md). |
 | `docs/` | Contributor docs: the area map, open todos, design notes and audits. See [docs/README.md](docs/README.md). |
 | `.vscode/settings.json` | Token colours for the extension's type scopes in this workspace. |
@@ -18,12 +19,12 @@ For every path and the area of the spec it belongs to, see
 
 ## Reading the spec
 
-Start at the conventions of `typed_symbolic_code.tsc` (`#conventions`). They
+Start at the conventions, `spec/conventions.tscd` (`#conventions`). They
 explain headers and ids, the grammar notation (`<Value T>`), how examples
 state their outcomes (`; returns: 3`), and the `why:` lines that give the
-reasons for rules. Then read the sections after them in order, up to the
-example programs. Each section is one or more areas in the
-[area index](docs/README.md#area-index).
+reasons for rules. Then read the other spec files in the order of the
+[area index](docs/README.md#area-index), one file per area, and then the
+example programs in `examples/`.
 
 ## The VS Code extension
 

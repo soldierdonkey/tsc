@@ -1,0 +1,38 @@
+;;; fizzbuzz #fizzbuzz
+;: Returns the fizzbuzz word for a number.
+;: param n: the number to name
+;: returns: "FizzBuzz" when n is a multiple of 15, "Fizz" when it is a
+;: multiple of 3, "Buzz" when it is a multiple of 5, and n as text otherwise
+;: example main:
+;:   (fizzbuzz 9)  ; returns: "Fizz"
+;: example main:
+;:   (fizzbuzz 7)  ; returns: "7"
+(define fizzbuzz = {fn |n : u32 -> string|
+    (match n
+        k if (== (% k 15_u32) 0_u32) => "FizzBuzz"        ; k is not bound yet, so it binds n      [#identifier_binds]
+        k if (== (% k 3_u32) 0_u32)  => "Fizz"            ; arms are tried in order                [#first_arm_wins]
+        k if (== (% k 5_u32) 0_u32)  => "Buzz"            ; k is a u32, so the literals need u32   [#default_literal_types]
+        k                            => (to_string k))})  ; the unguarded arm makes it exhaustive  [#guards_not_exhaustive]
+;: Prints fizzbuzz for 1 to 15.
+;: returns: ()
+;: example main:
+;:   (main)  ; prints: 1
+;:           ;       : 2
+;:           ;       : Fizz
+;:           ;       : 4
+;:           ;       : Buzz
+;:           ;       : Fizz
+;:           ;       : 7
+;:           ;       : 8
+;:           ;       : Fizz
+;:           ;       : Buzz
+;:           ;       : 11
+;:           ;       : Fizz
+;:           ;       : 13
+;:           ;       : 14
+;:           ;       : FizzBuzz
+(define main = {fn |-> Unit|
+    (for |i : u32 = 1| (<= i 15_u32) (recur i = (+ i 1_u32))
+        (print (fizzbuzz i)))})  ; fizzbuzz is defined above, but could be below  [#global_scope]
+                                 ; prints: 1, 2, Fizz, 4, Buzz, Fizz, 7, 8, Fizz, Buzz,
+                                 ;         11, Fizz, 13, 14, FizzBuzz, one per line

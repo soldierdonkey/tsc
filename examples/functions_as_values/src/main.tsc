@@ -1,0 +1,54 @@
+;;; functions as values #functions_as_values
+;: Returns a function that adds a fixed number.
+;: param x: the number the new function adds
+;: returns: a function that returns its input plus x
+;: example main:
+;:   ({make_adder 10} 5)  ; returns: 15
+(define make_adder = {fn |x : u32 -> [u32 -> u32]| {fn |y : u32 -> u32| (+ x y)}})
+;: Returns a function that applies one function, then another.
+;: type A: the type f takes
+;: type B: the type f returns and g takes
+;: type C: the type g returns
+;: param f: the function applied first
+;: param g: the function applied to f's result
+;: returns: a function that passes its input to f, then f's result to g
+;: panics: when f or g panics
+;: example main:
+;:   ({compose [u32] [u32] [u32] {make_adder 1} {make_adder 2}} 0)  ; returns: 3
+(define compose = {fn [forall A B C] |f : [A -> B] g : [B -> C] -> [A -> C]|
+    {fn |x : A -> C| (g (f x))}})  ; ( ) twice: B and C are type parameters  [#generic_value_parens]
+;: Combines the items of a list into one value, from first to last.
+;: type T: the type of the items
+;: type U: the type of the combined value
+;: param xs: the items to combine
+;: param init: the value to start from
+;: param step: combines the value so far with the next item
+;: returns: init, after step has combined it with every item of xs in turn;
+;: init itself when xs is empty
+;: panics: when step panics
+;: example main:
+;:   (fold_list [i32] [i32] (list 1 2 3) 0 + [i32])  ; returns: 6
+(define fold_list = {fn [forall T U] |xs : [List T] init : U step : [U T -> U] -> U|
+    (loop |i : usize = 0 acc : U = init -> U|
+        (match (get xs i)
+            (Option.Some value = x) => (recur i = (+ i 1_usize) acc = (step acc x))
+            (Option.None)           => acc))})
+;: Prints the results of four folds and one composed function.
+;: returns: ()
+;: example main:
+;:   (main)  ; prints: 10
+;:           ;       : 24
+;:           ;       : 4
+;:           ;       : abc
+;:           ;       : 12
+(define main = {fn |-> Unit| (do
+    (let numbers : [List i32] = (list 1 2 3 4))
+    (print (to_string (fold_list [i32] [i32] numbers 0 + [i32])))    ; prints: 10          [#type_arguments_in_calls]
+    (print (to_string (fold_list [i32] [i32] numbers 1 * [i32])))    ; prints: 24
+    (print (to_string (fold_list [i32] [i32] numbers 0 max [i32])))  ; prints: 4
+    (print (fold_list [string] [string] (list "a" "b" "c") "" + [string]))
+                                                    ; + as string concatenation; prints: abc  [#operators_are_methods]
+    (let inc_then_double = {compose [u32] [u32] [u32]
+        {make_adder 1}
+        {fn |n : u32 -> u32| (* n 2_u32)}})         ; inc_then_double : [u32 -> u32]          [#let_annotation]
+    (print (to_string (inc_then_double 5))))})      ; prints: 12                              [#closures]

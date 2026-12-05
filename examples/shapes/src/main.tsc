@@ -1,0 +1,62 @@
+;;; shapes #shapes
+;: A point on the grid.
+;: field x: the column, counted from the left
+;: field y: the row, counted from the top
+(struct Point |x : i32 y : i32|)
+;: A shape on the grid.
+;: variant Square: a square
+;: field Square.side: the length of each side
+;: field Square.corner: the top-left corner
+;: variant Rect: a rectangle
+;: field Rect.width: the length across
+;: field Rect.height: the length down
+;: field Rect.corner: the top-left corner
+;: variant Dot: a single point
+;: field Dot.at: where the point is
+(enum Shape
+    Square |side : i32 corner : Point|
+    Rect   |width : i32 height : i32 corner : Point|
+    Dot    |at : Point|)
+;: Returns the area of a shape.
+;: param shape: the shape to measure
+;: returns: the number of grid squares the shape covers, or 0 for a dot
+;: example main:
+;:   (area (Shape.Rect width = 2 height = 3 corner = (Point x = 0 y = 0)))  ; returns: 6
+(define area = {fn |shape : Shape -> i32|
+    (match shape
+        (Shape.Square side = s ..)           => (* s s)  ; .. skips corner               [#skipping_fields]
+        (Shape.Rect width = w height = h ..) => (* w h)
+        (Shape.Dot at = _)                   => 0)})  ; one arm per variant: exhaustive  [#exhaustive_match]
+;: Returns the name of a shape's variant.
+;: param shape: the shape to name
+;: returns: "square", "rect" or "dot"
+;: example main:
+;:   (name_of (Shape.Dot at = (Point x = 0 y = 0)))  ; returns: "dot"
+(define name_of = {fn |shape : Shape -> string|
+    (match shape
+        (Shape.Square ..) => "square"
+        (Shape.Rect ..)   => "rect"
+        (Shape.Dot ..)    => "dot")})
+;: Returns a phrase that describes a shape.
+;: param shape: the shape to describe
+;: returns: the shape's name and area, as in "rect with area 6"
+;: example main:
+;:   (describe (Shape.Dot at = (Point x = 0 y = 0)))  ; returns: "dot with area 0"
+(define describe = {fn |shape : Shape -> string|
+    (`${kind} with area ${size}`
+        (name_of shape)
+        (to_string (area shape)))})  ; kind first, then size  [#fancy_string_value]
+;: Prints a description of three shapes.
+;: returns: ()
+;: example main:
+;:   (main)  ; prints: rect with area 6
+;:           ;       : square with area 16
+;:           ;       : dot with area 0
+(define main = {fn |-> Unit| (do
+    (let origin : Point = (Point x = 0 y = 0))
+    (let corner : Point = (Point ..origin x = 5))  ; y is copied from origin  [#copy_override]
+    (let rect : Shape = (Shape.Rect width = 2 height = 3 corner = corner))
+    (print (describe rect))                        ; prints: rect with area 6
+    (print (describe (Shape.Square side = 4 corner = origin)))
+                                                   ; prints: square with area 16
+    (print (describe (Shape.Dot at = origin))))})  ; prints: dot with area 0

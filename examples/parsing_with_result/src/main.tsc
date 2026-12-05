@@ -1,0 +1,38 @@
+;;; parsing with Result #parsing_with_result
+;: Reads an age from text.
+;: param text: the text to read
+;: returns: the age, as an Ok
+;: errors: when text is not a number, the error is "not a number: " and the
+;: text; when the number is over 150, it is "too old"
+;: example main:
+;:   (parse_age "42")   ; returns: (Result.Ok [u32] [string] value = 42)
+;: example main:
+;:   (parse_age "200")  ; returns: (Result.Error [u32] [string] error = "too old")
+(define parse_age = {fn |text : string -> [Result u32 string]|
+    (match (parse [u32] text)
+        (Result.Ok value = n) if (> n 150_u32) => (Result.Error [u32] [string] error = "too old")
+        (Result.Ok value = n)                  => (Result.Ok [u32] [string] value = n)
+        (Result.Error error = _)               =>
+            (Result.Error [u32] [string] error = (`not a number: ${t}` text)))})
+    ; patterns take no type arguments; built values do  [#no_pattern_type_arguments]
+; The second arm rebuilds the Ok. Returning the matched value itself would
+; not compile: it is a [Result u32 ParseError], not a [Result u32 string].
+;: Returns a line that reports the age read from text.
+;: param text: the text to read
+;: returns: "age " and the age, or "error: " and why no age was read
+;: example main:
+;:   (report "abc")  ; returns: "error: not a number: abc"
+(define report = {fn |text : string -> string|
+    (match (parse_age text)
+        (Result.Ok value = n)    => (`age ${n}` (to_string n))
+        (Result.Error error = e) => (`error: ${e}` e))})
+;: Prints the reports for three texts.
+;: returns: ()
+;: example main:
+;:   (main)  ; prints: age 42
+;:           ;       : error: too old
+;:           ;       : error: not a number: abc
+(define main = {fn |-> Unit| (do
+    (print (report "42"))      ; prints: age 42
+    (print (report "200"))     ; prints: error: too old
+    (print (report "abc")))})  ; prints: error: not a number: abc

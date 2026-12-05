@@ -8,7 +8,7 @@ defines and defaults are evaluated, `==`, exit codes) are all settled in the
 spec, with their reasoning in its `why:` lines.
 
 An id, such as `#literal_types`, names a section, entry or rule of the
-spec, `typed_symbolic_code.tsc`.
+spec, in `spec/`.
 
 The points below are not gaps in the spec. They follow from how the
 language is typed, and they change how the interpreter has to be built.
@@ -41,6 +41,6 @@ primitive types directly, and add a program's own impls (`#impls`) later.
 
 Automatic impls are not designed yet (`#open_automatic_impls`). Until they
 are, `==` and `to_string` on a program's own structs and enums have no
-defined behaviour. The example programs (`#example_programs`) never compare
+defined behaviour. The example programs (`examples/`) never compare
 or print a value of their own types, so they can run without automatic
 impls. Any program that does needs them.

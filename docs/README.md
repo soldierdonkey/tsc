@@ -15,29 +15,29 @@ Docs for contributors and agents working on the spec and its tools. Rules:
 ## Area index
 
 One row per area. Name = commit prefix = todo filename prefix. Rows are in
-reading order. The Spec column gives the ids of each area's sections and
-entries in `typed_symbolic_code.tsc`. Paths, each area's open questions
-(`#open_questions`), and the extension files
+reading order, which is also the reading order of the spec files. The Spec
+column gives the id of the section each area's spec file opens with. Paths,
+each area's open questions (`#open_questions`), and the extension files
 that depend on each area are in [area-map.md](area-map.md).
 
 | Area | Spec | Main path |
 | --- | --- | --- |
-| conventions | `#conventions` | `typed_symbolic_code.tsc` |
-| lexical | `#lexical` | `typed_symbolic_code.tsc` |
-| grammar | `#grammar` | `typed_symbolic_code.tsc` |
-| types | `#types` | `typed_symbolic_code.tsc` |
-| declarations | `#bindings_and_scope`, `#define`, `#let`, `#struct`, `#enum`, `#type_aliases` | `typed_symbolic_code.tsc` |
-| doc-comments | `#doc_comments` | `typed_symbolic_code.tsc` |
-| lints | `#lint_commands` | `typed_symbolic_code.tsc`, `tools/vscode-tsc/lints.js` |
-| expressions | `#expressions` | `typed_symbolic_code.tsc` |
-| patterns | `#patterns` | `typed_symbolic_code.tsc` |
-| generics | `#type_parameters`, `#generic_types`, `#generic_functions`, `#type_arguments` | `typed_symbolic_code.tsc` |
-| traits | `#traits` | `typed_symbolic_code.tsc` |
-| value-parameters | `#value_parameters` | `typed_symbolic_code.tsc` |
-| builtins | `#builtins`, all but `#canonical_text` | `typed_symbolic_code.tsc` |
-| canonical-text | `#canonical_text` | `typed_symbolic_code.tsc` |
-| programs | `#programs` | `typed_symbolic_code.tsc` |
+| conventions | `#conventions` | `spec/conventions.tscd` |
+| lexical | `#lexical` | `spec/lexical.tscd` |
+| grammar | `#grammar` | `spec/grammar.tscd` |
+| types | `#types` | `spec/types.tscd` |
+| declarations | `#declarations` | `spec/declarations.tscd` |
+| doc-comments | `#doc_comments` | `spec/doc-comments.tscd` |
+| lints | `#lint_commands` | `spec/lints.tscd`, `tools/vscode-tsc/lints.js` |
+| expressions | `#expressions` | `spec/expressions.tscd` |
+| patterns | `#patterns` | `spec/patterns.tscd` |
+| generics | `#generics` | `spec/generics.tscd` |
+| traits | `#traits` | `spec/traits.tscd` |
+| value-parameters | `#value_parameters` | `spec/value-parameters.tscd` |
+| builtins | `#builtins` | `spec/builtins.tscd` |
+| canonical-text | `#canonical_text` | `spec/canonical-text.tscd` |
+| programs | `#programs` | `spec/programs.tscd` |
 | macros | none yet (open question `#open_macros`) | `docs/todo/macros-macro-tokens.md` |
-| examples | `#example_programs` | `typed_symbolic_code.tsc` |
+| examples | none | `examples/` |
 | vscode-tsc | none | `tools/vscode-tsc/` |
 | repo | none | `README.md`, `AGENTS.md`, `docs/` |

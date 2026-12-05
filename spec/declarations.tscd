@@ -1,0 +1,629 @@
+;;;; declarations #declarations
+
+;;; bindings and scope #bindings_and_scope
+; - #bindings_immutable A binding gives a name to a value. Bindings are
+;   immutable: nothing in the language changes a binding once it is made.
+;   Mutable references will never be added. If anything like mutation ever
+;   arrives, it will only drop or assign, in place, a value nothing else
+;   refers to; it will never be a reference that is shared and written
+;   through (#acyclic_values).
+; - #global_scope define binds in the global scope. Global definitions are
+;   order-independent: each may refer to any other, wherever it appears.
+; - #let_scope let binds inside the form that directly contains it. Its name
+;   is visible from the next item of that form to the form's end. Only a do
+;   has later items, so a let anywhere else binds a name nothing can read
+;   (#unused_binding, #declaration_value).
+; - #end_of_scope When a block ends, the names it bound go out of
+;   scope, and their values are dropped unless something still refers
+;   to them (#lifetime_by_reference).
+; - #shadowing_allowed A local binding may reuse the name of any local
+;   binding in scope, in the same block or an outer one. This is
+;   shadowing. The new binding may have a different type. Local bindings
+;   are made by let, by parameters (#anonymous_functions, #loop, #for) and
+;   by patterns (#patterns).
+;   why?: bindings are immutable, so shadowing is how a value is refined
+;   step by step without inventing a new name for each step
+; - #shadowing_changes_nothing Shadowing changes no binding. The shadowed
+;   one is unreachable by name until the shadowing one goes out of scope. A
+;   fn that captured it (#closures) keeps it.
+; - #unique_top_level_names Two top-level names may not be the same. This
+;   covers define, struct, enum, type aliases (#type_aliases), trait, the
+;   methods of every trait (#method_is_top_level), prefixes (#mod), the
+;   built-in bounds Lt and Le (#lt_and_le), and the built-in names of the
+;   types and the built-ins (#types, #builtins), which include the names of
+;   the prelude (#open_standard_library).
+; - #shadowing A local binding that hides a top-level or built-in name
+;   is a warning (lint shadowing, #lints). This includes a trait's
+;   method. A pattern never hides one: a top-level name in a pattern
+;   compares (#unpinned_name). A trait's own name cannot be hidden at
+;   all: a local binding or a type parameter with a trait's name is an
+;   error (#trait_names).
+;   why?: a new global or built-in can then never break local code, only
+;   warn
+; - #reserved_names No binding, top-level or local, may take the name of a
+;   keyword (#keywords) or a special form (#builtin_special_forms). This
+;   covers let, parameters and patterns, and it is an error, not the warning
+;   for shadowing (#shadowing).
+;   why?: keywords and special forms are not values (#keywords_reserved,
+;   #special_forms), so a binding by one of their names could never be
+;   read the way the name reads elsewhere; a fixed, short list costs local
+;   code little
+; - #unused_binding A local binding that is never read warns (lint
+;   unused_binding, #lints). This covers let, parameters
+;   (#anonymous_functions, #loop, #for), patterns (#patterns) and
+;   the name of a named fn (#unused_fn_name). Arms have the same
+;   rule (#unused_arm_binding).
+;   Write _ instead of a name: _ binds nothing, so it never warns, and it
+;   may appear any number of times. For a named fn, drop the name.
+;   - A parameter named _ still takes an argument by position, and may
+;     have a default. No binding can name it (#named_arguments,
+;     #recur_names), so in a loop it keeps its value unless a recur gives it
+;     by position (#recur_arguments).
+; - #top_level_only define, struct, enum, type (#type_aliases), trait, impl
+;   (#traits), mod (#mod) and export (#export) may only appear at the top
+;   level. let may not appear there: use define.
+;   why: a top-level define can be exported and used before the line it
+;   is on, so a top-level let would only add an ordering constraint
+
+(define is_even = {fn |n : u32 -> bool| (if (== n 0_u32) true (is_odd (- n 1_u32)))})
+(define is_odd = {fn |n : u32 -> bool| (if (== n 0_u32) false (is_even (- n 1_u32)))})
+(is_even 4)  ; returns: true; is_even uses is_odd before its define  [#global_scope]
+(do
+    (let a : u32 = 1)
+    (let b : u32 = (+ a 1_u32))  ; a is visible here  [#let_scope]
+    b)                           ; returns: 2
+(do
+    (let b : u32 = (+ a 1_u32))  ; error: a is not bound yet  [#let_scope]
+    (let a : u32 = 1)
+    b)
+(do
+    (if true (let y : u32 = 1) ())
+    y)  ; error: y is bound only inside the if's branch  [#let_scope]
+(do
+    (do (let inner : u32 = 1))
+    inner)  ; error: inner went out of scope with its block  [#end_of_scope]
+(do
+    (let total : u32 = 1)
+    (= total 2)  ; error: there is no assignment; = only appears inside binding forms  [#bindings_immutable]
+    total)
+(do
+    (let n : u32 = 5)
+    (let n = (+ n 1_u32))    ; the right side still sees the old n; n : u32  [#shadowing_allowed, #let_scope]
+    (let n = (to_string n))  ; n : string; a shadow may change the type      [#shadowing_allowed]
+    n)                       ; returns: "6"
+(do
+    (let x : u32 = 1)
+    (do (let x : u32 = 2) x)  ; returns: 2; the inner x shadows the outer one  [#shadowing_allowed]
+    x)                        ; returns: 1; the outer x is back                [#shadowing_changes_nothing]
+(do
+    (let x : u32 = 1)
+    (let get_x = {fn |-> u32| x})
+    (let x : u32 = 2)
+    (get_x))  ; returns: 1; get_x kept the x it captured  [#shadowing_changes_nothing]
+(define MAX_SIZE : u32 = 10)
+(define MAX_SIZE : u32 = 20)  ; error: MAX_SIZE is already bound      [#unique_top_level_names]
+(struct MAX_SIZE |n : u32|)   ; error: MAX_SIZE is already bound      [#unique_top_level_names]
+(define list = 1)             ; error: list is a built-in name (#list_array_builtins)  [#unique_top_level_names]
+(define greeting = "hi")
+(do (let greeting = "hey") greeting)
+    ; returns: "hey"; warning: greeting hides a top-level name  [#shadowing]
+(do (let list = (list 1 2)) list)
+    ; returns: the list; warning: list hides a built-in name   [#shadowing]
+(define debug = 1)             ; error: debug is a special form                [#reserved_names]
+(do (let print = "hi") print)  ; error: print is a special form, not a warning [#reserved_names]
+({fn |if : u32 -> u32| if} 1)  ; error: a parameter may not be named if        [#reserved_names]
+(do (let unused : u32 = 1) 2)        ; returns: 2; warning: unused is never used  [#unused_binding]
+(do (let _ = (to_string 5)) ())      ; returns: (); no warning                    [#unused_binding]
+{fn |_ : u32 x : u32 -> u32| x}      ; no warning: _ is never read                [#unused_binding]
+{fn |n : u32 -> u32| 0_u32}          ; warning: n is never used                   [#unused_binding]
+{fn helper |n : u32 -> u32| (+ n 1_u32)}
+    ; warning: helper is never used; drop the name  [#unused_binding]
+(trait [Shape T] area : [T -> f64])
+(define area = {fn |r : f64 -> f64| r})  ; error: area is already bound, as Shape's method  [#unique_top_level_names]
+(do (let area = 2.0) area)  ; returns: 2.0; warning: area hides Shape's method  [#shadowing]
+(do (let Shape = 2.0) Shape)  ; error: a trait's name cannot be hidden          [#shadowing]
+
+;;; define #define
+(define <Annotated T> = <Value T>) -> Unit
+(define <Identifier> = <Value T>) -> Unit
+; - #define_binds_globally define binds a name in the global scope.
+; - #annotation_optional The annotation may be left out. The name then has
+;   its value's type, which is worked out from the value itself.
+;   why?: a value's type never depends on where the value is used: a
+;   literal's type is written or fixed (#literal_types), and a call's
+;   types come from its type arguments and its arguments alone
+;   (#settled_by_arguments). So every value's type is known from the
+;   value alone
+; - #annotation_cycles Defines without annotations may not need each
+;   other's types in a cycle, since then none of the types can be worked
+;   out. The error names every define in the cycle. Annotating one of them
+;   breaks it. A fn literal's type comes from its signature, so fns may
+;   still call each other.
+; - #define_evaluation_order Every define's value is evaluated once, before
+;   main runs. A define is evaluated after every define its value uses
+;   (#define_dependencies). Defines that do not depend on each other are
+;   evaluated module by module, an imported module before the module that
+;   imports it and in the order of its mod forms (#mod), and within a module
+;   in file order. Defines that nothing uses are evaluated too.
+;   why: start-up is predictable and happens in one place, and a define
+;   that fails, fails at start-up and not partway through a run. Top-level
+;   values then live for the whole program (#no_hidden_cycles)
+;   - A doc example evaluates only the defines it
+;     uses (#example_define_order).
+; - #define_side_effects A define's value may have side effects: it may
+;   print, debug or panic.
+;   They happen before main, in the order that defines are
+;   evaluated (#define_evaluation_order).
+;   why: there is no effect system, and any function may print, so
+;   forbidding effects would need the compiler to trace every call a
+;   define makes, conservatively, rejecting correct programs. Since
+;   overflow panics (#integer_overflow), nearly any arithmetic can panic
+;   - A lint that warns about a print or debug written directly in a
+;     define's value may come later.
+; - #define_dependencies To find what a define uses, the compiler follows
+;   every top-level name its value mentions, through the bodies of the
+;   functions it can call.
+;   A cycle that reaches a define whose value is not a function is an
+;   error, which names every define in the cycle. Nothing is checked at
+;   run time. A cycle that runs only through function bodies, as with
+;   is_even and is_odd (#no_hidden_cycles), is not one: defining a function
+;   runs nothing.
+;   why: a cycle never fails at run time, and reading a define needs no
+;   check. Import cycles (#import_cycles) and alias cycles
+;   (#recursive_alias) are errors too
+;   - Cost: a mention in a branch that never runs at start-up still
+;     counts. The fix is to move it out of the define's value.
+
+(define SOME_NUMBER : u32 = (+ [u32] 2 5))  ; returns: (); SOME_NUMBER is global           [#define_binds_globally]
+(do (define X : u32 = 1) X)                 ; error: define only appears at the top level  [#top_level_only]
+(define E = 2.718)                          ; E : f64, from the literal                    [#annotation_optional]
+(define add = {fn |x : u32 y : u32 -> u32| (+ x y)})  ; add : [u32 u32 -> u32]             [#annotation_optional]
+; an annotation is allowed even where it could be left out  [#annotation_optional]
+(define add_2 : [u32 u32 -> u32] = {fn |x : u32 y : u32 -> u32| (+ x y)})
+(define LIMIT = (+ 2 5))        ; LIMIT : i32, the type of (+ 2 5)  [#annotation_optional]
+(define primes = (list 2 3 5))  ; primes : [List i32]               [#annotation_optional]
+(define A = B)
+(define B = A)                  ; error: A and B need each other's types; annotate one  [#annotation_cycles]
+(define C = (twice 2))
+(define twice = {fn |n : i32 -> i32| (* n 2)})  ; fine: twice's type is its signature  [#annotation_cycles]
+(define P : u32 = Q)
+(define Q : u32 = P)            ; error: cycle P -> Q -> P  [#define_dependencies]
+(define get_r = {fn |-> u32| R})
+(define S : u32 = (get_r))
+(define R : u32 = (+ S 1_u32))  ; error: cycle R -> S -> get_r -> R, through a call  [#define_dependencies]
+(define pick = {fn |b : bool -> u32| (if b PICKED 0_u32)})
+(define PICKED : u32 = (pick false))
+    ; error: cycle PICKED -> pick -> PICKED, though the branch that reads it never runs  [#define_dependencies]
+; as a whole program:
+(define banner : string = (do (print "starting") "hi"))
+(define unused : u32 = (do (print "unused") 1_u32))
+(define main = {fn |-> Unit| (print banner)})
+    ; prints: starting, unused, then hi; every define runs before main  [#define_evaluation_order, #define_side_effects]
+
+;;; let #let
+(let <Annotated T> = <Value T>) -> Unit
+(let <Identifier> = <Value T>) -> Unit
+(let _ = <Value T>) -> Unit  ; evaluates the value and binds nothing (#unused_binding)
+; - #let_binds_locally let binds a name for the rest of the form that
+;   directly contains it (#let_scope).
+; - #let_annotation As with define, the annotation may be left
+;   out (#annotation_optional).
+; - #let_shadows let may shadow an earlier binding (#shadowing_allowed).
+
+(do
+    (let some_other_number : u32 = (+ [u32] 2 5))  ; annotated           [#let_binds_locally]
+    (let greeting = "hi")                          ; greeting : string   [#let_annotation]
+    (let inc = {fn |x : u32 -> u32| (+ x 1_u32)})  ; inc : [u32 -> u32]  [#let_annotation]
+    (inc some_other_number))                       ; returns: 8
+(do (let doubled = (* 2 3)) doubled)  ; returns: 6; doubled : i32                [#let_annotation]
+(do (let s = "hi") (let s = (+ s "!")) s)  ; returns: "hi!"                      [#let_shadows]
+(let top_level_number : u32 = 7)      ; error: let may not appear at the top level; use define  [#top_level_only]
+
+;;; struct #struct
+
+;; definition #struct_definition
+(struct <Definition>) -> Unit
+(struct <Type Header> <Fields>) -> Unit  ; a generic struct (#generic_types)
+; - #struct_is_product A struct is a product type: each value holds all of
+;   its fields.
+; - #struct_name The definition's <Identifier> becomes a type, and the name
+;   of that type's constructor.
+; - #struct_fields Every field is a named <Parameter>, and may have a
+;   default value.
+; - #name_only_fields A field is name-only unless the separator @ says
+;   otherwise (#parameter_separator): the fields before an @ may also be
+;   bound by position. A field list with no @ reads as if @ came first, so
+;   every field is name-only.
+;   why: a struct's fields usually mean something, and a name says which
+;   is which at every build. The author decides where order is part of
+;   the struct's API
+
+(struct Employee |
+    name   : string
+    age    : u32
+    dept   : string = "unknown"  ; a field with a default                    [#struct_fields]
+    salary : f64|)               ; Employee is now a type and a constructor  [#struct_name]
+(struct Hacker |
+    skill  : string
+    salary : f64|)
+(struct Sword |
+    damage    : f64
+    name      : string
+    legendary : bool|)
+(struct Point |x : i32 y : i32|)  ; every Point holds both an x and a y  [#struct_is_product]
+(struct Range |start : i32 stop : i32 @ step : i32 = 1|)
+    ; start and stop may be bound by position; step only by name  [#name_only_fields]
+(struct Bad |i32 string|)         ; error: every field needs a name      [#struct_fields]
+(do (struct Local |x : i32|) ())  ; error: struct only appears at the top level  [#top_level_only]
+
+;; construction #struct_construction
+(<Identifier> <Value>... <Binding>...) -> T
+; - #struct_constructor A struct's name is its constructor: a function whose
+;   parameters are the struct's fields, in declaration order. A struct value
+;   is built by calling it (#calls), with one argument per field.
+; - #field_binding A field is bound by name, and bindings may come
+;   in any order. A field before @ (#name_only_fields) may also be
+;   bound by position. Positional arguments come first, then
+;   bindings (#named_arguments).
+; - #field_defaults A field with a default may be left out, and then takes
+;   its default (#omitted_arguments).
+; - #field_binding_errors It is a compile error to leave out a field that
+;   has no default, to bind a field twice, to bind a name that is not a
+;   field, or to bind a name-only field by position.
+; - #constructor_is_function The constructor is a function value, like any
+;   other (#names_known_at_call): Employee is a [string u32 string f64 ->
+;   Employee]. Its parameters are the fields in declaration order, whatever
+;   @ says. A function type records neither names nor defaults
+;   (#function_types_no_defaults, #function_types_no_names), so a call
+;   through such a value binds every field by position and leaves none out.
+;   why: building a value is then an ordinary call, and a constructor can
+;   be passed wherever a function can, as to map (#map_fold_zip)
+;   - Cost: field order is part of every struct's API. Reordering two
+;     fields of one type silently swaps them wherever the constructor is
+;     passed as a value, and, for positional fields, at every build.
+
+(let john : Employee = (Employee
+    name = "john"
+    age = 24
+    dept = "finance"
+    salary = 2.0))  ; one binding per field  [#struct_constructor]
+(let jane : Employee = (Employee
+    name = "jane"
+    age = 22
+    salary = 2.5))  ; dept is left out, so it is "unknown"  [#field_defaults]
+(define excalibur : Sword = (Sword
+    damage = 12.0
+    legendary = true
+    name = "Excalibur"))  ; not in definition order, which is fine  [#field_binding]
+(Point 1 2)                       ; error: Point's fields are name-only (#name_only_fields)       [#field_binding_errors]
+(Employee name = "max" age = 30)  ; error: salary has no default                        [#field_binding_errors]
+(Employee name = "max" name = "m" age = 30 salary = 1.0)  ; error: name is bound twice  [#field_binding_errors]
+(Point x = 1 y = 2 z = 3)         ; error: Point has no field z                         [#field_binding_errors]
+(Range 0 10)                      ; returns: (Range start = 0 stop = 10 step = 1)       [#field_binding, #field_defaults]
+(Range 0 10 step = 2)             ; positions first, then names                         [#field_binding]
+(Range stop = 10 start = 0)       ; a positional field may be bound by name too         [#field_binding]
+(Range 0 10 2)                    ; error: step is name-only; write step = 2            [#field_binding_errors]
+(Range step = 2 0 10)             ; error: positional arguments come first              [#field_binding]
+(Range 0 start = 1 stop = 10)     ; error: start is bound twice                         [#field_binding_errors]
+Point                             ; type: [i32 i32 -> Point]                            [#constructor_is_function]
+Employee                          ; type: [string u32 string f64 -> Employee]; no defaults  [#constructor_is_function]
+(let make_point : [i32 i32 -> Point] = Point)
+(make_point 1 2)                  ; returns: (Point x = 1 y = 2); by position, through a value  [#constructor_is_function]
+(make_point x = 1 y = 2)          ; error: make_point is not a constructor, so it takes no names (#names_known_at_call)  [#constructor_is_function]
+
+;; field access #struct_field_access
+; - #accessor_functions Every field F of a struct S has an accessor function
+;   S.F of type [S -> T], where T is the field's type. The struct definition
+;   creates it, with the same scope as the struct.
+; - #dot_field_read name.F reads field F of the struct bound to name. For a
+;   value that is not a name, call the accessor function (#dot_left_side).
+; - #accessor_positional An accessor's one parameter has no name, so a
+;   call binds it by position only (#names_known_at_call). A generic
+;   struct's accessor leaves out the type arguments its argument
+;   settles (#generic_accessors).
+
+jane.dept             ; returns: "unknown"                                         [#dot_field_read]
+excalibur.legendary   ; returns: true                                              [#dot_field_read]
+jane.rank             ; error: Employee has no field rank                          [#dot_field_read]
+(Employee.dept jane)  ; returns: "unknown"                                         [#accessor_functions]
+Employee.dept         ; type: [Employee -> string]                                 [#accessor_functions]
+(let get_name : [Employee -> string] = Employee.name)
+(get_name john)       ; returns: "john"; an accessor is an ordinary function value  [#accessor_functions]
+(Employee
+    name = "jane"
+    age = 22
+    salary = 2.5).dept  ; error: . must follow an identifier  [#dot_left_side]
+(Employee.dept (Employee
+    name = "jane"
+    age = 22
+    salary = 2.5))  ; returns: "unknown"  [#dot_field_read]
+(Employee.dept employee = jane)  ; error: an accessor's parameter has no name  [#accessor_positional]
+
+;; copying fields #copying_fields
+(<Identifier> ..<Identifier> <Binding>...) -> T
+; - #copy_source ..source copies every field of source, which is a value of
+;   the same struct type. For a generic struct, it settles every type
+;   argument: the result has source's type, and each binding after it must
+;   fit that type.
+;   why: a copy that changes the type would need rules for which fields
+;   may change it; it can come later without breaking code
+; - #copy_override A binding after ..source replaces the copied value of
+;   that field.
+; - #copy_only_bindings Only bindings follow ..source. A positional
+;   argument, before it or after it, is an error.
+;   why: after a copy, a position names no field a reader can see
+
+(let bob : Employee = (Employee
+    ..jane
+    name = "bob"
+    age = 23))  ; name and age replaced  [#copy_override]
+bob.salary                                   ; returns: 2.5, copied from jane            [#copy_source]
+(let jane_2 : Employee = (Employee ..jane))  ; a field-for-field copy                    [#copy_source]
+(Hacker ..jane skill = "none")               ; error: jane is an Employee, not a Hacker  [#copy_source]
+(let r = (Range 0 10))
+(Range ..r step = 2)                         ; returns: (Range start = 0 stop = 10 step = 2)  [#copy_override]
+(Range ..r 5)                                ; error: only bindings follow ..r                [#copy_only_bindings]
+(Range 5 ..r)                                ; error: ..r comes first, then bindings          [#copy_only_bindings]
+(let p = (Pair 1 "one"))
+(Pair ..p second = "two")                    ; type: [Pair i32 string]                        [#copy_source]
+(Pair ..p first = "x")                       ; error: p is a [Pair i32 string], so first is an i32  [#copy_source]
+
+;;; enum #enum
+
+;; definition #enum_definition
+(enum <Identifier> <Definition>...) -> Unit
+(enum <Type Header> <Definition>...) -> Unit  ; a generic enum (#generic_types)
+; - #enum_is_sum An enum is a sum type: each value is exactly one of
+;   its variants.
+; - #enum_variants The <Identifier> becomes a type. Each <Definition>
+;   becomes a variant, named Enum.Variant.
+; - #variant_fields A variant's fields follow the struct rules
+;   (#struct_fields, #name_only_fields): every field is named, may have a
+;   default, and is name-only unless @ says otherwise.
+; - #fieldless_variant A variant with no fields is a constructor with
+;   no parameters, like any other variant: Weapon.Fist is a [->
+;   Weapon] (#fieldless_variant_call).
+
+(enum Weapon
+    Sword |sword : Sword|
+    Bow   |damage : f64|
+    Fist)  ; variants Weapon.Sword, Weapon.Bow and Weapon.Fist  [#enum_variants]
+(enum Person
+    Employee |person : Employee|
+    Hacker   |person : Hacker|)  ; a Person is an Employee or a Hacker, never both  [#enum_is_sum]
+(enum Signal
+    Beep |pitch : u32 = 440|
+    Silence)  ; a variant field with a default  [#variant_fields]
+(enum Broken
+    Wrapped |f64|)  ; error: the field needs a name  [#variant_fields]
+(do (enum Local A B) ())  ; error: enum only appears at the top level  [#top_level_only]
+
+;; construction #enum_construction
+(<Identifier>.<Identifier> <Value>... <Binding>...) -> T
+; - #variant_constructor A variant is built like a struct
+;   (#struct_construction), with the qualified name Enum.Variant as the
+;   callee. Like a struct's constructor, it is a function value whose
+;   parameters are its fields (#constructor_is_function).
+; - #fieldless_variant_call A variant with no fields is built by calling it
+;   with no arguments:
+;   (Weapon.Fist). Written without the call, Weapon.Fist is its
+;   constructor, a [-> Weapon].
+;   why: every variant is built by a call, so building a value has one
+;   rule, and a name with type arguments but no call is always a function
+;   (#type_arguments)
+;   - Cost: the most common values, such as (Option.None [T]), take
+;     parentheses, and the call does no work.
+; - #variants_qualified A variant's name is always qualified with its
+;   enum's name.
+; - #uncalled_variant A variant with no fields written without a call, where
+;   calling it would fix a type error, is the error uncalled_variant, in
+;   place of that error. This covers every place a type is expected: an
+;   annotation, a parameter or field, the output of a fn or loop, the other
+;   branch of an if or the other arms of a match, and an argument whose type
+;   parameter another argument settles (#type_argument_conflicts), as in
+;   (list bare_hands Weapon.Fist). It also replaces the error for a missing
+;   type argument (#unsettled_type_parameter), as for a bare Option.None.
+;   The error:
+;   - names the variant, its constructor's type and the type expected;
+;   - suggests the call, with the type arguments it needs, read off the
+;     expected type: write (Option.None [i32]) where an [Option i32] is
+;     expected. The suggestion settles nothing (#settled_by_arguments): the
+;     code compiles only once the call is written;
+;   - when the constructor reached that place through a binding, as in
+;     (let f = Weapon.Fist), also points at the binding, and suggests the
+;     call there.
+;   In a pattern, a variant with no fields written bare or pinned is the
+;   same error (#fieldless_variant_pattern).
+;   why: a variant with no fields is a plain value in many languages, so
+;   this is the likely mistake, and "expected Weapon, found [-> Weapon]"
+;   alone does not say what to write
+;   A sketch of the error, whose wording is open (#open_error_categories):
+;     error[uncalled_variant]: Weapon.Fist is a constructor; call it to
+;     build a Weapon
+;       (define fist : Weapon = Weapon.Fist)
+;                               ^^^^^^^^^^^ a [-> Weapon], where a Weapon
+;                                           is expected
+;     hint: write (Weapon.Fist)
+
+(define switchbow : Weapon = (Weapon.Bow damage = 5.0))  ; built like a struct      [#variant_constructor]
+(define legend : Weapon = (Weapon.Sword sword = excalibur))
+    ; the variant Weapon.Sword holds the struct Sword  [#variants_qualified]
+(define bare_hands : Weapon = (Weapon.Fist))  ; a call with no arguments  [#fieldless_variant, #fieldless_variant_call]
+(Signal.Beep)                                 ; a Beep with pitch 440                 [#variant_constructor]
+Weapon.Bow                                    ; type: [f64 -> Weapon]                 [#variant_constructor]
+Weapon.Fist                                   ; type: [-> Weapon]                     [#fieldless_variant_call]
+(Weapon.Bow 5.0)                              ; error: damage is name-only (#variant_fields)  [#variant_constructor]
+(Bow damage = 5.0)                            ; error: write Weapon.Bow               [#variants_qualified]
+(define fist : Weapon = Weapon.Fist)          ; error: uncalled_variant; write (Weapon.Fist)  [#uncalled_variant]
+(list bare_hands Weapon.Fist)                 ; error: uncalled_variant; T is a Weapon from bare_hands; write (Weapon.Fist)  [#uncalled_variant]
+(if true bare_hands Weapon.Fist)              ; error: uncalled_variant; the other branch is a Weapon  [#uncalled_variant]
+(let none : [Option i32] = Option.None)       ; error: uncalled_variant; write (Option.None [i32])  [#uncalled_variant]
+(let f = Weapon.Fist)                         ; f : [-> Weapon]; no error here
+(let w : Weapon = f)
+    ; error: uncalled_variant; f is Weapon.Fist, bound without a call;
+    ; write (f), or (Weapon.Fist) where f is bound  [#uncalled_variant]
+(let person_1 : Person = (Person.Employee person = john))
+(let person_2 : Person = (Person.Hacker person = (Hacker
+    skill = "backdoors"
+    salary = 1.0)))  ; a variant holding a struct built in place  [#variant_constructor]
+
+;; field access #enum_field_access
+; - #shared_fields A field F that every variant of an enum E has, with the
+;   same type T, is a shared field of E. The enum definition creates an
+;   accessor function E.F of type [E -> T], with the same scope as the enum.
+; - #shared_field_read name.F reads the shared field F of the enum value
+;   bound to name, whichever variant it is.
+; - #unshared_fields A field that is missing from some variant, or has
+;   different types in different variants, is not shared. Read it by
+;   matching (#pins).
+; - #enum_access_like_struct The rest of the field access rules are those of
+;   structs (#struct_field_access).
+
+(enum Shape
+    Circle |name : string radius : f64|
+    Square |name : string side : f64|)
+; with ring : Shape, built as (Shape.Circle name = "ring" radius = 1.0)
+ring.name         ; returns: "ring"; name is in every variant                     [#shared_field_read]
+Shape.name        ; type: [Shape -> string]                                       [#shared_fields]
+ring.radius       ; error: Shape.Square has no field radius, so match instead     [#unshared_fields]
+Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fields  [#enum_access_like_struct]
+
+;;; type aliases #type_aliases
+(type <Identifier> = <Type>) -> Unit
+(type <Type Header> = <Type>) -> Unit  ; a generic alias (#generic_types)
+; - #alias_is_expansion A type alias gives a name to a type, its expansion:
+;   the <Type> after =. The alias and its expansion are the same type, in
+;   every position.
+;   Nothing converts between them, and nothing of the alias is left at run
+;   time. Replacing every alias by its expansion never changes what a
+;   program means, which outcomes it has, or which errors it gets.
+;   why: a type with a name of its own and the same contents is already a
+;   one-field struct (#local_types), so an alias only needs to be shorthand
+;   - Cost: (type UserId = u32) does not keep other u32 values out. No
+;     lint points this out, since the code cannot show whether a distinct
+;     type was wanted. A struct gives one.
+; - #alias_naming An alias is a top-level name (#unique_top_level_names),
+;   named in PascalCase (#pascal_case), and an existing type for type
+;   parameters (#type_parameter_not_a_type). A local named like an alias
+;   warns (#shadowing; lint shadowing).
+; - #alias_parameters In the header [Name T U...], T U... are the alias's
+;   type parameters.
+;   It may declare value parameters too (#value_parameter_declaration). Its
+;   parameters follow the rules for type parameters (#type_parameters), and
+;   no bounds may be written in the header (#no_bounds_in_headers).
+;   Each must appear in the expansion. One that does not is an error.
+;   One may appear more than once.
+;   why: type arguments are always written, never worked out from an
+;   alias, so an unused one only makes [Tag string] and [Tag bool] look
+;   different when they are one type
+; - #generic_alias_use A generic alias is used like a generic type
+;   (#generic_type_use), with all of its type arguments: [Res u32]. A bare
+;   Res is an error. The expansion is a complete type, so (type L = List) is
+;   an error (#generic_type_use).
+;   why: there are no types that take types, so an alias cannot stand for
+;   a generic type still waiting for its arguments
+; - #alias_expansion The expansion may be any <Type>, a generic function
+;   type with its own forall list and bounds included. Its forall list may
+;   not reuse the header's names (#no_reused_type_parameters). Where such a
+;   type may not appear, as in an impl header or a bound
+;   (#no_generic_function_headers, #no_generic_function_bounds), an alias of
+;   it may not either.
+; - #recursive_alias An alias whose expansion reaches itself, directly or
+;   through other aliases, is an error at its declaration. The error names
+;   every alias in the cycle, as an import cycle's does (#import_cycles). A
+;   type that contains itself must be a struct or an enum.
+;   why: an alias is a substitution, and a cycle would never finish
+; - #alias_only_a_type An alias is only a <Type>. It is not a value, a
+;   constructor, an accessor or a namespace for variants: (Twin [i32] first
+;   = 1 ...), Twin.first and Alias.Variant are errors, and so is an alias in
+;   a constructor pattern (#constructor_patterns). The error names the
+;   struct or enum to write instead. A field is still read through a value,
+;   as t.first.
+;   why: building a value always names what it builds
+;   - Allowing constructors through an alias later would only turn errors
+;     into valid programs.
+; - #structure_checks_expand Every check that looks at a type's
+;   structure looks at its expansion: sizes (#no_inline_recursion),
+;   recursive groups (#recursive_groups), the orphan rule and overlap
+;   (#coherence). An alias adds no node, edge or indirection of its own.
+;   It is never a type the module defines (#local_types), and an impl
+;   header written with an alias is the same header as one written with
+;   its expansion (#one_impl_per_inputs).
+;   why: otherwise declaring an alias would make any type local, and two
+;   modules could write the same impl
+; - #alias_canonical_text Canonical text writes every alias as its expansion
+;   (#full_paths). A number literal's suffix never names an alias
+;   (#type_suffix): with (type Byte = u8), write 5_u8, not 5_Byte.
+;   why: a suffix is part of its token, and the lexer does not know the
+;   program's declarations
+; - #alias_display An error message, a doc or a tool shows a type as
+;   the code wrote it, then (= ...) with every alias expanded, when the
+;   two differ:
+;   Grid (= [List [List u8]]). A define with no annotation
+;   (#annotation_optional) whose value's type came through an alias is shown
+;   with that alias. Generated docs show an alias's expansion on its own
+;   entry, and link the alias wherever it appears. How a type is shown never
+;   changes what a check decides (#alias_is_expansion).
+;   why: the first form matches the reader's code, and the expansion
+;   explains the errors that exist only through it
+;   (#alias_expansion, #structure_checks_expand)
+; - An alias is exported like a struct (#exportable_names), and is then
+;   reached as m::Grid. An exported alias may not expand to a private
+;   type, trait or alias, and an exported item may not mention a private
+;   alias (#private_in_public).
+;   Its doc follows the doc needs of its kind (#doc_needs).
+; - #alias_value_flattening A use whose expansion puts one value expression
+;   inside another is flattened, as a call's result is
+;   (#nested_expressions_flatten). One that cannot be flattened is an error,
+;   since an alias has its expansion's errors (#alias_is_expansion).
+
+; with Couple (#generic_types) and Show (#trait_declarations):
+(type Grid = [List [List u8]])
+(type Handler = [u8 string -> bool])
+(type [Res T] = [Result T string])
+(type Byte = u8)
+(define rows : Grid = (list [List u8] (list [u8] 1 2)))
+(define count = {fn |g : [List [List u8]] -> u32| 0})
+(count rows)                        ; returns: 0; Grid is [List [List u8]]             [#alias_is_expansion]
+(let r : [Res u32] = (Result.Ok [u32] [string] value = 1))  ; r : [Result u32 string]  [#generic_alias_use]
+(let s : Res = r)                   ; error: Res takes one type argument               [#generic_alias_use]
+(type L = List)                     ; error: List needs its type argument              [#generic_alias_use]
+(do (type Local = u8) ())           ; error: type only appears at the top level        [#top_level_only]
+(type grid_row = [List u8])         ; warning: types are PascalCase                    [#alias_naming]
+(type [Tag T] = u32)                ; error: T is not used in the expansion of Tag     [#alias_parameters]
+(type [Twin T] = [Couple T T])      ; T appears twice; [Twin i32] is [Couple i32 i32]  [#alias_parameters]
+(type Endo = [[forall T] T -> T])
+(define same : Endo = {fn [forall T] |x : T -> T| x})  ; same : [[forall T] T -> T]    [#alias_expansion]
+(type [Lift A] = [[forall A] A -> A])  ; error: A is already a type parameter here     [#alias_expansion]
+(impl [Show Endo] ...)
+    ; error: Endo is [[forall T] T -> T], which cannot be in an impl header  [#alias_expansion]
+(type Ring = [List Ring])           ; error: Ring reaches itself                       [#recursive_alias]
+(type Ping = [Option Pong])
+(type Pong = [Box Ping])            ; error: Ping and Pong reach each other            [#recursive_alias]
+(let t : [Twin i32] = (Couple [i32] [i32] first = 1 second = 2))  ; ok                 [#alias_only_a_type]
+(Twin [i32] first = 1 second = 2)   ; error: Twin is a type alias; write Couple        [#alias_only_a_type]
+(Twin.first [i32] t)                ; error: Twin is a type alias; write Couple.first  [#alias_only_a_type]
+t.first                             ; returns: 1                                     [#alias_only_a_type]
+(type [Wrap T] = [List T])
+(enum [Nest T]
+    Flat |value : T|
+    Deep |inner : [Box [Nest [Wrap T]]]|)
+    ; error: [Wrap T] is [List T], so the edge T -> T expands  [#structure_checks_expand, #recursive_groups]
+(type [Same T] = T)
+(enum [Tree T]
+    Leaf
+    Node |kid : [Box [Tree [Same T]]]|)
+    ; ok: [Same T] is T, an edge that does not expand  [#structure_checks_expand, #recursive_groups]
+(define accept : Handler = {fn |code : u8 why : string -> bool| true})
+(canonical_of accept)               ; returns: "<fn accept [u8 string -> bool]>"     [#alias_canonical_text]
+5_Byte                              ; error: Byte is not a numerical type            [#alias_canonical_text]
+(let b : Byte = 5)                  ; b : u8; 5 takes its type from Byte (#literal_types)     [#alias_canonical_text]
+(let g : Grid = (list [List u8]))
+(let n : u8 = g)
+    ; error: expected u8, found Grid (= [List [List u8]])  [#alias_display]
+; with Dial (#value_parameter_declaration):
+(type [Over (N : usize)] = [Dial (+ N 1)])
+{fn [forall (M : usize)] |d : [Over (+ M 1)] -> [Dial (+ M 2)]| d}
+    ; ok: [Over (+ M 1)] expands to [Dial (+ (+ M 1) 1)], which flattens  [#alias_value_flattening]
+{fn [forall (M : usize)] |d : [Over (max M 2)] -> usize| 0}
+    ; error: (+ (max M 2) 1) cannot be one expression  [#alias_value_flattening]

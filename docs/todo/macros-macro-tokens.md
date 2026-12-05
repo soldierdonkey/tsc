@@ -34,8 +34,8 @@ Settled on 2026-12-02. Change them here if the plan changes.
 
 ## Files
 
-- `typed_symbolic_code.tsc` (`#open_macros`, and the macro section once
-  there is one)
+- `spec/open-questions.tscd` (`#open_macros`), and `spec/macros.tscd` once
+  there are macro rules
 
 ## The model
 

@@ -1,0 +1,360 @@
+;;;; canonical text #canonical_text
+; Canonical text is the text of a value that returns: (#returns_as_text) and
+; assert_eq (#assert_eq) compare, and that debug writes (#debug). It reads
+; like the code that would build the value.
+
+;;; Canonical and magic #canonical_and_magic
+(canonical <Value T>) -> string
+; - A type chooses its canonical text by implementing the prelude trait
+;   Canonical, whose method is canonical : [T -> string]. Each impl
+;   returns its finished text, and the compiler lays it out again from its
+;   tokens (#canonical_layout). The trait's declaration is
+;   open (#open_prelude_traits).
+;   why: no new types, and the easiest to write by hand. The copying it
+;   costs matters little where the main users are tests
+; - #magic A type with no Canonical impl gets magic stringification, or
+;   magic: canonical text that the compiler builds from the value's
+;   structure, as for values and functions (#value_text, #function_text).
+;   Magic is not an impl. Only a hand-written or built-in impl meets a
+;   [Canonical T] bound, so canonical itself is called only on types with
+;   an impl.
+;   why: the bound then means that the type chose its form, and no
+;   automatic impl can overlap a hand-written one (#no_overlap)
+; - #magic_per_part Each part of a value uses its own type's impl, and magic
+;   where it has none: a magic Employee with a Date field uses Date's impl
+;   for that field. ToString is never used (#to_string).
+; - #builtin_canonical_impls The built-in impls cover the numbers, bool,
+;   char, string and Unit, every function type (#function_canonical_impl),
+;   and [List T], [Array T N], [Option T], [Result T E] and [Box T], each
+;   bounded on its type arguments, as in [forall T with [Canonical T]]
+;   [Canonical [List T]].
+;   An array's impl covers every length N. [Map K V] gets
+;   one when it is designed (#open_map). A container whose type arguments
+;   lack impls uses magic, and its parts still use their own impls.
+;   why: the bound keeps meaning that the type chose its form, and the
+;   magic_string warning reaches magic however deeply it is nested
+;   - Cost: generic code needs [Canonical T] to turn a [List T] into text
+;     without a warning.
+; - #generic_canonical_text In a generic body, a value of T, or one that
+;   holds a T however deeply, uses the impl of the actual type when there
+;   is one, and magic otherwise, whatever the body's bounds. By the orphan
+;   rule (#orphan_rule), a type's impl sits in the type's own module or in
+;   the prelude, so one value has one text in every module. A body that
+;   turns an unbounded T into text warns once, at the body, whatever its
+;   callers pass: magic_string may be used here. A [Canonical T] bound
+;   removes the warning.
+;   why: bodies stay checked once (#bounds), warnings never depend on
+;   callers, and the fix the warning suggests teaches the right habit
+; - #magic_string In a dev build (#dev_and_release), each place that uses
+;   magic outside test context (#test_context) warns: magic_string is used
+;   here (lint magic_string).
+;   A release build cannot produce canonical text at
+;   all (#release_only_error).
+;   why: magic is a testing aid. The warning makes programmers careful
+;   about where it appears, without forbidding it
+; - #canonical_follows_equality law: canonical text follows the type's
+;   equality. Values equal by its Eq impl give the same text, and unequal
+;   values give different text. A type without Eq may give two values the
+;   same text only when they behave the same. So a set stored as an
+;   unsorted list, or an unreduced fraction, normalizes in its impl. Like
+;   any law, it is not checked: an impl that breaks it is a bug in the
+;   impl (#law_entry).
+;   - Magic text is injective: two values that differ in structure give
+;     different text, NaNs excepted (#float_text).
+;   why: tests compare by text, so text that loses information makes
+;   unequal values pass as equal
+; - Canonical text is deterministic: it never depends on allocation,
+;   hash-table order, addresses or the build.
+; - While examples run, tsc test checks every string that a Canonical impl
+;   returns (#canonical_text_checks). An impl that panics fails the example
+;   with that panic, at the failing line. There is no fallback to magic.
+; - A program changes the text of another module's type only through a
+;   wrapper type with its own Canonical impl, or by asking the owner for
+;   one. No impl is local to one test.
+;   why: one value keeps one text, and the need is rare
+
+; in a dev build, where Size has no Canonical impl; each use also warns
+; release_only_error or debug_use (#release_only_error), which is not shown:
+(struct Size |wide : i32|)
+(canonical 5)                    ; returns: "5"; i32's built-in impl                   [#builtin_canonical_impls]
+(canonical (list 1 2))           ; returns: "(list 1 2)"                               [#builtin_canonical_impls]
+(canonical (Size wide = 1))      ; error: Size has no Canonical impl; magic is not one  [#magic]
+(debug (Size wide = 1))          ; writes (Size wide = 1); warning: magic_string       [#magic_string]
+(debug (list (Size wide = 1)))   ; warning: magic_string; the list's impl needs Size's  [#builtin_canonical_impls]
+(define show_all = {fn [forall T] |xs : [List T] -> Unit| (debug xs)})
+    ; warning: magic_string may be used here; T has no [Canonical T] bound  [#generic_canonical_text]
+(show_all (list (Size wide = 1)))  ; writes (list (Size wide = 1)), the same text as anywhere  [#generic_canonical_text]
+; hypothetical: Canonical is a prelude trait (#canonical_and_magic)
+(define show_some = {fn [forall T with [Canonical T]] |xs : [List T] -> Unit| (debug xs)})
+    ; no magic_string warning: the bound removes it  [#generic_canonical_text]
+
+;;; the text of values #value_text
+; - #number_text A number has no type suffix: 5_u8 gives 5.
+;   why: returns: 5 then works for every integer type, since the value's
+;   type is known from the code. assert_eq's two values have one type
+;   (#assert_eq), so values of different types never meet as the same text
+; - #float_text A float gives the shortest text that reads back as the same
+;   value, so (+ 0.1 0.2) gives 0.30000000000000004, and returns: 0.3 fails
+;   as it should. The text is plain from 0.0001 up to below 1e16, as in
+;   100000.0, and has an exponent outside that range, as in 1e-05 and 1e+16.
+;   The infinities are inf and -inf. 0.0 and -0.0 give different text,
+;   although == calls them equal. Every NaN gives nan, so two NaNs match as
+;   text, although == calls them unequal (#nan_comparison). A signaling NaN
+;   panics (#nan_comparison).
+;   why: 0.0 and -0.0 behave differently, and floats have no
+;   Eq (#comparison_traits)
+; - bool gives true or false, and Unit gives ().
+; - #string_and_char_text A string or char is written as its literal
+;   (#char_literals, #string_literals). Only \\, the surrounding quote, \n,
+;   \t, \r, \0 and the other control chars are escaped, the other control
+;   chars as \u{H} with lower-case hex digits (#escapes). Everything else is
+;   written as it is.
+; - #constructed_value_text A struct, a variant, a list, an array and a box
+;   are written in one fixed form that code accepts:
+;   - type arguments on every generic constructor, even where its fields
+;     would settle them (#generic_constructors), and on an empty list or
+;     array, where code requires them
+;   - an array as (array ...) around its items (#array_builtin)
+;   - a variant with no fields as a call: (Option.None
+;     [u8]) (#fieldless_variant_call)
+;   - every field by name, positional ones included (#parameter_separator),
+;     in declaration order, including fields left at their defaults
+;   - a box as (box ...) around its contents
+;   why: the text then rebuilds the value if compiled, and matches the
+;   way examples are written
+;   why: one fixed form never depends on where the type's author puts @,
+;   which may move, and a type argument fixes a literal's type, as in
+;   (Option.Some [u8] value = 5)
+; - #full_paths Every name of a program's type or value is written with its
+;   module's full path from the project root (#module_path), whatever the
+;   file imports or calls it: geometry::shapes::Circle. Built-in names have
+;   no path. So a value has the same text in every module, and two modules'
+;   Circle types give different text. Examples in this file have no paths
+;   (#examples_have_no_module). A type is written with every type alias
+;   expanded (#alias_canonical_text).
+;   why: an importer's prefix differs from file to file, and a path
+;   relative to the example's module changes when the example moves
+;   why: a type alias is one author's name for a type, and the same value
+;   can meet code that uses another alias or none
+; - #text_shows_everything Canonical text shows everything. A value of a
+;   type private to another module, which can arrive through a captured
+;   value (#capture_text) or a generic call, is written in full, with full
+;   paths. An owner who wants something hidden writes a Canonical impl that
+;   keeps the law (#canonical_follows_equality).
+;   why: tests, asserts and debug must tell values apart, and leaving
+;   parts out would break the law
+; - #pending_type_text The text of a Map (#open_map) and of a struct with no
+;   fields (#open_empty_struct) is (todo), settled with each type. A Map's
+;   entries will be listed in the order of their keys' canonical text, so
+;   keys need no Ord: 10 sorts before 2.
+; - #fancy_string_text A fancy string (#fancy_strings), though a
+;   function, is written as its backtick literal, escaped as a string
+;   is (#string_and_char_text) with ` as its quote, never as a
+;   function (#function_text).
+;   why: the literal rebuilds the value, and renumbering never changes it
+; - #value_argument_text A value argument is written in its normal form
+;   (#normal_form), so (+ N M) and (+ M N) give the same text, and [(+ 2 3)]
+;   gives [5].
+
+5_u8                          ; returns: 5                                   [#number_text]
+(+ 0.1 0.2)                   ; returns: 0.30000000000000004                 [#float_text]
+100000.0                      ; returns: 100000.0                            [#float_text]
+0.00001                       ; returns: 1e-05                               [#float_text]
+-0.0                          ; returns: -0.0                                [#float_text]
+"tab\there \u{E9}"            ; returns: "tab\there é"                       [#string_and_char_text]
+'\x41'                        ; returns: 'A'                                 [#string_and_char_text]
+(list [u8])                   ; returns: (list [u8]); empty, so it needs [u8]  [#constructed_value_text]
+(fill [3] 7_u8)               ; returns: (array 7 7 7)                       [#constructed_value_text]
+(array [u8])                  ; returns: (array [u8]); empty, so it needs [u8]  [#constructed_value_text]
+(try_as [u8] 300)             ; returns: (Option.None [u8])                  [#constructed_value_text]
+(box 5)                       ; returns: (box 5)                             [#constructed_value_text]
+jane                          ; returns: (Employee name = "jane" age = 22 dept = "unknown" salary = 2.5)
+                              ; dept is written though it is the default  [#constructed_value_text]
+(Option.Some 5)               ; returns: (Option.Some [i32] value = 5)       [#constructed_value_text]
+(Range 0 10)                  ; returns: (Range start = 0 stop = 10 step = 1); with Range (#struct_definition)  [#constructed_value_text]
+`hi ${name}`                  ; returns: `hi ${name}`                        [#fancy_string_text]
+(Dial [(+ 2 3)] reading = 1)  ; returns: (Dial [5] reading = 1); with Dial (#value_parameter_declaration)  [#value_argument_text]
+
+;;; the text of functions #function_text
+; - #function_text_form A function value's text is <fn, its path
+;   (#function_path, #define_fn_path, #same_name_positions,
+;   #default_fn_path, #example_fn_path, #builtin_function_text,
+;   #text_describes_value), one [...] group of type arguments for each
+;   generic on the path that it was made in, outermost first, its type, and,
+;   when it captured anything, its captured values as bindings in | |, then
+;   >: <fn m::make_adder::add [u8] [u8 -> u8] |n = 5|>. The type is always
+;   the last group, the one that contains ->.
+;   why: the path names the code and the captures name the environment,
+;   so two functions have the same text only when they run the same code
+;   over the same values, which keeps the law (#canonical_follows_equality)
+;   why: < and > are words, not brackets (#spacing_categories), so the text
+;   lexes, and cannot be mistaken for code that compiles. The captures are
+;   in | |, which are real brackets, so their nesting is checked
+; - #function_path The path is the module's full path (#full_paths), then
+;   the names of the declarations and fns that hold the function, outermost
+;   first, ending with its own. A named fn (#named_functions) uses its
+;   name. An unnamed fn is fn.N: its position, from 0 in source order,
+;   among the unnamed fns directly inside the same fn or declaration. So
+;   the count starts again inside each fn: m::f::fn.0::fn.0. Fancy strings
+;   do not count.
+;   why: it is deterministic, and needs nothing from the closure's
+;   author. Renumbering is local: only text of closures from the edited
+;   fn changes, and naming the closure makes its text
+;   stable (#unnamed_test_fn)
+; - #define_fn_path A fn literal that is a define's value has the
+;   define's path, named or not: (define factorial = {fn fact ...})
+;   gives m::factorial.
+; - #same_name_positions When several named fns directly under one path
+;   share a name, as in (if c {fn a ...} {fn a ...}), each adds its position
+;   among them, from 0 in source order: m::pick::a.0 and m::pick::a.1. A
+;   unique name stays bare.
+; - #default_fn_path A fn written in a default value adds the name of the
+;   field or parameter to the path, after the variant's name for a
+;   variant's field, then marks the value with = after the :: as
+;   m::S::run::=fn.0, and m::E::V::run::=fn.0 in a variant. ::= is written
+;   together (#fn_text_spacing).
+;   why: the = marks what stands on the right-hand side in the source,
+;   and keeps the path apart from a closure in a named fn run
+; - #example_fn_path The items of a doc example take the documented module's
+;   path, as if written there: m::main::fn.0 for a closure in an example's
+;   main. A closure inside an impl's method has the method's path, then the
+;   trait's type arguments as one group: <fn conv::convert::fn.0
+;   [units::Meters u32] [-> u32]>. So does a closure in a method that the
+;   trait auto-implements (#methods).
+;   why: no new path syntax, and adding or reordering examples changes no
+;   text. Two examples may give one path to different code, which is
+;   harmless, since each is a program of its own (#example_scope)
+; - #builtin_function_text A built-in function has no path: <fn + [u32 u32
+;   -> u32]>. A trait's method used as a value is its path, then the trait's
+;   type arguments as one group:
+;     <fn conv::convert [units::Meters u32] [units::Meters -> u32]>
+;   A field accessor (#struct_field_access) or a constructor
+;   (#constructor_is_function, #variant_constructor) is written as code
+;   writes it, with every type argument for a generic struct or enum:
+;     <fn m::Employee.dept [m::Employee -> string]>
+;     <fn m::Couple.first [u8] [string] [[m::Couple u8 string] -> u8]>
+;     <fn m::Employee [string u32 string f64 -> m::Employee]>
+;     <fn Option.Some [i32] [i32 -> [Option i32]]>
+; - #text_describes_value The text describes the value, not the name it was
+;   reached through:
+;   (define sum_u32 = + [u32]) gives <fn + [u32 u32 -> u32]>. A define's
+;   path appears only when its value is a fn literal (#define_fn_path).
+;   why: one function, one text
+; - #capture_text Captures are sorted by name, and each is written like any
+;   value (#value_text), in full even when its type is private to another
+;   module (#text_shows_everything). Top-level names are never captured
+;   (#closures), so they never appear. The text is always finite: a named
+;   fn's name is supplied at each call, not stored (#fn_name_per_call), and
+;   values are acyclic (#acyclic_values).
+;   why: editing or reordering the body, or the lets above the fn, then
+;   leaves the text unchanged, and a reader can predict the order
+; - Comments, sugar and parameter names never appear, so renaming a
+;   parameter or editing a body leaves the text unchanged. The type is
+;   redundant, since the path and type arguments fix it, but it tells a
+;   reader what the function is, which a path such as fn.0 does not.
+; - #function_canonical_impl Every function type has a built-in Canonical
+;   impl, generic function types such as [[forall T] T -> T] included,
+;   though a program cannot name those in an impl or a bound
+;   (#no_generic_function_headers, #no_generic_function_bounds). So turning
+;   a function into text never warns, and function types meet [Canonical T].
+;   A fn literal that captures a value whose type has no impl uses magic for
+;   it, and warns magic_string where it is written, in a dev build, whether
+;   or not the function is ever turned into text.
+;   A capture of an unbounded T counts, and a [Canonical T] bound removes
+;   the warning (#generic_canonical_text).
+;   why: the form is deterministic and canonical, so it is a real impl,
+;   not a testing aid. The compiler knows the capture types where the
+;   closure is written, not where its text is produced
+; - #unnamed_test_fn A written returns: text that names a closure by its
+;   position, fn.N, warns on its line, naming the closure (lint
+;   unnamed_test_fn). One that names a shared fn by its number, such as a.0,
+;   warns the same way (lint shared_test_fn). Every build scans the returns:
+;   text for them. Naming the closure, or giving it a unique name, makes the
+;   text stable.
+;   why: only written text goes stale when closures are renumbered.
+;   assert_eq builds both of its texts as it runs, so it needs no check
+
+; make_adder (#parens_vs_braces), factorial and sum_u32 (#function_docs)
+{make_adder 1}   ; returns: <fn make_adder::fn.0 [u32 -> u32] |x = 1|>; warning: unnamed_test_fn  [#function_path, #unnamed_test_fn]
+(define add_to = {fn |x : u32 -> [u32 -> u32]| {fn add |y : u32 -> u32| (+ x y)}})
+{add_to 1}       ; returns: <fn add_to::add [u32 -> u32] |x = 1|>                 [#function_text_form]
+(define keep = {fn [forall T] |x : T -> [-> T]| {fn fetch |-> T| x}})
+    ; warning: magic_string may be used here; fetch captures a T with no [Canonical T] bound  [#function_canonical_impl]
+{keep [u8] 5}    ; returns: <fn keep::fetch [u8] [-> u8] |x = 5|>                 [#function_text_form]
+factorial        ; returns: <fn factorial [u64 -> u64]>                           [#define_fn_path]
+sum_u32          ; returns: <fn + [u32 u32 -> u32]>                               [#text_describes_value]
+Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>               [#builtin_function_text]
+Point            ; returns: <fn Point [i32 i32 -> Point]>                         [#builtin_function_text]
+Option.Some [u8]
+    ; returns: <fn Option.Some [u8] [u8 -> [Option u8]]>  [#builtin_function_text]
+(define price = {fn |rate : u32 base : u32 -> [u32 -> u32]|
+    {fn total |n : u32 -> u32| (+ base (* n rate))}})
+{price 3 10}     ; returns: <fn price::total [u32 -> u32] |base = 10 rate = 3|>  [#capture_text]
+
+;;; layout #canonical_layout
+; - The compiler lays canonical text out itself, from its tokens,
+;   whatever spacing an impl returns. So the text is the same on every
+;   compiler, and so is assert_eq's listing (#assert_eq). Equality ignores
+;   the spaces between tokens (#returns_as_text), so layout only changes how
+;   the text looks.
+; - #no_line_width There is no line width. A form that holds no other form
+;   stays on one line, however long: (list 1 2 3). A form that holds another
+;   is spread over lines: its head and type arguments on the first line,
+;   then one item per line, indented and closed as code is (#layout). <fn
+;   ...> counts as a form.
+;   why: small values stay compact, with no width to choose
+;   - Later: long unchanged stretches of a list may be elided with ... in
+;     assert_eq's listing (#assert_eq).
+; - #spread_fn_layout A spread <fn ...> keeps <fn, the path, the type
+;   arguments and the type on its first line, then one capture per line,
+;   with the closers stacked at the end of the last line (#closers_stack).
+;   why: written on one line always, failure reports grow wide
+; - #fn_text_spacing <fn is written together, and > has no space before it.
+;   The :: and = that mark a fn in a default value are written together too:
+;   m::S::run::=fn.0 (#default_fn_path). These win over the spacing of
+;   categories (#category_spacing).
+;   why: < fn ... >, as that spacing gives for two words, reads
+;   as comparisons
+
+(Option.Some [Point] value = (Point x = 1 y = 2))
+    ; laid out as:  [#no_line_width]
+    ;   (Option.Some [Point]
+    ;       value = (Point x = 1 y = 2))
+; a closure that captured base = 10 and rate = (Rate percent = 3), laid
+; out as:
+;   <fn price::fn.0 [u32 -> u32] |
+;       base = 10
+;       rate = (Rate percent = 3)|>  [#spread_fn_layout]
+; <fn is together and > has no space before it  [#fn_text_spacing]
+
+;;; canonical_of #canonical_of
+(canonical_of <Value T>) -> string
+; - #canonical_of_magic canonical_of gives the magic text of its
+;   value, ignoring the Canonical impl of the value's own type. The
+;   value's parts still use their own impls (#magic_per_part). It is a
+;   special form (#builtin_special_forms), since magic decides its
+;   result (#builtin_functions_are_values).
+;   why: the impl must be ignored, or a call inside that impl would
+;   recurse
+; - #canonical_of_purpose It is for a hand-written Canonical impl that
+;   keeps magic's form for most of a value. To change one field's text, the
+;   impl passes a modified copy (#copying_fields), with a value of the
+;   field's type.
+; - #canonical_of_test_only Every call is a magic use and a test-only use
+;   (#test_only_uses). Inside a Canonical impl, where it belongs, it never
+;   warns (#test_context).
+
+; hypothetical: Canonical is a prelude trait (#canonical_and_magic)
+(struct Ratio |num : i32 den : i32|)  ; 1/2 and 2/4 are the same ratio
+(define gcd = {fn |a : i32 b : i32 -> i32| (if (== b 0) a (gcd b (% a b)))})
+(impl [Canonical Ratio]
+    canonical = {fn |r : Ratio -> string| (do
+        (let g = (gcd r.num r.den))
+        (canonical_of (Ratio num = (/ r.num g) den = (/ r.den g))))})
+    ; reduced first, so equal ratios give the same text (#canonical_follows_equality);
+    ; no warning inside a Canonical impl  [#canonical_of_purpose, #canonical_of_test_only]
+; in a dev build:
+(debug (Ratio num = 2 den = 4))         ; writes (Ratio num = 1 den = 2); warning: debug_use                      [#canonical_of_magic]
+(canonical_of (Ratio num = 2 den = 4))  ; returns: "(Ratio num = 2 den = 4)"; Ratio's impl is ignored          [#canonical_of_magic]
+    ; warning: magic_string; warning: release_only_error
+(canonical_of 5_u8)                     ; returns: "5"; warning: magic_string; warning: release_only_error        [#canonical_of_test_only]

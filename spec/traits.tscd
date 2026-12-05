@@ -1,0 +1,821 @@
+;;;; traits #traits
+; A trait names a set of methods that types can implement. The operators,
+; such as + and ==, are trait methods (#operators_are_methods), and a
+; program gives its own types an operator by writing an impl, never an
+; overload: no name has more than one function behind it (#no_overloads).
+; Examples use these types:
+(struct Circle |r : f64|)
+(struct Square |side : f64|)
+
+;;; trait declarations #trait_declarations
+(trait <Trait Header> <Trait Entry>...) -> Unit
+(trait <Trait Header> given <Identifier> <Identifier>... <Trait Entry>...) -> Unit  ; with a functional dependency (#trait_inputs)
+(trait <Trait Header> with <Bound> <Bound>... <Trait Entry>...) -> Unit  ; with supertraits (#supertraits)
+; - trait declares a trait and its methods. It can be exported (#export).
+; - #trait_header In the header [Name T U...], Name is the new trait and T
+;   U... are its type parameters: the types an impl is written for. Every
+;   parameter is named. There is no implicit Self.
+;   why: a bound is a full trait application (#bound_syntax), so every
+;   parameter needs a name; it also fits the declaration of type
+;   parameters (#declared_type_parameters)
+; - #trait_body The body holds only methods, and each method has exactly
+;   one entry.
+;   There are no constants and no associated types. A type that the
+;   other parameters decide is a parameter of its own, an output
+;   (#trait_inputs). So is a number, as a value
+;   parameter (#value_parameters_in_generics).
+;   why: every type the checker handles stays a plain type. There is no
+;   projection, such as "the output of this trait at these types", to
+;   work out before two types can be compared, and no bound form for one
+; - #required_methods name : <Method Type> is a required method: every impl
+;   must supply it (#impl_completeness).
+; - #auto_implemented_methods name = {fn ...} is an auto-implemented method:
+;   a method with a body, used by every impl that does not supply its own
+;   (#impl_completeness). Its type is read from the fn's signature, as in
+;   (define f = {fn ...}).
+;   why: : means "impls must supply this" and = means "this has a body",
+;   and the signature is written once
+; - #auto_body_checked_once An auto-implemented body is checked once, as if
+;   its fn began with a forall list of the trait's parameters, in order,
+;   bounded by the trait itself: [forall T with [Shape T]]. So it may call
+;   any of the trait's methods, and its supertraits' (#supertraits_implied),
+;   on those types.
+; - #trait_names A trait's name is capitalized, like a type's
+;   (#pascal_case). It may not be the same as any other top-level name: a
+;   type, a function, a value or another trait (#unique_top_level_names).
+;   It cannot be hidden by a local binding or by a type parameter
+;   (#shadowing, #type_parameter_not_a_trait).
+; - #trait_not_a_type A trait is not a type. It appears in a bound
+;   (#bounds), in an impl's header (#impls) and in a supertrait list
+;   (#supertraits), never where a type is expected. There are no trait
+;   objects. A list of mixed values uses an enum.
+;   why: generics are monomorphized (#monomorphization), so there is nothing
+;   a value of a trait's type could dispatch through at run time Since a
+;   trait's name never clashes with a type's (#trait_names), allowing this
+;   later breaks nothing.
+; - #empty_traits A trait with no methods is allowed. It is useful
+;   with supertraits (#trait_aliases), or as a promise stated in its
+;   laws (#law_entry).
+; - #trait_inputs A trait may name its inputs: given after the header, then
+;   some of its parameters. Its other parameters are its outputs. The
+;   inputs decide the outputs: for any input types, a whole program holds
+;   at most one impl (#no_overlap), so at most one set of outputs. This is
+;   a functional dependency. In a trait with no given, every parameter is
+;   an input.
+;   why: a parameter that appears only in a method's output is otherwise
+;   settled only by a type argument (#unsettled_type_parameter), so every
+;   call would write it. With given, lookup settles it from the inputs
+;   (#lookup_by_inputs) why given: the header already names every parameter,
+;   so naming the inputs is enough to mark the outputs. It reads as "Out
+;   given L R" A trait author adds given only where one answer is meant. The
+;   casts do not use it: one source type has many targets (#casting).
+; - #given_list Each name after given is a parameter of the header, named
+;   once. given names at least one parameter and leaves at least one out.
+;   The inputs come first in the header, and the outputs after them. A trait
+;   has at most one given. The list ends at with or at the first entry: an
+;   entry's name is followed by : or =, and a name after given never is.
+;   why: naming every parameter means the same as no given, and naming
+;   none would allow one impl in the whole program
+;   why outputs last: callers write the inputs first
+;   (#trait_parameter_order) and never need an output, so an output never
+;   stands before a parameter that a call gives (#omitted_type_arguments)
+;   Allowing several givens later breaks no program.
+; - #given_before_with With supertraits, given comes first, then
+;   with (#supertrait_list).
+;   why: given describes the header's own parameters, so it sits next to
+;   the header
+; - #input_positions In a trait's header, and in every impl header, bound or
+;   goal for the trait, the positions of its inputs are its input positions,
+;   and the rest its output positions. A trait with no given has only input
+;   positions. The rules that match, compare or measure headers and goals
+;   look at input positions only: the orphan rule (#orphan_rule), overlap
+;   (#no_overlap, #one_impl_per_inputs), the growth and repeat checks of
+;   lookup (#bounds_must_not_grow, #type_size, #goal_stack,
+;   #lookup_terminates), matching a goal to an impl (#lookup_by_inputs) and
+;   latent overlap (#latent_overlap_warning). Where they say inputs, that is
+;   every position of a trait with no given.
+;   why: the inputs decide the outputs (#trait_inputs), so two headers or
+;   goals with the same inputs have the same outputs, and outputs add
+;   nothing to compare. One rule then covers traits with and without given
+
+(trait [Shape T]
+    area : [T -> f64]                                    ; a required method  [#required_methods]
+    double_area = {fn |s : T -> f64| (* (area s) 2.0)})  ; auto-implemented, from area  [#auto_implemented_methods, #auto_body_checked_once]
+(trait [Show T]
+    show : [T -> string])
+(trait [Marker T])                 ; a trait with no methods  [#empty_traits]
+(trait [Limit T]
+    limit : u32)                   ; error: a trait holds only methods, and u32 is not a function type  [#trait_body]
+(trait [Twice T]
+    twice : [T -> T]
+    twice = {fn |x : T -> T| x})   ; error: twice has two entries  [#trait_body]
+(trait Plain
+    plain : [f64 -> f64])          ; error: a trait needs a header with its type parameters  [#trait_header]
+(do (trait [Local T]) ())          ; error: trait only appears at the top level  [#top_level_only]
+(struct Shape |n : u32|)           ; error: Shape is already bound, as a trait  [#trait_names]
+{fn [forall Shape] |x : Shape -> Shape| x}  ; error: Shape is a trait; a type parameter cannot hide it  [#trait_names]
+(let shapes = (list [Shape]))      ; error: Shape is a trait, not a type  [#trait_not_a_type]
+(trait [Mix L R Out] given L R
+    mix : [L R -> Out])            ; L and R are inputs, and Out is an output  [#trait_inputs]
+(trait [Blend Out L R] given L R
+    blend : [L R -> Out])          ; error: the output Out comes before the inputs  [#given_list]
+(trait [Same A B] given A B
+    same : [A -> B])               ; error: given names every parameter  [#given_list]
+(trait [Tint L R Out] given L L
+    tint : [L R -> Out])           ; error: L is named twice after given  [#given_list]
+(trait [Paint L R Out] with [Show L] given L R
+    paint : [L R -> Out])          ; error: given comes before with  [#given_before_with]
+(trait [Width T (Bits : usize)] given T)
+(impl [Width u16 16])
+{fn [forall T (Bits : usize) with [Width T Bits]] |_ : T -> usize| (value_of [Bits])}
+    ; Bits is an output, settled from T by lookup  [#trait_body, #lookup_by_inputs]
+
+;;; methods #methods
+; - #method_is_top_level A trait's method is a top-level name of the trait's
+;   module. It belongs to the module just as a define would, so no other
+;   top-level name may be the same (#unique_top_level_names), the method of
+;   another trait included.
+;   why: every name keeps exactly one meaning. A name is resolved by scope
+;   alone, and finding the impl (#impl_lookup) is the only extra step
+; - #method_is_generic A method is a generic function. Its forall list is
+;   the trait's parameters, in declared order, bounded by the trait itself:
+;   area has the type [[forall T with [Shape T]] T -> f64]. A call of a
+;   method is an ordinary generic call (#type_arguments), and its bound is
+;   proved like any other (#bounds_proved_at_call).
+; - #trait_parameter_order Declaration order is use order: a trait's
+;   parameters are given as type arguments in the order the header declares
+;   them (#omitted_type_arguments). A trait author puts the parameters a
+;   caller will write first, such as a cast's target before its source.
+; - #method_forall A method may have a forall list of its own. Its type
+;   parameters come after the trait's, in the method's declared order.
+; - #unmentioned_trait_parameters A method need not mention every parameter
+;   of its trait. The arguments never settle a parameter the method leaves
+;   out, so callers give it as a type argument (#unsettled_type_parameter).
+;   A trait author puts such parameters first.
+; - #method_not_builtin_name A method may not take a built-in or prelude
+;   name (#unique_top_level_names). So an unqualified + always means the
+;   built-in +, and a type gets + by implementing +'s trait, never by
+;   declaring a + of its own.
+; - #method_shadowing A local binding that hides a method warns, like
+;   any top-level name (#shadowing; lint shadowing). Outside its
+;   module, a method is reached like any exported item, as
+;   prefix::method (#prefix_qualified_access). The prelude's methods
+;   are unqualified (#open_standard_library).
+;   why: methods are ordinary lowercase words. If hiding one were an
+;   error, adding a method to a trait would break every caller's local of
+;   that name
+; - #optional_parameters A required method marks a parameter optional by
+;   writing = _ after its type: [T f64 = _ -> T]. Only trailing parameters
+;   may be marked: a method's type records no names, so a call of a method
+;   binds by position (#names_known_at_call), and leaves out only trailing
+;   parameters (#omitted_arguments). = _ appears only in a required method's
+;   type in a trait's body, never in an ordinary function type
+;   (#function_types_no_defaults). An auto-implemented method marks a
+;   parameter optional by giving it a default in its fn.
+;   why: it mirrors name : Type = value (#default_parameters), with _ for
+;   "the value is given elsewhere", and needs no new token
+; - #optional_values_per_impl The trait decides which parameters are
+;   optional, and each impl decides their values (#impl_method_types). A
+;   default's value may differ between impls, as a method's behavior does.
+;   The trait's doc says what leaving the parameter out means
+;   (#optional_parameter_default), and each impl keeps to it.
+;   why: a call in a generic body that leaves the parameter out is checked
+;   once, before T is known (#bounds_permit_calls). Since the trait
+;   fixes which arguments may be left out, the call is valid for every T
+;   or for none
+
+area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method_is_generic]
+(trait [Plot T]
+    area : [T -> f64])    ; error: area is already bound, as Shape's method  [#method_is_top_level]
+(define show = {fn |n : u32 -> string| (to_string n)})
+    ; error: show is already bound, as Show's method  [#method_is_top_level]
+(trait [Convert To From]
+    convert : [From -> To])
+    ; convert : [[forall To From with [Convert To From]] From -> To]; the
+    ; target comes first, so a call can give it alone  [#method_is_generic, #trait_parameter_order]
+(trait [Tagged T]
+    tag : [[forall U] T U -> [Couple T U]])
+    ; with Couple (#generic_types); tag's forall list is [forall T U with [Tagged T]]  [#method_forall]
+(trait [Named T]
+    type_name : [-> string])  ; type_name does not mention T, so every call gives it (#impls)  [#unmentioned_trait_parameters]
+(trait [VecAdd T]
+    + : [T T -> T])       ; error: + is a built-in name  [#method_not_builtin_name]
+(do (let area = 10.0) area)   ; returns: 10.0; warning: area hides Shape's method  [#method_shadowing]
+(trait [Grow T]
+    grow : [T f64 = _ -> T])  ; the second parameter is optional; each impl gives its default  [#optional_parameters]
+(trait [Pad T]
+    pad : [T u32 = _ char -> T])  ; error: only trailing parameters may be optional  [#optional_parameters]
+(define nudge : [Circle f64 = _ -> Circle] = grow [Circle])
+    ; error: = _ only appears in a required method's type  [#optional_parameters]
+
+;;; impls #impls
+(impl <Bound> <Impl Entry>...) -> Unit
+(impl <Forall> <Bound> <Impl Entry>...) -> Unit  ; a generic impl
+; - #impl_header impl implements a trait for the types in its header. The
+;   header is written like a bound (#bound_syntax): the trait, then one type
+;   for each of its parameters.
+; - #impl_entries Each entry is name = {fn ...}, and gives one of the
+;   trait's methods for those types. The name is written bare, never
+;   qualified, even when the trait comes from another module: the header
+;   already names the trait.
+; - #impl_completeness Every required method must have an entry. An
+;   auto-implemented method may have one, which then replaces the trait's
+;   body for those types: the trait's body cannot be called from the impl,
+;   or extended. The trait's other auto-implementations still apply.
+;   Replacing one never warns.
+;   why: no type ever has two definitions of one method
+;   why: how often a method is replaced cannot be counted one module at a
+;   time. If most impls should replace a method, the trait says so in the
+;   method's doc, or makes the method required
+; - An impl has no name. It cannot be bound, passed or exported. It is
+;   usable wherever its trait and every type in its header
+;   are (#impl_visibility).
+; - #impl_forall An impl may begin with a forall list, written exactly as a
+;   function's (#generic_functions), bounds included. Its type parameters
+;   can be used in the header and in the methods.
+; - #impl_parameters_in_header Every type parameter of an impl must appear
+;   in its header.
+;   why: lookup matches the header against a goal (#impl_lookup), so a
+;   parameter outside the header would never be settled, and the impl
+;   could never be compiled (#monomorphization). Relaxing this later
+;   breaks nothing
+; - #impl_method_types Each method's type must equal the trait's declared
+;   type, with the header's types in place of the trait's parameters.
+;   Nothing is loosened or tightened. Every parameter the trait marks
+;   optional (#optional_parameters) must have a default in the impl's fn,
+;   and no other parameter may have one.
+; - #function_types_in_impls A function type may appear in a header, like
+;   any built-in type: [Arity [u8 -> u8]], or [Arity [A -> B]] under
+;   [forall A B]. One impl covers one number of parameters
+;   (#open_function_impls). Whether a module may write such an impl is set
+;   by the orphan rule (#local_types).
+; - #no_generic_function_headers A function type with a forall list of its
+;   own, such as [[forall T] T -> T], cannot appear in an impl's header or
+;   in a bound.
+;   A function type whose parameters come from the enclosing forall list,
+;   such as [A -> B], is fine.
+;   why: lookup and the overlap check (#no_overlap) unify types, and
+;   unifying under a forall list is not defined. Allowing it later only
+;   accepts more programs
+; - #covered_outputs Every type parameter in an impl header's output
+;   positions (#input_positions) must be covered: it appears in the
+;   header's input positions, or in an output position of one of the impl's
+;   bounds. A bound that covers a parameter decides it, and its inputs must
+;   be strictly smaller in total size (#type_size) than the header's
+;   inputs. The check is at the impl, in its own module, like the check on
+;   bounds (#bounds_must_not_grow).
+;   why: an impl that leaves an output free claims an answer for every
+;   type, and the inputs would no longer decide the outputs
+;   why smaller: each step that decides an output shrinks the inputs, so
+;   every chain of such steps ends (#lookup_terminates)
+;   - Cost: an output can still grow, as [Couple U U] does. It stays
+;     finite, but an error that names it can be long.
+; - #impl_input_parameters An impl's input parameters are the type
+;   parameters in its header's input positions (#input_positions). A bound's
+;   input positions use only the impl's input parameters. A parameter that a
+;   bound decides (#covered_outputs) appears in the other bounds only in
+;   their output positions. So an impl's bounds never chain, as a function's
+;   may (#bounds_settle_outputs).
+;   why: every goal's inputs are then built from pieces of the starting
+;   goal's inputs and the concrete types written in bounds, so lookup still
+;   terminates, measured on inputs (#lookup_terminates). The impl decides
+;   its outputs, so constraining an output is the job of its methods, not of
+;   a bound
+;   - Cost: an impl cannot bound its own output, as with [Show U].
+;     Relaxing this later only accepts more programs.
+; - #impl_value_arguments An impl header's input positions hold only
+;   literals and value parameters, never an expression
+;   (#where_expressions_appear). Its output positions may hold expressions,
+;   and every parameter in them is covered (#covered_outputs).
+;   A - there needs the impl's own bound (#subtraction_needs_bound).
+;   why: lookup matches inputs only (#lookup_by_inputs). An output is read
+;   off the impl, never matched, so an expression there asks lookup to
+;   solve nothing
+
+(impl [Shape Circle]
+    area = {fn |c : Circle -> f64| (* 3.14 (* c.r c.r))})  ; double_area comes from the trait  [#impl_completeness]
+(impl [Shape Square]
+    area = {fn |s : Square -> f64| (* s.side s.side)}
+    double_area = {fn |s : Square -> f64| (* 2.0 (* s.side s.side))})
+    ; replaces the trait's double_area, for Square only  [#impl_completeness]
+(area (Circle r = 1.0))            ; returns: 3.14; T is Circle, so Circle's impl is used  [#impl_header]
+(double_area (Circle r = 1.0))     ; returns: 6.28, from the trait's body                  [#impl_completeness]
+(double_area (Square side = 2.0))  ; returns: 8.0, from Square's impl                      [#impl_completeness]
+(area 5.0)                         ; error: f64 has no Shape impl                          [#bounds_proved_at_call]
+(impl [Show Circle]
+    show = {fn |c : Circle -> string| (`circle of radius ${r}` (to_string c.r))})
+(impl [forall T with [Show T]] [Show [List T]]
+    show = {fn |xs : [List T] -> string|
+        (loop |i : usize = 0 out : string = "" -> string|
+            (match (get xs i)
+                (Option.Some value = x) => (recur i = (+ i 1_usize) out = (+ out (show x)))
+                (Option.None)           => out))})
+    ; a generic impl: a list can be shown when its items can  [#impl_forall]
+(show (list (Circle r = 1.0) (Circle r = 2.0)))
+    ; returns: the two circles' texts, joined; List's impl, then Circle's  [#impl_forall]
+(struct Dot |x : f64|)
+(impl [Shape Dot])                 ; error: the required method area has no entry  [#impl_completeness]
+(impl [Show Square]
+    show = {fn |s : Square n : u32 -> string| "square"})
+    ; error: show must be a [Square -> string]  [#impl_method_types]
+(impl [forall T U] [Show [Option T]] ...)  ; error: U does not appear in [Show [Option T]]  [#impl_parameters_in_header]
+(impl [Grow Circle]
+    grow = {fn |c : Circle by : f64 = 1.0 -> Circle| (Circle r = (+ c.r by))})
+    ; the default that Grow asks each impl for  [#impl_method_types]
+(impl [Grow Square]
+    grow = {fn |s : Square by : f64 -> Square| (Square side = (+ s.side by))})
+    ; error: Grow marks grow's second parameter optional; give it a default  [#impl_method_types]
+(grow (Circle r = 1.0))            ; returns: (Circle r = 2.0); Circle's default  [#optional_values_per_impl]
+(grow (Circle r = 1.0) 0.5)        ; returns: (Circle r = 1.5)                    [#optional_values_per_impl]
+(impl [Named Circle]
+    type_name = {fn |-> string| "Circle"})
+(type_name [Circle])               ; returns: "Circle"; T is given, since no argument could settle it  [#unmentioned_trait_parameters]
+(type_name)                        ; error: nothing settles T                    [#unmentioned_trait_parameters]
+(impl [Convert f64 Circle]
+    convert = {fn |c : Circle -> f64| c.r})
+(convert [f64] (Circle r = 2.0))           ; returns: 2.0; To is given, From is settled by the argument  [#trait_parameter_order]
+(convert [f64] [Circle] (Circle r = 2.0))  ; the same, with both given                                 [#trait_parameter_order]
+(convert (Circle r = 2.0))                 ; error: nothing settles To                                 [#trait_parameter_order]
+(trait [Arity F]
+    arity : [F -> u32])
+(impl [forall A B] [Arity [A -> B]]
+    arity = {fn |_ : [A -> B] -> u32| 1})  ; every function of one parameter  [#function_types_in_impls]
+(impl [forall A B C] [Arity [A B -> C]]
+    arity = {fn |_ : [A B -> C] -> u32| 2})  ; two parameters need an impl of their own  [#function_types_in_impls]
+(arity {fn |n : u8 -> u8| n})      ; returns: 1                                  [#function_types_in_impls]
+(impl [Arity [[forall T] T -> T]] ...)
+    ; error: a generic function type cannot be implemented over  [#no_generic_function_headers]
+; with (mod geo), where geo exports a trait Solid with one method,
+; volume : [T -> f64]
+(impl [geo::Solid Circle]
+    volume = {fn |_ : Circle -> f64| 0.0})       ; the method is written bare  [#impl_entries]
+(impl [geo::Solid Square]
+    geo::volume = {fn |_ : Square -> f64| 0.0})  ; error: impl entries name methods bare  [#impl_entries]
+(geo::volume (Circle r = 2.0))                   ; returns: 0.0; qualified at the call  [#method_shadowing]
+; with Mix (#trait_declarations)
+(impl [Mix Circle Square Circle]
+    mix = {fn |c : Circle s : Square -> Circle| (Circle r = (+ c.r s.side))})
+(mix (Circle r = 1.0) (Square side = 2.0))
+    ; returns: (Circle r = 3.0); Out is Circle, from the impl's header  [#lookup_by_inputs]
+(mix [Circle] [Square] [Circle] (Circle r = 1.0) (Square side = 2.0))
+    ; returns: (Circle r = 3.0); an output may be given  [#type_argument_conflicts]
+(mix [Circle] [Square] [Square] (Circle r = 1.0) (Square side = 2.0))
+    ; error: Out is Square as given, but the impl [Mix Circle Square Circle] gives Circle  [#type_argument_conflicts]
+(impl [forall T] [Mix [List T] [List T] [List T]] ...)  ; ok: T is in the inputs     [#covered_outputs]
+(impl [forall T] [Mix Square Square T] ...)             ; error: nothing decides T  [#covered_outputs]
+(impl [forall T U with [Mix T T U]] [Mix [Option T] [Option T] [Option U]] ...)
+    ; ok: the bound decides U, and its inputs (2) are smaller than the header's (4)  [#covered_outputs]
+(impl [forall T U with [Mix [List T] T U]] [Mix [Option T] T [Option U]] ...)
+    ; error: the bound decides U, but its inputs (3) are not smaller than the header's (3)  [#covered_outputs]
+(impl [forall T U with [Mix T T U] [Show U]] [Mix [Box T] [Box T] [Box U]] ...)
+    ; error: [Show U] takes U, which a bound decides, as an input  [#impl_input_parameters]
+; with Dial (#value_parameter_declaration):
+(trait [Concat A B Out] given A B
+    concat : [A B -> Out])
+(impl [forall (N : usize) (M : usize)] [Concat [Dial N] [Dial M] [Dial (+ N M)]] ...)
+    ; ok: an output may hold an expression  [#impl_value_arguments]
+(impl [forall (N : usize)] [Concat [Dial (+ N 1)] [Dial N] [Dial N]] ...)
+    ; error: an input holds no expression  [#impl_value_arguments]
+(impl [forall (N : usize) (M : usize)] [Concat [Dial N] [Dial M] [Dial (- N M)]] ...)
+    ; error: (- N M) may underflow; add [Le M N]  [#impl_value_arguments, #subtraction_needs_bound]
+
+;;; bounds #bounds
+[forall <Identifier> <Identifier>... with <Bound> <Bound>...]
+; - #bound_syntax A bound is a full trait application, [Trait Type...],
+;   written like a generic type with its arguments: one type for each of the
+;   trait's parameters. A forall list gives its type parameters, then with,
+;   then its bounds. A parameter with no bound simply appears in none.
+;   why: one form covers traits with one parameter and with several, and
+;   no trait parameter is privileged as a subject
+;   The one-parameter case is wordy. Sugar for it may come later
+;   (#open_inference_sugar).
+; - #bound_names A bound may name concrete types, and any type parameter in
+;   scope: its own forall list's or an enclosing one's
+;   (#no_reused_type_parameters). Every bound must name at least one
+;   parameter (#value_parameters_in_generics). A bound with none says
+;   nothing about the generic, so it is an error.
+; - #only_functions_take_bounds Only functions and impls take bounds. The
+;   header of a struct or enum (#generic_types) takes none, so a type cannot
+;   require a trait of its parameters.
+;   Every function that needs the trait states the bound itself. Allowing
+;   bounds in headers later breaks no program.
+; - #bounds_permit_calls A generic body may call a trait's method on a type
+;   parameter only if a bound, with its supertraits added
+;   (#supertraits_implied), covers that use. The body is checked once,
+;   before any call, and never again for each call (#checked_once).
+; - #bounds_proved_at_call At each call, the type arguments, given or
+;   settled (#type_arguments), are put into the bounds, and each resulting
+;   goal must be proved by impl lookup (#impl_lookup). The error points at
+;   the type argument, or at the argument that settled it. A goal may have
+;   outputs that nothing has settled yet. Lookup settles them
+;   (#lookup_by_inputs), bound by bound in order (#bounds_settle_outputs).
+; - #bounds_prove_in_body Inside a generic body, a goal over its type
+;   parameters is proved by the bounds in scope. So a generic with [Shape
+;   T] may call another generic that requires [Shape T]. An inner generic's
+;   bound that names an outer parameter is proved the same way, from the
+;   outer forall list's bounds, since the outer parameter is still abstract
+;   there. A bound in scope also settles the outputs of a goal with the
+;   same inputs: with [Mix T T U] in scope, the goal [Mix T T _] has U as
+;   its output.
+; - #duplicate_bounds Duplicate bounds are allowed: with [Shape T] [Shape T]
+;   means the same as with [Shape T]. So is a bound that another bound
+;   already implies through a supertrait (#supertraits_implied). Two bounds
+;   with the same inputs and different outputs are an error, also when one
+;   of them is implied through a supertrait: [Mix T T U] and [Mix T T V] say
+;   that U and V are one type, so they are one parameter.
+; - #no_generic_function_bounds A function type with a forall list of its
+;   own cannot appear in a bound (#no_generic_function_headers), and a
+;   bounded type parameter cannot be settled as one.
+; - #bounds_settle_outputs A function's bounds settle outputs
+;   (#trait_inputs) in the order they are written. A type parameter that
+;   appears in none of the function's parameter types, and that a bound has
+;   in an output position, is settled by the first such bound. Only bounds
+;   after that one may use it in their input positions. The check is at the
+;   declaration. An impl's bounds do not chain (#impl_input_parameters).
+;   why: the forall list reads top to bottom, as declaration order is use
+;   order (#trait_parameter_order), and a bad chain is an error where it
+;   is written.
+;   Settling in any order later only accepts more programs
+;   - Cost: the author orders the bounds.
+; - #bound_value_arguments A bound's value arguments are literals and
+;   value parameters, never expressions (#where_expressions_appear).
+;   The built-in bounds Lt and Le are proved by the compiler, not by
+;   lookup (#bound_facts).
+;   why: lookup and the overlap check then see only literals and
+;   parameters. Relaxing this later breaks nothing
+
+(define total_area = {fn [forall T with [Shape T]] |a : T b : T -> f64|
+    (+ (area a) (area b))})                         ; area is covered by [Shape T]  [#bounds_permit_calls]
+(total_area (Circle r = 1.0) (Circle r = 2.0))
+    ; returns: 15.7; T is Circle, and [Shape Circle] is proved by Circle's impl  [#bounds_proved_at_call]
+(total_area 1.0 2.0)                                ; error: f64 has no Shape impl  [#bounds_proved_at_call]
+(total_area (Circle r = 1.0) (Square side = 1.0))
+    ; error: T is Circle from the first argument but Square from the second  [#type_argument_conflicts]
+{fn [forall T] |a : T -> f64| (area a)}             ; error: no [Shape T] bound     [#bounds_permit_calls]
+(define show_area = {fn [forall T U with [Shape T] [Show T]] |x : T _ : U -> string|
+    (+ (show x) (to_string (total_area x x)))})
+    ; U has no bound; total_area's [Shape T] is proved by this fn's own bound  [#bound_syntax, #bounds_prove_in_body]
+{fn [forall T with [Convert f64 T]] |x : T -> f64| (convert [f64] x)}
+    ; a bound may name a concrete type: any T that converts to f64  [#bound_names]
+{fn [forall T with [Convert f64 Circle]] |x : T -> T| x}
+    ; error: the bound [Convert f64 Circle] names no type parameter  [#bound_names]
+{fn [forall T with [Shape T] [Convert T f64]] |x : f64 -> f64| (do
+    (let via = {fn [forall U with [Convert T U]] |u : U -> f64| (area (convert [T] u))})
+    (via x))}
+    ; the inner bound names the outer T; at (via x), [Convert T f64] is
+    ; proved by the outer bound  [#bound_names, #bounds_prove_in_body]
+{fn [forall T with [Shape T] [Shape T]] |x : T -> f64| (area x)}  ; a duplicate bound is fine  [#duplicate_bounds]
+(struct [Sheet T with [Shape T]] |items : [List T]|)  ; error: a type header takes no bounds  [#only_functions_take_bounds]
+; hypothetical: Add is a prelude trait (#arithmetic)
+{fn [forall T with [Add T]] |a : T b : T -> T| (+ a b)}  ; + is covered by [Add T]  [#bounds_permit_calls]
+{fn [forall T] |a : T b : T -> T| (+ a b)}               ; error: no [Add T] bound  [#bounds_permit_calls]
+; with Mix (#trait_declarations)
+{fn [forall T U with [Mix T T U]] |a : T b : T -> U| (mix a b)}
+    ; the goal [Mix T T _] takes U from the bound in scope  [#bounds_prove_in_body]
+{fn [forall T U V with [Mix T T U] [Mix U U V]] |a : T -> V| (mix (mix a a) (mix a a))}
+    ; ok: the first bound settles U before the second uses it  [#bounds_settle_outputs]
+{fn [forall T U V with [Mix U U V] [Mix T T U]] |a : T -> V| ...}
+    ; error: [Mix U U V] needs U, which [Mix T T U] settles later; swap them  [#bounds_settle_outputs]
+{fn [forall T U V with [Mix T T U] [Mix T T V]] |a : T -> V| ...}
+    ; error: two bounds with the inputs T T; U and V are one type  [#duplicate_bounds]
+{fn [forall (N : usize) (M : usize) with [Le (+ N M) 64]] |-> usize| (value_of [N])}
+    ; error: a bound holds no expression  [#bound_value_arguments]
+
+;;; supertraits #supertraits
+(trait <Trait Header> with <Bound> <Bound>... <Trait Entry>...) -> Unit
+; - #supertrait_list A trait may list supertraits after its header, and
+;   after its given list if it has one (#given_before_with): with, then
+;   bounds (#bound_syntax). The list ends at the first entry. A bound is a
+;   [ ] form and an entry starts with a method's name, so the two cannot
+;   be confused.
+; - #supertrait_bare_parameters A supertrait bound names only the trait's
+;   own parameters, bare: [Shape T] is allowed. [Shape [List T]], [Shape u8]
+;   and parameters that are not the trait's are errors. The built-in bounds
+;   Lt and Le may also take literals (#lt_le_supertraits).
+;   why: a supertrait goal is then never bigger than the goal that implied
+;   it, so the size rule (#bounds_must_not_grow) needs no extra case.
+;   Relaxing this later breaks nothing
+; - #supertraits_required Supertraits are required at the impl. An impl of a
+;   trait is an error unless each of the trait's supertraits, at the impl's
+;   types, can be proved from the impl's own bounds (#supertraits_implied)
+;   and the impls its module can find (#impl_search_scope). The error is at
+;   the impl and names the missing impl. Only direct supertraits are
+;   checked: each of their impls was checked for its own supertraits in
+;   turn, so every supertrait further up holds too.
+; - #supertraits_implied Supertraits are implied at the bound,
+;   transitively. A bound stands for itself, plus every supertrait at the
+;   same types, plus their supertraits, and so on. This holds everywhere a
+;   bound does: in generic bodies (#bounds_permit_calls), in
+;   auto-implementations (#auto_body_checked_once), in a generic impl's
+;   bounds when its own supertraits are proved (#supertraits_required), in
+;   bounds that pass through (#bounds_prove_in_body), and in the overlap
+;   check (#bound_overlap_judgment).
+; - #supertrait_cycles A trait that reaches itself by following supertraits
+;   is an error at its declaration. The error names every trait in the
+;   cycle. So adding supertraits to a bound always finishes.
+; - #trait_aliases A trait with supertraits and no methods (#empty_traits)
+;   works as one name for several bounds.
+
+(trait [Solid T] with [Shape T]
+    height : [T -> f64]
+    volume = {fn |s : T -> f64| (* (area s) (height s))})
+    ; Shape is a supertrait, so volume may call area  [#supertrait_list, #supertraits_implied]
+(struct Can |base : Circle tall : f64|)
+(impl [Shape Can]
+    area = {fn |c : Can -> f64| (area c.base)})
+(impl [Solid Can]
+    height = {fn |c : Can -> f64| c.tall})   ; ok: Can has a Shape impl  [#supertraits_required]
+(struct Rod |long : f64|)
+(impl [Solid Rod]
+    height = {fn |r : Rod -> f64| r.long})   ; error: Solid needs [Shape Rod], and Rod has no Shape impl  [#supertraits_required]
+(define bulk = {fn [forall T with [Solid T]] |x : T -> f64| (+ (area x) (volume x))})
+    ; [Solid T] implies [Shape T], so area is covered  [#supertraits_implied]
+{fn [forall T with [Solid T] [Shape T]] |x : T -> f64| (area x)}
+    ; fine: [Shape T] repeats what [Solid T] implies  [#duplicate_bounds]
+(trait [Drawable T] with [Shape T] [Show T])  ; no methods: one name for two bounds  [#trait_aliases]
+(trait [Stack T] with [Shape [List T]])
+    ; error: a supertrait bound names the trait's parameters bare  [#supertrait_bare_parameters]
+(trait [Above T] with [Below T])
+(trait [Below T] with [Above T])   ; error: supertrait cycle Above -> Below -> Above  [#supertrait_cycles]
+
+;;; coherence #coherence
+; For each trait and each tuple of input types (#input_positions), a whole
+; program holds at most one impl. These rules ensure it while checking one
+; module at a time.
+; - #orphan_rule The orphan rule: an impl with the header [Trait A1 ... An]
+;   may be written in a module only if
+;   - the module defines Trait; or
+;   - some input Ai is a type the module defines, and no Aj before it
+;     contains an uncovered type parameter of the impl. A type parameter
+;     is uncovered when it appears bare, as T, and covered when it is an
+;     argument of another type, as in [List T]. A value parameter is
+;     never uncovered, and a value literal is never a type the module
+;     defines: no module defines a number (#value_parameters).
+;   For a trait with one parameter, this is "the trait's module or the
+;   type's module". A type that appears only in an output position
+;   licenses no impl.
+;   why: for any one impl, at most one module besides the trait's can
+;   satisfy the rule, so two modules cannot write the same impl without
+;   one of them seeing the other
+;   why inputs: otherwise two modules that never see each other could
+;   each write an impl for the same inputs, such as [Mix f64 f64 Meters]
+;   and [Mix f64 f64 Feet], and a call's output would depend on its
+;   imports
+; - #local_types A type the module defines is a struct or enum declared in
+;   it, with any type arguments. A built-in generic type is never local to a
+;   module, and neither is a function type, even when it mentions the
+;   module's own types: [List Meters] and [Meters -> u8] are no more local
+;   to the module of Meters than List is. To implement a trait over such a
+;   type outside the trait's module, wrap it in a struct the module defines.
+;   A type alias is never a type the module defines, even one declared in
+;   it. The rule looks at its expansion (#structure_checks_expand).
+;   why: otherwise [Point -> Meters] would be local to two modules, and
+;   both could write the same impl unnoticed
+; - #no_overlap Two impls of one trait may not overlap. They overlap when
+;   their headers' inputs unify, with each impl's type parameters renamed
+;   apart and all input positions unified together, and the bounds of both
+;   impls could hold at once for the unified types. Outputs play no part.
+;   There is no specialization: no impl wins over another.
+;   Whether Lt and Le bounds could hold at once is decided separately
+;   (#bounds_separate_impls). why inputs: two impls with the same inputs
+;   would give two outputs, and lookup could settle neither
+; - #impl_search_scope A module finds impls, and checks overlap, in itself
+;   and in every module it can reach by following mod forms (#mod),
+;   internal modules included (#module_visibility). This is the module's
+;   search scope.
+;   why: by the orphan rule (#orphan_rule), an impl lives in its trait's
+;   module or in the module of a type in its header's inputs. A call that
+;   needs the impl involves the trait and every one of those types, so the
+;   impl's module is always among the caller's transitive imports
+; - #bound_overlap_judgment Whether the bounds of two impls could hold at
+;   once is judged by the impls in the checking module's search scope, with
+;   supertraits added (#supertraits_implied).
+;   why: it is the same lookup a call in that module would run, so the
+;   overlap check and impl lookup never disagree
+;   Adding an impl can therefore make two other impls overlap. The error
+;   is reported in each module whose search scope holds all three. Impls
+;   that only a missing impl keeps apart warn before that (#latent_overlap).
+; - #one_impl_per_inputs Two impls with the same inputs always overlap. So a
+;   program holds at most one impl for each trait and tuple of input types,
+;   even across modules.
+
+; in a module units, which defines (struct Meters |n : f64|) and imports a
+; module conv that defines Convert, Show and Mix (#trait_declarations). Each
+; impl is read alone, as if it were the only one in the program:
+(impl [conv::Convert Meters u32] ...)                  ; ok: Meters is local                        [#orphan_rule]
+(impl [conv::Convert f64 Meters] ...)                  ; ok: f64 holds no type parameter            [#orphan_rule]
+(impl [forall T] [conv::Convert Meters T] ...)         ; ok: Meters comes before T                  [#orphan_rule]
+(impl [forall T] [conv::Convert [List T] Meters] ...)  ; ok: T is covered by List                   [#orphan_rule]
+(impl [forall T] [conv::Convert T Meters] ...)         ; error: T is uncovered before Meters        [#orphan_rule]
+(impl [conv::Show [List Meters]] ...)                  ; error: [List Meters] is not a local type   [#local_types]
+(impl [conv::Show [Meters -> u8]] ...)                 ; error: [Meters -> u8] is not a local type  [#local_types]
+(struct Gauge |read : [Meters -> u8]|)
+(impl [conv::Show Gauge] ...)                          ; ok: the function is wrapped in a local struct  [#local_types]
+(impl [conv::Mix Meters f64 Meters] ...)               ; ok: Meters is an input                     [#orphan_rule]
+(impl [conv::Mix f64 f64 Meters] ...)                  ; error: Meters is only an output            [#orphan_rule]
+; in one module, with the traits and impls (#trait_declarations, #methods,
+; #impls, #bounds, #supertraits):
+(impl [forall T] [Marker [Option T]])
+(impl [Marker [Option u8]])        ; error: overlaps the impl above at [Option u8]  [#no_overlap]
+(impl [forall T] [Convert T T] ...)
+(impl [Convert u32 u32] ...)       ; error: overlaps the impl above at (u32, u32)   [#no_overlap]
+(struct Handler |run : [u8 -> u8]|)
+(impl [forall T with [Shape T]] [Marker [List T]])
+(impl [Marker [List Handler]])
+    ; ok while Handler has no Shape impl: the bound [Shape Handler] cannot
+    ; hold; warning: latent overlap (#latent_overlap)  [#no_overlap, #bound_overlap_judgment]
+(impl [Shape Handler] ...)         ; adding this makes the two impls above overlap: an error  [#bound_overlap_judgment]
+(impl [Shape Circle] ...)          ; error: Circle already has a Shape impl         [#one_impl_per_inputs]
+(impl [Mix Circle Square Square] ...)
+    ; error: overlaps [Mix Circle Square Circle] (#impls) on the inputs  [#no_overlap]
+; conv::widen defines Convert, and holds (impl [Convert f64 meters::Meters]
+; ...) geo::area imports conv::widen, and defines
+;   (define total = {fn [forall T with [widen::Convert f64 T]] |xs : [List
+;   T] -> f64| ...})
+; main imports units::meters and geo::area, but not conv::widen. In main,
+; with m1 and m2 of type meters::Meters:
+(area::total (list m1 m2))         ; ok: conv::widen is reached through geo::area  [#impl_search_scope]
+
+;;; impl lookup #impl_lookup
+; Proving a goal such as [Show [List Circle]] means finding the impl whose
+; header matches it, then proving that impl's bounds, which are goals in
+; turn. The overlap check (#no_overlap) runs the same lookups. These rules
+; make every lookup finish.
+; - #bounds_must_not_grow An impl's bounds must not grow. For each bound
+;   in an impl's forall list, compared with the impl's header, on their
+;   inputs (#input_positions):
+;   - no type parameter appears more times in the bound's inputs than in
+;     the header's; and
+;   - the bound's inputs are no bigger than the header's (#type_size).
+;   The check is made at the impl, in its own module, and the error is at
+;   the impl.
+;   why a: otherwise filling T in with a big type makes the bound grow,
+;   though it looks small
+;   why inputs: an output gives a bound no room to grow its inputs, and a
+;   bound's outputs are never looked up
+; - #type_size Size counts 1 for every type name and for every occurrence of
+;   a type parameter. Built-in type names (u8, List, Map, string, Box) count
+;   the same as any other. A function type counts 1, plus the sizes of its
+;   parameter types and its output type: [u8 -> T] has size 3, and [-> T]
+;   size 2. For a trait with several parameters, size is totalled across all
+;   input positions: [Convert [List T] u8] has size 3. The trait's name is
+;   not counted. A value literal and a value parameter count 1 each. An
+;   expression has no size: it appears only in an impl's outputs, which are
+;   not counted (#impl_value_arguments).
+;   why: every name counts at least 1, so there are finitely many goals of
+;   any given size. If Box or a function type were free, a lookup could go
+;   from [C T] to [C [Box T]] to [C [Box [Box T]]] forever, without a goal
+;   ever repeating
+;   why totalled: it is the loosest measure that still terminates, and an
+;   impl may move size between positions
+; - #goal_stack A lookup keeps a stack of the goals it is proving. A new
+;   goal whose inputs exactly match those of a goal already on the stack is
+;   an error: the goal depends on itself. Type parameters that are still
+;   abstract count as distinct named types for this comparison. why inputs:
+;   a goal's outputs are unknown while it is on the stack.
+;   Counted as fresh names, no goal would ever repeat. Equal inputs decide
+;   equal outputs, so they are the same goal
+;   why: an impl is a proof that needs its bounds proved first, and a
+;   cycle never reaches an impl without bounds. An impl that vouches for
+;   itself then never holds, instead of holding for every type and looping
+;   at run time
+;   why: a failed goal can be cached. Each goal has at most one impl
+;   (#one_impl_per_inputs) and there is no backtracking, so every goal on a
+;   cycle fails from any starting point Letting a repeat succeed when the
+;   cycle follows the structure of a type is a possible later step
+;   (#open_structural_cycles). It would only accept more programs.
+; - #lookup_terminates With these checks (#bounds_must_not_grow,
+;   #goal_stack), every lookup finishes. No goal in a lookup has bigger
+;   inputs than the starting goal, and a goal's inputs are built only from
+;   the type names in the starting goal's inputs and the concrete types
+;   written in impl bounds: an impl's bounds take only its input
+;   parameters as inputs (#impl_input_parameters), and a bound that
+;   decides an output has smaller inputs still (#covered_outputs). That is
+;   finitely many inputs, so a chain that never repeats must end. Neither
+;   rule is enough alone.
+; - #repeat_error_site The repeat error appears where the goal is needed,
+;   which may be in another module than the impls, since each impl alone
+;   passes the check on bounds (#bounds_must_not_grow).
+;   Impls for types that refer to each other avoid it by bounding the type
+;   parameters, not the types: an impl may use itself and the other impls
+;   in its body. The error's wording is open (#open_diagnostic_wording).
+; - #lookup_by_inputs Lookup matches a goal against impl headers on their
+;   inputs (#input_positions), so a goal's outputs may still be unknown, as
+;   in [Mix Circle Square _]. The impl that matches proves the bounds that
+;   decide its outputs (#covered_outputs), and its header then gives the
+;   goal's outputs. An output the goal already has must be the same type, or
+;   it is an error (#type_argument_conflicts).
+;   why: it settles an output with no new kind of trait member, and the
+;   one impl for the inputs (#one_impl_per_inputs) gives one answer
+
+(struct [Crate T] |item : T|)
+(impl [forall T with [Show T]] [Show [Crate T]] ...)
+    ; ok: the bound has size 1, the header size 2  [#bounds_must_not_grow, #type_size]
+(impl [forall T with [Show [List T]]] [Marker [Crate T]])
+    ; ok: the bound and the header both have size 2  [#bounds_must_not_grow]
+(impl [forall T with [Show [Crate [Crate T]]]] [Shape [Crate T]] ...)
+    ; error: the bound (3) is bigger than the header (2)  [#bounds_must_not_grow]
+(impl [forall T with [Show [Couple T T]]] [Named [Crate T]] ...)
+    ; error: T appears twice in the bound, once in the header  [#bounds_must_not_grow]
+(impl [forall T with [Show [-> T]]] [Arity [Crate T]] ...)
+    ; ok: [-> T] has size 2, and so does [Crate T]  [#type_size]
+(trait [Ping T] ping : [T -> string])
+(trait [Pong T] pong : [T -> string])
+(impl [forall T with [Pong [Crate T]]] [Ping [Crate T]] ...)
+(impl [forall T with [Ping [Crate T]]] [Pong [Crate T]] ...)  ; each impl passes the check on bounds  [#bounds_must_not_grow]
+(ping (Crate [u8] item = 1))
+    ; error: [Ping [Crate u8]] needs [Pong [Crate u8]], which needs
+    ; [Ping [Crate u8]]: the goal repeats  [#goal_stack]
+(struct [Twig T] |value : T kids : [Grove T]|)
+(struct [Grove T] |twigs : [List [Twig T]]|)
+(impl [forall T with [Show T]] [Show [Twig T]] ...)
+(impl [forall T with [Show T]] [Show [Grove T]] ...)
+    ; both bound only T. Each body may use the other impl: Grove's needs
+    ; [Show [List [Twig T]]], which List's impl takes to [Show [Twig T]],
+    ; and Twig's impl takes that to [Show T]. Nothing repeats  [#repeat_error_site]
+
+;;; latent overlap #latent_overlap
+; - #latent_overlap_warning Two impls whose headers' inputs unify
+;   (#no_overlap), and that are kept apart only because some bound does not
+;   hold, are a warning. There are two lints (#lints):
+;   - latent_overlap: at least one goal that keeps them apart has no type
+;     parameter, so adding one concrete impl would make them overlap.
+;   - latent_overlap_generic: every goal that keeps them apart mentions a
+;     type parameter. The impls overlap as soon as any one type satisfies
+;     all those goals at once, so no single impl is the missing one.
+;   why: authors see where a type's impls sit in the chain built from
+;   smaller types' impls, instead of finding out when someone adds an impl
+;   why two lints: the generic case fires on nearly every pair of blanket
+;   impls with different bounds. A module can silence it alone, and keep
+;   the concrete case
+;   Lt and Le never keep impls apart this way: no impl can make them hold
+;   (#bounds_separate_impls).
+; - #latent_overlap_message The warning names both impls, the types where
+;   their headers meet, and every chain that keeps them apart, in full. A
+;   chain starts at a bound of one of the impls that fails at the meeting
+;   types, and follows each failing bound down to a goal with no impl at
+;   all. Each step names the impl whose bound led to it. For each final
+;   goal, the warning says where that impl could be written: by the orphan
+;   rule (#orphan_rule), the trait's module or the module of a type in the
+;   goal's inputs. For latent_overlap_generic, the warning lists the goals
+;   that would all have to hold for one type, and the chain under each where
+;   one exists.
+;   The wording is open (#open_diagnostic_wording).
+; - #latent_overlap_reporting A module reports the warning for a pair of
+;   impls when both are in its search scope (#impl_search_scope) and no
+;   single module it imports directly already has both in its own scope.
+;   That is the module where the two impls first meet.
+;   why: it fires once for each place the risk first appears, not in every
+;   module downstream, and it is still computed one module at a time
+;   - Cost: the module that gets it may have written neither impl. A ;!!
+;     covers that (#latent_overlap_silencing).
+; - The warning would ideally go to whoever would add the missing impl,
+;   but that module usually cannot see the two impls. The warning names
+;   that module instead (#latent_overlap_message).
+; - #latent_overlap_silencing Silencing, with lint
+;   commands (#lint_commands):
+;   - ;! allow latent_overlap <Bound> on either impl says that the author
+;     knows the goal keeps it apart from another impl, and expects the
+;     goal never to hold. It silences every warning that involves the impl
+;     and has that goal on one of its chains, in every module where it
+;     would be reported: it travels with the impl. Naming any one goal is
+;     enough.
+;   - The goal may name the impl's own type parameters, as written in its
+;     forall list: ;! allow latent_overlap_generic [Show T].
+;   - With no goal, the command silences every warning of that lint that
+;     involves the impl.
+;   - ;!! allow, with or without a goal, silences the warnings reported in
+;     that module. That is how a module that wrote neither impl
+;     acknowledges them.
+; - A ;! only silences. It is not a promise the compiler holds anyone to,
+;   and it never forbids the goal's impl. If that impl is added, the
+;   overlap is an error as usual (#bound_overlap_judgment).
+;   why: an enforced promise would be a negative impl, a whole feature for
+;   an edge case
+
+; in a module show, which defines Shape and Marker:
+(impl [forall T with [Shape T]] [Marker [List T]])
+; in a module handler, which imports show and defines Handler:
+(impl [Marker [List Handler]])
+    ; warning: the two impls would overlap if [Shape Handler] were added
+    ; (latent_overlap); reported here, where they first meet  [#latent_overlap_warning, #latent_overlap_reporting]
+; a sketch of that warning:
+;   warning[latent_overlap]: these impls would overlap if [Shape Handler]
+;   were added
+;     impl at show.tsc:4     [forall T with [Shape T]] [Marker [List T]]
+;     impl at handler.tsc:9  [Marker [List Handler]]
+;     they meet at [Marker [List Handler]]
+;     kept apart by:
+;       [Shape Handler]      (bound of impl at show.tsc:4)
+;         no impl; it could be written in show or in handler
+;   hint: ;! allow latent_overlap [Shape Handler]                       [#latent_overlap_message]
+; in a module app, which imports handler: no warning, since handler already
+; has both impls  [#latent_overlap_reporting]
+; in handler again, with the command:
+;! allow latent_overlap [Shape Handler]
+(impl [Marker [List Handler]])     ; no warning, here or downstream  [#latent_overlap_silencing]
+; in a program where no type has both a Shape impl and a Show impl:
+(impl [forall T with [Shape T]] [Marker [Option T]])
+(impl [forall U with [Show U]] [Marker [Option U]])
+    ; warning: the impls overlap as soon as one type has both Shape and
+    ; Show (latent_overlap_generic)  [#latent_overlap_warning]

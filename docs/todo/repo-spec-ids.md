@@ -10,7 +10,7 @@ at `tools/vscode-tsc/`.
 
 - **Area:** `repo`
 - **Added:** 2026-12-04
-- **Progress:** 6/12 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 7/12 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Size
 
@@ -91,7 +91,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
       tests, README and `package.json` descriptions. Run the extension
       tests. Commit with the spec rewrite if the tests need both at once,
       otherwise separately.
-- [ ] **Split.** `git mv typed_symbolic_code.tsc` into the first spec file,
+- [x] **Split.** `git mv typed_symbolic_code.tsc` into the first spec file,
       then move each section out by cutting whole entries, with no edits
       to their text. Section 10 goes to `examples/`. Check that the spec
       files and examples, concatenated in reading order, hold every
@@ -184,8 +184,8 @@ None.
   definitions and no ref issues; the dotted numbers left in comments are
   all float values; whitespace.js and lints.js report nothing on the spec,
   as before.
-- 2026-12-04, rewrite outside the spec: 280 numbers became ids, `` `#id` ``
-  in markdown and `#id` in code. In markdown a citation may stay inside a
+- 2026-12-04, rewrite outside the spec: 280 numbers became ids, `` `#<id>` ``
+  in markdown and `#<id>` in code. In markdown a citation may stay inside a
   sentence, as the todo README's reference rule allows. Ranges, `rule N`,
   `section N` and single-digit section numbers were edited by hand. Kept
   numeric until step 10: the examples of numeric tags and references in
@@ -194,3 +194,32 @@ None.
   citation turned up: `build-grammar.js` cited 6.7 for pins, which are
   6.8. Markdown paragraphs that grew past 76 columns were rewrapped,
   keeping links and code spans whole.
+- 2026-12-04, split: the spec became 15 files in `spec/` and the 5
+  example programs `examples/<name>/src/main.tsc`, with
+  `typed_symbolic_code.tsc` moved by `git mv` to `spec/conventions.tscd`.
+  Section 11 went whole to `spec/open-questions.tscd` until the open
+  questions step distributes it. Five areas were an entry inside another
+  section (`#doc_comments`, `#lint_commands`, `#traits`,
+  `#value_parameters`, `#canonical_text`). To open their files with a
+  section, each was lifted one level: `;;;` to `;;;;` and `;;` to `;;;`,
+  so they kept their ids and no new id was needed. Section 10's header and
+  intro became `examples/README.md`, so its id (example_programs) is gone
+  and its 4 citations now name `examples/`. `spec/conventions.tscd` still opens
+  with the old file comment ("TYPED SYMBOLIC CODE"), above its section.
+  Checks: the non-blank lines of the new files, with the lifted headers
+  taken back down one level, are the original's, each once, less the 3
+  lines of section 10's header; whitespace.js and lints.js report nothing
+  on any of them; `check-refs.js` reports nothing. Paths in the README,
+  AGENTS.md, the area index, the area map, the extension README and
+  comments, the audit and the macros todo were updated with the move; the
+  docs step keeps the rest of its work.
+- 2026-12-04, after the split, these lines say "this file" and mean the
+  whole spec, which is no longer one file: `#comment_levels`'s example
+  (`lexical.tscd`, still true per file), the intro of `#lints`
+  ("Each warning in this file belongs to exactly one lint"), a rule of
+  `#lints` ("this file breaks no program"), the opening comment of
+  `#builtin_functions_and_forms` ("each entry of this section"),
+  `#value_text` ("Examples in this file have no paths"), `#main` ("Most
+  examples in this file leave main out"), and the intro and
+  `#open_error_categories` of the open questions. They were left as they
+  were, so the split moved text without editing it.

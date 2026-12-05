@@ -34,8 +34,8 @@ the map and the [area index](docs/README.md#area-index) in the same commit.
    you did.
 5. **Follow the spec's own conventions.** How the spec writes headers,
    rules, references, example outcomes, `why:` and `why?:` lines and
-   `hypothetical:` comments is the conventions section of
-   `typed_symbolic_code.tsc` (`#conventions`).
+   `hypothetical:` comments is the conventions of the spec,
+   `spec/conventions.tscd` (`#conventions`).
    Follow it there; don't restate it elsewhere.
 6. **Put open questions where they fit.** A small question goes in the
    spec's open questions (`#open_questions`) under its area. Design work

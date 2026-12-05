@@ -1,0 +1,342 @@
+;;;; grammar #grammar
+
+;;; token classes #token_classes
+Keyword      ; a reserved word (#keywords)
+Identifier   ; a name: x, first_or, Employee
+Literal      ; a literal value (#literals)
+Punctuation  ; a punctuation token (#punctuation)
+Delimiter    ; ( ) { } [ ] or | | (#delimiters)
+; - #one_class_per_token Every token belongs to exactly one of
+;   these classes.
+; - #qualified_name_tokens A qualified name such as Weapon.Bow is two or
+;   more identifiers joined by the punctuation token . (#qualified_names).
+
+(define PI : f64 = 3.14)  ; each token has one class; see its breakdown (#breakdown_constant)  [#one_class_per_token]
+Weapon.Bow                ; Identifier, Punctuation, Identifier  [#qualified_name_tokens]
+
+;;; keywords #keywords
+do      ; a block (#do)
+fn      ; a function value (#fn)
+forall  ; the type parameters of a generic function or impl (#generic_functions, #impls)
+with    ; starts the bounds of a forall list (#bounds), or a trait's supertraits (#supertraits)
+given   ; the inputs of a trait with a functional dependency (#trait_declarations)
+define  ; a global binding (#define)
+let     ; a local binding (#let)
+if      ; a two-way choice (#if), and the start of a guard (#arms_and_guards)
+when    ; a Unit body run if a condition holds (#when_and_unless)
+unless  ; a Unit body run unless a condition holds (#when_and_unless)
+struct  ; a struct type (#struct)
+enum    ; an enum type (#enum)
+type    ; a type alias: a name for an existing type (#type_aliases)
+trait   ; a trait: methods that types implement (#trait_declarations)
+impl    ; an implementation of a trait for some types (#impls)
+match   ; pattern matching (#match)
+next    ; an arm that shares the following arm's value (#next)
+loop    ; a loop (#loop)
+recur   ; a new pass of a loop or fn (#recur)
+for     ; a counting loop (#for)
+mod     ; imports a module (#mod)
+export  ; exports a define, enum, struct or trait (#export)
+; - #keywords_reserved Keywords are reserved and are not values. A keyword
+;   cannot be bound, passed or returned; it can only be the head of its
+;   own form.
+; - #special_forms The built-ins print, panic, assert, assert_eq,
+;   debug and canonical_of are not values either. They are special
+;   forms (#builtin_special_forms).
+
+(define choose = if)  ; error: if is a keyword, not a value  [#keywords_reserved]
+(let do : u32 = 1)    ; error: do is reserved                [#keywords_reserved]
+(define say = print)  ; error: print is a special form       [#special_forms]
+(let with : u32 = 1)  ; error: with is reserved              [#keywords_reserved]
+
+;;; punctuation #punctuation
+.   ; qualified names, field access and literal indexing
+:   ; type annotation
+::  ; module paths and access (#mod)
+->  ; separates inputs from the output in signatures and function types
+=>  ; separates a match arm's pattern from its value (#arms_and_guards)
+_   ; the wildcard pattern (#wildcard), a let or parameter that binds nothing (#unused_binding),
+    ; and the mark of an optional parameter in a trait (#optional_parameters)
+@   ; binds a whole value in a pattern (#whole_value_binding), or separates positional
+    ; parameters from name-only ones in a bar list (#parameter_separator)
+^   ; pins a name in a pattern, so it compares instead of binding (#pins)
+..  ; skips items in a pattern, or copies fields in construction (#copying_fields)
+=   ; binds: define, let, defaults, bindings, field patterns
+;   ; starts a comment (#comments)
+; - #qualified_names A . between two identifiers forms a qualified name:
+;   Weapon.Bow, Option.Some, Employee.dept. Qualified names chain, and are
+;   read left to right: a.b.c is (a.b).c.
+; - #dot_field name.field, where name is bound to a struct, reads that field
+;   (#struct_field_access); where name is bound to an enum, reads a field
+;   shared by all its variants (#enum_field_access).
+; - #dot_index name.N, where name is bound to a list or an array and N is an
+;   integer literal, reads element N (#list_literal_indexing,
+;   #array_literal_indexing). Digits after a . are always an index, never
+;   part of a float literal: grid.0.1 is (grid.0).1.
+; - #dot_left_side The left side of . must be an identifier or a qualified
+;   name, and so must the left side of type arguments (#type_arguments). For
+;   any other value, call an accessor function (#struct_field_access) or get
+;   (#get), or bind it to a name first.
+;   why: . and type arguments then stay part of names, and are never
+;   operators on expressions
+; - #path_binds_tighter :: binds tighter than ., so it is read first. A
+;   prefix followed by an item, such as shapes::circle::Shape, counts as an
+;   identifier on the left of . (#dot_left_side).
+; - Where whitespace may go around these tokens is set by the whitespace and
+;   layout rules (#required_whitespace, #joiner_spacing, #layout).
+; - #at_sign @ has two meanings, which never meet. In a pattern it follows a
+;   name and binds the whole value (#whole_value_binding). In a bar list it
+;   stands alone between parameters, as a separator (#parameter_separator).
+;   Patterns have no bar lists, and a bar list holds no patterns.
+;   why: a separator marks a place in the list, not a parameter, and @
+;   is punctuation, so it takes no name from programs
+
+; with jane : Employee, numbers : [List i32], grid : [List [List i32]],
+; make_employee : [-> Employee], and team : Team, where Team has a field
+; lead : Employee
+Weapon.Bow                       ; a variant name                                [#qualified_names]
+Employee.dept                    ; an accessor name; type: [Employee -> string]  [#qualified_names]
+team.lead.dept                   ; (team.lead).dept: the dept of team's lead     [#qualified_names]
+jane.dept                        ; reads jane's dept field                       [#dot_field]
+numbers.0                        ; reads element 0 of numbers                    [#dot_index]
+grid.0.1                         ; (grid.0).1: element 1 of grid's first list    [#dot_index]
+(make_employee).dept             ; error: . must follow an identifier            [#dot_left_side]
+(Employee.dept (make_employee))  ; reads the field of any Employee value         [#dot_left_side]
+; with (mod geometry::shapes::circle) and an exported define origin : Point
+circle::Shape.Round              ; (circle::Shape).Round, a variant              [#path_binds_tighter]
+circle::origin.x                 ; reads field x of circle::origin               [#path_binds_tighter]
+(struct Gap |start : i32 @ end : i32|)  ; @ in a bar list: a separator           [#at_sign]
+
+;;; delimiters #delimiters
+
+;; what each delimiter wraps #delimiter_contents
+()  ; an expression whose value is not a function (#parens_vs_braces)
+{}  ; an expression whose value is a function (#parens_vs_braces)
+[]  ; a type, a type header (#generic_types), a forall list (#generic_functions), a type argument (#type_arguments),
+    ; a value argument (#value_arguments), or a trait header, bound or impl header (#traits)
+||  ; a signature or a field list (#types_parameters_fields)
+; - #brackets_wrap_types [ ] never wrap an expression, and ( ) and { } never
+;   wrap a type.
+;   Value parameters make two exceptions, both read at compile time
+;   only: a value argument may be one expression, as in [(+ N 1)]
+;   (#value_argument_forms), and a value parameter is declared with its
+;   kind, as in (N : usize) (#value_parameter_syntax).
+; - #bar_pairing Bars pair up within one level of brackets. A | | pair
+;   inside a nested { } belongs to the form inside those braces, which is
+;   how a fn can appear inside a signature (#breakdown_fn_default).
+
+(let xs : [List u32] = (list [u32] 1 2))  ; types in [ ], a value in ( )        [#brackets_wrap_types]
+(let xs : (List u32) = (list [u32] 1 2))  ; error: a type must be in [ ]          [#brackets_wrap_types]
+[list 1 2]                                ; error: [ ] cannot wrap an expression  [#brackets_wrap_types]
+{fn [forall (N : usize)] |-> usize| (value_of [(+ N 1)])}
+    ; ( ) inside [ ]: a value parameter's declaration and a value argument  [#brackets_wrap_types]
+{fn |f : [u32 -> u32] = {fn |y : u32 -> u32| y} -> u32| (f 1)}
+                                    ; two bar pairs, kept apart by { }  [#bar_pairing]
+
+;; ( ) versus { } #parens_vs_braces
+; - #braces_for_functions A form is written in { } when its value is a
+;   function, and in ( ) otherwise. This applies to calls and to every
+;   keyword form.
+; - #bracket_by_known_type What counts is the type known at that
+;   point in the code. A value whose type is a type parameter counts
+;   as not a function, even if that parameter could stand for a
+;   function type (#generic_value_parens).
+; - #wrong_bracket Using the wrong bracket is a compile error.
+; - #brace_calls {f} calls f with no arguments and expects a function back.
+;   It does not wrap f. A function value on its own is written bare: f.
+; - #fn_in_braces fn always produces a function, so it is always written
+;   {fn ...}.
+;   why: a reader can tell from the bracket alone whether an expression
+;   produces a function
+; - #generated_forms_bracket The rules above apply to code as it is written
+;   (#braces_for_functions, #bracket_by_known_type, #wrong_bracket,
+;   #brace_calls, #fn_in_braces). When macros come (#open_macros), a form
+;   that a macro produces, or that the compiler generates, has no bracket of
+;   its own: it takes the bracket its type calls for, and is shown with that
+;   bracket wherever expanded code is shown. The brackets around a macro
+;   call follow the type of its expansion. Code passed to a macro keeps the
+;   brackets it was written with, and they are checked as usual.
+;   why: brackets are for the reader of the source. A macro's template
+;   cannot know the types of its forms, since they depend on the code
+;   passed in, and a bracket never changes what code does, so the
+;   compiler can supply it
+
+(define make_adder = {fn |x : u32 -> [u32 -> u32]| {fn |y : u32 -> u32| (+ x y)}})
+{make_adder 1}           ; type: [u32 -> u32]                                            [#braces_for_functions]
+({make_adder 1} 2)       ; returns: 3; the callee can be any function value              [#braces_for_functions]
+{if true {make_adder 1} {make_adder 2}}  ; type: [u32 -> u32]; if follows the same rule  [#braces_for_functions]
+(make_adder 1)           ; error: the call returns a function; write {make_adder 1}      [#wrong_bracket]
+{+ 1 2}                  ; error: the call returns an i32; write (+ 1 2)                 [#wrong_bracket]
+make_adder               ; type: [u32 -> [u32 -> u32]], written bare                     [#brace_calls]
+{make_adder}             ; error: make_adder needs its argument x                        [#brace_calls]
+(define greet = `hello`)
+(greet)                  ; returns: "hello"; a call with no arguments                    [#brace_calls]
+(fn |x : u32 -> u32| x)  ; error: fn makes a function; write {fn ...}                    [#fn_in_braces]
+
+(define identity = {fn [forall T] |x : T -> T| x})
+(identity [i32] 5)  ; returns: 5; T is i32  [#bracket_by_known_type]
+{identity [u32 -> u32] {make_adder 1}}
+    ; type: [u32 -> u32]; at this call T is known to be a function  [#bracket_by_known_type]
+(identity [u32 -> u32] {make_adder 1})
+    ; error: here T is [u32 -> u32], so the call returns a function  [#bracket_by_known_type]
+
+;;; syntactic categories #syntactic_categories
+; These categories appear in general forms throughout the file.
+
+;; values and expressions #values_and_expressions
+<Special T>      ; a form whose head is a keyword (#keywords) or a built-in special form (#builtin_special_forms)
+<Declaration>    ; a <Special Unit> that binds a name: define, let, struct, enum, type, trait
+<Callee T>       ; a <Value F> whose return type is T: the function being called
+<Application T>  ; (<Callee T> <Value>... <Binding>...), or {<Callee T> <Value>... <Binding>...}
+                 ; when T is a function type: a call (#calls), including one that builds a
+                 ; struct or variant value (#struct_construction, #enum_construction)
+<Expression T>   ; a <Special T> or an <Application T>
+<Value T>        ; an <Expression T>, a literal of type T, an identifier bound to a T, or an
+                 ; identifier and its <Type Argument>s (#type_arguments)
+; - #declarations_return_unit Every <Declaration> returns Unit, so it is an
+;   <Expression Unit> and a <Value Unit>.
+; - #function_values_are_values Both function values and other values are
+;   <Value T>s. An identifier bound to a function is a <Value F>.
+; - #declaration_value A <Declaration>'s () is meant to be discarded. Using
+;   it as a value warns (lint declaration_value, #lints): as the last item
+;   of a do, a branch of an if, the body of a when, unless, fn or loop, an
+;   arm value, or an argument.
+;   why: only a do item that is not last can be followed by something
+;   that reads the binding (#let_scope), so a used () marks a binding
+;   nothing can read
+
+(let x : u32 = 1)  ; a <Declaration>; returns: ()                                    [#declarations_return_unit]
+(+ 1 2)            ; an <Application i32>, so an <Expression i32> and a <Value i32>  [#function_values_are_values]
++                  ; an identifier bound to a function: a <Value F>                  [#function_values_are_values]
++ [u32]            ; + with a type argument: a <Value [u32 u32 -> u32]> (#type_arguments)        [#function_values_are_values]
+(when true (let y : u32 = 1))
+    ; warning: the let's () is used; warning: y is never used  [#declaration_value, #unused_binding]
+
+;; types, parameters and fields #types_parameters_fields
+<Type>           ; a type identifier such as u32, or a bracketed type such as [List u32]
+<Annotated T>    ; <Identifier> : <Type>
+<Parameter T>    ; <Annotated T>, or <Annotated T> = <Value T> with a default
+<Fields>         ; |<Parameter>...|: parameters with no output, and at most one @ among
+                 ; them (#parameter_separator)
+<Signature>      ; |<Parameter>... -> <Type>|: parameters and an output, and at most one @
+                 ; among the parameters (#parameter_separator)
+<Definition>     ; <Identifier> <Fields>?: a struct, or an enum variant
+<Binding>        ; <Identifier> = <Value>: a value given to a field or parameter by name
+<Type Header>    ; [<Identifier> <Parameter Name> <Parameter Name>...]: a generic type and its parameters
+<Parameter Name> ; <Identifier>, a type parameter, or (<Identifier> : <Kind>), a value parameter (#value_parameter_declaration)
+<Kind>           ; usize or bool: the type of a value parameter's value (#value_parameter_kinds)
+<Forall>         ; [forall <Parameter Name> <Parameter Name>...], or
+                 ; [forall <Parameter Name> <Parameter Name>... with <Bound> <Bound>...]: the
+                 ; parameters of a generic function or impl, and their bounds (#bounds)
+<Bound>          ; [<Identifier> <Type> <Type>...]: a trait applied to types (#bounds)
+<Type Argument>  ; [<Type>] or [<Value Argument>]: one type or value given to a generic name (#type_arguments)
+<Value Argument> ; a literal, a value parameter, or one expression over them (#value_arguments)
+<Trait Header>   ; [<Identifier> <Parameter Name> <Parameter Name>...]: a trait and its parameters (#trait_declarations)
+<Method Type>    ; a function type whose last parameters may be written <Type> = _ (#optional_parameters)
+<Trait Entry>    ; <Identifier> : <Method Type>, a required method, or
+                 ; <Identifier> = <Value F>, an auto-implemented one (#trait_declarations)
+<Impl Entry>     ; <Identifier> = <Value F>: a method's implementation (#impls)
+; - #signature_output A <Signature> always has an output type after ->. A
+;   bar list with no -> is always a <Fields>.
+; - #type_identifiers A type identifier is read as a <Type> wherever a type
+;   is expected, even though it is also an Identifier.
+; - #headers_and_bounds_alike A <Type Header>, a <Trait Header> and a
+;   <Bound> are written alike. What one is follows from where it stands:
+;   after struct, enum or type, after trait, or after with and at the head
+;   of an impl.
+; - Wherever a <Type> fills a type parameter, in a bracketed type, a bound
+;   or an impl header, a <Value Argument> fills a value
+;   parameter (#value_arguments).
+
+{fn |x : u32 -> u32| x}   ; |x : u32 -> u32| is a <Signature>                           [#signature_output]
+{fn |x : u32| x}          ; error: fn needs a <Signature>, and |x : u32| has no output  [#signature_output]
+(struct Point |x : i32 y : i32|)  ; |x : i32 y : i32| is a <Fields>                     [#signature_output]
+(struct Step |x : i32 -> i32|)  ; error: struct takes a <Fields>, which has no output   [#signature_output]
+(define E : f64 = 2.718)  ; f64 is read as a <Type>                                     [#type_identifiers]
+(trait [Shape T] area : [T -> f64])  ; [Shape T] is a <Trait Header>                    [#headers_and_bounds_alike]
+{fn [forall T with [Shape T]] |s : T -> f64| (area s)}  ; [Shape T] is a <Bound>        [#headers_and_bounds_alike]
+
+;; arms and patterns #arms_and_patterns
+<Pattern T>      ; a pattern that matches values of type T (#patterns)
+<Field Pattern>  ; <Identifier> = <Pattern>: a field matched by name, and the pattern its value
+                 ; must match (#constructor_patterns)
+<Box Pattern>    ; (box <Pattern T>): matches a [Box T] whose contents match (#box_patterns)
+<Pin>            ; ^<Identifier>: a name that compares (#pins)
+<Guard>          ; if <Value bool>
+<Arm T U>        ; <Pattern T> <Guard>? => <Value U>, or <Pattern T> <Guard>? => next
+
+;;; worked breakdowns #worked_breakdowns
+; Each diagram takes one expression apart. Every line under the first
+; repeats some of its tokens in the same columns.
+
+;; a constant definition #breakdown_constant
+(define PI : f64 = 3.14)  ; the whole form: a <Declaration>, so an <Expression Unit>
+ define                   ; Keyword
+        PI                ; Identifier; after this define, also a <Value f64>
+           :              ; Punctuation
+             f64          ; a <Type>; also an Identifier, but <Type> wins (#type_identifiers)
+        PI : f64          ; <Annotated f64>
+                 =        ; Punctuation
+                   3.14   ; Literal, and a <Value f64>
+
+;; an anonymous function #breakdown_anonymous_fn
+{fn |x : u32 y : u32 -> u32| (+ x y)}  ; <Expression [u32 u32 -> u32]>
+ fn                                    ; Keyword
+    |x : u32 y : u32 -> u32|           ; <Signature>; in the body, x and y are <Value u32>s
+     x       y                         ; Identifiers
+       :       :     ->                ; Punctuation
+         u32     u32    u32            ; <Type>s
+     x : u32                           ; <Annotated u32>
+             y : u32                   ; <Annotated u32>
+                             (+ x y)   ; <Expression u32>, so a <Value u32>
+                              +        ; Identifier; here a function of type [u32 u32 -> u32]
+                                x y    ; Identifiers, and <Value u32>s
+
+;; a function-valued default #breakdown_fn_default
+; The default for f is itself a fn, so the signature holds a second pair of
+; bars. The { } around the inner fn keep the two pairs apart (#bar_pairing).
+{fn |x : u32  f : [u32 -> u32] = {fn |y : u32 -> u32| (+ y 1_u32)} -> u32| (f x)}
+;   ^ open (depth 1)                 ^ open (depth 2)                    ^ close (depth 1)
+;                                                   ^ close (depth 2)
+
+;; a match arm #breakdown_match_arm
+(Weapon.Bow damage = d) if (> d 10.0) => true  ; <Arm Weapon bool>
+(Weapon.Bow damage = d)                        ; <Pattern Weapon>: a constructor pattern (#constructor_patterns)
+ Weapon.Bow                                    ; Identifier: the variant, qualified (#full_constructor_name)
+            damage = d                         ; <Field Pattern>: the field damage, bound to d
+                        if (> d 10.0)          ; <Guard>; d is bound here (#arm_applies)
+                                      =>       ; Punctuation
+                                         true  ; <Value bool>: the arm's value
+
+;; a loop #breakdown_loop
+(loop |n : u32 = 1 -> u32| (if (< n 9_u32) (recur n = (* n 2_u32)) n))  ; <Expression u32>; returns: 16
+ loop                                                                   ; Keyword
+      |n : u32 = 1 -> u32|                                              ; <Signature>
+       n : u32 = 1                                                      ; <Parameter u32>; n starts at 1
+                   -> u32                                               ; the loop's type (#loop_output_type)
+                           (if (< n 9_u32) (recur n = (* n 2_u32)) n)   ; the body
+                               (< n 9_u32)                              ; go on while n < 9
+                                           (recur n = (* n 2_u32))      ; next pass, n doubled
+                                                  n = (* n 2_u32)       ; <Binding>
+                                                                   n    ; the value of the last pass
+; 9_u32 and 2_u32 need their suffixes: the parameters of < and * are type
+; parameters, so a literal there keeps its fixed
+; type (#default_literal_types)
+
+;; a generic function #breakdown_generic_fn
+{fn [forall T U] |x : T f : [T -> U] -> U| (f x)}  ; type: [[forall T U] T [T -> U] -> U]
+ fn                                                ; Keyword
+    [forall T U]                                   ; <Forall>
+     forall                                        ; Keyword
+            T U                                    ; Identifiers, usable as types from here on
+                 |x : T f : [T -> U] -> U|         ; <Signature>
+                            [T -> U]               ; <Type>: a function type (#function_types)
+                                           (f x)   ; <Application U>, in ( ) (#bracket_by_known_type)
+
+;; a call with type arguments #breakdown_type_arguments
+(first_or [i32] numbers 0)  ; <Application i32>, with numbers : [List i32]
+ first_or                   ; Identifier: a generic function (#generic_functions)
+          [i32]             ; <Type Argument>: T is i32 (#type_arguments)
+ first_or [i32]             ; <Callee i32>: first_or with T given
+                numbers     ; <Value [List i32]>
+                        0   ; Literal; an i32, the type written for fallback (#literal_takes_written_type)

@@ -1,0 +1,199 @@
+;;;; lint commands #lint_commands
+; Every warning has a name, called its lint. A lint command
+; (#lint_command_syntax) changes how a lint is reported: for one item, or
+; for a whole module.
+
+;;; form and attachment #lint_command_form
+;! <Level> <Lint> <Argument>?   ; for the item below
+;!! <Level> <Lint> <Argument>?  ; for the whole module
+<Level>  ; allow, warn or deny
+<Lint>   ; the name of a lint (#lints)
+; - A ;! comment is a lint command for one item. It attaches by the rules
+;   for a doc (#doc_attachment): on the lines directly above the item, with
+;   nothing between, or trailing a field or variant.
+; - #lint_items An item is anything a doc can attach to: a define, struct,
+;   enum, type alias, trait or impl, an entry in a trait or impl body, or
+;   a field or variant. A ;! that attaches to nothing is an error, like a
+;   doc (#doc_documents_nothing).
+; - #lint_after_doc When an item has a doc and lint commands, the doc comes
+;   first. The ;! lines come directly after the doc's last ;: line and
+;   directly above the item. A ;: line after a ;! line is an error.
+;   why: the summary stays the first line a reader sees, and a doc is
+;   still ;: lines with nothing else between them (#doc_lines)
+; - #lint_item_scope A ;! applies to every warning inside its item: in a
+;   define's body, a struct's fields, every entry of a trait or impl. A
+;   warning inside an expression is silenced by a ;! on the item that
+;   holds it.
+;   why: lets and expressions cannot take a doc (#doc_documents_nothing), so
+;   they cannot take a ;! either; covering the whole item reaches every
+;   warning without new attachment rules
+;   - Cost: a ;! on a large item silences more than the one site it was
+;     written for. Keep items small, or use the lint's argument where it
+;     has one.
+; - #module_lint_commands A ;!! comment is a lint command for the whole
+;   module. It never attaches to anything. Every ;!! line comes after the
+;   module doc, if there is one (#module_doc_placement), and before the
+;   module's first form. Blank lines and ordinary comments may come before
+;   it or between ;!! lines.
+;   A ;!! after the first form is an error. A doc for the first form
+;   still goes directly above that form, after the ;!! lines.
+;   why: a module's lint settings are all in one place, before any code
+;   they affect, without forcing them above a file's header comment
+; - The levels are allow, which silences the lint, warn, which is the
+;   default for every lint, and deny, which makes it an error.
+; - Some lints take an argument after their name. The latent-overlap
+;   lints take a goal (#latent_overlap_silencing).
+; - #unknown_lint An unknown lint is an error, and so is an argument that
+;   does not resolve.
+;   why: a mistyped allow must not silently do nothing
+
+; as a whole module:
+; geometry helpers
+;!! allow layout
+;!! deny shadowing
+;: The ratio of a circle's circumference to its diameter.
+(define PI : f64 = 3.14)    ; two module-wide commands, then the first form's doc  [#module_lint_commands]
+;: Returns n plus one.
+;: param n: the number
+;: returns: n plus 1
+;: example main:
+;:   (bump 1)  ; returns: 2
+;! allow unused_binding
+(define bump = {fn |n : u32 -> u32| (do
+    (let scratch = 5_u32)   ; no warning: silenced by the ;! on bump  [#lint_item_scope]
+    (+ n 1_u32))})          ; the doc first, then the ;!              [#lint_after_doc]
+;!! allow naming            ; error: a ;!! comes before the first form  [#module_lint_commands]
+;! allow unused_binding
+;: Returns n minus one.
+(define dip = {fn |n : u32 -> u32| (- n 1_u32)})  ; error: a ;: line after a ;! line  [#lint_after_doc]
+;! allow unused_bindings
+(define dop = {fn |n : u32 -> u32| n})  ; error: unused_bindings is not a lint  [#unknown_lint]
+;! allow naming
+
+(define dup = {fn |n : u32 -> u32| n})  ; error: the ;! attaches to nothing  [#lint_items]
+
+;;; which command applies #lint_precedence
+; - #closest_command_wins The closest command wins. A ;! on an item beats a
+;   ;!! in the module, which beats the default. When items nest, the
+;   innermost wins: a ;! on a trait entry, field or variant beats a ;! on
+;   the trait, struct or enum around it.
+; - #conflicting_commands Two commands for one lint at the same place are
+;   an error.
+; - #unused_lint An unused lint command is a warning (lint unused_lint). A
+;   ;!! is unused when it silences or changes nothing in its module. A ;! is
+;   unused when it silences or changes nothing inside its item. Both are
+;   checked in the module itself.
+; - The one exception to unused lint commands (#unused_lint): a ;! for a
+;   latent-overlap lint on an impl (#latent_overlap_silencing) is unused
+;   when it silences nothing anywhere in the program.
+;   It is the one warning reported after every module is checked.
+;   why: the two impls may sit in modules that do not import each other,
+;   so the pair first meets in a module downstream; checking only the
+;   impl's own module would flag a ;! that is doing its job
+;   - Cost: deleting a downstream module can make a ;! upstream start
+;     warning.
+; - #warnings_name_lints Every warning names its lint in its message, as in
+;   warning[unused_binding]: scratch is never used, so the ;! to write is
+;   always shown. The wording of the messages is open (#open_linting).
+; - #lint_subsets A lint may be a subset of another: each of its warnings
+;   belongs to the wider lint too (#debug_use). The closest command still
+;   wins (#closest_command_wins).
+;   When commands for both lints sit at the same place, the narrower lint
+;   decides for its own warnings. A warning names the narrowest lint it
+;   belongs to (#warnings_name_lints), as in warning[debug_use].
+
+;!! allow unused_binding
+;! warn unused_binding
+(define near = {fn |n : u32 -> u32| (do
+    (let spare = 1_u32)  ; warning: spare is never used; the ;! beats the ;!!  [#closest_command_wins]
+    n)})
+;! allow naming
+;! deny naming
+(define Far = {fn |n : u32 -> u32| n})  ; error: two commands for naming  [#conflicting_commands]
+;! allow unreachable
+(define calm = {fn |n : u32 -> u32| n})
+    ; warning: the ;! silences nothing (unused_lint)  [#unused_lint]
+;! allow release_only_error
+;! warn debug_use
+(define trace = {fn |n : u32 -> string| (do
+    (debug n)        ; warning: debug_use; at one place, the narrower lint decides  [#lint_subsets]
+    (canonical n))})  ; no warning: release_only_error is allowed                   [#lint_subsets]
+
+;;; the lints #lints
+; Each warning in this file belongs to exactly one lint, or to one lint
+; and its subset (#debug_use).
+;   spacing                 whitespace around ::, or after .. before a name
+;                           (#joiner_spacing)
+;   leading_zero            a number with a leading zero, such as 007
+;                           (#leading_zero)
+;   naming                  naming conventions, for names (#naming) and path
+;                           segments (#path_segments_snake_case)
+;   long_identifier         an identifier longer than 30 characters (#long_identifier)
+;   layout                  the recommended layout (#layout)
+;   declaration_value       a declaration's () used as a value, including
+;                           as the last item of a do
+;                           (#declaration_value, #do_discards)
+;   discarded_value         a discarded value that is not Unit or Never
+;                           (#discarded_value)
+;   unreachable             code after a Never expression (#unreachable)
+;   large_array             a concrete array type over 64 KiB (#large_array)
+;   uninhabited             a type with no finite value (#uninhabited)
+;   shadowing               a local that hides a top-level name, a built-in
+;                           or prelude name, a prefix or a trait method
+;                           (#shadowing, #parameter_shadowing,
+;                           #method_shadowing, #prefix_name_clashes,
+;                           #open_standard_library)
+;   unused_binding          a binding that is never read, including a named
+;                           fn's name (#unused_binding,
+;                           #unused_fn_name, #unused_arm_binding)
+;   missing_doc             a declaration or module with no doc (#missing_doc,
+;                           #missing_module_doc)
+;   unused_lint             a lint command that changes nothing (#unused_lint)
+;   redundant_separator     a separator @ in its default place, which
+;                           changes nothing (#redundant_separator)
+;   recur_not_tail          recur not in tail position (#recur_not_tail)
+;   unpinned_name           a name in a pattern that compares without a pin
+;                           (#unpinned_name)
+;   latent_overlap          two impls kept apart only by a goal with no
+;                           type parameter (#latent_overlap_warning)
+;   latent_overlap_generic  two impls kept apart only by goals over type
+;                           parameters (#latent_overlap_warning)
+;   literal_bound           Le for a lower literal limit, or Lt for an upper
+;                           one (#literal_bound)
+;   simplifiable_value      a value argument the bounds in scope could
+;                           simplify (#simplifiable_value)
+;   constant_overflow       an expression of constants that is sure to
+;                           overflow (#integer_overflow)
+;   explicit_default_prefix a prefix written out when it is the default
+;                           (#explicit_default_prefix)
+;   magic_string            canonical text built by magic, where a type has
+;                           no Canonical impl, outside test context
+;                           (#magic_string,
+;                           #function_canonical_impl, #test_context)
+;   release_only_error      a test-only use outside test context, in a dev
+;                           build (#release_only_error)
+;   debug_use               a debug call, in a dev build; a subset of
+;                           release_only_error (#debug_test_only,
+;                           #release_only_error)
+;   prefer_assert           assert_eq on a type with ==, where
+;                           (assert (== a b)) would do (#prefer_assert)
+;   unnamed_test_fn         returns: text that names a closure by its
+;                           position, fn.N (#unnamed_test_fn)
+;   shared_test_fn          returns: text that names a shared fn name by its
+;                           number, such as a.0 (#unnamed_test_fn)
+; - Every warning added to the language gets a lint of its own.
+; - Two rules describe one warning from two sides (#declaration_value,
+;   #do_discards), so they share declaration_value.
+; - A local named like a prelude name (#open_standard_library), one that
+;   hides a prefix (#prefix_name_clashes), and a parameter that hides a
+;   top-level name (#parameter_shadowing) all warn by the shadowing rule
+;   (#shadowing), so they are shadowing, not lints of their own.
+;   why: the list is short and fixed, and since a ;! covers its whole
+;   item, ;! allow works for every warning
+;   why: a lint is named by a word, not a rule number, so renumbering
+;   this file breaks no program
+; - #debug_use debug_use is a subset of release_only_error (#lint_subsets):
+;   a debug call's warning belongs to both, and is named debug_use. It is
+;   the only subset so far.
+;   why?: debug is the use most often left in by mistake, so it can be
+;   allowed or denied apart from the rest
