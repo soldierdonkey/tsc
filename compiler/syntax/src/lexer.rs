@@ -10,7 +10,7 @@ use crate::diag::{Diagnostic, category};
 use crate::source::{FileId, Span, line_index, line_starts};
 use crate::token::{
     BigUint, Comment, CommentKind, Delim, FancyPart, Keyword, NumType, NumberLit, NumberValue,
-    Token, TokenKind,
+    Punct, Token, TokenKind,
 };
 
 /// The tokens and kept comments of one file.
@@ -20,12 +20,10 @@ pub struct Lexed {
     pub comments: Vec<Comment>,
 }
 
-/// The symbol tokens, longest first (`#maximal_munch`). The operators among
-/// them are names (`TokenKind::Ident`).
-const SYMBOLS: [&str; 19] = [
-    "->", "=>", "==", "<=", ">=", "::", "..", ".", ":", "=", "@", "^", "+", "-", "*", "/", "%",
-    "<", ">",
-];
+/// The symbols that are names (`TokenKind::Ident`): the operators, bound to
+/// built-in functions (`#arithmetic`). The other symbols are the punctuation
+/// (`Punct::ALL`).
+const OPERATORS: [&str; 10] = ["==", "<=", ">=", "+", "-", "*", "/", "%", "<", ">"];
 
 pub fn lex(file: FileId, text: &str, diags: &mut Vec<Diagnostic>) -> Lexed {
     let mut lexer = Lexer {
@@ -208,7 +206,7 @@ impl<'a> Lexer<'a> {
         self.pos += len;
         let word = &self.text[start..self.pos];
         let kind = match word {
-            "_" => TokenKind::Underscore,
+            "_" => TokenKind::Punct(Punct::Underscore),
             "true" => TokenKind::Bool(true),
             "false" => TokenKind::Bool(false),
             _ => match Keyword::from_name(word) {
@@ -222,7 +220,19 @@ impl<'a> Lexer<'a> {
     fn symbol(&mut self) {
         let start = self.pos;
         let rest = &self.text[start..];
-        let Some(sym) = SYMBOLS.iter().find(|s| rest.starts_with(**s)) else {
+        // #maximal_munch: the longest symbol that matches, punctuation or
+        // operator.
+        let puncts = Punct::ALL
+            .into_iter()
+            .map(|p| (p.as_str(), TokenKind::Punct(p)));
+        let ops = OPERATORS
+            .into_iter()
+            .map(|op| (op, TokenKind::Ident(op.to_string())));
+        let Some((sym, kind)) = puncts
+            .chain(ops)
+            .filter(|(sym, _)| rest.starts_with(sym))
+            .max_by_key(|(sym, _)| sym.len())
+        else {
             let c = self.peek().unwrap();
             self.pos += c.len_utf8();
             self.error(
@@ -235,21 +245,9 @@ impl<'a> Lexer<'a> {
             return;
         };
         self.pos += sym.len();
-        let kind = match *sym {
-            "->" => TokenKind::Arrow,
-            "=>" => TokenKind::FatArrow,
-            "::" => TokenKind::ColonColon,
-            ".." => TokenKind::DotDot,
-            "." => TokenKind::Dot,
-            ":" => TokenKind::Colon,
-            "=" => TokenKind::Eq,
-            "@" => TokenKind::At,
-            "^" => TokenKind::Caret,
-            op => TokenKind::Ident(op.to_string()),
-        };
         match kind {
-            TokenKind::Dot => self.check_dot(start),
-            TokenKind::Caret if self.peek().is_none_or(char::is_whitespace) => {
+            TokenKind::Punct(Punct::Dot) => self.check_dot(start),
+            TokenKind::Punct(Punct::Caret) if self.peek().is_none_or(char::is_whitespace) => {
                 // #pin_token
                 self.error(
                     category::TOKEN,
@@ -289,7 +287,7 @@ impl<'a> Lexer<'a> {
                 .out
                 .tokens
                 .last()
-                .is_some_and(|t| t.kind == TokenKind::Dot);
+                .is_some_and(|t| t.kind == TokenKind::Punct(Punct::Dot));
         if after_dot {
             let len = self.text[start..]
                 .bytes()
@@ -866,7 +864,11 @@ mod tests {
         // #arrow_token
         assert_eq!(
             tokens("string->u32"),
-            vec![ident("string"), TokenKind::Arrow, ident("u32")]
+            vec![
+                ident("string"),
+                TokenKind::Punct(Punct::Arrow),
+                ident("u32")
+            ]
         );
     }
 
@@ -888,7 +890,10 @@ mod tests {
     #[test]
     fn pin_token() {
         // #pin_token
-        assert_eq!(tokens("^LUCKY"), vec![TokenKind::Caret, ident("LUCKY")]);
+        assert_eq!(
+            tokens("^LUCKY"),
+            vec![TokenKind::Punct(Punct::Caret), ident("LUCKY")]
+        );
         error_with("^ LUCKY", "^ is written directly before the name");
     }
 
@@ -918,7 +923,7 @@ mod tests {
             tokens("l @ (list 1 .. 3) => l.0\n_ => 0")
         );
         // a . belongs to a number only with a digit after it
-        assert_eq!(tokens("1..3")[1], TokenKind::DotDot);
+        assert_eq!(tokens("1..3")[1], TokenKind::Punct(Punct::DotDot));
         error_with("#", "# is not a token");
     }
 
@@ -926,12 +931,15 @@ mod tests {
     fn required_whitespace() {
         // #required_whitespace: => is one token
         let t = tokens("(let gt : [i32 i32 -> bool] =>)");
-        assert!(t.contains(&TokenKind::FatArrow));
-        assert!(!t.contains(&TokenKind::Eq));
+        assert!(t.contains(&TokenKind::Punct(Punct::FatArrow)));
+        assert!(!t.contains(&TokenKind::Punct(Punct::Eq)));
         assert_eq!(tokens("< =="), vec![ident("<"), ident("==")]);
-        assert_eq!(tokens("<=="), vec![ident("<="), TokenKind::Eq]);
+        assert_eq!(
+            tokens("<=="),
+            vec![ident("<="), TokenKind::Punct(Punct::Eq)]
+        );
         assert_eq!(tokens("- >"), vec![ident("-"), ident(">")]);
-        assert_eq!(tokens("->"), vec![TokenKind::Arrow]);
+        assert_eq!(tokens("->"), vec![TokenKind::Punct(Punct::Arrow)]);
     }
 
     #[test]
@@ -943,7 +951,11 @@ mod tests {
         // around :: or after .. it is only a warning, which the extension checks
         assert_eq!(
             tokens("circle :: Shape"),
-            vec![ident("circle"), TokenKind::ColonColon, ident("Shape")]
+            vec![
+                ident("circle"),
+                TokenKind::Punct(Punct::ColonColon),
+                ident("Shape")
+            ]
         );
         assert_eq!(tokens("(Employee .. jane)"), tokens("(Employee ..jane)"));
     }
@@ -955,9 +967,9 @@ mod tests {
             tokens("grid.0.1"),
             vec![
                 ident("grid"),
-                TokenKind::Dot,
+                TokenKind::Punct(Punct::Dot),
                 TokenKind::Index(0),
-                TokenKind::Dot,
+                TokenKind::Punct(Punct::Dot),
                 TokenKind::Index(1)
             ]
         );
@@ -1249,7 +1261,7 @@ mod tests {
             tokens("define _ x _y"),
             vec![
                 TokenKind::Keyword(Keyword::Define),
-                TokenKind::Underscore,
+                TokenKind::Punct(Punct::Underscore),
                 ident("x"),
                 ident("_y")
             ]

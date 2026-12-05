@@ -8,7 +8,7 @@
 use crate::ast::*;
 use crate::diag::{Diagnostic, category};
 use crate::source::{FileId, Span, line_index, line_starts};
-use crate::token::{Delim, Keyword, Token, TokenKind};
+use crate::token::{Delim, Keyword, Punct, Token, TokenKind};
 
 /// The error is already reported.
 type PResult<T> = Result<T, ()>;
@@ -142,12 +142,12 @@ impl<'t> Parser<'t, '_> {
 
     fn expect_eq(&mut self) -> PResult<()> {
         match self.peek() {
-            Some(TokenKind::Eq) => {
+            Some(TokenKind::Punct(Punct::Eq)) => {
                 self.bump();
                 Ok(())
             }
             // #required_whitespace
-            Some(TokenKind::FatArrow) => self.fail("=> is one token; write = >"),
+            Some(TokenKind::Punct(Punct::FatArrow)) => self.fail("=> is one token; write = >"),
             _ => {
                 let found = self.found();
                 self.fail(format!("expected =, found {found}"))
@@ -301,7 +301,7 @@ impl<'t> Parser<'t, '_> {
     /// `(define name : T = value)` (`#define`).
     fn define(&mut self, close: usize) -> PResult<ItemKind> {
         let name = self.ident("a define's name")?;
-        let ty = if self.at(&TokenKind::Colon) {
+        let ty = if self.at(&TokenKind::Punct(Punct::Colon)) {
             self.bump();
             Some(self.ty()?)
         } else {
@@ -378,7 +378,10 @@ impl<'t> Parser<'t, '_> {
             self.bump();
             // The inputs end where the first entry, name : or name =, starts.
             while matches!(self.peek(), Some(TokenKind::Ident(_)))
-                && !matches!(self.peek_at(1), Some(TokenKind::Colon | TokenKind::Eq))
+                && !matches!(
+                    self.peek_at(1),
+                    Some(TokenKind::Punct(Punct::Colon) | TokenKind::Punct(Punct::Eq))
+                )
             {
                 given.push(self.ident("an input")?);
             }
@@ -404,11 +407,11 @@ impl<'t> Parser<'t, '_> {
         while self.pos < close {
             let name = self.ident("a method's name")?;
             let kind = match self.peek() {
-                Some(TokenKind::Colon) => {
+                Some(TokenKind::Punct(Punct::Colon)) => {
                     self.bump();
                     TraitEntryKind::Required(self.ty()?)
                 }
-                Some(TokenKind::Eq) => {
+                Some(TokenKind::Punct(Punct::Eq)) => {
                     self.bump();
                     TraitEntryKind::Auto(self.value_in(close, "a method needs a value after =")?)
                 }
@@ -472,7 +475,7 @@ impl<'t> Parser<'t, '_> {
     /// `(mod a::b::c)` or `(mod b::c = a::b::c)` (`#mod`).
     fn mod_item(&mut self, close: usize) -> PResult<ItemKind> {
         let first = self.module_path()?;
-        let (prefix, path) = if self.at(&TokenKind::Eq) {
+        let (prefix, path) = if self.at(&TokenKind::Punct(Punct::Eq)) {
             self.bump();
             (Some(first), self.module_path()?)
         } else {
@@ -484,7 +487,7 @@ impl<'t> Parser<'t, '_> {
 
     fn module_path(&mut self) -> PResult<Vec<Ident>> {
         let mut path = vec![self.ident("a module path")?];
-        while self.at(&TokenKind::ColonColon) {
+        while self.at(&TokenKind::Punct(Punct::ColonColon)) {
             self.bump();
             path.push(self.ident("a path segment after ::")?);
         }
@@ -546,7 +549,7 @@ impl<'t> Parser<'t, '_> {
                 let start = self.pos;
                 let (name, kind) = self.group(|p, close| {
                     let name = p.ident("a value parameter's name")?;
-                    if !p.at(&TokenKind::Colon) {
+                    if !p.at(&TokenKind::Punct(Punct::Colon)) {
                         let found = p.found();
                         return p.fail(format!(
                             "a value parameter is written (Name : Kind); expected :, found {found}"
@@ -685,7 +688,7 @@ impl<'t> Parser<'t, '_> {
             let mut params: Vec<FnTypeParam> = Vec::new();
             let mut output = None;
             while p.pos < close {
-                if p.at(&TokenKind::Arrow) {
+                if p.at(&TokenKind::Punct(Punct::Arrow)) {
                     p.bump();
                     if p.pos == close {
                         return p.fail("a function type has one output type after ->");
@@ -698,14 +701,15 @@ impl<'t> Parser<'t, '_> {
                     break;
                 }
                 let ty = p.type_atom()?;
-                let optional =
-                    if p.at(&TokenKind::Eq) && p.peek_at(1) == Some(&TokenKind::Underscore) {
-                        let eq = p.bump().span;
-                        let under = p.bump().span;
-                        Some(eq.to(under))
-                    } else {
-                        None
-                    };
+                let optional = if p.at(&TokenKind::Punct(Punct::Eq))
+                    && p.peek_at(1) == Some(&TokenKind::Punct(Punct::Underscore))
+                {
+                    let eq = p.bump().span;
+                    let under = p.bump().span;
+                    Some(eq.to(under))
+                } else {
+                    None
+                };
                 params.push(FnTypeParam { ty, optional });
             }
             if let Some(output) = output {
@@ -823,7 +827,7 @@ impl<'t> Parser<'t, '_> {
                     self.bump();
                     break;
                 }
-                Some(TokenKind::At) => {
+                Some(TokenKind::Punct(Punct::At)) => {
                     let span = self.bump().span;
                     if at.is_some() {
                         // #parameter_separator
@@ -835,7 +839,7 @@ impl<'t> Parser<'t, '_> {
                         });
                     }
                 }
-                Some(TokenKind::Arrow) => {
+                Some(TokenKind::Punct(Punct::Arrow)) => {
                     self.bump();
                     output = Some(self.ty()?);
                     if !self.at(&TokenKind::Bar) {
@@ -846,7 +850,7 @@ impl<'t> Parser<'t, '_> {
                         ));
                     }
                 }
-                Some(TokenKind::Ident(_) | TokenKind::Underscore) => {
+                Some(TokenKind::Ident(_) | TokenKind::Punct(Punct::Underscore)) => {
                     params.push(self.param(limit)?)
                 }
                 Some(TokenKind::Keyword(k)) => {
@@ -880,7 +884,7 @@ impl<'t> Parser<'t, '_> {
             }),
             _ => Binder::Wildcard(first.span),
         };
-        if !self.at(&TokenKind::Colon) {
+        if !self.at(&TokenKind::Punct(Punct::Colon)) {
             let found = self.found();
             // #struct_fields: every field needs a name
             return self.fail(format!(
@@ -889,7 +893,7 @@ impl<'t> Parser<'t, '_> {
         }
         self.bump();
         let ty = self.ty()?;
-        let default = if self.at(&TokenKind::Eq) {
+        let default = if self.at(&TokenKind::Punct(Punct::Eq)) {
             self.bump();
             Some(self.value_in(limit, "a default needs a value after =")?)
         } else {
@@ -964,7 +968,7 @@ impl<'t> Parser<'t, '_> {
                     span,
                 });
             }
-            Some(TokenKind::Underscore) => {
+            Some(TokenKind::Punct(Punct::Underscore)) => {
                 self.bump();
                 self.error(span, "_ binds nothing, and is not a value");
                 return Ok(Expr {
@@ -994,7 +998,7 @@ impl<'t> Parser<'t, '_> {
 
     /// A `.` after a form or a literal joins nothing (`#dot_left_side`).
     fn no_dot_after(&mut self) {
-        if self.at(&TokenKind::Dot) && !self.toks[self.pos].space_before {
+        if self.at(&TokenKind::Punct(Punct::Dot)) && !self.toks[self.pos].space_before {
             let span = self.here();
             self.error(
                 span,
@@ -1031,13 +1035,13 @@ impl<'t> Parser<'t, '_> {
         let mut last = self.ident("a name")?;
         let start = last.span;
         let mut prefix = Vec::new();
-        while self.at(&TokenKind::ColonColon) {
+        while self.at(&TokenKind::Punct(Punct::ColonColon)) {
             self.bump();
             let next = self.ident("a name after ::")?;
             prefix.push(std::mem::replace(&mut last, next));
         }
         let mut parts = vec![NamePart::Ident(last)];
-        while self.at(&TokenKind::Dot) {
+        while self.at(&TokenKind::Punct(Punct::Dot)) {
             self.bump();
             match self.peek() {
                 Some(TokenKind::Ident(_)) => parts.push(NamePart::Ident(self.ident("a name")?)),
@@ -1191,7 +1195,7 @@ impl<'t> Parser<'t, '_> {
         let mut args = Vec::new();
         while self.pos < close {
             match self.peek() {
-                Some(TokenKind::DotDot) => {
+                Some(TokenKind::Punct(Punct::DotDot)) => {
                     let span = self.bump().span;
                     if !matches!(self.peek(), Some(TokenKind::Ident(_))) {
                         let found = self.found();
@@ -1201,7 +1205,9 @@ impl<'t> Parser<'t, '_> {
                     }
                     args.push(Arg::Copy(self.name()?, span));
                 }
-                Some(TokenKind::Ident(_)) if self.peek_at(1) == Some(&TokenKind::Eq) => {
+                Some(TokenKind::Ident(_))
+                    if self.peek_at(1) == Some(&TokenKind::Punct(Punct::Eq)) =>
+                {
                     let name = self.ident("a parameter's name")?;
                     self.bump();
                     let value = self.value_in(close, "a binding needs a value after =")?;
@@ -1286,10 +1292,10 @@ impl<'t> Parser<'t, '_> {
     /// `(let name : T = value)` or `(let _ = value)` (`#let`).
     fn let_body(&mut self, close: usize) -> PResult<ExprKind> {
         let binder = match self.peek() {
-            Some(TokenKind::Underscore) => Binder::Wildcard(self.bump().span),
+            Some(TokenKind::Punct(Punct::Underscore)) => Binder::Wildcard(self.bump().span),
             _ => Binder::Name(self.ident("a binding")?),
         };
-        let ty = if self.at(&TokenKind::Colon) {
+        let ty = if self.at(&TokenKind::Punct(Punct::Colon)) {
             self.bump();
             Some(Box::new(self.ty()?))
         } else {
@@ -1317,7 +1323,7 @@ impl<'t> Parser<'t, '_> {
         } else {
             None
         };
-        if !self.at(&TokenKind::FatArrow) {
+        if !self.at(&TokenKind::Punct(Punct::FatArrow)) {
             let found = self.found();
             return self.fail(format!(
                 "expected => after the arm's pattern, found {found}"
@@ -1344,7 +1350,7 @@ impl<'t> Parser<'t, '_> {
             span,
         };
         let pattern = match self.peek() {
-            Some(TokenKind::Underscore) => Pattern {
+            Some(TokenKind::Punct(Punct::Underscore)) => Pattern {
                 kind: PatternKind::Wildcard,
                 span,
             },
@@ -1357,7 +1363,7 @@ impl<'t> Parser<'t, '_> {
                 if self.at(&TokenKind::Open(Delim::Bracket)) {
                     return self.fail("patterns take no type arguments");
                 }
-                if !self.at(&TokenKind::At) {
+                if !self.at(&TokenKind::Punct(Punct::At)) {
                     return Ok(Pattern {
                         span: name.span,
                         kind: PatternKind::Name(name),
@@ -1379,10 +1385,10 @@ impl<'t> Parser<'t, '_> {
                     span,
                 });
             }
-            Some(TokenKind::Caret) => {
+            Some(TokenKind::Punct(Punct::Caret)) => {
                 self.bump();
                 let name = self.name()?;
-                if self.at(&TokenKind::At) {
+                if self.at(&TokenKind::Punct(Punct::At)) {
                     // #no_pin_before_at
                     return self.fail("the name before @ always binds, so it cannot be pinned");
                 }
@@ -1432,7 +1438,7 @@ impl<'t> Parser<'t, '_> {
                 Some(word @ ("list" | "array")) => {
                     let mut items = Vec::new();
                     while p.pos < close {
-                        if p.at(&TokenKind::DotDot) {
+                        if p.at(&TokenKind::Punct(Punct::DotDot)) {
                             items.push(ListItem::Rest(p.bump().span));
                         } else {
                             items.push(ListItem::Pattern(p.pattern()?));
@@ -1441,7 +1447,7 @@ impl<'t> Parser<'t, '_> {
                     Ok(if word == "list" { PatternKind::List(items) } else { PatternKind::Array(items) })
                 }
                 Some("box") => {
-                    if matches!(p.peek(), Some(TokenKind::Ident(_))) && p.peek_at(1) == Some(&TokenKind::Eq) {
+                    if matches!(p.peek(), Some(TokenKind::Ident(_))) && p.peek_at(1) == Some(&TokenKind::Punct(Punct::Eq)) {
                         // #box_pattern_one_field
                         return p.fail("a box pattern takes one pattern, not name = pattern");
                     }
@@ -1456,8 +1462,8 @@ impl<'t> Parser<'t, '_> {
                     let mut args = Vec::new();
                     while p.pos < close {
                         match p.peek() {
-                            Some(TokenKind::DotDot) => args.push(PatArg::Rest(p.bump().span)),
-                            Some(TokenKind::Ident(_)) if p.peek_at(1) == Some(&TokenKind::Eq) => {
+                            Some(TokenKind::Punct(Punct::DotDot)) => args.push(PatArg::Rest(p.bump().span)),
+                            Some(TokenKind::Ident(_)) if p.peek_at(1) == Some(&TokenKind::Punct(Punct::Eq)) => {
                                 let field = p.ident("a field's name")?;
                                 p.bump();
                                 if p.pos == close {

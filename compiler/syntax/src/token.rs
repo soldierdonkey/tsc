@@ -349,6 +349,52 @@ impl Delim {
     }
 }
 
+/// The punctuation tokens (`#punctuation`). `|` is a delimiter
+/// (`#delimiters`), so it is `TokenKind::Bar`, not one of these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Punct {
+    Arrow,
+    FatArrow,
+    ColonColon,
+    DotDot,
+    Dot,
+    Colon,
+    Eq,
+    At,
+    Caret,
+    Underscore,
+}
+
+impl Punct {
+    pub const ALL: [Punct; 10] = [
+        Punct::Arrow,
+        Punct::FatArrow,
+        Punct::ColonColon,
+        Punct::DotDot,
+        Punct::Dot,
+        Punct::Colon,
+        Punct::Eq,
+        Punct::At,
+        Punct::Caret,
+        Punct::Underscore,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Punct::Arrow => "->",
+            Punct::FatArrow => "=>",
+            Punct::ColonColon => "::",
+            Punct::DotDot => "..",
+            Punct::Dot => ".",
+            Punct::Colon => ":",
+            Punct::Eq => "=",
+            Punct::At => "@",
+            Punct::Caret => "^",
+            Punct::Underscore => "_",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum TokenKind {
     /// A name: `x`, `Employee`, `first_or`. The operators `+ - * / % == < >
@@ -366,16 +412,7 @@ pub enum TokenKind {
     Open(Delim),
     Close(Delim),
     Bar,
-    Arrow,
-    FatArrow,
-    ColonColon,
-    DotDot,
-    Dot,
-    Colon,
-    Eq,
-    At,
-    Caret,
-    Underscore,
+    Punct(Punct),
 }
 
 impl TokenKind {
@@ -392,16 +429,7 @@ impl TokenKind {
             TokenKind::Open(d) => d.open().to_string(),
             TokenKind::Close(d) => d.close().to_string(),
             TokenKind::Bar => "|".into(),
-            TokenKind::Arrow => "->".into(),
-            TokenKind::FatArrow => "=>".into(),
-            TokenKind::ColonColon => "::".into(),
-            TokenKind::DotDot => "..".into(),
-            TokenKind::Dot => ".".into(),
-            TokenKind::Colon => ":".into(),
-            TokenKind::Eq => "=".into(),
-            TokenKind::At => "@".into(),
-            TokenKind::Caret => "^".into(),
-            TokenKind::Underscore => "_".into(),
+            TokenKind::Punct(p) => p.as_str().into(),
         }
     }
 }
