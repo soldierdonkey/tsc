@@ -10,7 +10,7 @@ at `tools/vscode-tsc/`.
 
 - **Area:** `repo`
 - **Added:** 2026-12-04
-- **Progress:** 8/12 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 9/12 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Size
 
@@ -101,7 +101,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
       todo (11.8.4 into `docs/todo/macros-macro-tokens.md`). Drop 11.9
       after checking all 13 `hypothetical:` comments state their
       assumption. Keep `(todo)` and `(old todo)`.
-- [ ] **Examples as programs.** Check that each
+- [x] **Examples as programs.** Check that each
       `examples/<name>/src/main.tsc` reads as a complete program (doc comments, one main). Remove the
       spec-only notation if any is left; keep the `[#id]` tags.
 - [ ] **Extension, ids only.** Remove the numeric header and reference
@@ -250,3 +250,18 @@ None.
   `check-refs.js` report nothing. The step before also found that the id
   rewrite had turned the float 2.5 in `#open_float_from_integer` into
   `#syntactic_categories`; that was fixed in a commit of its own.
+- 2026-12-04, examples as programs: each example opened with a spec
+  header (`;;; fizzbuzz #fizzbuzz`), which defined an id nothing cites and
+  left the module with no module doc, a missing_doc warning
+  (`#missing_module_doc`). Each now opens with a `;::` module doc instead,
+  so its five ids are gone. Outcome comments on code outside the doc
+  examples (`; prints: 12`, `; inc_then_double : [u32 -> u32]`, and
+  fizzbuzz's output listed with commas) are the spec's looser notation
+  (`#example_outcomes`); in a program they are never checked, and each
+  main's doc example already states, and checks, the whole output. They
+  were dropped, keeping the explanations and the `[#id]` tags, and the
+  three tags left with no words got a short one. Checked by hand against
+  `#doc_needs`, `#function_docs`, `#doc_examples` and `#module_docs`:
+  every declaration has a complete doc, every function an example, and
+  each program one main. whitespace.js, lints.js and `check-refs.js`
+  report nothing.

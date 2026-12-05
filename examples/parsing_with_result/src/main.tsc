@@ -1,4 +1,4 @@
-;;; parsing with Result #parsing_with_result
+;:: Reads ages from text, and reports bad text as a Result.Error.
 ;: Reads an age from text.
 ;: param text: the text to read
 ;: returns: the age, as an Ok
@@ -33,6 +33,6 @@
 ;:           ;       : error: too old
 ;:           ;       : error: not a number: abc
 (define main = {fn |-> Unit| (do
-    (print (report "42"))      ; prints: age 42
-    (print (report "200"))     ; prints: error: too old
-    (print (report "abc")))})  ; prints: error: not a number: abc
+    (print (report "42"))
+    (print (report "200"))
+    (print (report "abc")))})

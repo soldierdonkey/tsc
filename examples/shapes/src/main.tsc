@@ -1,4 +1,4 @@
-;;; shapes #shapes
+;:: Shapes on a grid, and their areas.
 ;: A point on the grid.
 ;: field x: the column, counted from the left
 ;: field y: the row, counted from the top
@@ -56,7 +56,6 @@
     (let origin : Point = (Point x = 0 y = 0))
     (let corner : Point = (Point ..origin x = 5))  ; y is copied from origin  [#copy_override]
     (let rect : Shape = (Shape.Rect width = 2 height = 3 corner = corner))
-    (print (describe rect))                        ; prints: rect with area 6
+    (print (describe rect))
     (print (describe (Shape.Square side = 4 corner = origin)))
-                                                   ; prints: square with area 16
-    (print (describe (Shape.Dot at = origin))))})  ; prints: dot with area 0
+    (print (describe (Shape.Dot at = origin))))})

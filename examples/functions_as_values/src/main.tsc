@@ -1,4 +1,4 @@
-;;; functions as values #functions_as_values
+;:: Functions that make, combine and take other functions.
 ;: Returns a function that adds a fixed number.
 ;: param x: the number the new function adds
 ;: returns: a function that returns its input plus x
@@ -43,12 +43,12 @@
 ;:           ;       : 12
 (define main = {fn |-> Unit| (do
     (let numbers : [List i32] = (list 1 2 3 4))
-    (print (to_string (fold_list [i32] [i32] numbers 0 + [i32])))    ; prints: 10          [#type_arguments_in_calls]
-    (print (to_string (fold_list [i32] [i32] numbers 1 * [i32])))    ; prints: 24
-    (print (to_string (fold_list [i32] [i32] numbers 0 max [i32])))  ; prints: 4
+    (print (to_string (fold_list [i32] [i32] numbers 0 + [i32])))    ; the last [i32] belongs to +  [#type_arguments_in_calls]
+    (print (to_string (fold_list [i32] [i32] numbers 1 * [i32])))
+    (print (to_string (fold_list [i32] [i32] numbers 0 max [i32])))
     (print (fold_list [string] [string] (list "a" "b" "c") "" + [string]))
-                                                    ; + as string concatenation; prints: abc  [#operators_are_methods]
+                                                    ; + as string concatenation  [#operators_are_methods]
     (let inc_then_double = {compose [u32] [u32] [u32]
         {make_adder 1}
-        {fn |n : u32 -> u32| (* n 2_u32)}})         ; inc_then_double : [u32 -> u32]          [#let_annotation]
-    (print (to_string (inc_then_double 5))))})      ; prints: 12                              [#closures]
+        {fn |n : u32 -> u32| (* n 2_u32)}})         ; no annotation: the type is [u32 -> u32]  [#let_annotation]
+    (print (to_string (inc_then_double 5))))})      ; the adder keeps its x alive              [#closures]

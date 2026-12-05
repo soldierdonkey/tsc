@@ -1,4 +1,4 @@
-;;; fizzbuzz #fizzbuzz
+;:: Prints the fizzbuzz words for the numbers 1 to 15.
 ;: Returns the fizzbuzz word for a number.
 ;: param n: the number to name
 ;: returns: "FizzBuzz" when n is a multiple of 15, "Fizz" when it is a
@@ -34,5 +34,3 @@
 (define main = {fn |-> Unit|
     (for |i : u32 = 1| (<= i 15_u32) (recur i = (+ i 1_u32))
         (print (fizzbuzz i)))})  ; fizzbuzz is defined above, but could be below  [#global_scope]
-                                 ; prints: 1, 2, Fizz, 4, Buzz, Fizz, 7, 8, Fizz, Buzz,
-                                 ;         11, Fizz, 13, 14, FizzBuzz, one per line
