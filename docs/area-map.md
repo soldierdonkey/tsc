@@ -61,4 +61,4 @@ Open todos are listed in [TODO.md](TODO.md), each in
 
 | Area | Path | What it is |
 | --- | --- | --- |
-| programs | `docs/audits/interpreter-prerequisites.md` | What shapes an interpreter: a type pass before evaluation, hard-coded built-in traits, unsettled automatic impls. |
+| programs | `docs/audits/interpreter-prerequisites.md` | What shapes an interpreter: a type pass before evaluation, a dependency pass at start-up, hard-coded built-in traits, unsettled automatic impls, runtime gaps the spec does not record, and what the example programs need. |
