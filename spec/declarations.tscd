@@ -148,16 +148,21 @@
 ;   is evaluated, first evaluates the defines its value uses
 ;   (#define_dependencies) that have not been evaluated yet, by the same
 ;   rule. So with defines A, C and B in file order, where A uses B, the
-;   order is B, A, C. Modules are taken the same way: in the order of
-;   their mod forms (#mod), each after the modules it imports that have
-;   not been taken yet, and all of one module's defines before the next
-;   module's.
+;   order is B, A, C. When a define uses several such defines, they are
+;   taken in file order too, not in the order its value mentions them, so
+;   a use found through a function's body has a place. Modules are taken
+;   the same way: in the order of their mod forms (#mod), each after the
+;   modules it imports that have not been taken yet, and all of one
+;   module's defines before the next module's.
 ;   why: the code reads top to bottom, and a define's uses run just
 ;   before it. Taking instead the earliest define that is ready (C, B, A)
 ;   moves a define later than where it is written, and finding out when
 ;   means scanning ahead
 ;   - A doc example evaluates only the defines it
 ;     uses (#example_define_order).
+;   - A define's uses in other modules have already been evaluated: an
+;     imported module is taken first, and imports have no cycles
+;     (#import_cycles).
 ; - #define_side_effects A define's value may have side effects: it may
 ;   print, debug or panic.
 ;   They happen before main, in the order that defines are
@@ -213,6 +218,12 @@
 (define b : u32 = (do (print "b") 1_u32))
 (define main = {fn |-> Unit| ()})
     ; prints: b, a, then c; a's use of b runs first  [#define_order_walk]
+; as a whole program:
+(define a : u32 = (do (print "a") (+ c b)))
+(define b : u32 = (do (print "b") 1_u32))
+(define c : u32 = (do (print "c") 2_u32))
+(define main = {fn |-> Unit| ()})
+    ; prints: b, c, then a; a mentions c first, but b comes first in the file  [#define_order_walk]
 
 ;;; let #let
 (let <Annotated T> = <Value T>) -> Unit
