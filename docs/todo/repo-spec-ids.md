@@ -10,7 +10,7 @@ at `tools/vscode-tsc/`.
 
 - **Area:** `repo`
 - **Added:** 2026-12-04
-- **Progress:** 4/12 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 5/12 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Size
 
@@ -78,7 +78,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
       section numbers). Fold in the reference forms from the Decisions
       above, with `why:` lines carrying the reasoning in Notes (flat ids,
       no rule numbers).
-- [ ] **Rewrite the spec in place.** A script, run on
+- [x] **Rewrite the spec in place.** A script, run on
       `typed_symbolic_code.tsc` only: add ids to headers and cited rules,
       turn rules into bullets and lettered items into nested bullets, drop
       header numbers, and replace every reference using the map. Check:
@@ -167,3 +167,20 @@ None.
   0.3.5, 0.3.7) through the map: a fresh inventory no longer sees section
   0's numbers. The rewrite added 24 lines, so line-keyed lists from the
   inventory (the excluded float values) shift by 24.
+- 2026-12-04, spec rewrite: scripted from the inventory's citation spans
+  and the map, then 113 hand rewordings that move a citation out of its
+  sentence into parentheses ("by #maximal_munch" became "by maximal munch
+  (#maximal_munch)"). There were more than the ~30 estimated, since bare
+  `rule N`, `section N` and example context lines ("with Couple from
+  7.2") count too. The rewording found citations the inventory missed:
+  single-number sections (`patterns (6)`), "the warning of 8", "Because of
+  3", "A rule in 7", "Rules 1 to 5", a range split over two lines, and
+  "item N" between the questions of 11.7. 11.7.1 got an id for it
+  (`#open_structural_equality`). Prose that grew past 76 columns was
+  rewrapped from its first long line to the next sentence break, which
+  keeps the one-sentence-per-line breaks. Checks: the same 1348 tags; ids
+  cited 2790 times before and 2810 after, every difference one of the
+  recovered citations or one of 3 repeats merged by a rewording; 850
+  definitions and no ref issues; the dotted numbers left in comments are
+  all float values; whitespace.js and lints.js report nothing on the spec,
+  as before.

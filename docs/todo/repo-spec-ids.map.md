@@ -6,7 +6,7 @@ item that something cites. `Cites` counts citations in the spec and in
 the other files (docs, extension, README). Ids are drafts until
 reviewed.
 
-Headers: 177. Cited rules: 672. Cited lettered items: 0.
+Headers: 177. Cited rules: 673. Cited lettered items: 0.
 
 | Number | Kind | Cites | Proposed id | First line |
 | --- | --- | --- | --- | --- |
@@ -839,6 +839,7 @@ Headers: 177. Cited rules: 672. Cited lettered items: 0.
 | 11.5.4 | rule | 4 | #open_number_literals | Refine the number literal rules (1.3.1, 5.1.1). (todo) |
 | 11.6 | header | 2 | #open_patterns | patterns |
 | 11.7 | header | 4 | #open_generics_builtins | generics and built-ins |
+| 11.7.1 | rule | 1 | #open_structural_equality | Should a program's struct or enum get a structural == without writing |
 | 11.7.2 | rule | 4 | #open_widen_pairs | Which pairs have a Widen impl (8.6.7)? Is i32 to f64 wider? i64 to |
 | 11.7.3 | rule | 4 | #open_to_string_text | What text does to_string produce for containers, a box and a pair |
 | 11.7.4 | rule | 6 | #open_list_operations | Which list operations exist: len, push, filter, set? (len is used |
