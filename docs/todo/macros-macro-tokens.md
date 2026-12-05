@@ -8,7 +8,8 @@ form a macro builds takes its `( )` or `{ }` from its type after expansion
 token knows, how a token stream is built, and the methods on each part. They
 do not cover how a macro is defined or called, when it expands, or template
 (quote) syntax, apart from the bracket question in
-[brackets in macro code, c](#brackets-in-macro-code). Syntax is
+[brackets in macro code, c](#brackets-in-macro-code) and the two tokens in
+[symbol tokens for macros](#symbol-tokens-for-macros). Syntax is
 hypothetical.
 
 - **Area:** `macros`
@@ -235,6 +236,30 @@ The shape these questions lean toward, with working names
   makes a function (`#fn_in_braces`). Whether most template forms make a
   function depends on the code passed in, as with an if whose branches are
   passed, so the template cannot know their bracket.
+
+### Symbol tokens for macros
+
+`$` and `!` are not in the fixed set of `#maximal_munch`, so code using
+them does not lex today, and giving either a meaning later breaks nothing.
+Each would have one meaning, fixed by the language. Neither is a token a
+macro gives its own meaning to, which would bring back per-macro operator
+syntax ([why](#macros-add-no-symbol-tokens)).
+
+- [ ] **a. `$` as unquote in templates.** Leaning: yes. A template needs a
+  splice marker that ordinary code cannot contain, or a template cannot
+  quote code that uses it. `$` already marks a splice in fancy strings
+  (`${name}`, `#fancy_string_parameters`).
+  - `$` is consumed when the template expands, so it never reaches a
+    macro's input or output. `Op` stays closed
+    ([constraints, 1](#constraints)).
+  - Cost: a macro that writes a macro needs an escape, such as `$$`.
+- [ ] **b. `!` to mark a macro call (`name!`).** Leaning: undecided.
+  - For: the brackets around a macro call follow its expansion
+    (`#generated_forms_bracket`), so without a mark neither a reader nor
+    the extension can tell a macro call from a function call, or which
+    bracket rule applies.
+  - Against: more syntax, and `;!` already starts a lint command
+    (`#lint_command_syntax`). That clash is visual, not lexical.
 
 ### Methods
 
