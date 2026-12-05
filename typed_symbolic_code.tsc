@@ -2649,8 +2649,8 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;    (4.1.7), named in PascalCase (1.4.1), and an existing type for 7.1.3.
 ;    A local named like an alias warns (4.1.8; lint shadowing).
 ; 3. In the header [Name T U...], T U... are the alias's type parameters.
-;    It may declare value parameters too (7.6.1). They follow 7.1, and no
-;    bounds may be written in the header (7.2.6).
+;    It may declare value parameters too (7.6.1). Its parameters follow
+;    7.1, and no bounds may be written in the header (7.2.6).
 ;    Each must appear in the expansion. One that does not is an error.
 ;    One may appear more than once.
 ;    why: type arguments are always written, never worked out from an
@@ -3744,8 +3744,13 @@ _
 ;    the suffix Type: E or EmployeeType for Employee.
 ; 4. A type parameter may not have the name of a trait either (7.5.1.7).
 ; 5. A forall list, type header or trait header may also declare value
-;    parameters, whose arguments are values, not types (7.6). Rules 1 to 4
-;    apply to their names.
+;    parameters, whose arguments are values, not types (7.6). A rule in 7
+;    that speaks of type parameters and type arguments holds for value
+;    parameters and value arguments too, unless it says otherwise. 7.6
+;    gives the differences: a kind, a value for an argument, and an
+;    expression only in some positions (7.6.2.6).
+;    why: a value parameter stands where a type parameter does, so each
+;    rule is stated once
 ; A forall list may bound its type parameters by traits. That is how a
 ; generic function requires an operation such as + (7.5.4).
 
@@ -3943,10 +3948,9 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;    A written type still reaches a literal (5.1.1.2), so
 ;    (let n : u8 = 200) compiles, while (let e : [List u8] = (list)) does
 ;    not. Closing that gap is sugar for later (11.7.12).
-;    A value parameter (7.6) is settled the same way: by a bare N in a
-;    parameter's type, or through a dependency. An argument never settles
-;    it through an expression: 4 against (+ N 1) is solving, not matching.
-;    The call gives N instead, as in (f [3] xs).
+;    An argument never settles a value parameter through an expression
+;    (7.1.5): 4 against (+ N 1) is solving, not matching. The call gives
+;    N instead, as in (f [3] xs).
 ; 8. A type parameter that neither the arguments nor a functional
 ;    dependency (7.5.1.10) can settle must be given. That covers a
 ;    parameter that appears only in the output type, as in parse, zero
@@ -4048,9 +4052,7 @@ Option.Some [i32]            ; type: [i32 -> [Option i32]]                      
 ; 3. The body holds only methods, and each method has exactly one entry.
 ;    There are no constants and no associated types. A type that the
 ;    other parameters decide is a parameter of its own, an output
-;    (rule 10). So is a number: a header may declare value parameters
-;    (7.6.1), and each may be an input or an output, as a type parameter
-;    may, under the same rules (7.5.3.10, 7.5.6, 7.5.7.6).
+;    (rule 10). So is a number, as a value parameter (7.1.5).
 ;    why: every type the checker handles stays a plain type. There is no
 ;    projection, such as "the output of this trait at these types", to
 ;    work out before two types can be compared, and no bound form for one
@@ -4287,8 +4289,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;     constraining an output is the job of its methods, not of a bound
 ;     - Cost: an impl cannot bound its own output, as with [Show U].
 ;       Relaxing this later only accepts more programs.
-; 12. Value parameters (7.6) follow rules 6, 10 and 11 as type parameters
-;     do. An impl header's input positions hold only literals and value
+; 12. An impl header's input positions hold only literals and value
 ;     parameters, never an expression (7.6.2.6). Its output positions may
 ;     hold expressions, and every parameter in them is covered (rule 10).
 ;     A - there needs the impl's own bound (7.6.4.2).
@@ -4395,8 +4396,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    (11.7.12).
 ; 2. A bound may name concrete types, and any type parameter in scope: its
 ;    own forall list's or an enclosing one's (7.1.2). Every bound must name
-;    at least one type or value parameter (7.6). A bound with none says
-;    nothing about the generic, so it is an error.
+;    at least one parameter (7.1.5). A bound with none says nothing about
+;    the generic, so it is an error.
 ; 3. Only functions and impls take bounds. The header of a struct or enum
 ;    (7.2) takes none, so a type cannot require a trait of its parameters.
 ;    Every function that needs the trait states the bound itself. Allowing
@@ -4438,8 +4439,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ;    order (7.5.2.3), and a bad chain is an error where it is written.
 ;    Settling in any order later only accepts more programs
 ;    - Cost: the author orders the bounds.
-; 10. Value parameters (7.6) follow rules 5 to 9 as type parameters do. A
-;     bound's value arguments are literals and value parameters, never
+; 10. A bound's value arguments are literals and value parameters, never
 ;     expressions (7.6.2.6). The built-in bounds Lt and Le are proved by
 ;     the compiler, not by lookup (7.6.6).
 ;     why: lookup and the overlap check then see only literals and
@@ -4831,8 +4831,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [7.5.2.2
 ; 2. The kinds are usize and bool. Any other type after : is an error.
 ;    why: usize is the type of sizes and counts (3.1.9), which is what a
 ;    number in a type is, and bool covers flags
-; 3. A value parameter is named in PascalCase (1.4.1), and 7.1.2 to 7.1.4
-;    apply to its name.
+; 3. A value parameter is named in PascalCase (1.4.1).
 ; 4. Value and type parameters may be mixed in any order. Declaration order
 ;    is still use order (7.4.4, 7.5.2.3), so an author puts first the
 ;    parameters that callers write.
