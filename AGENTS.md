@@ -20,14 +20,17 @@ the map and the [area index](docs/README.md#area-index) in the same commit.
    message with the area name: `traits: ...`, `vscode-tsc: ...`,
    `repo: ...`. The first line says what changed. The body says why, and
    how it was checked.
-3. **Keep the extension in sync with the spec.** A spec change that adds,
-   renames or removes a keyword, special form, built-in, type, doc entry
-   word or lint also updates `tools/vscode-tsc/build-grammar.js` (and
-   reruns `node build-grammar.js`) in the same commit. A change to the
-   layout rules (`#tokens`, `#layout`) or to a checked lint (`#lints`)
-   updates `whitespace.js` or `lints.js` and their tests. The
-   [area map](docs/area-map.md) lists which extension files depend on each
-   area.
+3. **Keep the extension and the compiler in sync with the spec.** A spec
+   change that adds, renames or removes a keyword, special form, built-in,
+   type, doc entry word or lint also updates
+   `tools/vscode-tsc/build-grammar.js` (and reruns `node build-grammar.js`)
+   in the same commit. One that adds, renames or removes a special form,
+   built-in or built-in type also updates `compiler/check/src/builtins.rs`,
+   and a keyword also updates `Keyword` in `compiler/syntax/src/token.rs`
+   (then rule 5). A change to the layout rules (`#tokens`, `#layout`) or to
+   a checked lint (`#lints`) updates `whitespace.js` or `lints.js` and their
+   tests. The [area map](docs/area-map.md) lists which extension files
+   depend on each area.
 4. **Check extension changes.** After touching `tools/vscode-tsc/`, run its
    tests (`node test/whitespace.test.js`, `node test/lints.test.js` and
    `node test/refs.test.js` from that folder) and reload the VS Code
@@ -60,6 +63,8 @@ the map and the [area index](docs/README.md#area-index) in the same commit.
       changed
 - [ ] Extension updated, if the spec change touches its word lists, layout
       rules or lints
+- [ ] `builtins.rs` or `Keyword` updated in `compiler/`, if the spec change
+      adds, renames or removes a built-in name or a keyword
 - [ ] Extension tests run and window reloaded, if the extension changed
 - [ ] `cargo test` passes in `compiler/`, if the compiler changed
 - [ ] `check-refs.js` reports nothing, if the spec, the examples or a doc
