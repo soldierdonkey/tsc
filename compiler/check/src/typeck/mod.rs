@@ -1,0 +1,1390 @@
+//! The type pass: literal types, type arguments and impl choice
+//! (`#literal_types`, `#settled_by_arguments`, `#lookup_by_inputs`). It
+//! gives every expression its type and builds the typed IR (`crate::ir`).
+//!
+//! Types flow up from a call's arguments and type arguments, never from
+//! where the call is used (`#settled_by_arguments`). A written type flows
+//! down only to literals (`#literal_takes_written_type`). So each call is
+//! checked on its own, and a define's type follows from its annotation or
+//! its value (`#annotation_optional`). Each generic body is checked once,
+//! against its bounds (`#checked_once`).
+//!
+//! Left for later: the checks that only reject programs and change no
+//! program's meaning, beyond those the type pass needs on its way. They
+//! are listed in the todo programs-provisional-interpreter, under Notes.
+
+mod call;
+mod expr;
+mod items;
+pub mod lookup;
+mod pat;
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use syntax::ast::{self, Binder, ExprKind as AstExpr, ItemKind as AstItem};
+use syntax::diag::category;
+use syntax::{Diagnostic, Project, Span};
+
+use crate::builtins::{BuiltinId, BuiltinKind};
+use crate::ir;
+use crate::prelude::Sigs;
+use crate::resolve::{ItemId, ItemKind, LocalId, LocalKind, ModuleId, Res, Resolution};
+use crate::ty::{
+    self, Adt, FnTy, GArg, Goal, Kind, Namer, ParamId, Params, TraitRef, Ty, Val, ValError, ValOp,
+};
+
+pub use items::{AdtInfo, FieldInfo, ImplInfo, MethodInfo, TraitInfo, VariantInfo};
+
+/// The result of the type pass.
+pub struct Typed {
+    pub params: Params,
+    /// Each define's type (`#annotation_optional`).
+    pub define_types: HashMap<ItemId, Ty>,
+    /// Each define's value. A generic define's value is a generic fn
+    /// literal.
+    pub define_values: HashMap<ItemId, ir::Expr>,
+    /// Every struct and enum, the built-in ones included.
+    pub adts: HashMap<Adt, AdtInfo>,
+    pub traits: HashMap<ItemId, TraitInfo>,
+    pub impls: Vec<ImplInfo>,
+    /// Each auto-implemented method's body, by its method
+    /// (`#auto_implemented_methods`).
+    pub trait_bodies: HashMap<ItemId, ir::Expr>,
+    /// Each impl entry's value, by impl and entry (`#impl_entries`).
+    pub impl_entries: HashMap<(ItemId, usize), ir::Expr>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+impl Typed {
+    pub fn has_errors(&self) -> bool {
+        self.diagnostics.iter().any(Diagnostic::is_error)
+    }
+
+    /// A type as messages write it.
+    pub fn show(&self, res: &Resolution, t: &Ty) -> String {
+        ty::show(
+            t,
+            &Names {
+                params: &self.params,
+                res,
+            },
+        )
+    }
+}
+
+/// How types name parameters and items.
+pub struct Names<'a> {
+    pub params: &'a Params,
+    pub res: &'a Resolution,
+}
+
+impl Namer for Names<'_> {
+    fn param_name(&self, p: ParamId) -> String {
+        self.params.get(p).name.clone()
+    }
+
+    fn item_name(&self, id: ItemId) -> String {
+        self.res.item(id).name.clone()
+    }
+}
+
+/// Runs the type pass over a resolved project.
+pub fn check(project: &Project, res: &Resolution) -> Typed {
+    let mut params = Params::default();
+    let sigs = Sigs::new(&mut params);
+    let mut c = Checker {
+        project,
+        res,
+        params,
+        sigs,
+        diags: Vec::new(),
+        local_params: HashMap::new(),
+        locals: HashMap::new(),
+        define_state: HashMap::new(),
+        define_stack: Vec::new(),
+        define_values: HashMap::new(),
+        adts: HashMap::new(),
+        adt_params: HashMap::new(),
+        aliases: HashMap::new(),
+        alias_stack: Vec::new(),
+        traits: HashMap::new(),
+        trait_state: HashMap::new(),
+        impls: Vec::new(),
+        impl_of: HashMap::new(),
+        trait_bodies: HashMap::new(),
+        impl_entries: HashMap::new(),
+        fn_sigs: HashMap::new(),
+        next_recur: 0,
+        cx: Ctx::default(),
+    };
+    c.builtin_adts();
+    c.run();
+    Typed {
+        params: c.params,
+        define_types: c
+            .define_state
+            .into_iter()
+            .filter_map(|(k, v)| match v {
+                DefState::Done(t) => Some((k, t)),
+                DefState::InProgress => None,
+            })
+            .collect(),
+        define_values: c.define_values,
+        adts: c.adts,
+        traits: c.traits,
+        impls: c.impls,
+        trait_bodies: c.trait_bodies,
+        impl_entries: c.impl_entries,
+        diagnostics: c.diags,
+    }
+}
+
+enum DefState {
+    InProgress,
+    Done(Ty),
+}
+
+/// What the checker knows of a local.
+#[derive(Clone)]
+struct LocalTy {
+    ty: Ty,
+    /// Its parameters' names, when a call may bind them by name: a let
+    /// bound directly to a fn literal, or a named fn's own name
+    /// (`#names_known_at_call`).
+    names: Option<Rc<Vec<SigParam>>>,
+    /// A let bound directly to a generic fn literal: each use instantiates
+    /// it.
+    generic: bool,
+    /// A bare variant constructor with no fields, bound without a call
+    /// (`#uncalled_variant`).
+    uncalled: Option<String>,
+}
+
+/// One parameter of a callee, as a call binds it (`#calls`).
+#[derive(Clone, Debug)]
+pub(crate) struct SigParam {
+    pub name: Option<String>,
+    pub ty: Ty,
+    pub has_default: bool,
+    /// Before `@`: may be bound by position (`#parameter_separator`).
+    pub positional: bool,
+}
+
+/// A fn literal's signature, read once (`#fn_signature`). Its body is
+/// checked later, against the same parameters.
+#[derive(Clone)]
+struct FnSig {
+    forall: Vec<ParamId>,
+    bounds: Vec<Goal>,
+    params: Vec<SigParam>,
+    output: Ty,
+    ty: FnTy,
+}
+
+/// What a recur may start again (`#recur_target`).
+#[derive(Clone)]
+struct RecurFrame {
+    id: ir::RecurId,
+    params: Vec<SigParam>,
+    output: Ty,
+}
+
+/// The context of the body being checked. A define whose type is needed
+/// before its turn is checked with a fresh one (`#annotation_optional`).
+#[derive(Default)]
+struct Ctx {
+    module: Option<ModuleId>,
+    /// The bounds in scope, supertraits added (`#bounds_prove_in_body`,
+    /// `#supertraits_implied`).
+    bounds: Vec<Goal>,
+    /// The names of the type parameters in scope
+    /// (`#no_reused_type_parameters`).
+    param_names: Vec<String>,
+    recur: Vec<RecurFrame>,
+    /// The path of the declaration or fn being checked, and the segment
+    /// each fn literal directly inside it takes (`#function_path`).
+    path: Vec<String>,
+    segments: Vec<HashMap<Span, String>>,
+    /// The locals each enclosing fn literal binds, innermost last, and the
+    /// captures found so far (`#closures`).
+    fn_scopes: Vec<FnScope>,
+}
+
+#[derive(Default)]
+struct FnScope {
+    bound: HashSet<LocalId>,
+    captures: Vec<LocalId>,
+}
+
+pub(crate) struct Checker<'a> {
+    project: &'a Project,
+    res: &'a Resolution,
+    params: Params,
+    sigs: Sigs,
+    diags: Vec<Diagnostic>,
+    /// The parameter each type-level local declares.
+    local_params: HashMap<LocalId, ParamId>,
+    locals: HashMap<LocalId, LocalTy>,
+    define_state: HashMap<ItemId, DefState>,
+    /// The unannotated defines whose types are being worked out
+    /// (`#annotation_cycles`).
+    define_stack: Vec<ItemId>,
+    define_values: HashMap<ItemId, ir::Expr>,
+    adts: HashMap<Adt, AdtInfo>,
+    adt_params: HashMap<ItemId, Vec<ParamId>>,
+    aliases: HashMap<ItemId, Option<(Vec<ParamId>, Ty)>>,
+    alias_stack: Vec<ItemId>,
+    traits: HashMap<ItemId, TraitInfo>,
+    trait_state: HashMap<ItemId, bool>,
+    impls: Vec<ImplInfo>,
+    impl_of: HashMap<ItemId, usize>,
+    trait_bodies: HashMap<ItemId, ir::Expr>,
+    impl_entries: HashMap<(ItemId, usize), ir::Expr>,
+    /// Each fn literal's signature, by its span.
+    fn_sigs: HashMap<Span, Rc<FnSig>>,
+    next_recur: u32,
+    cx: Ctx,
+}
+
+impl Namer for Checker<'_> {
+    fn param_name(&self, p: ParamId) -> String {
+        self.params.get(p).name.clone()
+    }
+
+    fn item_name(&self, id: ItemId) -> String {
+        self.res.item(id).name.clone()
+    }
+}
+
+impl<'a> Checker<'a> {
+    fn error(&mut self, cat: &'static str, span: Span, message: impl Into<String>) {
+        self.diags.push(Diagnostic::error(cat, span, message));
+    }
+
+    fn show(&self, t: &Ty) -> String {
+        ty::show(t, self)
+    }
+
+    fn show_arg(&self, a: &GArg) -> String {
+        ty::show_arg(a, self)
+    }
+
+    fn show_goal(&self, g: &Goal) -> String {
+        ty::show_goal(g, self)
+    }
+
+    fn item_ast(&self, id: ItemId) -> &'a ast::Item {
+        let info = self.res.item(id);
+        &self.project.modules[info.module.0 as usize].items[info.index]
+    }
+
+    fn new_recur(&mut self) -> ir::RecurId {
+        self.next_recur += 1;
+        ir::RecurId(self.next_recur - 1)
+    }
+
+    fn module_path(&self, m: ModuleId) -> Vec<String> {
+        self.project.modules[m.0 as usize].path.clone()
+    }
+
+    /// Runs `f` with a fresh context for module `m`, then restores the one
+    /// before.
+    fn in_fresh_ctx<T>(&mut self, m: ModuleId, f: impl FnOnce(&mut Self) -> T) -> T {
+        let saved = std::mem::take(&mut self.cx);
+        self.cx.module = Some(m);
+        self.cx.path = self.module_path(m);
+        let out = f(self);
+        self.cx = saved;
+        out
+    }
+
+    // ---- the whole program ----
+
+    fn run(&mut self) {
+        let n = self.res.items.len();
+        // signatures first: structs and enums, traits, impls
+        for i in 0..n {
+            let id = ItemId(i as u32);
+            match self.res.item(id).kind {
+                ItemKind::Struct | ItemKind::Enum => {
+                    self.adt_info(id);
+                }
+                ItemKind::Alias => {
+                    self.alias(id);
+                }
+                ItemKind::Trait => {
+                    self.trait_info(id);
+                }
+                ItemKind::Impl => {
+                    self.impl_info(id);
+                }
+                _ => {}
+            }
+        }
+        // then the bodies, in file order
+        for i in 0..n {
+            let id = ItemId(i as u32);
+            match self.res.item(id).kind {
+                ItemKind::Define { .. } => self.check_define(id),
+                ItemKind::Struct | ItemKind::Enum => self.check_field_defaults(id),
+                ItemKind::Trait => self.check_trait_bodies(id),
+                ItemKind::Impl => self.check_impl_entries(id),
+                _ => {}
+            }
+        }
+    }
+
+    // ---- defines (#define, #annotation_optional) ----
+
+    /// A define's type: its annotation, its fn literal's signature, or the
+    /// type of its value, which is checked now if it has not been.
+    fn define_type(&mut self, id: ItemId, use_span: Span) -> Ty {
+        match self.define_state.get(&id) {
+            Some(DefState::Done(t)) => return t.clone(),
+            Some(DefState::InProgress) => {
+                // #annotation_cycles
+                let start = self.define_stack.iter().position(|&d| d == id).unwrap_or(0);
+                let mut names: Vec<String> = self.define_stack[start..]
+                    .iter()
+                    .map(|&d| self.res.item(d).name.clone())
+                    .collect();
+                names.push(self.res.item(id).name.clone());
+                let _ = use_span;
+                let span = self.res.item(id).span;
+                self.error(
+                    category::CYCLE,
+                    span,
+                    format!(
+                        "{} need each other's types; annotate one (cycle {})",
+                        names[..names.len() - 1].join(", "),
+                        names.join(" -> ")
+                    ),
+                );
+                self.define_state.insert(id, DefState::Done(Ty::Error));
+                return Ty::Error;
+            }
+            None => {}
+        }
+        let module = self.res.item(id).module;
+        let AstItem::Define { ty, value, .. } = &self.item_ast(id).kind else {
+            unreachable!("a define item is a define form")
+        };
+        if let Some(t) = ty {
+            let t = self.in_fresh_ctx(module, |c| c.lower_ty(t));
+            self.define_state.insert(id, DefState::Done(t.clone()));
+            return t;
+        }
+        if let AstExpr::Fn(f) = &value.kind {
+            let sig = self.in_fresh_ctx(module, |c| c.fn_sig(f, value.span));
+            let t = Ty::Fn(Box::new(sig.ty.clone()));
+            self.define_state.insert(id, DefState::Done(t.clone()));
+            return t;
+        }
+        self.define_state.insert(id, DefState::InProgress);
+        self.define_stack.push(id);
+        let ir = self.in_fresh_ctx(module, |c| c.define_value(id, value, None));
+        self.define_stack.pop();
+        let t = ir.ty.clone();
+        if !matches!(self.define_state.get(&id), Some(DefState::Done(_))) {
+            self.define_state.insert(id, DefState::Done(t.clone()));
+        }
+        self.define_values.insert(id, ir);
+        t
+    }
+
+    fn check_define(&mut self, id: ItemId) {
+        let t = self.define_type(id, self.res.item(id).span);
+        if self.define_values.contains_key(&id) {
+            return;
+        }
+        let module = self.res.item(id).module;
+        let AstItem::Define { value, .. } = &self.item_ast(id).kind else {
+            unreachable!()
+        };
+        let ir = self.in_fresh_ctx(module, |c| c.define_value(id, value, Some(&t)));
+        self.define_values.insert(id, ir);
+    }
+
+    /// Checks a define's value against its type, if it has one yet.
+    fn define_value(&mut self, id: ItemId, value: &'a ast::Expr, want: Option<&Ty>) -> ir::Expr {
+        let name = self.res.item(id).name.clone();
+        self.cx.path.push(name);
+        // #define_fn_path: a fn literal that is the value takes the
+        // define's path
+        let ir = if let AstExpr::Fn(f) = &value.kind {
+            self.cx.segments.push(HashMap::new());
+            let def = self.fn_literal(f, value, true);
+            self.cx.segments.pop();
+            let ty = Ty::Fn(Box::new(self.fn_sigs[&value.span].ty.clone()));
+            self.check_bracket(value, &ty);
+            ir::Expr {
+                kind: ir::ExprKind::Closure(Rc::new(def)),
+                ty,
+                span: value.span,
+            }
+        } else {
+            self.cx
+                .segments
+                .push(fn_segments(std::slice::from_ref(value)));
+            let ir = self.expr(value, want);
+            self.cx.segments.pop();
+            self.settled(ir)
+        };
+        self.cx.path.pop();
+        if let Some(want) = want {
+            self.coerce(&ir, want, "the define's annotation");
+        }
+        ir
+    }
+
+    // ---- types (#types) ----
+
+    /// The type a written type stands for, aliases expanded
+    /// (`#alias_is_expansion`).
+    fn lower_ty(&mut self, t: &ast::Type) -> Ty {
+        self.lower_ty_opt(t, false).0
+    }
+
+    /// Lowers a type. `allow_optional`: the type is a trait's required
+    /// method, which may mark trailing parameters `= _`
+    /// (`#optional_parameters`).
+    fn lower_ty_opt(&mut self, t: &ast::Type, allow_optional: bool) -> (Ty, usize) {
+        match &t.kind {
+            ast::TypeKind::Name(name) => (self.named_type(name, &[], t.span), 0),
+            ast::TypeKind::App { head, args } => (self.named_type(head, args, t.span), 0),
+            ast::TypeKind::Fn {
+                forall,
+                params,
+                output,
+            } => {
+                let mark = self.cx.param_names.len();
+                let bounds_mark = self.cx.bounds.len();
+                let (fa, bounds) = match forall {
+                    Some(f) => self.forall(f),
+                    None => (Vec::new(), Vec::new()),
+                };
+                let mut ps = Vec::new();
+                let mut optional = 0;
+                for (i, p) in params.iter().enumerate() {
+                    ps.push(self.lower_ty(&p.ty));
+                    if let Some(span) = p.optional {
+                        if !allow_optional {
+                            self.error(
+                                category::TYPE,
+                                span,
+                                "= _ only appears in a trait's required method",
+                            );
+                        } else if optional == 0 {
+                            optional = params.len() - i;
+                        }
+                    } else if optional > 0 {
+                        // #optional_parameters: only trailing ones
+                        self.error(
+                            category::TYPE,
+                            p.ty.span,
+                            "only trailing parameters may be optional",
+                        );
+                        optional = 0;
+                    }
+                }
+                let out = self.lower_ty(output);
+                self.cx.param_names.truncate(mark);
+                self.cx.bounds.truncate(bounds_mark);
+                (
+                    Ty::Fn(Box::new(FnTy {
+                        forall: fa,
+                        bounds,
+                        params: ps,
+                        optional,
+                        output: out,
+                    })),
+                    optional,
+                )
+            }
+            ast::TypeKind::Literal(_) | ast::TypeKind::Op { .. } => {
+                self.error(
+                    category::TYPE,
+                    t.span,
+                    "a value argument is not a type here",
+                );
+                (Ty::Error, 0)
+            }
+        }
+    }
+
+    /// A type's name, with its arguments (`#generic_type_use`).
+    fn named_type(&mut self, name: &ast::Name, args: &[ast::Type], span: Span) -> Ty {
+        let Some(nr) = self.res.name(name) else {
+            return Ty::Error;
+        };
+        let what = name_text(name);
+        match nr.res {
+            Res::Local(l) => {
+                let info = self.res.local(l);
+                match (info.kind, self.local_params.get(&l)) {
+                    (LocalKind::TypeParam, Some(&p)) => {
+                        self.no_args(&what, args, span);
+                        Ty::Param(p)
+                    }
+                    (LocalKind::ValueParam, _) => {
+                        // #parameter_kind_errors
+                        self.error(
+                            category::TYPE,
+                            span,
+                            format!("{what} is a value parameter, not a type"),
+                        );
+                        Ty::Error
+                    }
+                    _ => Ty::Error,
+                }
+            }
+            Res::Item(id) => match self.res.item(id).kind {
+                ItemKind::Struct | ItemKind::Enum => {
+                    let ps = self.adt_params(id);
+                    let args = self.type_args_for(&what, &ps, args, span);
+                    match args {
+                        Some(a) => Ty::Adt(Adt::Item(id), a),
+                        None => Ty::Error,
+                    }
+                }
+                ItemKind::Alias => self.expand_alias(id, &what, args, span),
+                ItemKind::Trait => {
+                    // #trait_not_a_type
+                    self.error(
+                        category::TYPE,
+                        span,
+                        format!("{what} is a trait, not a type"),
+                    );
+                    Ty::Error
+                }
+                _ => {
+                    self.error(category::TYPE, span, format!("{what} is not a type"));
+                    Ty::Error
+                }
+            },
+            Res::Builtin(b) => self.builtin_type(b, &what, args, span),
+            Res::Variant(..) | Res::BuiltinVariant(..) => {
+                self.error(
+                    category::TYPE,
+                    span,
+                    format!("{what} is a variant, not a type"),
+                );
+                Ty::Error
+            }
+        }
+    }
+
+    fn no_args(&mut self, what: &str, args: &[ast::Type], span: Span) {
+        if !args.is_empty() {
+            self.error(
+                category::TYPE,
+                span,
+                format!("{what} takes no type arguments"),
+            );
+        }
+    }
+
+    fn builtin_type(&mut self, b: BuiltinId, what: &str, args: &[ast::Type], span: Span) -> Ty {
+        use syntax::token::NumType;
+        if let Some(n) = NumType::from_name(b.name()) {
+            self.no_args(what, args, span);
+            return Ty::Num(n);
+        }
+        let simple = match b.name() {
+            "bool" => Some(Ty::Bool),
+            "char" => Some(Ty::Char),
+            "string" => Some(Ty::Str),
+            "Unit" => Some(Ty::Unit),
+            "Never" => Some(Ty::Never),
+            "ParseError" => Some(Ty::Adt(Adt::ParseError, vec![])),
+            _ => None,
+        };
+        if let Some(t) = simple {
+            self.no_args(what, args, span);
+            return t;
+        }
+        let adt = match b.name() {
+            "List" => Adt::List,
+            "Array" => Adt::Array,
+            "Map" => Adt::Map,
+            "Box" => Adt::Box,
+            "Option" => Adt::Option,
+            "Result" => Adt::Result,
+            "Pair" => Adt::Pair,
+            _ => {
+                let kind = match b.kind() {
+                    BuiltinKind::Bound => "a built-in bound",
+                    BuiltinKind::SpecialForm => "a special form",
+                    _ => "a built-in function",
+                };
+                self.error(
+                    category::TYPE,
+                    span,
+                    format!("{what} is {kind}, not a type"),
+                );
+                return Ty::Error;
+            }
+        };
+        let kinds = builtin_adt_kinds(adt);
+        let ps: Vec<(String, Kind)> = kinds.iter().map(|(n, k)| (n.to_string(), *k)).collect();
+        match self.args_by_kinds(what, &ps, args, span) {
+            Some(a) => Ty::Adt(adt, a),
+            None => Ty::Error,
+        }
+    }
+
+    /// The arguments of a generic type, checked against its parameters.
+    fn type_args_for(
+        &mut self,
+        what: &str,
+        ps: &[ParamId],
+        args: &[ast::Type],
+        span: Span,
+    ) -> Option<Vec<GArg>> {
+        let kinds: Vec<(String, Kind)> = ps
+            .iter()
+            .map(|p| {
+                let info = self.params.get(*p);
+                (info.name.clone(), info.kind)
+            })
+            .collect();
+        self.args_by_kinds(what, &kinds, args, span)
+    }
+
+    fn args_by_kinds(
+        &mut self,
+        what: &str,
+        kinds: &[(String, Kind)],
+        args: &[ast::Type],
+        span: Span,
+    ) -> Option<Vec<GArg>> {
+        if args.len() != kinds.len() {
+            // #generic_type_use, #generic_alias_use
+            let n = kinds.len();
+            let message = match n {
+                0 => format!("{what} takes no type arguments"),
+                1 => format!("{what} takes one type argument"),
+                2 => format!("{what} takes two type arguments"),
+                _ => format!("{what} takes {n} type arguments"),
+            };
+            self.error(category::TYPE, span, message);
+            return None;
+        }
+        let mut out = Vec::new();
+        for ((pname, kind), a) in kinds.iter().zip(args) {
+            out.push(self.lower_arg(a, *kind, pname)?);
+        }
+        Some(out)
+    }
+
+    /// A type or value argument for a parameter of `kind`
+    /// (`#parameter_kind_errors`).
+    fn lower_arg(&mut self, a: &ast::Type, kind: Kind, pname: &str) -> Option<GArg> {
+        match kind {
+            Kind::Type => {
+                if let Some(found) = self.value_arg_shape(a) {
+                    self.error(
+                        category::TYPE,
+                        a.span,
+                        format!("{pname} expects a type, found {found}"),
+                    );
+                    return None;
+                }
+                Some(GArg::Ty(self.lower_ty(a)))
+            }
+            Kind::Usize | Kind::Bool => {
+                if self.value_arg_shape(a).is_none() {
+                    let found = match &a.kind {
+                        ast::TypeKind::Name(n) => format!("the type {}", name_text(n)),
+                        _ => "a type".into(),
+                    };
+                    self.error(
+                        category::TYPE,
+                        a.span,
+                        format!("{pname} expects {}, found {found}", kind.describe()),
+                    );
+                    return None;
+                }
+                self.lower_val(a, kind, pname).map(GArg::Val)
+            }
+        }
+    }
+
+    /// What a written argument is when it is a value argument: a literal,
+    /// a value parameter, or an expression.
+    fn value_arg_shape(&self, a: &ast::Type) -> Option<&'static str> {
+        match &a.kind {
+            ast::TypeKind::Literal(ast::Literal::Number(_)) => Some("a usize value"),
+            ast::TypeKind::Literal(ast::Literal::Bool(_)) => Some("a bool value"),
+            ast::TypeKind::Literal(_) => Some("a value"),
+            ast::TypeKind::Op { .. } => Some("a value expression"),
+            ast::TypeKind::Name(n) => match self.res.name(n).map(|r| r.res) {
+                Some(Res::Local(l)) if self.res.local(l).kind == LocalKind::ValueParam => {
+                    Some("a value parameter")
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// A value argument (`#value_argument_forms`), in normal form.
+    fn lower_val(&mut self, a: &ast::Type, kind: Kind, pname: &str) -> Option<Val> {
+        let v = self.val_atom_or_op(a, kind, pname, true)?;
+        match v.normalize() {
+            Ok(v) => Some(v),
+            Err(ValError::Underflow) => {
+                self.error(category::TYPE, a.span, "the value underflows");
+                None
+            }
+            Err(ValError::Overflow) => {
+                self.error(
+                    category::TYPE,
+                    a.span,
+                    "the value does not fit a usize on every target",
+                );
+                None
+            }
+            Err(ValError::Nested) => {
+                self.error(category::TYPE, a.span, "the value cannot be one expression");
+                None
+            }
+        }
+    }
+
+    fn val_atom_or_op(&mut self, a: &ast::Type, kind: Kind, pname: &str, top: bool) -> Option<Val> {
+        let wrong = |c: &mut Self, found: &str| {
+            c.error(
+                category::TYPE,
+                a.span,
+                format!("{pname} expects {}, found {found}", kind.describe()),
+            );
+            None
+        };
+        match &a.kind {
+            ast::TypeKind::Literal(ast::Literal::Number(n)) => {
+                if kind != Kind::Usize {
+                    return wrong(self, "a number");
+                }
+                if n.suffix.is_some() {
+                    // #value_argument_forms
+                    self.error(
+                        category::TYPE,
+                        a.span,
+                        "a value argument's literal takes no suffix",
+                    );
+                    return None;
+                }
+                let syntax::token::NumberValue::Int(v) = &n.value else {
+                    return wrong(self, "a float");
+                };
+                match v.to_u64() {
+                    Some(k) if !n.negative && k <= ty::USIZE_KIND_MAX => Some(Val::Nat(k)),
+                    _ => {
+                        // #value_argument_fits_kind
+                        self.error(
+                            category::TYPE,
+                            a.span,
+                            "the value does not fit a usize on every target",
+                        );
+                        None
+                    }
+                }
+            }
+            ast::TypeKind::Literal(ast::Literal::Bool(b)) => {
+                if kind != Kind::Bool {
+                    return wrong(self, "a bool");
+                }
+                Some(Val::Bool(*b))
+            }
+            ast::TypeKind::Name(n) => {
+                let nr = self.res.name(n)?;
+                match nr.res {
+                    Res::Local(l) => match self.local_params.get(&l) {
+                        Some(&p) => {
+                            let pk = self.params.get(p).kind;
+                            if pk != kind {
+                                let found = match pk {
+                                    Kind::Type => "a type".to_string(),
+                                    k => format!("a value parameter of kind {}", kind_name(k)),
+                                };
+                                return wrong(self, &found);
+                            }
+                            Some(Val::Param(p))
+                        }
+                        None => None,
+                    },
+                    _ => wrong(self, &format!("the type {}", name_text(n))),
+                }
+            }
+            ast::TypeKind::Op { op, operands } => {
+                if !top {
+                    // #flat_operands
+                    self.error(
+                        category::TYPE,
+                        a.span,
+                        "an operand cannot be an expression; write one operator over its operands",
+                    );
+                    return None;
+                }
+                let Some(vop) = ValOp::from_name(&op.name) else {
+                    self.error(
+                        category::TYPE,
+                        op.span,
+                        format!("{} is not a value operator", op.name),
+                    );
+                    return None;
+                };
+                if vop.kind() != kind {
+                    self.error(
+                        category::TYPE,
+                        op.span,
+                        format!(
+                            "{} takes {} operands, and {pname} expects {}",
+                            op.name,
+                            kind_name(vop.kind()),
+                            kind.describe()
+                        ),
+                    );
+                    return None;
+                }
+                let arity_ok = match vop {
+                    ValOp::Sub => operands.len() == 2,
+                    ValOp::Not => operands.len() == 1,
+                    _ => operands.len() >= 2,
+                };
+                if !arity_ok {
+                    self.error(
+                        category::TYPE,
+                        a.span,
+                        format!("{} takes the wrong number of operands here", op.name),
+                    );
+                    return None;
+                }
+                let mut xs = Vec::new();
+                for o in operands {
+                    xs.push(self.val_atom_or_op(o, kind, pname, false)?);
+                }
+                Some(Val::Op(vop, xs))
+            }
+            _ => wrong(self, "a type"),
+        }
+    }
+
+    /// Declares the parameters of a forall list and lowers its bounds, which
+    /// are put in scope (`#forall_list`, `#forall_bounds`).
+    fn forall(&mut self, f: &ast::Forall) -> (Vec<ParamId>, Vec<Goal>) {
+        let ps: Vec<ParamId> = f.params.iter().map(|p| self.declare_param(p)).collect();
+        let mut bounds = Vec::new();
+        for b in &f.bounds {
+            if let Some(g) = self.lower_bound(b) {
+                // #bound_names: a bound names a parameter
+                let mut free = HashSet::new();
+                for a in &g.args {
+                    a.free_params(&mut free);
+                }
+                if free.is_empty() {
+                    self.error(
+                        category::IMPL,
+                        b.span,
+                        format!("the bound {} names no type parameter", self.show_goal(&g)),
+                    );
+                }
+                self.push_bound(g.clone());
+                bounds.push(g);
+            }
+        }
+        (ps, bounds)
+    }
+
+    /// Declares a type or value parameter (`#type_parameters`,
+    /// `#value_parameter_syntax`).
+    fn declare_param(&mut self, p: &ast::TypeParam) -> ParamId {
+        let (ident, kind) = match p {
+            ast::TypeParam::Type(id) => (id, Kind::Type),
+            ast::TypeParam::Value { name, kind, .. } => {
+                let k = match &kind.kind {
+                    ast::TypeKind::Name(n) if name_text(n) == "usize" => Kind::Usize,
+                    ast::TypeKind::Name(n) if name_text(n) == "bool" => Kind::Bool,
+                    _ => {
+                        // #value_parameter_kinds
+                        self.error(category::TYPE, kind.span, "the kinds are usize and bool");
+                        Kind::Usize
+                    }
+                };
+                (name, k)
+            }
+        };
+        let name = ident.name.clone();
+        // #no_reused_type_parameters
+        if self.cx.param_names.contains(&name) {
+            self.error(
+                category::TYPE,
+                ident.span,
+                format!("{name} is already a type parameter here"),
+            );
+        }
+        // #type_parameter_not_a_type
+        if self.is_type_name(&name) {
+            let first = name.chars().next().unwrap_or('T').to_ascii_uppercase();
+            let mut suggestion = String::new();
+            let mut chars = name.chars();
+            if let Some(c) = chars.next() {
+                suggestion.push(c.to_ascii_uppercase());
+                suggestion.extend(chars);
+            }
+            self.error(
+                category::TYPE,
+                ident.span,
+                format!("{name} is an existing type; write {first} or {suggestion}Type"),
+            );
+        }
+        self.cx.param_names.push(name.clone());
+        let id = self.params.add(name, kind);
+        if let Some(&l) = self.res.binders.get(&ident.span) {
+            self.local_params.insert(l, id);
+        }
+        id
+    }
+
+    /// Whether a name is a type: built-in, or a struct, enum or alias of
+    /// the current module.
+    fn is_type_name(&self, name: &str) -> bool {
+        if let Some(b) = crate::builtins::lookup(name)
+            && matches!(
+                b.kind(),
+                BuiltinKind::Type | BuiltinKind::Enum(_) | BuiltinKind::Struct(_)
+            )
+        {
+            return true;
+        }
+        let Some(m) = self.cx.module else {
+            return false;
+        };
+        self.res.modules[m.0 as usize]
+            .names
+            .get(name)
+            .is_some_and(|&id| {
+                matches!(
+                    self.res.item(id).kind,
+                    ItemKind::Struct | ItemKind::Enum | ItemKind::Alias
+                )
+            })
+    }
+
+    /// Puts a bound in scope, with its supertraits (`#supertraits_implied`).
+    fn push_bound(&mut self, g: Goal) {
+        let mut todo = vec![g];
+        let mut seen = 0;
+        while let Some(g) = todo.pop() {
+            seen += 1;
+            if seen > 64 || self.cx.bounds.contains(&g) {
+                continue;
+            }
+            if let TraitRef::Item(t) = g.tr {
+                self.trait_info(t);
+                if let Some(info) = self.traits.get(&t) {
+                    let s: ty::Subst = info
+                        .params
+                        .iter()
+                        .copied()
+                        .zip(g.args.iter().cloned())
+                        .collect();
+                    for sup in &info.supertraits {
+                        todo.push(sup.subst(&s));
+                    }
+                }
+            }
+            self.cx.bounds.push(g);
+        }
+    }
+
+    /// A bound, an impl header or a supertrait (`#bound_syntax`).
+    fn lower_bound(&mut self, b: &ast::Bound) -> Option<Goal> {
+        let nr = self.res.name(&b.trait_name)?;
+        let what = name_text(&b.trait_name);
+        match nr.res {
+            Res::Item(t) if self.res.item(t).kind == ItemKind::Trait => {
+                self.trait_header_params(t);
+                let ps = self.traits_params(t);
+                let args = self.type_args_for(&what, &ps, &b.args, b.span)?;
+                Some(Goal {
+                    tr: TraitRef::Item(t),
+                    args,
+                })
+            }
+            Res::Builtin(bi) if bi.kind() == BuiltinKind::Bound => {
+                // #lt_le_meaning, #bound_value_arguments
+                let kinds = [
+                    ("A".to_string(), Kind::Usize),
+                    ("B".to_string(), Kind::Usize),
+                ];
+                let args = self.args_by_kinds(&what, &kinds, &b.args, b.span)?;
+                for (a, w) in args.iter().zip(&b.args) {
+                    if let GArg::Val(v) = a
+                        && !v.is_atom()
+                    {
+                        self.error(category::TYPE, w.span, "a bound holds no expression");
+                    }
+                }
+                Some(Goal {
+                    tr: if bi.name() == "Lt" {
+                        TraitRef::Lt
+                    } else {
+                        TraitRef::Le
+                    },
+                    args,
+                })
+            }
+            _ => {
+                self.error(
+                    category::TYPE,
+                    b.trait_name.span,
+                    format!("{what} is not a trait"),
+                );
+                None
+            }
+        }
+    }
+
+    // ---- fn literals (#anonymous_functions) ----
+
+    /// A fn literal's signature, read once and kept by its span.
+    fn fn_sig(&mut self, f: &ast::FnExpr, span: Span) -> Rc<FnSig> {
+        if let Some(s) = self.fn_sigs.get(&span) {
+            return s.clone();
+        }
+        let mark = self.cx.param_names.len();
+        let bounds_mark = self.cx.bounds.len();
+        let (forall, bounds) = match &f.forall {
+            Some(fa) => self.forall(fa),
+            None => (Vec::new(), Vec::new()),
+        };
+        let params = self.sig_params(&f.sig, true);
+        let output = match &f.sig.output {
+            Some(o) => self.lower_ty(o),
+            None => {
+                // #fn_signature
+                self.error(category::TYPE, f.sig.span, "the output type is required");
+                Ty::Error
+            }
+        };
+        self.cx.param_names.truncate(mark);
+        self.cx.bounds.truncate(bounds_mark);
+        // an auto-implemented method's defaults mark parameters optional
+        let ty = FnTy {
+            forall: forall.clone(),
+            bounds: bounds.clone(),
+            params: params.iter().map(|p| p.ty.clone()).collect(),
+            optional: 0,
+            output: output.clone(),
+        };
+        let sig = Rc::new(FnSig {
+            forall,
+            bounds,
+            params,
+            output,
+            ty,
+        });
+        self.fn_sigs.insert(span, sig.clone());
+        sig
+    }
+
+    /// The parameters of a bar list. `signature`: with no `@`, every
+    /// parameter is positional; a field list reads as if `@` came first
+    /// (`#parameter_separator`).
+    fn sig_params(&mut self, list: &ast::BarList, signature: bool) -> Vec<SigParam> {
+        let at = match &list.at {
+            Some(a) => a.index,
+            None if signature => list.params.len(),
+            None => 0,
+        };
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut out = Vec::new();
+        for (i, p) in list.params.iter().enumerate() {
+            let name = match &p.name {
+                Binder::Name(id) => {
+                    // #unique_parameters
+                    if !seen.insert(id.name.clone()) {
+                        self.error(
+                            category::ARITY,
+                            id.span,
+                            format!("two parameters are named {}", id.name),
+                        );
+                    }
+                    Some(id.name.clone())
+                }
+                Binder::Wildcard(_) => None,
+            };
+            let ty = self.lower_ty(&p.ty);
+            out.push(SigParam {
+                name,
+                ty,
+                has_default: p.default.is_some(),
+                positional: i < at,
+            });
+        }
+        out
+    }
+
+    // ---- brackets (#parens_vs_braces) ----
+
+    /// A form is in `{ }` exactly when its value is a function, by the type
+    /// known here (`#braces_for_functions`, `#bracket_by_known_type`).
+    fn check_bracket(&mut self, e: &ast::Expr, t: &Ty) {
+        let Some(b) = e.bracket else {
+            return;
+        };
+        if matches!(t, Ty::Error | Ty::Never) {
+            return;
+        }
+        let braced = b == ast::Bracket::Brace;
+        if braced != t.is_fn() {
+            let what = form_word(e);
+            let message = if t.is_fn() {
+                format!(
+                    "the {what} gives a function, a {}; write it in {{ }}",
+                    self.show(t)
+                )
+            } else {
+                format!(
+                    "the {what} gives a {}, not a function; write it in ( )",
+                    self.show(t)
+                )
+            };
+            self.error(category::BRACKET, e.span, message);
+        }
+    }
+
+    // ---- type errors ----
+
+    /// Reports a value that does not fit the type expected of it. A bare
+    /// variant with no fields, where its call would fit, is the error
+    /// uncalled_variant (`#uncalled_variant`).
+    fn coerce(&mut self, e: &ir::Expr, want: &Ty, place: &str) -> bool {
+        if ty::fits(&e.ty, want) {
+            return true;
+        }
+        if let Some(call) = self.uncalled_variant(e, want) {
+            self.error(
+                category::UNCALLED_VARIANT,
+                e.span,
+                format!(
+                    "{call} is a constructor, {}, where {} is expected; write ({call})",
+                    expr::a(&self.show(&e.ty)),
+                    expr::a(&self.show(want)),
+                ),
+            );
+            return false;
+        }
+        self.error(
+            category::TYPE_MISMATCH,
+            e.span,
+            format!(
+                "expected {} for {place}, found {}",
+                expr::a(&self.show(want)),
+                expr::a(&self.show(&e.ty))
+            ),
+        );
+        false
+    }
+
+    /// When `e` is a variant with no fields written bare, the call to write.
+    fn uncalled_variant(&self, e: &ir::Expr, want: &Ty) -> Option<String> {
+        let Ty::Fn(f) = &e.ty else {
+            return None;
+        };
+        if !f.params.is_empty() || !ty::fits(&f.output, want) {
+            return None;
+        }
+        match &e.kind {
+            ir::ExprKind::Func(ir::FnRef::Ctor {
+                adt,
+                variant: Some(v),
+                targs,
+            }) => {
+                let info = &self.adts[adt];
+                let mut s = format!("{}.{}", ty::adt_name(*adt, self), info.variants[*v].name);
+                for a in targs {
+                    s.push_str(&format!(" [{}]", self.show_arg(a)));
+                }
+                Some(s)
+            }
+            ir::ExprKind::Local(l) => self.locals.get(l).and_then(|i| i.uncalled.clone()),
+            _ => None,
+        }
+    }
+}
+
+/// How a message names a form.
+fn form_word(e: &ast::Expr) -> &'static str {
+    match &e.kind {
+        AstExpr::Call { .. } => "call",
+        AstExpr::Do(_) => "do",
+        AstExpr::Fn(_) => "fn",
+        AstExpr::If { .. } => "if",
+        AstExpr::When { .. } => "when",
+        AstExpr::Unless { .. } => "unless",
+        AstExpr::Match { .. } => "match",
+        AstExpr::Loop { .. } => "loop",
+        AstExpr::Recur(_) => "recur",
+        AstExpr::For { .. } => "for",
+        AstExpr::Let { .. } => "let",
+        _ => "form",
+    }
+}
+
+pub(crate) fn name_text(n: &ast::Name) -> String {
+    let mut s = String::new();
+    for p in &n.prefix {
+        s.push_str(&p.name);
+        s.push_str("::");
+    }
+    for (i, p) in n.parts.iter().enumerate() {
+        if i > 0 {
+            s.push('.');
+        }
+        match p {
+            ast::NamePart::Ident(id) => s.push_str(&id.name),
+            ast::NamePart::Index(k, _) => s.push_str(&k.to_string()),
+        }
+    }
+    s
+}
+
+fn kind_name(k: Kind) -> &'static str {
+    match k {
+        Kind::Type => "type",
+        Kind::Usize => "usize",
+        Kind::Bool => "bool",
+    }
+}
+
+/// The parameters of a built-in generic type, by name and kind.
+pub(crate) fn builtin_adt_kinds(a: Adt) -> &'static [(&'static str, Kind)] {
+    match a {
+        Adt::List | Adt::Box | Adt::Option => &[("T", Kind::Type)],
+        Adt::Array => &[("T", Kind::Type), ("N", Kind::Usize)],
+        Adt::Map => &[("K", Kind::Type), ("V", Kind::Type)],
+        Adt::Result => &[("T", Kind::Type), ("E", Kind::Type)],
+        Adt::Pair => &[("A", Kind::Type), ("B", Kind::Type)],
+        Adt::ParseError | Adt::Item(_) => &[],
+    }
+}
+
+/// The segment each fn literal directly inside `exprs` takes in its path
+/// (`#function_path`, `#same_name_positions`): fn.N for an unnamed fn, by
+/// its position among the unnamed ones, and its name for a named fn, with
+/// its position among those of the same name when the name repeats.
+/// Fancy strings do not count.
+pub(crate) fn fn_segments(exprs: &[ast::Expr]) -> HashMap<Span, String> {
+    let mut found: Vec<(Span, Option<String>)> = Vec::new();
+    for e in exprs {
+        collect_fns(e, &mut found);
+    }
+    let mut out = HashMap::new();
+    let mut unnamed = 0;
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for (_, n) in &found {
+        if let Some(n) = n {
+            *counts.entry(n.clone()).or_default() += 1;
+        }
+    }
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for (span, n) in found {
+        let seg = match n {
+            None => {
+                unnamed += 1;
+                format!("fn.{}", unnamed - 1)
+            }
+            Some(n) if counts[&n] > 1 => {
+                let k = seen.entry(n.clone()).or_default();
+                *k += 1;
+                format!("{n}.{}", *k - 1)
+            }
+            Some(n) => n,
+        };
+        out.insert(span, seg);
+    }
+    out
+}
+
+/// The fn literals directly inside an expression, in source order: not
+/// those inside another fn literal.
+fn collect_fns(e: &ast::Expr, out: &mut Vec<(Span, Option<String>)>) {
+    let each = |x: &ast::Expr, out: &mut Vec<_>| collect_fns(x, out);
+    match &e.kind {
+        AstExpr::Fn(f) => out.push((e.span, f.name.as_ref().map(|n| n.name.clone()))),
+        AstExpr::Call { callee, args } => {
+            each(callee, out);
+            for a in args {
+                if let ast::Arg::Positional(x) | ast::Arg::Named(_, x) = a {
+                    each(x, out);
+                }
+            }
+        }
+        AstExpr::Recur(args) => {
+            for a in args {
+                if let ast::Arg::Positional(x) | ast::Arg::Named(_, x) = a {
+                    each(x, out);
+                }
+            }
+        }
+        AstExpr::Do(items) => {
+            for x in items {
+                each(x, out);
+            }
+        }
+        AstExpr::If { cond, then, els } => {
+            each(cond, out);
+            each(then, out);
+            each(els, out);
+        }
+        AstExpr::When { cond, body } | AstExpr::Unless { cond, body } => {
+            each(cond, out);
+            each(body, out);
+        }
+        AstExpr::Match { subject, arms } => {
+            each(subject, out);
+            for arm in arms {
+                if let Some(g) = &arm.guard {
+                    each(g, out);
+                }
+                if let ast::ArmBody::Value(v) = &arm.body {
+                    each(v, out);
+                }
+            }
+        }
+        AstExpr::Loop { sig, body } => {
+            for p in &sig.params {
+                if let Some(d) = &p.default {
+                    each(d, out);
+                }
+            }
+            each(body, out);
+        }
+        AstExpr::For {
+            params,
+            cond,
+            step,
+            body,
+            ..
+        } => {
+            for p in &params.params {
+                if let Some(d) = &p.default {
+                    each(d, out);
+                }
+            }
+            each(cond, out);
+            for a in step {
+                if let ast::Arg::Positional(x) | ast::Arg::Named(_, x) = a {
+                    each(x, out);
+                }
+            }
+            each(body, out);
+        }
+        AstExpr::Let { value, .. } => each(value, out),
+        AstExpr::Literal(_) | AstExpr::Fancy(_) | AstExpr::Name { .. } | AstExpr::Error => {}
+    }
+}

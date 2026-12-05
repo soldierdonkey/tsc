@@ -1,0 +1,318 @@
+//! The typed IR: what the type pass gives codegen and the evaluator.
+//!
+//! Every expression carries its type and its span, every name is resolved,
+//! and sugar is expanded: `for` becomes a loop (`#for_expansion`), `when`
+//! and `unless` become an if (`#when_as_if`). A call is bound to what it
+//! calls: a function instance, a built-in with its type arguments, a
+//! constructor, an accessor, or a computed function value.
+//!
+//! The type pass checks each generic body once (`#checked_once`), so the
+//! IR it builds still holds type parameters and calls of generic defines
+//! and trait methods. Monomorphization (`crate::mono`) fills in the
+//! parameters, one copy for each set of arguments (`#monomorphization`),
+//! and binds every call to an instance, so the evaluator never meets a type
+//! parameter.
+//!
+//! The IR keeps what canonical text needs (`#constructed_value_text`,
+//! `#function_text_form`): each fn literal's path (`#function_path`), the
+//! type arguments of each constructor, and the names and types of each
+//! closure's captures.
+
+use std::rc::Rc;
+
+use syntax::Span;
+use syntax::token::{BigUint, FancyPart};
+
+use crate::builtins::BuiltinId;
+use crate::resolve::{ItemId, LocalId};
+use crate::ty::{Adt, GArg, ParamId, Ty, Val};
+
+#[derive(Clone, Debug)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub ty: Ty,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Lit {
+    /// An integer of the expression's type. `negative` is the literal's
+    /// sign; the value is its magnitude.
+    Int {
+        negative: bool,
+        value: BigUint,
+    },
+    /// A float of the expression's type: the exact decimal text of the
+    /// literal, rounded once, to its type, where it is read
+    /// (`#literal_fits_type`).
+    Float {
+        negative: bool,
+        text: String,
+    },
+    Bool(bool),
+    Char(char),
+    Str(String),
+    Unit,
+}
+
+/// The index of an instance in [`crate::mono::Program::instances`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct InstId(pub u32);
+
+/// What a loop or a fn's recur starts again (`#recur_target`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RecurId(pub u32);
+
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    Lit(Lit),
+    Local(LocalId),
+    /// A define whose value is not a fn literal: the value it was given
+    /// before main ran (`#define_evaluation_order`).
+    Global(ItemId),
+    /// A function used as a value.
+    Func(FnRef),
+    Call(Box<Call>),
+    Do(Vec<Expr>),
+    /// A let, which binds nothing for `_` (`#unused_binding`). Its value is
+    /// ().
+    Let {
+        local: Option<LocalId>,
+        value: Box<Expr>,
+    },
+    If {
+        cond: Box<Expr>,
+        then: Box<Expr>,
+        els: Box<Expr>,
+    },
+    Match {
+        subject: Box<Expr>,
+        arms: Vec<Arm>,
+    },
+    Loop(Box<Loop>),
+    /// `args` gives each parameter it binds, by index, in the order
+    /// written; the others keep their values (`#recur_arguments`).
+    Recur {
+        target: RecurId,
+        args: Vec<(usize, Expr)>,
+        /// In tail position, so a jump (`#tail_recur_is_jump`).
+        tail: bool,
+    },
+    /// A fn literal (`#anonymous_functions`).
+    Closure(Rc<FnDef>),
+    /// A let bound directly to a generic fn literal. Each use names the
+    /// instance it needs; before monomorphization `instances` is empty.
+    GenericClosure {
+        template: Rc<FnDef>,
+        instances: Vec<Rc<FnDef>>,
+    },
+    /// A use of a let-bound generic fn: before monomorphization, the type
+    /// arguments; after, the index of the instance in its
+    /// [`ExprKind::GenericClosure`].
+    Instantiate {
+        value: Box<Expr>,
+        targs: Vec<GArg>,
+        index: usize,
+    },
+    /// A fancy string (`#fancy_string_value`): its parts, and its
+    /// parameters in order of first appearance.
+    Fancy {
+        parts: Vec<FancyPart>,
+        params: Vec<String>,
+    },
+    /// A field read, or a literal index (`#dot_field_read`,
+    /// `#shared_field_read`, `#list_dot_index`, `#array_dot_index`).
+    Field {
+        value: Box<Expr>,
+        access: Access,
+    },
+    /// `(value_of [N])` (`#value_of`).
+    ValueOf(Val),
+    /// A form whose error is already reported.
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Access {
+    /// A struct's field, by index.
+    Field(usize),
+    /// An enum's shared field (`#shared_fields`): its index in each
+    /// variant.
+    Shared(Vec<usize>),
+    /// `xs.N` on a list, which panics when N is out of range
+    /// (`#list_index_panics`).
+    ListIndex(u64),
+    /// `xs.N` on an array, which never panics (`#array_index_bound`).
+    ArrayIndex(u64),
+}
+
+#[derive(Clone, Debug)]
+pub struct Call {
+    pub callee: Callee,
+    /// The arguments, in the order written (`#call_evaluation_order`), each
+    /// with the index of the parameter it binds.
+    pub args: Vec<(usize, Expr)>,
+    /// `..source` (`#copying_fields`): the fields no argument binds are
+    /// copied from it.
+    pub copy: Option<Expr>,
+    /// A constructor's defaults, for the fields left out, in field order.
+    /// They run after the arguments, with the fields bound to their locals
+    /// (`#default_evaluation`). A fn's defaults are in its [`FnDef`].
+    pub defaults: Vec<(usize, Expr)>,
+    /// How many parameters the callee has. A call may leave out a trait
+    /// method's optional parameters (`#optional_parameters`).
+    pub arity: usize,
+}
+
+#[derive(Clone, Debug)]
+pub enum Callee {
+    Fn(FnRef),
+    /// A computed function value. It binds every parameter by position
+    /// (`#names_known_at_call`), or by name when the value is a local bound
+    /// to a fn literal.
+    Value(Expr),
+}
+
+/// A function known where it is used.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FnRef {
+    /// A define whose value is a fn literal, with its type arguments.
+    /// Monomorphization turns it into an instance.
+    Define { item: ItemId, targs: Vec<GArg> },
+    /// A trait's method with its type arguments: the trait's, then its own
+    /// (`#method_forall`). Monomorphization finds the impl
+    /// (`#impl_lookup`) and turns it into an instance.
+    Method { method: ItemId, targs: Vec<GArg> },
+    /// A function body instance (`#monomorphization`).
+    Instance(InstId),
+    /// A built-in function or special form, with its type arguments. How
+    /// each runs is in `eval`.
+    Builtin { id: BuiltinId, targs: Vec<GArg> },
+    /// A struct's or variant's constructor (`#constructor_is_function`).
+    Ctor {
+        adt: Adt,
+        variant: Option<usize>,
+        targs: Vec<GArg>,
+    },
+    /// A field accessor (`#accessor_functions`, `#shared_fields`).
+    Accessor {
+        adt: Adt,
+        access: Access,
+        targs: Vec<GArg>,
+    },
+    /// `value_of [N]` given but not called, a function that takes nothing
+    /// (`#value_of`).
+    ValueOf(Val),
+}
+
+/// A fn literal.
+#[derive(Clone, Debug)]
+pub struct FnDef {
+    /// Its path (`#function_path`, `#define_fn_path`,
+    /// `#same_name_positions`, `#default_fn_path`), as canonical text writes
+    /// it.
+    pub path: String,
+    /// A named fn's own name, bound at each call (`#fn_name_per_call`).
+    pub self_local: Option<LocalId>,
+    pub params: Vec<Param>,
+    pub output: Ty,
+    pub body: Expr,
+    /// The locals it captures (`#closures`), sorted by name
+    /// (`#capture_text`).
+    pub captures: Vec<Capture>,
+    /// A generic fn literal's forall list. Empty in an instance.
+    pub forall: Vec<ParamId>,
+    /// The type arguments of each generic on its path, outermost first
+    /// (`#function_text_form`). Filled by monomorphization.
+    pub type_args: Vec<Vec<GArg>>,
+    pub recur: RecurId,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct Param {
+    /// None for `_` (`#unused_binding`).
+    pub local: Option<LocalId>,
+    pub name: Option<String>,
+    pub ty: Ty,
+    pub default: Option<Expr>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Capture {
+    pub local: LocalId,
+    pub name: String,
+    pub ty: Ty,
+}
+
+#[derive(Clone, Debug)]
+pub struct Loop {
+    pub recur: RecurId,
+    pub params: Vec<Param>,
+    pub body: Expr,
+}
+
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub pat: Pat,
+    pub guard: Option<Expr>,
+    pub body: ArmBody,
+}
+
+#[derive(Clone, Debug)]
+pub enum ArmBody {
+    Value(Expr),
+    /// `ditto` (`#ditto_shares_value`): the index of the arm whose value it
+    /// shares. Its pattern binds that arm's locals.
+    Ditto(usize),
+}
+
+#[derive(Clone, Debug)]
+pub struct Pat {
+    pub kind: PatKind,
+    pub ty: Ty,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum PatKind {
+    Wild,
+    Bind(LocalId),
+    /// `name @ pattern` (`#at_binding`).
+    At(LocalId, Box<Pat>),
+    Lit(Lit),
+    /// A pin, or an unpinned top-level name: matches a value equal to
+    /// `value` by `eq` (`#pin_compares`, `#unpinned_name`).
+    Eq {
+        value: Expr,
+        eq: FnRef,
+    },
+    /// `(Name field = pattern ...)`: the fields it lists, by index
+    /// (`#constructor_patterns`).
+    Ctor {
+        adt: Adt,
+        variant: Option<usize>,
+        fields: Vec<(usize, Pat)>,
+    },
+    List(Vec<ListPat>),
+    Array(Vec<ListPat>),
+    Box(Box<Pat>),
+}
+
+#[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)]
+pub enum ListPat {
+    Pat(Pat),
+    /// `..` (`#rest_pattern`).
+    Rest,
+}
+
+impl Expr {
+    pub fn error(span: Span) -> Expr {
+        Expr {
+            kind: ExprKind::Error,
+            ty: Ty::Error,
+            span,
+        }
+    }
+}

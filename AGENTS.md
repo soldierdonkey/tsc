@@ -26,8 +26,9 @@ the map and the [area index](docs/README.md#area-index) in the same commit.
    `tools/vscode-tsc/build-grammar.js` (and reruns `node build-grammar.js`)
    in the same commit. One that adds, renames or removes a special form,
    built-in or built-in type also updates `compiler/check/src/builtins.rs`,
-   and a keyword also updates `Keyword` in `compiler/syntax/src/token.rs`
-   (then rule 5). A change to the layout rules (`#tokens`, `#layout`) or to
+   one that changes a built-in's signature, or which types implement it,
+   also updates `compiler/check/src/prelude.rs`, and a keyword also
+   updates `Keyword` in `compiler/syntax/src/token.rs` (then rule 5). A change to the layout rules (`#tokens`, `#layout`) or to
    a checked lint (`#lints`) updates `whitespace.js` or `lints.js` and their
    tests. The [area map](docs/area-map.md) lists which extension files
    depend on each area.
@@ -63,8 +64,8 @@ the map and the [area index](docs/README.md#area-index) in the same commit.
       changed
 - [ ] Extension updated, if the spec change touches its word lists, layout
       rules or lints
-- [ ] `builtins.rs` or `Keyword` updated in `compiler/`, if the spec change
-      adds, renames or removes a built-in name or a keyword
+- [ ] `builtins.rs`, `prelude.rs` or `Keyword` updated in `compiler/`, if
+      the spec change touches a built-in name or signature, or a keyword
 - [ ] Extension tests run and window reloaded, if the extension changed
 - [ ] `cargo test` passes in `compiler/`, if the compiler changed
 - [ ] `check-refs.js` reports nothing, if the spec, the examples or a doc

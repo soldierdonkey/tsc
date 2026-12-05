@@ -1,0 +1,363 @@
+//! The type pass on the forms: calls and their arguments (`#calls`),
+//! constructors (`#struct_construction`, `#generic_constructors`),
+//! brackets (`#parens_vs_braces`), if and match (`#if`, `#match`),
+//! `#uncalled_variant`, defines (`#annotation_cycles`) and value
+//! parameters (`#value_arguments`). Each test names the ids it checks.
+
+mod common;
+
+use common::typed;
+
+fn assert_errors(t: &common::Typed, want: &[&str]) {
+    assert_eq!(t.errors, want, "\n{}", t.reports.join("\n"));
+}
+
+#[test]
+fn arguments_bind_by_position_then_by_name() {
+    // #positional_arguments, #named_arguments, #omitted_arguments
+    let t = typed(
+        "(define pick = {fn |x : u32 = 1 y : u32 -> u32| (+ x y)})\n\
+         (define a = (pick 5 6))\n\
+         (define b = (pick 5))\n\
+         (define c = (pick y = 6))\n\
+         (define d = (pick y = 6 x = 2))\n\
+         (define e = (pick 2 y = 6))\n\
+         (define f = (pick y = 6 2))\n\
+         (define g = (pick 2 x = 3))\n\
+         (define h = (pick z = 1))\n\
+         (define i = (+ 1 2 3))",
+    );
+    assert_errors(
+        &t,
+        &["3 arity", "7 arity", "8 arity", "9 arity", "10 arity"],
+    );
+    assert_eq!(t.ty("c"), "u32");
+}
+
+#[test]
+fn names_are_known_only_for_some_callees() {
+    // #names_known_at_call, #parameter_separator
+    let t = typed(
+        "(define pick = {fn |x : u32 = 1 y : u32 -> u32| (+ x y)})\n\
+         (define sorted = {fn |xs : [List u32] @ descending : bool = false -> [List u32]| xs})\n\
+         (define a = (sorted (list 3_u32 1_u32) descending = true))\n\
+         (define b = (sorted (list 3_u32 1_u32) true))\n\
+         (define c = (do (let p = pick) (p 2 6)))\n\
+         (define d = (do (let p = pick) (p y = 6)))\n\
+         (define e = ({fn |x : u32 -> u32| x} x = 1))\n\
+         (define f = (do (let inc = {fn |x : u32 -> u32| x}) (inc x = 1)))",
+    );
+    assert_errors(&t, &["4 arity", "6 arity", "7 arity"]);
+    assert_eq!(t.ty("c"), "u32");
+    assert_eq!(t.ty("f"), "u32");
+}
+
+#[test]
+fn structs_are_built_by_name() {
+    // #struct_construction, #field_binding_errors, #copying_fields
+    let t = typed(
+        "(struct Point |x : i32 y : i32|)\n\
+         (struct Range |start : i32 stop : i32 @ step : i32 = 1|)\n\
+         (define a = (Point 1 2))\n\
+         (define b = (Point x = 1 y = 2 z = 3))\n\
+         (define c = (Range 0 10))\n\
+         (define d = (Range 0 10 2))\n\
+         (define e = (Point x = 1))\n\
+         (define o : Point = (Point x = 0 y = 0))\n\
+         (define f = (Point ..o x = 5))\n\
+         (define g = (Range ..c 5))\n\
+         (define h = Point)\n\
+         (define i = o.x)\n\
+         (define j = Point.y)\n\
+         (define k = o.z)",
+    );
+    assert_errors(
+        &t,
+        &[
+            "3 arity", "4 arity", "6 arity", "7 arity", "10 arity", "14 type",
+        ],
+    );
+    assert_eq!(t.ty("f"), "Point");
+    assert_eq!(t.ty("h"), "[i32 i32 -> Point]");
+    assert_eq!(t.ty("i"), "i32");
+    assert_eq!(t.ty("j"), "[Point -> i32]");
+}
+
+#[test]
+fn generic_constructors_settle_from_their_fields() {
+    // #generic_constructors, #option_type_arguments, #generic_accessors
+    let t = typed(
+        "(struct [Couple A B] |first : A second : B|)\n\
+         (define a = (Couple [u8] [string] first = 1 second = \"one\"))\n\
+         (define b = (Couple first = 1 second = \"one\"))\n\
+         (define c = (Couple [u8] first = 1 second = \"one\"))\n\
+         (define d = (Option.Some 5))\n\
+         (define e = (Option.Some [u8] 5))\n\
+         (define f = (Option.None [i32]))\n\
+         (define g = (Result.Error [u32] error = \"bad input\"))\n\
+         (define h = (Result.Ok value = 1))\n\
+         (define i = (Option.None))\n\
+         (define j = Couple.first)\n\
+         (define k = (Couple.first a))\n\
+         (define l = (Pair 1 \"one\"))\n\
+         (define m = (Result.Error [u32] \"bad input\"))",
+    );
+    assert_errors(&t, &["9 type", "10 type", "11 type", "14 arity"]);
+    assert_eq!(t.ty("a"), "[Couple u8 string]");
+    assert_eq!(t.ty("b"), "[Couple i32 string]");
+    assert_eq!(t.ty("c"), "[Couple u8 string]");
+    assert_eq!(t.ty("d"), "[Option i32]");
+    assert_eq!(t.ty("e"), "[Option u8]");
+    assert_eq!(t.ty("g"), "[Result u32 string]");
+    assert_eq!(t.ty("k"), "u8");
+    assert_eq!(t.ty("l"), "[Pair i32 string]");
+}
+
+#[test]
+fn a_form_is_in_braces_when_it_gives_a_function() {
+    // #braces_for_functions, #wrong_bracket, #bracket_by_known_type,
+    // #generic_value_parens
+    let t = typed(
+        "(define make_adder = {fn |x : u32 -> [u32 -> u32]| {fn |y : u32 -> u32| (+ x y)}})\n\
+         (define identity = {fn [forall T] |x : T -> T| x})\n\
+         (define a = {make_adder 1})\n\
+         (define b = (make_adder 1))\n\
+         (define c = {+ 1 2})\n\
+         (define d = {if true {make_adder 1} {make_adder 2}})\n\
+         (define e = (if true {make_adder 1} {make_adder 2}))\n\
+         (define f = {identity [u32 -> u32] {make_adder 1}})\n\
+         (define g = (identity [u32 -> u32] {make_adder 1}))\n\
+         (define h = {fn [forall T] |x : T -> T| (identity x)})",
+    );
+    assert_errors(&t, &["4 bracket", "5 bracket", "7 bracket", "9 bracket"]);
+    assert_eq!(t.ty("a"), "[u32 -> u32]");
+}
+
+#[test]
+fn if_and_match_branches_have_one_type() {
+    // #if_condition, #if_branch_types, #never_fits_anywhere, #arm_types
+    let t = typed(
+        "(define a = (if 1 2 3))\n\
+         (define b = (if true 5 2.5))\n\
+         (define c = (if true 5 (panic)))\n\
+         (define d = (match 3 n if (> n 2) => \"big\" n => \"small\"))\n\
+         (define e = (match 3 1 => 1.0 _ => \"none\"))\n\
+         (define f : u32 = (panic \"no size\"))",
+    );
+    assert_errors(
+        &t,
+        &["1 type_mismatch", "2 type_mismatch", "5 type_mismatch"],
+    );
+    assert_eq!(t.ty("c"), "i32");
+    assert_eq!(t.ty("d"), "string");
+}
+
+#[test]
+fn a_match_must_be_exhaustive() {
+    // #exhaustive_match, #guards_not_exhaustive, #list_patterns,
+    // #array_pattern_fit, #ditto_not_last, #ditto_same_bindings
+    let t = typed(
+        "(enum Weapon Bow |damage : f64| Fist)\n\
+         (define w : Weapon = (Weapon.Fist))\n\
+         (define numbers : [List i32] = (list 1 2 3))\n\
+         (define t1 = (match 5 1 => \"one\" 2 => \"two\"))\n\
+         (define t2 = (match true true => \"yes\" false => \"no\"))\n\
+         (define t3 = (match w (Weapon.Bow damage = d) if (> d 10.0) => true (Weapon.Fist) => false))\n\
+         (define t4 = (match numbers (list) => 0 (list _) => 1 (list _ _ ..) => 2))\n\
+         (define t5 = (match (array [u8] 255 0 0) (array 255 _ _) => 1 (array _ ..) => 2))\n\
+         (define t6 = (match (array 1 2 3) (array a b) => (+ a b)))\n\
+         (define t7 = (match 2 1 => \"one\" _ => ditto))\n\
+         (define t8 = (match w (Weapon.Bow damage = d) => ditto _ => \"other\"))\n\
+         (define t9 = (match w (Weapon.Bow damage = d) if (> d 10.0) => ditto (Weapon.Bow damage = d) => (* d 2.0) _ => 0.0))",
+    );
+    assert_errors(
+        &t,
+        &[
+            "4 match",
+            "6 match",
+            "9 type_mismatch",
+            "10 match",
+            "11 match",
+        ],
+    );
+}
+
+#[test]
+fn a_bare_variant_with_no_fields_is_uncalled() {
+    // #uncalled_variant, #fieldless_variant_pattern
+    let t = typed(
+        "(enum Weapon Bow |damage : f64| Fist)\n\
+         (define bare_hands : Weapon = (Weapon.Fist))\n\
+         (define fist : Weapon = Weapon.Fist)\n\
+         (define a = (list bare_hands Weapon.Fist))\n\
+         (define b = (if true bare_hands Weapon.Fist))\n\
+         (define c = (match bare_hands Weapon.Fist => 1 _ => 2))\n\
+         (define d = (do (let f = Weapon.Fist) (let x : Weapon = f) x))\n\
+         (define e = Weapon.Fist)",
+    );
+    assert_errors(
+        &t,
+        &[
+            "3 uncalled_variant",
+            "4 uncalled_variant",
+            "5 uncalled_variant",
+            "6 uncalled_variant",
+            "7 uncalled_variant",
+        ],
+    );
+    assert_eq!(t.ty("e"), "[-> Weapon]");
+}
+
+#[test]
+fn defines_that_need_each_others_types() {
+    // #annotation_optional, #annotation_cycles
+    let t = typed(
+        "(define E = 2.718)\n\
+         (define LIMIT = (+ 2 5))\n\
+         (define primes = (list 2 3 5))\n\
+         (define C = (twice 2))\n\
+         (define twice = {fn |n : i32 -> i32| (* n 2)})\n\
+         (define A = B)\n\
+         (define B = A)",
+    );
+    assert!(
+        t.errors.iter().any(|e| e.ends_with(" cycle")),
+        "{:?}",
+        t.reports
+    );
+    assert_eq!(t.ty("E"), "f64");
+    assert_eq!(t.ty("LIMIT"), "i32");
+    assert_eq!(t.ty("primes"), "[List i32]");
+    assert_eq!(t.ty("C"), "i32");
+}
+
+#[test]
+fn fns_check_their_bodies_and_recur() {
+    // #fn_body, #recur_target, #recur_arguments, #loop_defaults,
+    // #when_body_unit, #for_is_loop
+    let t = typed(
+        "(define a = {fn |x : u32 -> string| x})\n\
+         (define b = (loop |n : u32 = 1 -> u32| (if (< n 9_u32) (recur n = (* n 2_u32)) n)))\n\
+         (define c = (loop |i : u32 = 0 @ limit : u32 = 3 -> u32| (if (< i limit) (recur (+ i 1_u32) 4) i)))\n\
+         (define d = (loop |n : u32 -> u32| n))\n\
+         (define e = (loop |i : u32 = 0 -> u32| (if (< i 3_u32) (recur j = 1) i)))\n\
+         (define f = (recur n = 1))\n\
+         (define g = {fn |x : u32 -> Unit| (when (> x 3_u32) 7)})\n\
+         (define h = {fn |-> Unit| (for |i : u32 = 0| (< i 3_u32) (recur i = (+ i 1_u32)) (print \"x\"))})",
+    );
+    assert_errors(
+        &t,
+        &[
+            "1 type_mismatch",
+            "3 arity",
+            "4 arity",
+            "5 arity",
+            "6 arity",
+            "7 type_mismatch",
+        ],
+    );
+    assert_eq!(t.ty("b"), "u32");
+}
+
+#[test]
+fn fancy_strings_are_functions_of_strings() {
+    // #fancy_string_value, #repeated_fancy_parameter,
+    // #fancy_parameters_are_strings, #fancy_string_without_parameters
+    let t = typed(
+        "(define a = `name: ${name}, number: ${num}`)\n\
+         (define b = `${a} and ${a} again`)\n\
+         (define c = (`count: ${n}` 5))\n\
+         (define d = `hello`)\n\
+         (define e = (`hi ${x}` \"there\"))",
+    );
+    assert_errors(&t, &["3 type_mismatch"]);
+    assert_eq!(t.ty("a"), "[string string -> string]");
+    assert_eq!(t.ty("b"), "[string -> string]");
+    assert_eq!(t.ty("d"), "[-> string]");
+    assert_eq!(t.ty("e"), "string");
+}
+
+#[test]
+fn arrays_keep_their_length_in_their_type() {
+    // #array_length_in_type, #array_index_bound, #head_and_rest, #append,
+    // #take_drop_lengths, #fill, #value_of, #nested_expressions_flatten
+    let t = typed(
+        "(define rgb = (array [u8] 255 128 0))\n\
+         (define none = (array [u8]))\n\
+         (define four : [Array u8 4] = rgb)\n\
+         (define a = rgb.2)\n\
+         (define b = rgb.3)\n\
+         (define c = (head (array 1 2 3)))\n\
+         (define d = (head (array [u8])))\n\
+         (define e = (append (array 1 2) (array 3)))\n\
+         (define five = (array 1 2 3 4 5))\n\
+         (define f = (take [2] [3] five))\n\
+         (define g = (take [2] [2] five))\n\
+         (define h = (fill [4] 0))\n\
+         (define i = (fill 0))\n\
+         (define j = (value_of [(+ 2 3)]))\n\
+         (define k = {fn [forall T (N : usize)] |xs : [Array T N] -> T| (head xs)})\n\
+         (define l = {fn [forall T (N : usize) with [Lt 0 N]] |xs : [Array T N] -> [Array T (- N 1)]| (rest xs)})\n\
+         (define m = {fn [forall T (N : usize)] |xs : [Array T N] x : [Array T 1] -> [Array T N]| (rest (append xs x))})\n\
+         (define n = {fn [forall T (N : usize) (M : usize) with [Lt 0 N]] |xs : [Array T N] ys : [Array T M] -> T| (head (rest (append xs ys)))})",
+    );
+    assert_errors(
+        &t,
+        &[
+            "3 type_mismatch",
+            "5 impl",
+            "7 impl",
+            "11 type_mismatch",
+            "13 type",
+            "15 impl",
+            "18 type",
+        ],
+    );
+    assert_eq!(t.ty("rgb"), "[Array u8 3]");
+    assert_eq!(t.ty("none"), "[Array u8 0]");
+    assert_eq!(t.ty("e"), "[Array i32 3]");
+    assert_eq!(t.ty("f"), "[Array i32 2]");
+    assert_eq!(t.ty("h"), "[Array i32 4]");
+    assert_eq!(t.ty("j"), "usize");
+}
+
+#[test]
+fn a_let_bound_generic_fn_is_instantiated_where_it_is_used() {
+    // #no_reused_type_parameters, #monomorphization
+    let t = typed(
+        "(define f = {fn [forall T] |x : T -> T| (do
+            (let keep_x = {fn [forall U] |y : U -> T| x})
+            (keep_x [i32] 1)
+            (keep_x [string] \"s\"))})
+         (define r = (f [u8] 3))
+         (define g = {fn [forall T] |x : T -> T| (do
+            (let keep_x = {fn [forall T] |y : T -> T| y})
+            (keep_x [i32] 1)
+            x)})",
+    );
+    assert_errors(&t, &["7 type"]);
+    assert_eq!(t.ty("r"), "u8");
+    let t = typed(
+        "(define f = {fn [forall T] |x : T -> T| (do
+            (let keep_x = {fn [forall U] |y : U -> T| x})
+            (keep_x [i32] 1)
+            (keep_x [string] \"s\"))})
+         (define r = (f [u8] 3))",
+    );
+    let p = t.c.program.as_ref().unwrap();
+    let inst = p
+        .instances
+        .iter()
+        .find(|i| i.def.path == "main::f")
+        .unwrap();
+    let check::ir::ExprKind::Do(items) = &inst.def.body.kind else {
+        panic!()
+    };
+    let check::ir::ExprKind::Let { value, .. } = &items[0].kind else {
+        panic!()
+    };
+    let check::ir::ExprKind::GenericClosure { instances, .. } = &value.kind else {
+        panic!()
+    };
+    assert_eq!(instances.len(), 2);
+}

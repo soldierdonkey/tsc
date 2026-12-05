@@ -79,3 +79,63 @@ pub fn check_main(text: &str) -> Checked {
 
 /// The smallest main, for fragments that have none.
 pub const MAIN: &str = "(define main = {fn |-> Unit| ()})\n";
+
+/// A project through every pass, the type pass and monomorphization
+/// included.
+pub struct Typed {
+    pub project: Project,
+    pub c: check::Checked,
+    /// Each diagnostic as `<line> <category>`.
+    pub errors: Vec<String>,
+    /// Each diagnostic, rendered.
+    pub reports: Vec<String>,
+}
+
+impl Typed {
+    /// A define's type, as messages write it.
+    pub fn ty(&self, name: &str) -> String {
+        let id = self
+            .c
+            .res
+            .define(check::ModuleId(0), name)
+            .unwrap_or_else(|| panic!("no define {name}"));
+        let t = self
+            .c
+            .typed
+            .define_types
+            .get(&id)
+            .unwrap_or_else(|| panic!("{name} has no type"));
+        self.c.typed.show(&self.c.res, t)
+    }
+}
+
+/// One entry module through every pass. A main is added when the text
+/// has none.
+pub fn typed(text: &str) -> Typed {
+    let text = if text.contains("(define main ") {
+        text.to_string()
+    } else {
+        format!("{text}\n{MAIN}")
+    };
+    let project = project(&[("main", &text)]);
+    let c = check::check(&project);
+    let errors = c
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let (line, _) = project.sources.line_col(d.span);
+            format!("{line} {}", d.category)
+        })
+        .collect();
+    let reports = c
+        .diagnostics
+        .iter()
+        .map(|d| d.render(&project.sources))
+        .collect();
+    Typed {
+        project,
+        c,
+        errors,
+        reports,
+    }
+}

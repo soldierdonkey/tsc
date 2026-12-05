@@ -257,6 +257,15 @@ impl BigUint {
     pub fn is_zero(&self) -> bool {
         self.limbs.is_empty()
     }
+
+    /// Whether the number is 2^k for some k: the most negative value of a
+    /// signed type has a power of two as its magnitude.
+    pub fn is_power_of_two(&self) -> bool {
+        match self.limbs.split_last() {
+            Some((top, rest)) => top.is_power_of_two() && rest.iter().all(|&l| l == 0),
+            None => false,
+        }
+    }
 }
 
 impl fmt::Display for BigUint {

@@ -1,0 +1,415 @@
+//! Proving goals (`#impl_lookup`): by a bound in scope
+//! (`#bounds_prove_in_body`), by a built-in impl (`crate::prelude`), or by
+//! a program's impl whose header matches the goal's inputs, after proving
+//! that impl's bounds (`#lookup_by_inputs`). A goal that repeats on the way
+//! is an error (`#goal_stack`). Lt and Le are decided from the facts in
+//! scope (`#bound_facts`).
+//!
+//! Monomorphization runs the same lookup with no bounds in scope, on
+//! concrete types, to find the impl each method call runs.
+
+use std::collections::{HashMap, HashSet};
+
+use syntax::Span;
+use syntax::diag::category;
+
+use super::Checker;
+use super::items::{ImplInfo, TraitInfo};
+use crate::prelude::{self, BTrait};
+use crate::resolve::ItemId;
+use crate::ty::{self, GArg, Goal, ParamId, Subst, TraitRef, Ty, Val, ValOp};
+
+/// How a goal was proved.
+#[derive(Clone, Debug)]
+pub enum Proof {
+    Builtin(BTrait),
+    /// A bound in scope.
+    Scope,
+    /// Lt or Le, from the facts in scope.
+    Fact,
+    /// A program's impl, by index, with its parameters filled in.
+    Impl {
+        index: usize,
+        subst: Subst,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct Found {
+    pub outputs: Vec<GArg>,
+    pub proof: Proof,
+}
+
+#[derive(Clone, Debug)]
+pub enum LookupErr {
+    /// No impl has these inputs.
+    NoImpl(Goal),
+    /// The goal depends on itself (`#goal_stack`).
+    Repeat(Goal),
+    /// Lt or Le does not hold, or is not proved.
+    NotProved(Goal),
+}
+
+pub struct Solver<'t> {
+    pub traits: &'t HashMap<ItemId, TraitInfo>,
+    pub impls: &'t [ImplInfo],
+    pub scope: &'t [Goal],
+}
+
+pub fn inputs_of(traits: &HashMap<ItemId, TraitInfo>, tr: TraitRef) -> usize {
+    match tr {
+        TraitRef::Item(t) => traits.get(&t).map(|i| i.inputs).unwrap_or(0),
+        TraitRef::Builtin(b) => b.inputs(),
+        TraitRef::Lt | TraitRef::Le => 2,
+    }
+}
+
+impl Solver<'_> {
+    pub fn find(&self, g: &Goal) -> Result<Found, LookupErr> {
+        self.find_in(g, &mut Vec::new())
+    }
+
+    fn find_in(&self, g: &Goal, stack: &mut Vec<Goal>) -> Result<Found, LookupErr> {
+        let n = inputs_of(self.traits, g.tr).min(g.args.len());
+        if g.args[..n]
+            .iter()
+            .any(|a| matches!(a, GArg::Ty(t) if t.has_error()))
+        {
+            let outputs = g.args[n..].iter().map(|_| GArg::Ty(Ty::Error)).collect();
+            return Ok(Found {
+                outputs,
+                proof: Proof::Scope,
+            });
+        }
+        if let TraitRef::Lt | TraitRef::Le = g.tr {
+            let (Some(GArg::Val(x)), Some(GArg::Val(y))) = (g.args.first(), g.args.get(1)) else {
+                return Err(LookupErr::NotProved(g.clone()));
+            };
+            return if self.fact(g.tr == TraitRef::Lt, x, y) {
+                Ok(Found {
+                    outputs: vec![],
+                    proof: Proof::Fact,
+                })
+            } else {
+                Err(LookupErr::NotProved(g.clone()))
+            };
+        }
+        // a bound in scope (#bounds_prove_in_body)
+        for b in self.scope {
+            if b.tr == g.tr
+                && b.args.len() == g.args.len()
+                && b.args[..n]
+                    .iter()
+                    .zip(&g.args[..n])
+                    .all(|(x, y)| ty::same_arg(x, y))
+            {
+                return Ok(Found {
+                    outputs: b.args[n..].to_vec(),
+                    proof: Proof::Scope,
+                });
+            }
+        }
+        match g.tr {
+            TraitRef::Builtin(bt) => match prelude::lookup(bt, &g.args[..n]) {
+                prelude::Lookup::Found { outputs, needs } => {
+                    for need in &needs {
+                        self.find_in(need, stack)?;
+                    }
+                    Ok(Found {
+                        outputs,
+                        proof: Proof::Builtin(bt),
+                    })
+                }
+                prelude::Lookup::NotFound => Err(LookupErr::NoImpl(g.clone())),
+            },
+            TraitRef::Item(_) => {
+                for (index, imp) in self.impls.iter().enumerate() {
+                    if imp.header.tr != g.tr {
+                        continue;
+                    }
+                    let vars: HashSet<ParamId> = imp.forall.iter().copied().collect();
+                    let mut m = Subst::new();
+                    for (h, x) in imp.header.args[..n].iter().zip(&g.args[..n]) {
+                        let _ = match_arg(h, x, &vars, &mut m);
+                    }
+                    let matches = imp.header.args[..n]
+                        .iter()
+                        .zip(&g.args[..n])
+                        .all(|(h, x)| ty::same_arg(&h.subst(&m), x));
+                    if !matches {
+                        continue;
+                    }
+                    // #goal_stack: the same inputs again
+                    if stack.iter().any(|s| {
+                        s.tr == g.tr
+                            && s.args[..n]
+                                .iter()
+                                .zip(&g.args[..n])
+                                .all(|(a, b)| ty::same_arg(a, b))
+                    }) {
+                        return Err(LookupErr::Repeat(g.clone()));
+                    }
+                    stack.push(g.clone());
+                    for b in &imp.bounds {
+                        let bg = b.subst(&m);
+                        let found = match self.find_in(&bg, stack) {
+                            Ok(f) => f,
+                            Err(e) => {
+                                stack.pop();
+                                return Err(e);
+                            }
+                        };
+                        // a bound decides the outputs it covers (#covered_outputs)
+                        let bn = inputs_of(self.traits, bg.tr).min(bg.args.len());
+                        for (p, o) in b.args[bn..].iter().zip(&found.outputs) {
+                            let _ = match_arg(&p.subst(&m), o, &vars, &mut m);
+                        }
+                    }
+                    stack.pop();
+                    return Ok(Found {
+                        outputs: imp.header.args[n..].iter().map(|a| a.subst(&m)).collect(),
+                        proof: Proof::Impl { index, subst: m },
+                    });
+                }
+                Err(LookupErr::NoImpl(g.clone()))
+            }
+            TraitRef::Lt | TraitRef::Le => unreachable!(),
+        }
+    }
+
+    /// Whether `x < y` (`lt`) or `x <= y` follows from the facts in scope
+    /// (`#facts_in_scope`). Concrete values are computed. Otherwise the
+    /// facts are difference constraints, chained as paths in a graph.
+    ///
+    /// Provisional: the intervals of `#facts_in_scope` are not used yet,
+    /// so a fact that only they prove is not proved.
+    fn fact(&self, lt: bool, x: &Val, y: &Val) -> bool {
+        let d: i64 = if lt { 1 } else { 0 };
+        if let (Val::Nat(a), Val::Nat(b)) = (x, y) {
+            return (*a as i64) + d <= *b as i64;
+        }
+        // x as an atom plus an offset
+        let (xa, xo): (Option<ParamId>, i64) = match x {
+            Val::Nat(a) => (None, *a as i64),
+            Val::Param(p) => (Some(*p), 0),
+            Val::Op(ValOp::Add, xs) if xs.len() == 2 => match (&xs[0], &xs[1]) {
+                (Val::Nat(c), Val::Param(p)) => (Some(*p), *c as i64),
+                _ => return false,
+            },
+            Val::Op(ValOp::Sub, xs) => match (&xs[0], &xs[1]) {
+                (Val::Param(p), Val::Nat(c)) => (Some(*p), -(*c as i64)),
+                _ => return false,
+            },
+            _ => return false,
+        };
+        // the lower bounds of y: y >= atom + offset
+        let mut lows: Vec<(Option<ParamId>, i64)> = Vec::new();
+        match y {
+            Val::Nat(c) => lows.push((None, *c as i64)),
+            Val::Param(p) => lows.push((Some(*p), 0)),
+            Val::Op(ValOp::Add, ys) => {
+                let c: i64 = ys.iter().filter_map(Val::as_nat).map(|v| v as i64).sum();
+                lows.push((None, c));
+                for t in ys {
+                    if let Val::Param(p) = t {
+                        lows.push((Some(*p), c));
+                    }
+                }
+            }
+            Val::Op(ValOp::Sub, ys) => {
+                if let (Val::Param(p), Val::Nat(c)) = (&ys[0], &ys[1]) {
+                    lows.push((Some(*p), -(*c as i64)));
+                }
+            }
+            Val::Op(ValOp::Max, ys) => {
+                for t in ys {
+                    match t {
+                        Val::Param(p) => lows.push((Some(*p), 0)),
+                        Val::Nat(c) => lows.push((None, *c as i64)),
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+        // edges: a + w <= b
+        let mut edges: Vec<(Option<ParamId>, Option<ParamId>, i64)> = Vec::new();
+        let atom = |v: &Val| -> Option<(Option<ParamId>, i64)> {
+            match v {
+                Val::Nat(c) => Some((None, *c as i64)),
+                Val::Param(p) => Some((Some(*p), 0)),
+                _ => None,
+            }
+        };
+        let mut nodes: HashSet<Option<ParamId>> = HashSet::new();
+        nodes.insert(None);
+        nodes.insert(xa);
+        for (n, _) in &lows {
+            nodes.insert(*n);
+        }
+        for f in self.scope {
+            let w = match f.tr {
+                TraitRef::Lt => 1,
+                TraitRef::Le => 0,
+                _ => continue,
+            };
+            let (Some(GArg::Val(a)), Some(GArg::Val(b))) = (f.args.first(), f.args.get(1)) else {
+                continue;
+            };
+            let (Some((an, ao)), Some((bn, bo))) = (atom(a), atom(b)) else {
+                continue;
+            };
+            // an + ao + w <= bn + bo
+            edges.push((an, bn, ao + w - bo));
+            nodes.insert(an);
+            nodes.insert(bn);
+        }
+        // every usize is at least 0
+        for n in nodes.iter().flatten() {
+            edges.push((None, Some(*n), 0));
+        }
+        // longest paths from xa, Bellman-Ford over the few nodes
+        let mut dist: HashMap<Option<ParamId>, i64> = HashMap::new();
+        dist.insert(xa, 0);
+        for _ in 0..nodes.len() {
+            let mut changed = false;
+            for &(a, b, w) in &edges {
+                if let Some(&da) = dist.get(&a) {
+                    let nd = da + w;
+                    if dist.get(&b).is_none_or(|&db| nd > db) {
+                        dist.insert(b, nd);
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        // xa + xo + d <= low + lo, given xa + dist <= low
+        lows.iter()
+            .any(|(ln, lo)| dist.get(ln).is_some_and(|&dd| dd >= xo + d - lo))
+    }
+}
+
+/// Matches a header's argument against a goal's, binding `vars`. An
+/// error is a parameter bound twice to different arguments.
+#[allow(clippy::result_unit_err)]
+pub fn match_arg(
+    pattern: &GArg,
+    actual: &GArg,
+    vars: &HashSet<ParamId>,
+    out: &mut Subst,
+) -> Result<(), ()> {
+    match (pattern, actual) {
+        (GArg::Ty(p), GArg::Ty(t)) => ty::match_ty(p, t, vars, out).map_err(|_| ()),
+        (GArg::Val(Val::Param(p)), GArg::Val(v)) if vars.contains(p) => {
+            if let Some(old) = out.get(p)
+                && old != actual
+            {
+                return Err(());
+            }
+            out.insert(*p, GArg::Val(v.clone()));
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+impl<'a> Checker<'a> {
+    pub(super) fn solver(&self) -> Solver<'_> {
+        Solver {
+            traits: &self.traits,
+            impls: &self.impls,
+            scope: &self.cx.bounds,
+        }
+    }
+
+    pub(super) fn inputs_of(&self, tr: TraitRef) -> usize {
+        inputs_of(&self.traits, tr)
+    }
+
+    /// Whether a goal holds, with no report.
+    pub(super) fn holds(&self, g: &Goal) -> bool {
+        self.solver().find(g).is_ok()
+    }
+
+    /// Proves a goal at a call, reporting what fails
+    /// (`#bounds_proved_at_call`). An output the goal already has must be
+    /// the one the impl gives (`#type_argument_conflicts`).
+    pub(super) fn prove(&mut self, g: &Goal, span: Span) -> bool {
+        let n = self.inputs_of(g.tr).min(g.args.len());
+        match self.solver().find(g) {
+            Ok(found) => {
+                for (k, (given, got)) in g.args[n..].iter().zip(&found.outputs).enumerate() {
+                    if matches!(given, GArg::Ty(t) if t.has_error()) || ty::same_arg(given, got) {
+                        continue;
+                    }
+                    let pname = match g.tr {
+                        TraitRef::Item(t) => self.traits[&t]
+                            .params
+                            .get(n + k)
+                            .map(|p| self.params.get(*p).name.clone())
+                            .unwrap_or_default(),
+                        _ => "the output".into(),
+                    };
+                    let header = match &found.proof {
+                        Proof::Impl { index, .. } => self.show_goal(&self.impls[*index].header),
+                        _ => self.show_goal(g),
+                    };
+                    let (x, y) = (self.show_arg(given), self.show_arg(got));
+                    self.error(
+                        category::TYPE_MISMATCH,
+                        span,
+                        format!("{pname} is {x} as given, but the impl {header} gives {y}"),
+                    );
+                    return false;
+                }
+                true
+            }
+            Err(e) => {
+                let message = match e {
+                    LookupErr::NoImpl(h) => self.no_impl_message(&h),
+                    LookupErr::Repeat(h) => format!(
+                        "the goal {} repeats: it depends on itself",
+                        self.show_goal(&h)
+                    ),
+                    LookupErr::NotProved(h) => {
+                        let concrete = h.args.iter().all(|a| matches!(a, GArg::Val(Val::Nat(_))));
+                        if concrete {
+                            format!("{} does not hold", self.show_goal(&h))
+                        } else {
+                            format!("{} is not proved", self.show_goal(&h))
+                        }
+                    }
+                };
+                self.error(category::IMPL, span, message);
+                false
+            }
+        }
+    }
+
+    fn no_impl_message(&self, h: &Goal) -> String {
+        let mut free = HashSet::new();
+        for a in &h.args {
+            a.free_params(&mut free);
+        }
+        if let (TraitRef::Builtin(BTrait::PartialEq), Some(GArg::Ty(Ty::Fn(_)))) =
+            (h.tr, h.args.first())
+        {
+            return "functions cannot be compared".into();
+        }
+        let n = self.inputs_of(h.tr);
+        if !free.is_empty() {
+            return format!("no {} bound", self.show_goal(h));
+        }
+        let tname = ty::trait_name(h.tr, self);
+        if n == 1 {
+            let x = self.show_arg(&h.args[0]);
+            format!("{x} has no {tname} impl")
+        } else {
+            let inputs: Vec<String> = h.args[..n].iter().map(|a| self.show_arg(a)).collect();
+            format!("no {tname} impl takes {}", inputs.join(" and "))
+        }
+    }
+}

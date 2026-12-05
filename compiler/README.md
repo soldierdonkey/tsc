@@ -10,7 +10,7 @@ The plan is in
 | Crate | What it holds |
 | --- | --- |
 | `syntax/` | The lexer, the parser and project loading (`#lexical`, `#grammar`, `#file_is_module`). |
-| `check/` | Name resolution, the dependency pass (`#define_dependencies`), the type pass (`#settled_by_arguments`, `#monomorphization`) and the typed IR. |
+| `check/` | Name resolution, the dependency pass (`#define_dependencies`), the type pass (`#settled_by_arguments`), monomorphization (`#monomorphization`) and the typed IR. `check::check` runs them all on a loaded project. |
 | `eval/` | The evaluator. It reads only the typed IR from `check`. |
 | `tsc/` | The `tsc` binary: `tsc run <project>` and `tsc test <project>`, and later `tsc build`. |
 

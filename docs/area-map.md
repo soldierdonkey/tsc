@@ -43,7 +43,7 @@ name in snake_case.
 | --- | --- | --- |
 | compiler | `compiler/Cargo.toml`, `compiler/Cargo.lock`, `compiler/README.md` | The cargo workspace of the Rust toolchain, its lock file, and what each crate holds and how to build and test. Run `cargo test` there. |
 | compiler | `compiler/syntax/` | The lexer, the parser and project loading. Kept for the compiler. |
-| compiler | `compiler/check/` | Name resolution (`src/resolve.rs`), the dependency pass (`src/deps.rs`), the type pass and the typed IR, with tests in `tests/`. Kept for the compiler. `src/builtins.rs` lists the built-in names of `#types` and `#builtins`, kept in sync with the spec as the word lists of `ext/build-grammar.js` are. |
+| compiler | `compiler/check/` | Name resolution (`src/resolve.rs`), the dependency pass (`src/deps.rs`), the types (`src/ty.rs`), the type pass (`src/typeck/`), the typed IR (`src/ir.rs`) and monomorphization (`src/mono.rs`), with tests in `tests/`. Kept for the compiler. `src/builtins.rs` lists the built-in names of `#types` and `#builtins`, kept in sync with the spec as the word lists of `ext/build-grammar.js` are. `src/prelude.rs` hard-codes the built-ins' signatures and the built-in types that implement them, standing in for the prelude's traits (`#open_prelude_traits`). |
 | compiler | `compiler/eval/` | The provisional interpreter's evaluator, over the typed IR. Deleted when the compiler runs programs. |
 | compiler | `compiler/tsc/` | The `tsc` binary (`tsc run`, `tsc test`). |
 | vscode-tsc | `ext/build-grammar.js` | Word lists (keywords, special forms, built-ins, types, categories, lint levels) and the generator of the TextMate grammars. Run `node build-grammar.js`. |

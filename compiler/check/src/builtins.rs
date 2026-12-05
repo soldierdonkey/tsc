@@ -2,7 +2,8 @@
 //! (`#types`, `#builtins`), which every module sees without a mod form.
 //!
 //! Name resolution needs only the names and what kind of thing each is.
-//! The signatures of the built-in functions are the type pass's table.
+//! The signatures of the built-in functions are the type pass's table, in
+//! `prelude.rs`.
 //!
 //! Keep in sync with the spec, as the word lists of
 //! `tools/vscode-tsc/build-grammar.js` are.

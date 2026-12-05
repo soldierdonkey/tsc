@@ -1,0 +1,887 @@
+//! Calls (`#calls`): binding arguments to parameters (`#positional_arguments`,
+//! `#named_arguments`, `#parameter_separator`, `#omitted_arguments`,
+//! `#names_known_at_call`), and settling a generic callee's type arguments
+//! from its written type arguments and its arguments, with nothing else
+//! (`#omitted_type_arguments`, `#settled_by_arguments`,
+//! `#literal_argument_types`, `#type_argument_conflicts`).
+
+use std::collections::{HashMap, HashSet};
+
+use syntax::Span;
+use syntax::ast::{self, Arg, ExprKind as AstExpr};
+use syntax::diag::category;
+
+use super::expr::{FnMaker, a, builtin_adt, ctor_ty, param_arg};
+use super::{Checker, SigParam, name_text};
+use crate::builtins::{BuiltinId, BuiltinKind};
+use crate::ir::{self, Callee, ExprKind as E, FnRef};
+use crate::resolve::{ItemKind, Res};
+use crate::ty::{self, Adt, FnTy, GArg, Goal, ParamId, Subst, Ty, Val};
+
+/// What a call calls.
+enum Target {
+    /// A function known by name.
+    Fn {
+        maker: FnMaker,
+        sig: FnTy,
+        params: Vec<SigParam>,
+        names_known: bool,
+        /// A struct's constructor, which may copy fields (`#copying_fields`).
+        struct_ctor: bool,
+        /// A variant with no fields (`#option_none_constructor`).
+        fieldless: bool,
+    },
+    /// A computed function value. `generic`: a let-bound generic fn.
+    Value {
+        value: ir::Expr,
+        sig: FnTy,
+        params: Vec<SigParam>,
+        names_known: bool,
+        generic: bool,
+    },
+    List(BuiltinId, bool),
+    ValueOf,
+}
+
+/// Arguments bound to parameters.
+pub(super) struct Bound<'x> {
+    /// Each argument with the parameter it binds, in the order written.
+    pub args: Vec<(usize, &'x ast::Expr)>,
+    pub copy: Option<(&'x ast::Name, Span)>,
+    pub given: Vec<bool>,
+}
+
+fn anonymous(f: &FnTy) -> Vec<SigParam> {
+    f.params
+        .iter()
+        .map(|t| SigParam {
+            name: None,
+            ty: t.clone(),
+            has_default: false,
+            positional: true,
+        })
+        .collect()
+}
+
+impl<'a> Checker<'a> {
+    pub(super) fn call(
+        &mut self,
+        e: &'a ast::Expr,
+        callee: &'a ast::Expr,
+        args: &'a [Arg],
+    ) -> ir::Expr {
+        let span = e.span;
+        let (target, text, targs): (Target, String, &'a [ast::Type]) = match &callee.kind {
+            AstExpr::Name { name, type_args } => {
+                match self.callee_target(name, type_args, callee.span) {
+                    Ok(Some(t)) => (t, name_text(name), type_args.as_slice()),
+                    Ok(None) => {
+                        let v = self.expr(callee, None);
+                        let text = name_text(name);
+                        match self.value_target(v, &text, span) {
+                            Some(t) => (t, text, &[]),
+                            None => return self.args_only(args, span),
+                        }
+                    }
+                    Err(()) => return self.args_only(args, span),
+                }
+            }
+            _ => {
+                let v = self.expr(callee, None);
+                let text = self.src(callee.span);
+                match self.value_target(v, &text, span) {
+                    Some(t) => (t, "the function".to_string(), &[]),
+                    None => return self.args_only(args, span),
+                }
+            }
+        };
+        match target {
+            Target::List(id, is_array) => self.list_call(id, is_array, targs, args, span),
+            Target::ValueOf => {
+                if !args.is_empty() {
+                    self.error(
+                        category::ARITY,
+                        span,
+                        "value_of takes no arguments, only its value argument",
+                    );
+                }
+                self.value_of(targs, span, true)
+            }
+            t => self.apply(t, &text, targs, args, span),
+        }
+    }
+
+    /// Checks the arguments of a call whose callee had an error.
+    fn args_only(&mut self, args: &'a [Arg], span: Span) -> ir::Expr {
+        for a in args {
+            if let Arg::Positional(x) | Arg::Named(_, x) = a {
+                self.expr(x, None);
+            }
+        }
+        ir::Expr::error(span)
+    }
+
+    fn value_target(&mut self, v: ir::Expr, text: &str, span: Span) -> Option<Target> {
+        match &v.ty {
+            Ty::Fn(f) => {
+                let f = (**f).clone();
+                let (params, names_known, generic) = match &v.kind {
+                    E::Local(l) => match self.locals.get(l) {
+                        Some(info) => match &info.names {
+                            Some(n) => ((**n).clone(), true, info.generic),
+                            None => (anonymous(&f), false, info.generic),
+                        },
+                        None => (anonymous(&f), false, false),
+                    },
+                    _ => (anonymous(&f), false, false),
+                };
+                Some(Target::Value {
+                    value: v,
+                    sig: f,
+                    params,
+                    names_known,
+                    generic,
+                })
+            }
+            Ty::Error => None,
+            t => {
+                let shown = self.show(t);
+                self.error(
+                    category::TYPE_MISMATCH,
+                    span,
+                    format!("{text} is {}, not a function", a(&shown)),
+                );
+                None
+            }
+        }
+    }
+
+    /// What a name in the callee position calls. `Ok(None)`: a value, to
+    /// check as an expression.
+    fn callee_target(
+        &mut self,
+        name: &'a ast::Name,
+        targs: &'a [ast::Type],
+        span: Span,
+    ) -> Result<Option<Target>, ()> {
+        let _ = targs;
+        let Some(nr) = self.res.name(name) else {
+            return Err(());
+        };
+        let rest = &name.parts[nr.parts..];
+        let fixed = |maker, sig: FnTy| Target::Fn {
+            params: anonymous(&sig),
+            maker,
+            sig,
+            names_known: false,
+            struct_ctor: false,
+            fieldless: false,
+        };
+        let t = match nr.res {
+            Res::Local(_) => return Ok(None),
+            Res::Item(id) => match self.res.item(id).kind {
+                ItemKind::Define { is_fn: true } if rest.is_empty() => {
+                    let t = self.define_type(id, span);
+                    let Ty::Fn(f) = t else {
+                        return Err(());
+                    };
+                    let value_span = match &self.item_ast(id).kind {
+                        ast::ItemKind::Define { value, .. } => value.span,
+                        _ => unreachable!(),
+                    };
+                    let params = match self.fn_sigs.get(&value_span) {
+                        Some(s) => s.params.clone(),
+                        None => anonymous(&f),
+                    };
+                    Target::Fn {
+                        maker: FnMaker::Define(id),
+                        sig: *f,
+                        params,
+                        names_known: true,
+                        struct_ctor: false,
+                        fieldless: false,
+                    }
+                }
+                ItemKind::Struct if rest.is_empty() => self.ctor_target(Adt::Item(id), None),
+                ItemKind::Method { .. } => {
+                    let Some((_, m)) = self.method_info(id) else {
+                        return Err(());
+                    };
+                    fixed(FnMaker::Method(id), m.ty)
+                }
+                _ => return Ok(None),
+            },
+            Res::Variant(id, v) if rest.is_empty() => self.ctor_target(Adt::Item(id), Some(v)),
+            Res::BuiltinVariant(b, v) if rest.is_empty() => {
+                self.ctor_target(builtin_adt(b.name()), Some(v))
+            }
+            Res::Builtin(b) => match b.kind() {
+                BuiltinKind::Variadic => Target::List(b, b.name() == "array"),
+                BuiltinKind::Function if b.name() == "value_of" => Target::ValueOf,
+                BuiltinKind::Function | BuiltinKind::SpecialForm => {
+                    let sig = self.sigs.get(b).cloned().expect("a built-in's signature");
+                    fixed(FnMaker::Builtin(b), sig)
+                }
+                BuiltinKind::Struct(_) if rest.is_empty() => self.ctor_target(Adt::Pair, None),
+                _ => return Ok(None),
+            },
+            _ => return Ok(None),
+        };
+        Ok(Some(t))
+    }
+
+    fn ctor_target(&mut self, adt: Adt, variant: Option<usize>) -> Target {
+        let info = self.adt_of(adt).clone();
+        let v = variant.unwrap_or(0);
+        if info.is_enum && variant.is_none() {
+            // an enum's own name is not a constructor
+            return Target::Fn {
+                maker: FnMaker::Ctor(adt, None),
+                sig: FnTy {
+                    forall: vec![],
+                    bounds: vec![],
+                    params: vec![],
+                    optional: 0,
+                    output: Ty::Error,
+                },
+                params: vec![],
+                names_known: false,
+                struct_ctor: false,
+                fieldless: false,
+            };
+        }
+        let params = info.variants[v]
+            .fields
+            .iter()
+            .map(|f| SigParam {
+                name: Some(f.name.clone()),
+                ty: f.ty.clone(),
+                has_default: f.has_default,
+                positional: f.positional,
+            })
+            .collect();
+        Target::Fn {
+            maker: FnMaker::Ctor(adt, variant),
+            sig: ctor_ty(&info, v),
+            params,
+            names_known: true,
+            struct_ctor: !info.is_enum,
+            fieldless: info.is_enum && info.variants[v].fields.is_empty(),
+        }
+    }
+
+    /// The type arguments written after a name, by its forall list's kinds
+    /// (`#type_argument_order`, `#omitted_type_arguments`).
+    pub(super) fn given_targs(
+        &mut self,
+        forall: &[ParamId],
+        targs: &'a [ast::Type],
+        what: &str,
+        span: Span,
+    ) -> Option<Vec<GArg>> {
+        if targs.len() > forall.len() {
+            let n = forall.len();
+            let message = match n {
+                0 => format!("{what} takes no type arguments"),
+                1 => format!("{what} takes one type argument"),
+                2 => format!("{what} takes two type arguments"),
+                _ => format!("{what} takes {n} type arguments"),
+            };
+            self.error(category::TYPE, span, message);
+            return None;
+        }
+        let mut out = Vec::new();
+        for (p, t) in forall.iter().zip(targs) {
+            let info = self.params.get(*p).clone();
+            out.push(self.lower_arg(t, info.kind, &info.name)?);
+        }
+        Some(out)
+    }
+
+    /// Settles the outputs of bounds whose inputs are known, in order
+    /// (`#bounds_settle_outputs`, `#lookup_by_inputs`).
+    pub(super) fn settle_by_bounds(
+        &mut self,
+        bounds: &[Goal],
+        s: &mut Subst,
+        vars: &[ParamId],
+        _span: Span,
+    ) {
+        for b in bounds {
+            let unsettled: HashSet<ParamId> = vars
+                .iter()
+                .copied()
+                .filter(|p| !s.contains_key(p))
+                .collect();
+            if unsettled.is_empty() {
+                return;
+            }
+            let g = b.subst(s);
+            let n = self.inputs_of(g.tr);
+            let mut free = HashSet::new();
+            for a in &g.args[..n.min(g.args.len())] {
+                a.free_params(&mut free);
+            }
+            if free.iter().any(|p| unsettled.contains(p)) {
+                continue;
+            }
+            let Ok(found) = self.solver().find(&g) else {
+                continue;
+            };
+            for (pattern, actual) in g.args[n..].iter().zip(&found.outputs) {
+                match (pattern, actual) {
+                    (GArg::Ty(p), GArg::Ty(t)) => {
+                        let _ = ty::match_ty(p, t, &unsettled, s);
+                    }
+                    (GArg::Val(Val::Param(p)), GArg::Val(v)) if unsettled.contains(p) => {
+                        s.insert(*p, GArg::Val(v.clone()));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// Binds a call's or a recur's arguments to parameters, by position
+    /// and by name (`#positional_arguments`, `#named_arguments`,
+    /// `#parameter_separator`, `#recur_arguments`). `names_known`: the
+    /// callee's names are known where the call is written
+    /// (`#names_known_at_call`).
+    pub(super) fn bind_args(
+        &mut self,
+        params: &[SigParam],
+        args: &'a [Arg],
+        names_known: bool,
+        text: &str,
+        span: Span,
+        allow_copy: bool,
+    ) -> Bound<'a> {
+        let mut out = Bound {
+            args: Vec::new(),
+            copy: None,
+            given: vec![false; params.len()],
+        };
+        let mut pos = 0;
+        let mut named_seen = false;
+        // one binding error per call: the ones after it follow from it
+        let first = self.diags.len();
+        for (k, arg) in args.iter().enumerate() {
+            match arg {
+                Arg::Positional(x) => {
+                    if let Some((copied, dots)) = out.copy {
+                        // #copy_only_bindings
+                        let c = self.src(dots.to(copied.span));
+                        self.error(category::ARITY, x.span, format!("only bindings follow {c}"));
+                        self.expr(x, None);
+                        continue;
+                    }
+                    if named_seen {
+                        self.error(category::ARITY, x.span, "positional arguments come first");
+                        self.expr(x, None);
+                        continue;
+                    }
+                    if pos >= params.len() {
+                        let n = params.len();
+                        let message = match n {
+                            0 => format!("{text} takes no arguments"),
+                            1 => format!("{text} takes one argument"),
+                            2 => format!("{text} takes two arguments"),
+                            _ => format!("{text} takes {n} arguments"),
+                        };
+                        self.error(category::ARITY, x.span, message);
+                        self.expr(x, None);
+                        pos += 1;
+                        continue;
+                    }
+                    if !params[pos].positional {
+                        let n = params[pos].name.clone().unwrap_or_default();
+                        self.error(
+                            category::ARITY,
+                            x.span,
+                            format!("{n} is name-only; write {n} = ..."),
+                        );
+                        self.expr(x, None);
+                        pos += 1;
+                        continue;
+                    }
+                    out.given[pos] = true;
+                    out.args.push((pos, x));
+                    pos += 1;
+                }
+                Arg::Named(id, x) => {
+                    named_seen = true;
+                    if !names_known {
+                        self.error(
+                            category::ARITY,
+                            id.span,
+                            format!("{text}'s names are not known here, so it binds by position"),
+                        );
+                        self.expr(x, None);
+                        continue;
+                    }
+                    let Some(i) = params
+                        .iter()
+                        .position(|p| p.name.as_deref() == Some(&id.name))
+                    else {
+                        self.error(
+                            category::ARITY,
+                            id.span,
+                            format!("{text} has no parameter {}", id.name),
+                        );
+                        self.expr(x, None);
+                        continue;
+                    };
+                    if out.given[i] {
+                        self.error(
+                            category::ARITY,
+                            id.span,
+                            format!("{} is bound twice", id.name),
+                        );
+                        self.expr(x, None);
+                        continue;
+                    }
+                    out.given[i] = true;
+                    out.args.push((i, x));
+                }
+                Arg::Copy(name, dots) => {
+                    if !allow_copy {
+                        self.error(
+                            category::ARITY,
+                            *dots,
+                            format!("{text} cannot copy fields; only a struct's constructor can"),
+                        );
+                        continue;
+                    }
+                    if k != 0 || out.copy.is_some() {
+                        let c = self.src(dots.to(name.span));
+                        self.error(
+                            category::ARITY,
+                            *dots,
+                            format!("{c} comes first, then bindings"),
+                        );
+                        continue;
+                    }
+                    out.copy = Some((name, *dots));
+                }
+            }
+        }
+        let _ = span;
+        let mut seen = false;
+        let mut k = first;
+        while k < self.diags.len() {
+            if self.diags[k].category == category::ARITY {
+                if seen {
+                    self.diags.remove(k);
+                    continue;
+                }
+                seen = true;
+            }
+            k += 1;
+        }
+        out
+    }
+
+    /// Applies a callee to its arguments.
+    fn apply(
+        &mut self,
+        target: Target,
+        text: &str,
+        targs: &'a [ast::Type],
+        args: &'a [Arg],
+        span: Span,
+    ) -> ir::Expr {
+        let (sig, params, names_known, struct_ctor, fieldless) = match &target {
+            Target::Fn {
+                sig,
+                params,
+                names_known,
+                struct_ctor,
+                fieldless,
+                ..
+            } => (
+                sig.clone(),
+                params.clone(),
+                *names_known,
+                *struct_ctor,
+                *fieldless,
+            ),
+            Target::Value {
+                sig,
+                params,
+                names_known,
+                ..
+            } => (sig.clone(), params.clone(), *names_known, false, false),
+            _ => unreachable!(),
+        };
+        if sig.output.is_error() && params.is_empty() && !matches!(target, Target::Value { .. }) {
+            self.error(
+                category::TYPE,
+                span,
+                format!("{text} is a type, not a constructor; build one of its variants"),
+            );
+            return self.args_only(args, span);
+        }
+        let Some(given) = self.given_targs(&sig.forall, targs, text, span) else {
+            return self.args_only(args, span);
+        };
+        let mut s: Subst = sig.forall.iter().copied().zip(given).collect();
+        let given_s = s.clone();
+        let vars: Vec<ParamId> = sig
+            .forall
+            .iter()
+            .copied()
+            .filter(|p| !s.contains_key(p))
+            .collect();
+        let varset: HashSet<ParamId> = vars.iter().copied().collect();
+        let before = self.diags.len();
+        let bound = self.bind_args(&params, args, names_known, text, span, struct_ctor);
+        let bind_failed = self.diags[before..]
+            .iter()
+            .any(|d| d.category == category::ARITY);
+        // left-out parameters (#omitted_arguments)
+        if bound.copy.is_none() && !bind_failed {
+            let n = params.len();
+            for (i, p) in params.iter().enumerate() {
+                if bound.given[i] || (p.has_default && names_known) || i + sig.optional >= n {
+                    continue;
+                }
+                let message = match &p.name {
+                    Some(name) if names_known => format!("{name} has no default"),
+                    _ => match n {
+                        1 => format!("{text} takes one argument"),
+                        2 => format!("{text} takes two arguments"),
+                        _ => format!("{text} takes {n} arguments"),
+                    },
+                };
+                self.error(category::ARITY, span, message);
+                break;
+            }
+        }
+        // the arguments, each checked on its own (#literal_argument_types)
+        let mut irs: Vec<(usize, ir::Expr, bool)> = Vec::new();
+        let mut settled_by: HashMap<ParamId, Span> = HashMap::new();
+        for &(pi, arg) in &bound.args {
+            let pty = sig.params[pi].clone();
+            let written = pty.subst(&given_s);
+            let mut free = HashSet::new();
+            written.free_params(&mut free);
+            let want = if free.iter().any(|p| varset.contains(p)) {
+                None
+            } else {
+                Some(written)
+            };
+            let v = self.expr(arg, want.as_ref());
+            let v = self.settled(v);
+            let mut trial = s.clone();
+            match ty::match_ty(&pty, &v.ty, &varset, &mut trial) {
+                Ok(()) => {
+                    for k in trial.keys() {
+                        if !s.contains_key(k) {
+                            settled_by.insert(*k, v.span);
+                        }
+                    }
+                    s = trial;
+                    irs.push((pi, v, false));
+                }
+                Err((p, old, new)) => {
+                    // #type_argument_conflicts
+                    let pname = self.params.get(p).name.clone();
+                    let from = settled_by
+                        .get(&p)
+                        .map(|sp| self.src(*sp))
+                        .unwrap_or_else(|| "an earlier argument".into());
+                    let (o, n) = (self.show_arg(&old), self.show_arg(&new));
+                    let here = self.src(v.span);
+                    if let Some(call) = self.uncalled_variant(&v, old.as_ty().unwrap_or(&Ty::Error))
+                    {
+                        self.error(
+                            category::UNCALLED_VARIANT,
+                            v.span,
+                            format!("{call} is a constructor; {pname} is {o} from {from}; write ({call})"),
+                        );
+                    } else {
+                        self.error(
+                            category::TYPE_MISMATCH,
+                            v.span,
+                            format!("{pname} is {o} from {from} but {n} from {here}"),
+                        );
+                    }
+                    irs.push((pi, v, true));
+                }
+            }
+        }
+        // ..source settles every type argument (#copy_source)
+        let copy = bound.copy.map(|(name, dots)| {
+            let v = self.name_expr(name, &[], name.span);
+            let whole = sig.output.clone();
+            let mut trial = s.clone();
+            let _ = ty::match_ty(&whole, &v.ty, &varset, &mut trial);
+            s = trial;
+            if !ty::fits(&v.ty, &whole.subst(&s)) {
+                let (got, want) = (self.show(&v.ty), self.show(&whole.subst(&s)));
+                self.error(
+                    category::TYPE_MISMATCH,
+                    dots.to(name.span),
+                    format!("{} is {}, not {}", name_text(name), a(&got), a(&want)),
+                );
+            }
+            v
+        });
+        // outputs settled by lookup (#lookup_by_inputs)
+        self.settle_by_bounds(&sig.bounds, &mut s, &vars, span);
+        let left: Vec<ParamId> = vars
+            .iter()
+            .copied()
+            .filter(|p| !s.contains_key(p))
+            .collect();
+        let arg_error = irs.iter().any(|(_, v, _)| v.ty.has_error());
+        if !left.is_empty() && (arg_error || bind_failed) {
+            for p in left {
+                s.insert(p, GArg::Ty(Ty::Error));
+            }
+        } else if !left.is_empty() {
+            let names: Vec<String> = left
+                .iter()
+                .map(|p| self.params.get(*p).name.clone())
+                .collect();
+            let message = if fieldless {
+                format!("{text} needs its type argument")
+            } else {
+                let mut w = text.to_string();
+                for p in &sig.forall {
+                    match s.get(p) {
+                        Some(g) => w.push_str(&format!(" [{}]", self.show_arg(g))),
+                        None => w.push_str(&format!(" [{}]", self.params.get(*p).name)),
+                    }
+                }
+                format!("nothing settles {}; write {w}", names.join(" or "))
+            };
+            self.error(category::TYPE, span, message);
+            for p in left {
+                s.insert(p, GArg::Ty(Ty::Error));
+            }
+        }
+        // every argument fits its parameter
+        let mut out_args = Vec::new();
+        for (pi, v, conflicted) in irs {
+            let want = sig.params[pi].subst(&s);
+            if !conflicted && !want.has_error() {
+                let place = match &params[pi].name {
+                    Some(n) => n.clone(),
+                    None => format!("argument {} of {text}", pi + 1),
+                };
+                self.coerce(&v, &want, &place);
+            }
+            out_args.push((pi, v));
+        }
+        // the bounds, at the settled types (#bounds_proved_at_call)
+        let nested = s.values().any(|g| match g {
+            GArg::Ty(t) => {
+                let mut bad = false;
+                t.walk(&mut |x| {
+                    if let Ty::Adt(_, args) = x {
+                        bad |= args
+                            .iter()
+                            .any(|a| matches!(a, GArg::Val(v) if !v.is_flat()));
+                    }
+                });
+                bad
+            }
+            GArg::Val(v) => !v.is_flat(),
+        });
+        if !nested
+            && !s
+                .values()
+                .any(|g| matches!(g, GArg::Ty(t) if t.has_error()))
+        {
+            for b in &sig.bounds {
+                let g = b.subst(&s);
+                self.prove(&g, span);
+            }
+        }
+        // a call whose arguments do not bind has no type to go on with
+        let malformed = self.diags[before..]
+            .iter()
+            .any(|d| d.category == category::ARITY);
+        let output = if malformed {
+            Ty::Error
+        } else {
+            sig.output.subst(&s)
+        };
+        self.check_flat(&output, span);
+        let targs_out: Vec<GArg> = sig
+            .forall
+            .iter()
+            .map(|p| {
+                s.get(p)
+                    .cloned()
+                    .unwrap_or_else(|| param_arg(*p, self.params.get(*p).kind))
+            })
+            .collect();
+        let callee = match target {
+            Target::Fn { maker, .. } => Callee::Fn(maker.make(targs_out)),
+            Target::Value { value, generic, .. } => {
+                if generic {
+                    let ty = Ty::func(
+                        sig.params.iter().map(|p| p.subst(&s)).collect(),
+                        output.clone(),
+                    );
+                    Callee::Value(ir::Expr {
+                        span: value.span,
+                        kind: E::Instantiate {
+                            value: Box::new(value),
+                            targs: targs_out,
+                            index: 0,
+                        },
+                        ty,
+                    })
+                } else {
+                    Callee::Value(value)
+                }
+            }
+            _ => unreachable!(),
+        };
+        ir::Expr {
+            kind: E::Call(Box::new(ir::Call {
+                callee,
+                args: out_args,
+                copy,
+                defaults: Vec::new(),
+                arity: params.len(),
+            })),
+            ty: output,
+            span,
+        }
+    }
+
+    /// Reports a value argument that filling in parameters left nested
+    /// (`#nested_expressions_flatten`).
+    pub(super) fn check_flat(&mut self, t: &Ty, span: Span) {
+        let mut bad = None;
+        t.walk(&mut |x| {
+            if let Ty::Adt(_, args) = x {
+                for a in args {
+                    if let GArg::Val(v) = a
+                        && !v.is_flat()
+                    {
+                        bad = Some(v.clone());
+                    }
+                }
+            }
+        });
+        if let Some(v) = bad {
+            let shown = self.show_arg(&GArg::Val(v));
+            self.error(
+                category::TYPE,
+                span,
+                format!("{shown} cannot be one expression"),
+            );
+        }
+    }
+
+    /// `(list ...)` and `(array ...)` (`#list_builtin`, `#array_builtin`).
+    fn list_call(
+        &mut self,
+        id: BuiltinId,
+        is_array: bool,
+        targs: &'a [ast::Type],
+        args: &'a [Arg],
+        span: Span,
+    ) -> ir::Expr {
+        let word = if is_array { "array" } else { "list" };
+        if targs.len() > 1 {
+            self.error(
+                category::TYPE,
+                span,
+                format!("{word} takes one type argument"),
+            );
+            return self.args_only(args, span);
+        }
+        let given = targs.first().map(|t| self.lower_ty(t));
+        let mut item: Option<(Ty, Span)> = given.clone().map(|t| (t, span));
+        let mut out = Vec::new();
+        for (i, arg) in args.iter().enumerate() {
+            let x = match arg {
+                Arg::Positional(x) => x,
+                Arg::Named(id, x) => {
+                    self.error(
+                        category::ARITY,
+                        id.span,
+                        format!("{word} takes no named arguments"),
+                    );
+                    self.expr(x, None);
+                    continue;
+                }
+                Arg::Copy(_, dots) => {
+                    self.error(category::ARITY, *dots, format!("{word} copies no fields"));
+                    continue;
+                }
+            };
+            let v = self.expr(x, given.as_ref());
+            let v = self.settled(v);
+            match &item {
+                None if !matches!(v.ty, Ty::Never) => {
+                    item = Some((v.ty.clone(), v.span));
+                }
+                Some((t, from)) if !ty::fits(&v.ty, t) => {
+                    let t = t.clone();
+                    if let Some(call) = self.uncalled_variant(&v, &t) {
+                        let from = self.src(*from);
+                        self.error(
+                            category::UNCALLED_VARIANT,
+                            v.span,
+                            format!(
+                                "{call} is a constructor; T is {} from {from}; write ({call})",
+                                self.show(&t)
+                            ),
+                        );
+                    } else if given.is_some() {
+                        self.coerce(&v, &t, "an item");
+                    } else {
+                        let (x, y) = (self.show(&t), self.show(&v.ty));
+                        self.error(
+                            category::TYPE_MISMATCH,
+                            v.span,
+                            format!("{} and {} in one {word}", a(&x), a(&y)),
+                        );
+                    }
+                }
+                _ => {}
+            }
+            out.push((i, v));
+        }
+        let Some((t, _)) = item else {
+            // #empty_list
+            if given.is_none() {
+                let message = if args.is_empty() {
+                    format!("{word} has no arguments, so it needs [T]")
+                } else {
+                    format!("nothing settles T; write ({word} [T] ...)")
+                };
+                self.error(category::TYPE, span, message);
+            }
+            return ir::Expr::error(span);
+        };
+        let n = out.len() as u64;
+        let (ty, targs) = if is_array {
+            (
+                Ty::array(t.clone(), Val::Nat(n)),
+                vec![GArg::Ty(t), GArg::Val(Val::Nat(n))],
+            )
+        } else {
+            (Ty::list(t.clone()), vec![GArg::Ty(t)])
+        };
+        let arity = out.len();
+        ir::Expr {
+            kind: E::Call(Box::new(ir::Call {
+                callee: Callee::Fn(FnRef::Builtin { id, targs }),
+                args: out,
+                copy: None,
+                defaults: Vec::new(),
+                arity,
+            })),
+            ty,
+            span,
+        }
+    }
+}

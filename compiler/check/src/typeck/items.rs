@@ -1,0 +1,901 @@
+//! The signatures of top-level items: structs and enums (`#struct`,
+//! `#enum`, `#generic_types`), aliases (`#type_aliases`), traits
+//! (`#trait_declarations`) and impls (`#impls`), and the bodies that hang
+//! off them: field defaults, auto-implemented methods and impl entries.
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use syntax::Span;
+use syntax::ast::{self, Binder, ExprKind as AstExpr, ItemKind as AstItem};
+use syntax::diag::category;
+
+use super::{Checker, LocalTy, fn_segments, name_text};
+use crate::ir;
+use crate::resolve::{ItemId, ItemKind, LocalId, ModuleId};
+use crate::ty::{self, Adt, FnTy, GArg, Goal, Kind, ParamId, TraitRef, Ty, Val};
+
+/// A struct or an enum: a struct has one variant, named as the struct.
+#[derive(Clone, Debug)]
+pub struct AdtInfo {
+    pub adt: Adt,
+    pub name: String,
+    /// The module that declares it; None for a built-in.
+    pub module: Option<ModuleId>,
+    pub params: Vec<ParamId>,
+    pub is_enum: bool,
+    pub variants: Vec<VariantInfo>,
+}
+
+#[derive(Clone, Debug)]
+pub struct VariantInfo {
+    pub name: String,
+    pub fields: Vec<FieldInfo>,
+}
+
+#[derive(Clone, Debug)]
+pub struct FieldInfo {
+    pub name: String,
+    pub ty: Ty,
+    /// Before `@`: may be bound by position (`#name_only_fields`).
+    pub positional: bool,
+    /// The local its default sees it as (`#defaults_see_earlier_parameters`).
+    pub local: Option<LocalId>,
+    pub has_default: bool,
+    /// Its default's value, checked once.
+    pub default: Option<ir::Expr>,
+}
+
+impl AdtInfo {
+    /// The shared fields of an enum (`#shared_fields`): a name every
+    /// variant has, with one type, and its index in each.
+    pub fn shared_field(&self, name: &str) -> Option<(Ty, Vec<usize>)> {
+        let mut ty: Option<Ty> = None;
+        let mut idx = Vec::new();
+        for v in &self.variants {
+            let i = v.fields.iter().position(|f| f.name == name)?;
+            let t = &v.fields[i].ty;
+            match &ty {
+                Some(prev) if !ty::same(prev, t) => return None,
+                _ => ty = Some(t.clone()),
+            }
+            idx.push(i);
+        }
+        ty.map(|t| (t, idx))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct TraitInfo {
+    pub item: ItemId,
+    pub params: Vec<ParamId>,
+    /// How many of its parameters are inputs; they come first
+    /// (`#trait_inputs`, `#given_list`).
+    pub inputs: usize,
+    pub supertraits: Vec<Goal>,
+    pub methods: Vec<MethodInfo>,
+}
+
+#[derive(Clone, Debug)]
+pub struct MethodInfo {
+    pub item: ItemId,
+    pub name: String,
+    /// Its type as a generic function: the trait's parameters, then its
+    /// own, bounded by the trait (`#method_is_generic`, `#method_forall`).
+    pub ty: FnTy,
+    /// An auto-implemented method (`#auto_implemented_methods`).
+    pub auto: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ImplInfo {
+    pub item: ItemId,
+    pub forall: Vec<ParamId>,
+    pub bounds: Vec<Goal>,
+    /// The header: the trait and its types (`#impl_header`).
+    pub header: Goal,
+    /// For each of the trait's methods, by index, the entry that gives it.
+    pub entries: HashMap<usize, usize>,
+}
+
+impl<'a> Checker<'a> {
+    // ---- the built-in enums and struct (#option_and_result, #pair,
+    // #parse_error) ----
+
+    pub(super) fn builtin_adts(&mut self) {
+        let field = |name: &str, ty: Ty, positional: bool| FieldInfo {
+            name: name.into(),
+            ty,
+            positional,
+            local: None,
+            has_default: false,
+            default: None,
+        };
+        let t = self.params.add("T", Kind::Type);
+        self.adts.insert(
+            Adt::Option,
+            AdtInfo {
+                adt: Adt::Option,
+                name: "Option".into(),
+                module: None,
+                params: vec![t],
+                is_enum: true,
+                variants: vec![
+                    VariantInfo {
+                        name: "Some".into(),
+                        fields: vec![field("value", Ty::Param(t), true)],
+                    },
+                    VariantInfo {
+                        name: "None".into(),
+                        fields: vec![],
+                    },
+                ],
+            },
+        );
+        let t = self.params.add("T", Kind::Type);
+        let e = self.params.add("E", Kind::Type);
+        self.adts.insert(
+            Adt::Result,
+            AdtInfo {
+                adt: Adt::Result,
+                name: "Result".into(),
+                module: None,
+                params: vec![t, e],
+                is_enum: true,
+                variants: vec![
+                    VariantInfo {
+                        name: "Ok".into(),
+                        fields: vec![field("value", Ty::Param(t), false)],
+                    },
+                    VariantInfo {
+                        name: "Error".into(),
+                        fields: vec![field("error", Ty::Param(e), false)],
+                    },
+                ],
+            },
+        );
+        let a = self.params.add("A", Kind::Type);
+        let b = self.params.add("B", Kind::Type);
+        self.adts.insert(
+            Adt::Pair,
+            AdtInfo {
+                adt: Adt::Pair,
+                name: "Pair".into(),
+                module: None,
+                params: vec![a, b],
+                is_enum: false,
+                variants: vec![VariantInfo {
+                    name: "Pair".into(),
+                    fields: vec![
+                        field("first", Ty::Param(a), true),
+                        field("second", Ty::Param(b), true),
+                    ],
+                }],
+            },
+        );
+        self.adts.insert(
+            Adt::ParseError,
+            AdtInfo {
+                adt: Adt::ParseError,
+                name: "ParseError".into(),
+                module: None,
+                params: vec![],
+                is_enum: true,
+                variants: vec![
+                    VariantInfo {
+                        name: "Empty".into(),
+                        fields: vec![],
+                    },
+                    VariantInfo {
+                        name: "Invalid".into(),
+                        fields: vec![field("at", Ty::Num(syntax::token::NumType::Usize), false)],
+                    },
+                    VariantInfo {
+                        name: "OutOfRange".into(),
+                        fields: vec![],
+                    },
+                ],
+            },
+        );
+    }
+
+    // ---- structs and enums ----
+
+    /// The parameters of a struct's, enum's, alias's or trait's header,
+    /// declared once.
+    pub(super) fn adt_params(&mut self, id: ItemId) -> Vec<ParamId> {
+        if let Some(ps) = self.adt_params.get(&id) {
+            return ps.clone();
+        }
+        let header = match &self.item_ast(id).kind {
+            AstItem::Struct { header, .. }
+            | AstItem::Enum { header, .. }
+            | AstItem::Alias { header, .. }
+            | AstItem::Trait { header, .. } => header,
+            _ => unreachable!("only a type or trait has a header"),
+        };
+        let module = self.res.item(id).module;
+        let ps = self.in_fresh_ctx(module, |c| {
+            header
+                .params
+                .iter()
+                .map(|p| c.declare_param(p))
+                .collect::<Vec<_>>()
+        });
+        self.adt_params.insert(id, ps.clone());
+        ps
+    }
+
+    pub(super) fn trait_header_params(&mut self, t: ItemId) {
+        self.adt_params(t);
+    }
+
+    pub(super) fn traits_params(&mut self, t: ItemId) -> Vec<ParamId> {
+        self.adt_params(t)
+    }
+
+    /// A struct's or enum's fields (`#struct_fields`, `#variant_fields`).
+    pub(super) fn adt_info(&mut self, id: ItemId) -> &AdtInfo {
+        if !self.adts.contains_key(&Adt::Item(id)) {
+            let params = self.adt_params(id);
+            let module = self.res.item(id).module;
+            let name = self.res.item(id).name.clone();
+            let item = self.item_ast(id);
+            let info = self.in_fresh_ctx(module, |c| {
+                for p in &params {
+                    let n = c.params.get(*p).name.clone();
+                    c.cx.param_names.push(n);
+                }
+                match &item.kind {
+                    AstItem::Struct { fields, header } => {
+                        let fields = match fields {
+                            Some(f) => c.fields(f),
+                            None => {
+                                // #open_empty_struct
+                                c.error(
+                                    category::TYPE,
+                                    header.span,
+                                    "a struct with no fields is not allowed yet",
+                                );
+                                Vec::new()
+                            }
+                        };
+                        AdtInfo {
+                            adt: Adt::Item(id),
+                            name: name.clone(),
+                            module: Some(module),
+                            params: params.clone(),
+                            is_enum: false,
+                            variants: vec![VariantInfo { name, fields }],
+                        }
+                    }
+                    AstItem::Enum { variants, .. } => AdtInfo {
+                        adt: Adt::Item(id),
+                        name,
+                        module: Some(module),
+                        params: params.clone(),
+                        is_enum: true,
+                        variants: variants
+                            .iter()
+                            .map(|v| VariantInfo {
+                                name: v.name.name.clone(),
+                                fields: v.fields.as_ref().map(|f| c.fields(f)).unwrap_or_default(),
+                            })
+                            .collect(),
+                    },
+                    _ => unreachable!(),
+                }
+            });
+            self.adts.insert(Adt::Item(id), info);
+        }
+        &self.adts[&Adt::Item(id)]
+    }
+
+    fn fields(&mut self, list: &ast::BarList) -> Vec<FieldInfo> {
+        let sig = self.sig_params(list, false);
+        list.params
+            .iter()
+            .zip(sig)
+            .map(|(p, s)| {
+                let local = match &p.name {
+                    Binder::Name(id) => self.res.binders.get(&id.span).copied(),
+                    Binder::Wildcard(span) => {
+                        // #struct_fields: every field is named
+                        self.error(category::TYPE, *span, "every field needs a name");
+                        None
+                    }
+                };
+                FieldInfo {
+                    name: s.name.unwrap_or_default(),
+                    ty: s.ty,
+                    positional: s.positional,
+                    local,
+                    has_default: s.has_default,
+                    default: None,
+                }
+            })
+            .collect()
+    }
+
+    /// Checks the defaults of a struct's or variant's fields, each against
+    /// its field's type, seeing the fields before it.
+    pub(super) fn check_field_defaults(&mut self, id: ItemId) {
+        self.adt_info(id);
+        let module = self.res.item(id).module;
+        let item = self.item_ast(id);
+        let lists: Vec<(Option<String>, &'a ast::BarList)> = match &item.kind {
+            AstItem::Struct {
+                fields: Some(f), ..
+            } => vec![(None, f)],
+            AstItem::Enum { variants, .. } => variants
+                .iter()
+                .filter_map(|v| v.fields.as_ref().map(|f| (Some(v.name.name.clone()), f)))
+                .collect(),
+            _ => vec![],
+        };
+        let name = self.res.item(id).name.clone();
+        let params = self.adt_params(id);
+        for (vi, (variant, list)) in lists.into_iter().enumerate() {
+            let vindex = match &variant {
+                None => 0,
+                Some(v) => self.adts[&Adt::Item(id)]
+                    .variants
+                    .iter()
+                    .position(|x| &x.name == v)
+                    .unwrap_or(vi),
+            };
+            let infos = self.adts[&Adt::Item(id)].variants[vindex].fields.clone();
+            let mut defaults = Vec::new();
+            self.in_fresh_ctx(module, |c| {
+                for p in &params {
+                    let n = c.params.get(*p).name.clone();
+                    c.cx.param_names.push(n);
+                }
+                c.cx.path.push(name.clone());
+                if let Some(v) = &variant {
+                    c.cx.path.push(v.clone());
+                }
+                for (p, f) in list.params.iter().zip(&infos) {
+                    if let Some(d) = &p.default {
+                        // #default_fn_path
+                        c.cx.path.push(format!("{}::=", f.name));
+                        c.cx.segments.push(fn_segments(std::slice::from_ref(d)));
+                        let ir = c.expr(d, Some(&f.ty));
+                        c.cx.segments.pop();
+                        c.cx.path.pop();
+                        c.coerce(&ir, &f.ty, &format!("the default of {}", f.name));
+                        defaults.push(Some(ir));
+                    } else {
+                        defaults.push(None);
+                    }
+                    if let Some(l) = f.local {
+                        c.locals.insert(
+                            l,
+                            LocalTy {
+                                ty: f.ty.clone(),
+                                names: None,
+                                generic: false,
+                                uncalled: None,
+                            },
+                        );
+                    }
+                }
+            });
+            let info = self.adts.get_mut(&Adt::Item(id)).unwrap();
+            for (f, d) in info.variants[vindex].fields.iter_mut().zip(defaults) {
+                f.default = d;
+            }
+        }
+    }
+
+    // ---- aliases (#type_aliases) ----
+
+    /// An alias's parameters and expansion, or None after an error.
+    pub(super) fn alias(&mut self, id: ItemId) -> Option<(Vec<ParamId>, Ty)> {
+        if let Some(a) = self.aliases.get(&id) {
+            return a.clone();
+        }
+        if let Some(start) = self.alias_stack.iter().position(|&a| a == id) {
+            // #recursive_alias
+            let mut names: Vec<String> = self.alias_stack[start..]
+                .iter()
+                .map(|&a| self.res.item(a).name.clone())
+                .collect();
+            names.push(self.res.item(id).name.clone());
+            let span = self.res.item(id).span;
+            self.error(
+                category::CYCLE,
+                span,
+                format!("the alias reaches itself: {}", names.join(" -> ")),
+            );
+            for &a in &self.alias_stack[start..] {
+                self.aliases.insert(a, None);
+            }
+            return None;
+        }
+        let params = self.adt_params(id);
+        let module = self.res.item(id).module;
+        let AstItem::Alias { ty, header } = &self.item_ast(id).kind else {
+            unreachable!()
+        };
+        self.alias_stack.push(id);
+        let expansion = self.in_fresh_ctx(module, |c| {
+            for p in &params {
+                let n = c.params.get(*p).name.clone();
+                c.cx.param_names.push(n);
+            }
+            c.lower_ty(ty)
+        });
+        self.alias_stack.pop();
+        if self.aliases.contains_key(&id) {
+            return None;
+        }
+        // #alias_parameters: each parameter appears in the expansion
+        let mut free = HashSet::new();
+        expansion.free_params(&mut free);
+        for (p, written) in params.iter().zip(&header.params) {
+            if !free.contains(p) {
+                let span = match written {
+                    ast::TypeParam::Type(i) => i.span,
+                    ast::TypeParam::Value { span, .. } => *span,
+                };
+                let n = self.params.get(*p).name.clone();
+                self.error(
+                    category::TYPE,
+                    span,
+                    format!("{n} is not used in the expansion of {}", header.name.name),
+                );
+            }
+        }
+        let out = Some((params, expansion));
+        self.aliases.insert(id, out.clone());
+        out
+    }
+
+    pub(super) fn expand_alias(
+        &mut self,
+        id: ItemId,
+        what: &str,
+        args: &[ast::Type],
+        span: Span,
+    ) -> Ty {
+        let Some((params, expansion)) = self.alias(id) else {
+            return Ty::Error;
+        };
+        let Some(args) = self.type_args_for(what, &params, args, span) else {
+            return Ty::Error;
+        };
+        let s: ty::Subst = params.into_iter().zip(args).collect();
+        expansion.subst(&s)
+    }
+
+    // ---- traits (#trait_declarations) ----
+
+    pub(super) fn trait_info(&mut self, t: ItemId) -> Option<&TraitInfo> {
+        if self.traits.contains_key(&t) {
+            return self.traits.get(&t);
+        }
+        if self.trait_state.contains_key(&t) {
+            return None;
+        }
+        self.trait_state.insert(t, true);
+        let params = self.adt_params(t);
+        let module = self.res.item(t).module;
+        let AstItem::Trait {
+            header,
+            given,
+            supertraits,
+            entries,
+        } = &self.item_ast(t).kind
+        else {
+            unreachable!()
+        };
+        let info = self.in_fresh_ctx(module, |c| {
+            for p in &params {
+                let n = c.params.get(*p).name.clone();
+                c.cx.param_names.push(n);
+            }
+            if !header.bracketed {
+                // #trait_header
+                c.error(
+                    category::TYPE,
+                    header.span,
+                    "a trait needs a header with its type parameters",
+                );
+            }
+            // #given_list
+            let mut inputs = params.len();
+            if !given.is_empty() {
+                let names: Vec<String> = params.iter().map(|p| c.params.get(*p).name.clone()).collect();
+                let mut seen = HashSet::new();
+                for g in given {
+                    if !seen.insert(g.name.clone()) {
+                        c.error(
+                            category::TYPE,
+                            g.span,
+                            format!("{} is named twice after given", g.name),
+                        );
+                    }
+                }
+                if seen.len() == names.len() {
+                    c.error(
+                        category::TYPE,
+                        given[0].span,
+                        "given names every parameter",
+                    );
+                } else if !names[..seen.len()].iter().all(|n| seen.contains(n)) {
+                    c.error(
+                        category::TYPE,
+                        given[0].span,
+                        "the inputs come first in the header, and the outputs after them",
+                    );
+                }
+                inputs = seen.len().min(names.len());
+            }
+            let mut sups = Vec::new();
+            for b in supertraits {
+                if let Some(g) = c.lower_bound(b) {
+                    sups.push(g);
+                }
+            }
+            let own: Goal = Goal {
+                tr: TraitRef::Item(t),
+                args: params
+                    .iter()
+                    .map(|p| match c.params.get(*p).kind {
+                        Kind::Type => GArg::Ty(Ty::Param(*p)),
+                        _ => GArg::Val(Val::Param(*p)),
+                    })
+                    .collect(),
+            };
+            let mut methods = Vec::new();
+            for (i, e) in entries.iter().enumerate() {
+                let item = ItemId(t.0 + 1 + i as u32);
+                let (fty, auto) = match &e.kind {
+                    ast::TraitEntryKind::Required(ty) => {
+                        let (lowered, _) = c.lower_ty_opt(ty, true);
+                        match lowered {
+                            Ty::Fn(f) => (*f, false),
+                            Ty::Error => continue,
+                            other => {
+                                // #trait_body
+                                let shown = c.show(&other);
+                                c.error(
+                                    category::TYPE,
+                                    ty.span,
+                                    format!(
+                                        "a trait holds only methods, and {shown} is not a function type"
+                                    ),
+                                );
+                                continue;
+                            }
+                        }
+                    }
+                    ast::TraitEntryKind::Auto(v) => match &v.kind {
+                        AstExpr::Fn(f) => {
+                            let sig = c.fn_sig(f, v.span);
+                            let mut fty = sig.ty.clone();
+                            fty.optional = sig
+                                .params
+                                .iter()
+                                .rev()
+                                .take_while(|p| p.has_default)
+                                .count();
+                            (fty, true)
+                        }
+                        _ => {
+                            c.error(
+                                category::TYPE,
+                                v.span,
+                                "an auto-implemented method is a fn literal",
+                            );
+                            continue;
+                        }
+                    },
+                };
+                // #trait_body: one entry per method
+                if methods.iter().any(|m: &MethodInfo| m.name == e.name.name) {
+                    c.error(
+                        category::TYPE,
+                        e.name.span,
+                        format!("{} has two entries", e.name.name),
+                    );
+                    continue;
+                }
+                let mut forall = params.clone();
+                forall.extend(fty.forall.iter().copied());
+                let mut bounds = vec![own.clone()];
+                bounds.extend(fty.bounds.iter().cloned());
+                methods.push(MethodInfo {
+                    item,
+                    name: e.name.name.clone(),
+                    ty: FnTy {
+                        forall,
+                        bounds,
+                        params: fty.params,
+                        optional: fty.optional,
+                        output: fty.output,
+                    },
+                    auto,
+                });
+            }
+            TraitInfo {
+                item: t,
+                params: params.clone(),
+                inputs,
+                supertraits: sups,
+                methods,
+            }
+        });
+        self.traits.insert(t, info);
+        self.traits.get(&t)
+    }
+
+    /// The method a trait's method item is, with its trait.
+    pub(super) fn method_info(&mut self, method: ItemId) -> Option<(ItemId, MethodInfo)> {
+        let ItemKind::Method { trait_item, .. } = self.res.item(method).kind else {
+            return None;
+        };
+        let info = self.trait_info(trait_item)?;
+        let m = info.methods.iter().find(|m| m.item == method)?.clone();
+        Some((trait_item, m))
+    }
+
+    /// Checks each auto-implemented body once, as if its fn began with a
+    /// forall list of the trait's parameters, bounded by the trait itself
+    /// (`#auto_body_checked_once`).
+    pub(super) fn check_trait_bodies(&mut self, t: ItemId) {
+        let Some(info) = self.trait_info(t).cloned() else {
+            return;
+        };
+        let module = self.res.item(t).module;
+        let AstItem::Trait { entries, .. } = &self.item_ast(t).kind else {
+            unreachable!()
+        };
+        for (i, e) in entries.iter().enumerate() {
+            let ast::TraitEntryKind::Auto(v) = &e.kind else {
+                continue;
+            };
+            let AstExpr::Fn(f) = &v.kind else {
+                continue;
+            };
+            let method = ItemId(t.0 + 1 + i as u32);
+            let own = Goal {
+                tr: TraitRef::Item(t),
+                args: info
+                    .params
+                    .iter()
+                    .map(|p| match self.params.get(*p).kind {
+                        Kind::Type => GArg::Ty(Ty::Param(*p)),
+                        _ => GArg::Val(Val::Param(*p)),
+                    })
+                    .collect(),
+            };
+            let ir = self.in_fresh_ctx(module, |c| {
+                for p in &info.params {
+                    let n = c.params.get(*p).name.clone();
+                    c.cx.param_names.push(n);
+                }
+                c.push_bound(own);
+                c.cx.path.push(e.name.name.clone());
+                c.cx.segments.push(HashMap::new());
+                let def = c.fn_literal(f, v, true);
+                c.cx.segments.pop();
+                c.cx.path.pop();
+                let ty = Ty::Fn(Box::new(c.fn_sigs[&v.span].ty.clone()));
+                ir::Expr {
+                    kind: ir::ExprKind::Closure(Rc::new(def)),
+                    ty,
+                    span: v.span,
+                }
+            });
+            self.trait_bodies.insert(method, ir);
+        }
+    }
+
+    // ---- impls (#impls) ----
+
+    pub(super) fn impl_info(&mut self, id: ItemId) -> Option<usize> {
+        if let Some(&i) = self.impl_of.get(&id) {
+            return Some(i);
+        }
+        let module = self.res.item(id).module;
+        let AstItem::Impl {
+            forall,
+            header,
+            entries,
+        } = &self.item_ast(id).kind
+        else {
+            unreachable!()
+        };
+        let made = self.in_fresh_ctx(module, |c| {
+            let (fa, bounds) = match forall {
+                Some(f) => c.forall(f),
+                None => (Vec::new(), Vec::new()),
+            };
+            let goal = c.lower_bound(header)?;
+            let TraitRef::Item(t) = goal.tr else {
+                // #lt_le_built_in
+                c.error(
+                    category::IMPL,
+                    header.span,
+                    format!(
+                        "{} is built in; a program writes no impl of it",
+                        name_text(&header.trait_name)
+                    ),
+                );
+                return None;
+            };
+            // #impl_parameters_in_header
+            let mut free = HashSet::new();
+            for a in &goal.args {
+                a.free_params(&mut free);
+            }
+            for p in &fa {
+                if !free.contains(p) {
+                    let n = c.params.get(*p).name.clone();
+                    let shown = c.show_goal(&goal);
+                    c.error(
+                        category::IMPL,
+                        header.span,
+                        format!("{n} does not appear in {shown}"),
+                    );
+                }
+            }
+            let info = c.trait_info(t)?.clone();
+            let mut map = HashMap::new();
+            for (ei, e) in entries.iter().enumerate() {
+                let Some(mi) = info.methods.iter().position(|m| m.name == e.name.name) else {
+                    continue; // name resolution reported it
+                };
+                if map.insert(mi, ei).is_some() {
+                    c.error(
+                        category::IMPL,
+                        e.name.span,
+                        format!("{} has two entries", e.name.name),
+                    );
+                }
+            }
+            // #impl_completeness
+            for (mi, m) in info.methods.iter().enumerate() {
+                if !m.auto && !map.contains_key(&mi) {
+                    c.error(
+                        category::IMPL,
+                        header.span,
+                        format!("the required method {} has no entry", m.name),
+                    );
+                }
+            }
+            Some(ImplInfo {
+                item: id,
+                forall: fa,
+                bounds,
+                header: goal,
+                entries: map,
+            })
+        });
+        let info = made?;
+        self.impls.push(info);
+        let i = self.impls.len() - 1;
+        self.impl_of.insert(id, i);
+        Some(i)
+    }
+
+    /// Checks each impl entry: its type is the trait's, with the header's
+    /// types in place of the trait's parameters (`#impl_method_types`), and
+    /// its body is checked once against the impl's bounds.
+    pub(super) fn check_impl_entries(&mut self, id: ItemId) {
+        let Some(i) = self.impl_info(id) else {
+            return;
+        };
+        let info = self.impls[i].clone();
+        let TraitRef::Item(t) = info.header.tr else {
+            return;
+        };
+        let Some(tinfo) = self.trait_info(t).cloned() else {
+            return;
+        };
+        let module = self.res.item(id).module;
+        let AstItem::Impl {
+            entries, forall, ..
+        } = &self.item_ast(id).kind
+        else {
+            unreachable!()
+        };
+        let s: ty::Subst = tinfo
+            .params
+            .iter()
+            .copied()
+            .zip(info.header.args.iter().cloned())
+            .collect();
+        let tmodule = self.res.item(t).module;
+        let tpath = self.module_path(tmodule);
+        for (&mi, &ei) in &info.entries {
+            let e = &entries[ei];
+            let m = &tinfo.methods[mi];
+            let AstExpr::Fn(f) = &e.value.kind else {
+                self.error(
+                    category::IMPL,
+                    e.value.span,
+                    "an impl entry is name = {fn ...}",
+                );
+                continue;
+            };
+            // the method's own type, with the header's types filled in
+            let own_forall: Vec<ParamId> = m.ty.forall[tinfo.params.len()..].to_vec();
+            let want = FnTy {
+                forall: own_forall,
+                bounds: m.ty.bounds[1..].iter().map(|b| b.subst(&s)).collect(),
+                params: m.ty.params.iter().map(|p| p.subst(&s)).collect(),
+                optional: 0,
+                output: m.ty.output.subst(&s),
+            };
+            let bounds = info.bounds.clone();
+            let ir = self.in_fresh_ctx(module, |c| {
+                if let Some(fa) = forall {
+                    for p in &fa.params {
+                        let n = match p {
+                            ast::TypeParam::Type(i) => i.name.clone(),
+                            ast::TypeParam::Value { name, .. } => name.name.clone(),
+                        };
+                        c.cx.param_names.push(n);
+                    }
+                }
+                for b in bounds {
+                    c.push_bound(b);
+                }
+                let sig = c.fn_sig(f, e.value.span);
+                let mut got = sig.ty.clone();
+                got.optional = 0;
+                if !ty::same(
+                    &Ty::Fn(Box::new(got.clone())),
+                    &Ty::Fn(Box::new(want.clone())),
+                ) {
+                    let w = c.show(&Ty::Fn(Box::new(want.clone())));
+                    c.error(
+                        category::IMPL,
+                        e.value.span,
+                        format!("{} must be a {w}", e.name.name),
+                    );
+                }
+                // optional parameters, and only those, have defaults
+                let n = sig.params.len();
+                for (k, p) in sig.params.iter().enumerate() {
+                    let optional = k + m.ty.optional >= n;
+                    if optional && !p.has_default {
+                        c.error(
+                            category::IMPL,
+                            e.value.span,
+                            format!(
+                                "{} marks parameter {} optional; give it a default",
+                                c.res.item(t).name,
+                                k + 1
+                            ),
+                        );
+                    } else if !optional && p.has_default {
+                        c.error(
+                            category::IMPL,
+                            e.value.span,
+                            format!(
+                                "parameter {} is not optional, so it takes no default",
+                                k + 1
+                            ),
+                        );
+                    }
+                }
+                // #example_fn_path: the method's path
+                c.cx.path = tpath.clone();
+                c.cx.path.push(e.name.name.clone());
+                c.cx.segments.push(HashMap::new());
+                let def = c.fn_literal(f, &e.value, true);
+                c.cx.segments.pop();
+                ir::Expr {
+                    kind: ir::ExprKind::Closure(Rc::new(def)),
+                    ty: Ty::Fn(Box::new(sig.ty.clone())),
+                    span: e.value.span,
+                }
+            });
+            self.impl_entries.insert((id, ei), ir);
+        }
+    }
+}

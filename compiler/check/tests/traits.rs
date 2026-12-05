@@ -1,0 +1,252 @@
+//! A program's own traits and impls (`#traits`, `#impls`, `#impl_lookup`),
+//! and monomorphization (`#monomorphization`, `#method_dependencies`). Each
+//! test names the ids it checks.
+
+mod common;
+
+use common::typed;
+
+fn assert_errors(t: &common::Typed, want: &[&str]) {
+    assert_eq!(t.errors, want, "\n{}", t.reports.join("\n"));
+}
+
+const SHAPES: &str = "(struct Circle |r : f64|)
+(struct Square |side : f64|)
+(trait [Shape T]
+    area : [T -> f64]
+    double_area = {fn |s : T -> f64| (* (area s) 2.0)})
+(impl [Shape Circle]
+    area = {fn |c : Circle -> f64| (* 3.14 (* c.r c.r))})
+(impl [Shape Square]
+    area = {fn |s : Square -> f64| (* s.side s.side)}
+    double_area = {fn |s : Square -> f64| (* 2.0 (* s.side s.side))})
+";
+
+#[test]
+fn a_call_uses_the_impl_for_its_types() {
+    // #impl_header, #impl_completeness, #method_is_generic,
+    // #bounds_proved_at_call
+    let t = typed(&format!(
+        "{SHAPES}(define a = (area (Circle r = 1.0)))\n\
+         (define b = (double_area (Square side = 2.0)))\n\
+         (define c = (area 5.0))\n\
+         (define m = area)"
+    ));
+    // a method bound to a name needs its type argument
+    // (#unsettled_type_parameter)
+    assert_errors(&t, &["13 impl", "14 type"]);
+    assert_eq!(
+        t.reports[0],
+        "src/main.tsc:13: error (impl): f64 has no Shape impl"
+    );
+    assert_eq!(t.ty("a"), "f64");
+}
+
+#[test]
+fn an_impl_gives_every_required_method_at_its_type() {
+    // #impl_completeness, #impl_method_types, #impl_parameters_in_header,
+    // #optional_parameters
+    let t = typed(&format!(
+        "{SHAPES}(struct Dot |x : f64|)\n\
+         (impl [Shape Dot])\n\
+         (trait [Show T] show : [T -> string])\n\
+         (impl [Show Square] show = {{fn |s : Square n : u32 -> string| \"square\"}})\n\
+         (trait [Grow T] grow : [T f64 = _ -> T])\n\
+         (impl [Grow Circle] grow = {{fn |c : Circle by : f64 = 1.0 -> Circle| (Circle r = (+ c.r by))}})\n\
+         (impl [Grow Square] grow = {{fn |s : Square by : f64 -> Square| (Square side = (+ s.side by))}})\n\
+         (define a = (grow (Circle r = 1.0)))\n\
+         (define b = (grow (Circle r = 1.0) 0.5))"
+    ));
+    assert_errors(&t, &["12 impl", "14 impl", "17 impl"]);
+    assert_eq!(t.ty("a"), "Circle");
+}
+
+#[test]
+fn a_generic_body_calls_methods_its_bounds_cover() {
+    // #bounds_permit_calls, #bounds_prove_in_body, #forall_bounds,
+    // #type_argument_conflicts
+    let t = typed(&format!(
+        "{SHAPES}(define total_area = {{fn [forall T with [Shape T]] |a : T b : T -> f64| (+ (area a) (area b))}})\n\
+         (define a = (total_area (Circle r = 1.0) (Circle r = 2.0)))\n\
+         (define b = (total_area 1.0 2.0))\n\
+         (define c = (total_area (Circle r = 1.0) (Square side = 1.0)))\n\
+         (define d = {{fn [forall T] |x : T -> f64| (area x)}})\n\
+         (define e = {{fn [forall T with [Shape T]] |x : T -> f64| (total_area x x)}})"
+    ));
+    assert_errors(&t, &["13 impl", "14 type_mismatch", "15 impl"]);
+    assert_eq!(t.ty("total_area"), "[[forall T with [Shape T]] T T -> f64]");
+}
+
+#[test]
+fn lookup_settles_outputs_from_inputs() {
+    // #trait_inputs, #lookup_by_inputs, #type_argument_conflicts,
+    // #unmentioned_trait_parameters, #trait_parameter_order
+    let t = typed(&format!(
+        "{SHAPES}(trait [Mix L R Out] given L R mix : [L R -> Out])\n\
+         (impl [Mix Circle Square Circle] mix = {{fn |c : Circle s : Square -> Circle| (Circle r = (+ c.r s.side))}})\n\
+         (define a = (mix (Circle r = 1.0) (Square side = 2.0)))\n\
+         (define b = (mix [Circle] [Square] [Circle] (Circle r = 1.0) (Square side = 2.0)))\n\
+         (define c = (mix [Circle] [Square] [Square] (Circle r = 1.0) (Square side = 2.0)))\n\
+         (trait [Named T] type_name : [-> string])\n\
+         (impl [Named Circle] type_name = {{fn |-> string| \"Circle\"}})\n\
+         (define d = (type_name [Circle]))\n\
+         (define e = (type_name))\n\
+         (trait [Convert To From] convert : [From -> To])\n\
+         (impl [Convert f64 Circle] convert = {{fn |c : Circle -> f64| c.r}})\n\
+         (define f = (convert [f64] (Circle r = 2.0)))\n\
+         (define g = (convert (Circle r = 2.0)))\n\
+         (define h = {{fn [forall T U with [Mix T T U]] |a : T b : T -> U| (mix a b)}})"
+    ));
+    assert_errors(&t, &["15 type_mismatch", "19 type", "23 type"]);
+    assert_eq!(t.ty("a"), "Circle");
+    assert_eq!(t.ty("d"), "string");
+    assert_eq!(t.ty("f"), "f64");
+}
+
+#[test]
+fn a_generic_impl_proves_its_bounds() {
+    // #impl_forall, #supertraits_implied, #goal_stack
+    let t = typed(&format!(
+        "{SHAPES}(trait [Show T] show : [T -> string])\n\
+         (impl [Show Circle] show = {{fn |c : Circle -> string| \"circle\"}})\n\
+         (impl [forall T with [Show T]] [Show [List T]]\n\
+             show = {{fn |xs : [List T] -> string|\n\
+                 (match (get xs 0) (Option.Some value = x) => (show x) (Option.None) => \"\")}})\n\
+         (define a = (show (list (Circle r = 1.0))))\n\
+         (define b = (show (list (Square side = 1.0))))\n\
+         (trait [Solid T] with [Shape T] height : [T -> f64])\n\
+         (define bulk = {{fn [forall T with [Solid T]] |x : T -> f64| (+ (area x) (height x))}})\n\
+         (struct [Crate T] |item : T|)\n\
+         (trait [Ping T] ping : [T -> string])\n\
+         (trait [Pong T] pong : [T -> string])\n\
+         (impl [forall T with [Pong [Crate T]]] [Ping [Crate T]] ping = {{fn |c : [Crate T] -> string| \"\"}})\n\
+         (impl [forall T with [Ping [Crate T]]] [Pong [Crate T]] pong = {{fn |c : [Crate T] -> string| \"\"}})\n\
+         (define c = (ping (Crate [u8] item = 1)))"
+    ));
+    assert_errors(&t, &["17 impl", "25 impl"]);
+    assert_eq!(t.ty("a"), "string");
+    assert!(t.reports[1].contains("repeats"), "{}", t.reports[1]);
+}
+
+#[test]
+fn each_instance_runs_its_own_code() {
+    // #monomorphization, #checked_once
+    let t = typed(
+        "(define fold_list = {fn [forall T U] |xs : [List T] init : U step : [U T -> U] -> U|
+            (loop |i : usize = 0 acc : U = init -> U|
+                (match (get xs i)
+                    (Option.Some value = x) => (recur i = (+ i 1_usize) acc = (step acc x))
+                    (Option.None)           => acc))})
+         (define main = {fn |-> Unit| (do
+             (print (to_string (fold_list [i32] [i32] (list 1 2) 0 + [i32])))
+             (print (fold_list [string] [string] (list \"a\") \"\" + [string]))
+             (print (to_string (fold_list [i32] [i32] (list 3) 1 * [i32]))))})",
+    );
+    assert_errors(&t, &[]);
+    let p = t.c.program.as_ref().unwrap();
+    let mut paths: Vec<String> = p
+        .instances
+        .iter()
+        .map(|i| {
+            let args: Vec<String> = i.targs.iter().map(|a| format!("{a:?}")).collect();
+            format!("{} {}", i.def.path, args.len())
+        })
+        .collect();
+    paths.sort();
+    assert_eq!(
+        paths,
+        ["main::fold_list 2", "main::fold_list 2", "main::main 0"]
+    );
+}
+
+#[test]
+fn a_method_call_is_followed_into_the_impl_it_runs() {
+    // #method_dependencies: SHIFTED's grow is V's, which reads SHIFTED
+    let t = typed(
+        "(trait [Grow T] grow : [T -> T])\n\
+         (struct V |x : f64|)\n\
+         (define ORIGIN : V = (V x = 0.0))\n\
+         (define SHIFTED : V = (grow ORIGIN))\n\
+         (impl [Grow V] grow = {fn |v : V -> V| SHIFTED})",
+    );
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:4: error (cycle): cycle SHIFTED -> grow -> SHIFTED"]
+    );
+}
+
+#[test]
+fn each_instance_follows_its_own_impl() {
+    // #method_dependencies: g at f64 never runs V's grow, which reads A
+    let t = typed(
+        "(trait [Grow T] grow : [T -> T])\n\
+         (struct V |x : f64|)\n\
+         (define g = {fn [forall T with [Grow T]] |t : T -> T| (grow t)})\n\
+         (define A : f64 = (g 1.0))\n\
+         (impl [Grow V] grow = {fn |v : V -> V| (V x = A)})\n\
+         (impl [Grow f64] grow = {fn |v : f64 -> f64| v})\n\
+         (define B : V = (g (V x = 1.0)))",
+    );
+    assert_errors(&t, &[]);
+    let order: Vec<&str> =
+        t.c.order
+            .iter()
+            .map(|d| t.c.res.item(*d).name.as_str())
+            .collect();
+    assert_eq!(order, ["g", "A", "B", "main"]);
+}
+
+#[test]
+fn a_closure_knows_its_path_and_its_captures() {
+    // #function_path, #define_fn_path, #same_name_positions,
+    // #default_fn_path, #capture_text
+    let t = typed(
+        "(define make = {fn |x : u32 y : u8 -> [u32 -> u32]|
+            {do (let k = {fn |a : u32 -> u32| a}) {fn |z : u32 -> u32| (+ (k x) (+ z (as [u32] y)))}}})
+         (define pick = {fn |c : bool -> [-> u8]| {if c {fn a |-> u8| 1} {fn a |-> u8| 2}}})
+         (struct S |run : [-> u8] = {fn |-> u8| 0}|)
+         (define s = (S))",
+    );
+    assert_errors(&t, &[]);
+    let p = t.c.program.as_ref().unwrap();
+    let mut found: Vec<String> = Vec::new();
+    fn walk(e: &check::ir::Expr, out: &mut Vec<String>) {
+        use check::ir::ExprKind as E;
+        match &e.kind {
+            E::Closure(d) => {
+                let caps: Vec<&str> = d.captures.iter().map(|c| c.name.as_str()).collect();
+                out.push(format!("{} |{}|", d.path, caps.join(" ")));
+                walk(&d.body, out);
+            }
+            E::Do(xs) => xs.iter().for_each(|x| walk(x, out)),
+            E::Let { value, .. } => walk(value, out),
+            E::If { then, els, .. } => {
+                walk(then, out);
+                walk(els, out);
+            }
+            E::Call(c) => {
+                for (_, d) in &c.defaults {
+                    walk(d, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    for i in &p.instances {
+        walk(&i.def.body, &mut found);
+    }
+    for g in p.globals.values() {
+        walk(g, &mut found);
+    }
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "main::S::run::=fn.0 ||",
+            "main::make::fn.0 ||",
+            "main::make::fn.1 |k x y|",
+            "main::pick::a.0 ||",
+            "main::pick::a.1 ||",
+        ]
+    );
+}

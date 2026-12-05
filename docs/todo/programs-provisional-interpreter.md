@@ -11,7 +11,7 @@ pass at start-up (`#define_dependencies`), hard-coded built-in traits
 
 - **Area:** `programs`
 - **Added:** 2026-12-04
-- **Progress:** 4/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 5/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Decisions
 
@@ -149,7 +149,7 @@ possible, then the rest of the spec.
         b, c, a.
       - Done when the tests pass and the five examples resolve with no
         diagnostics.
-- [ ] Type pass: literal types, type arguments and impl choice
+- [x] Type pass: literal types, type arguments and impl choice
       (`#literal_types`, `#settled_by_arguments`, `#lookup_by_inputs`),
       producing the typed IR.
       - Types: the primitive types (`#primitive_types`), Unit and Never
@@ -432,3 +432,49 @@ None.
   defines an example uses "in the order that defines are evaluated". The
   pass takes the program's own order and keeps only those defines, so an
   example sees them in the same order a run does.
+- 2026-12-05, type pass: the pass is `compiler/check/src/typeck/`, over the
+  types of `ty.rs`, with the built-ins' signatures and impls hard-coded in
+  `prelude.rs`; monomorphization is `mono.rs`, and `check::check` runs every
+  pass. Each instance of generic code is a node of its own in the
+  dependency graph, so it follows only the impls its own calls reach
+  (`#method_dependencies`). Its errors use the categories `type_mismatch`,
+  `arity` and `uncalled_variant` of `#open_error_categories`, and the
+  provisional names `type`, `bracket`, `match` and `impl`, listed in
+  `compiler/syntax/src/diag.rs`; an annotation or alias cycle uses `cycle`.
+- 2026-12-05, temporary choices of the type pass, each marked in code:
+  - An unsuffixed integer literal does not take a float type from where it
+    stands (`#open_float_from_integer`).
+  - The cast pairs (`#open_widen_pairs`): Widen follows `#as_widens`, takes
+    an unsigned type to a signed type wider than it on every target (u32 to
+    i64, not usize to isize), and char to u32 and every wider unsigned type
+    and ibig. The spec's own examples need u32 to i64 (`(as [i64] x)` with x
+    a u32, under `#omitted_type_arguments` and `#casts_are_methods`), though
+    `#open_widen_pairs` still asks whether it widens. TryAs goes between any
+    two integers, between any two floats, and from an integer to char. Wrap
+    goes from any integer to any integer but the big types.
+  - min, max and clamp are the methods of a trait named MinMax here, since
+    their trait is open (`#open_prelude_traits`).
+  - A generic function named bare, as in `first_or`, has its generic type,
+    as the spec's `type:` outcomes on such names show (`#forall_in_type`).
+    Binding it, passing it or giving it as a define's value without its
+    type arguments is the error of `#unsettled_type_parameter`.
+  - A generic function value is instantiated only when it is a define's or
+    a let's own fn literal. Monomorphization does not follow one that
+    reaches its use another way, such as a function's result.
+  - Impl lookup searches every impl of the program, not only the module's
+    search scope (`#impl_search_scope`). By the orphan rule the two agree
+    for a program that compiles.
+- 2026-12-05, checks left for later: the type pass leaves out checks that
+  only reject programs and that no example needs, so a program that
+  breaks one may still run. Left out: the orphan rule and overlap
+  (`#coherence`, `#latent_overlap`), `#bounds_must_not_grow`,
+  `#covered_outputs`, `#impl_input_parameters`, `#supertraits_required`,
+  `#supertrait_cycles`, `#supertrait_bare_parameters`, `#duplicate_bounds`,
+  the order check of `#bounds_settle_outputs`, `#recursive_groups`,
+  `#no_inline_recursion`, `#uninhabited`, `#contradictory_bounds`,
+  `#redundant_value_parameters`, `#subtraction_needs_bound` in a
+  signature, `#sum_overflow`, `#private_in_public`, and every lint and
+  warning. `#no_growing_recursion` is found only by a limit on how deeply
+  monomorphization nests types. The facts of `#facts_in_scope` are chained
+  as difference constraints, without the intervals, so a fact only an
+  interval proves is not proved.

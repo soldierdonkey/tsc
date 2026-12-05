@@ -49,9 +49,34 @@ pub mod category {
     /// (`#bindings_and_scope`, `#reserved_names`, `#private_by_default`,
     /// `#export`). Provisional: not in `#open_error_categories`.
     pub const NAME: &str = "name";
-    /// Defines whose values need each other (`#define_dependencies`).
-    /// Provisional: not in `#open_error_categories`.
+    /// Defines whose values need each other (`#define_dependencies`), or
+    /// whose types do (`#annotation_cycles`), and aliases that reach
+    /// themselves (`#recursive_alias`). Provisional: not in
+    /// `#open_error_categories`.
     pub const CYCLE: &str = "cycle";
+    /// A value of the wrong type (`#open_error_categories`).
+    pub const TYPE_MISMATCH: &str = "type_mismatch";
+    /// A call with the wrong number of arguments, or arguments bound wrongly
+    /// (`#open_error_categories`, `#calls`).
+    pub const ARITY: &str = "arity";
+    /// A variant with no fields written without a call where its value is
+    /// meant (`#open_error_categories`, `#uncalled_variant`).
+    pub const UNCALLED_VARIANT: &str = "uncalled_variant";
+    /// A type that is malformed, or a type argument that is missing, extra,
+    /// unsettled or of the wrong kind (`#types`, `#type_arguments`,
+    /// `#value_arguments`). Provisional: not in `#open_error_categories`.
+    pub const TYPE: &str = "type";
+    /// A form written in the wrong bracket (`#wrong_bracket`). Provisional:
+    /// not in `#open_error_categories`.
+    pub const BRACKET: &str = "bracket";
+    /// A match that is not exhaustive, or whose arms are malformed
+    /// (`#exhaustive_match`, `#ditto`). Provisional: not in
+    /// `#open_error_categories`.
+    pub const MATCH: &str = "match";
+    /// A goal that no impl or bound proves, or a trait or impl that breaks
+    /// a rule of traits (`#bounds_proved_at_call`, `#impl_lookup`,
+    /// `#traits`). Provisional: not in `#open_error_categories`.
+    pub const IMPL: &str = "impl";
 }
 
 #[derive(Clone, Debug, PartialEq)]
