@@ -352,281 +352,281 @@ Headers: 177. Cited rules: 672. Cited lettered items: 0.
 | 4.8.10 | rule | 3 | #alias_display | An error message, a doc or a tool shows a type as the code wrote it, |
 | 4.8.12 | rule | 4 | #alias_value_flattening | A use whose expansion puts one value expression inside another is |
 | 5 | header | 1 | #expressions | expressions |
-| 5.1 | header | 1 | #literals | literals |
-| 5.1.1 | header | 9 | #number_literals | number literals |
-| 5.1.1.1 | rule | 4 |  | A literal with a type suffix has that type: 200_u8 is a u8 (1.3.1.6). |
-| 5.1.1.2 | rule | 17 |  | A literal without a suffix takes a type written where it appears: |
-| 5.1.1.3 | rule | 10 |  | Anywhere else, an integer literal is an i32, or an i64 if it is too |
-| 5.1.1.4 | rule | 2 |  | A float literal never takes an integer type. An integer literal takes a |
-| 5.1.1.5 | rule | 4 |  | A literal is never a value of a type parameter. Inside a generic body, |
+| 5.1 | header | 1 | #literal_expressions | literals |
+| 5.1.1 | header | 9 | #literal_types | number literals |
+| 5.1.1.1 | rule | 4 | #suffix_gives_type | A literal with a type suffix has that type: 200_u8 is a u8 (1.3.1.6). |
+| 5.1.1.2 | rule | 17 | #literal_takes_written_type | A literal without a suffix takes a type written where it appears: |
+| 5.1.1.3 | rule | 10 | #default_literal_types | Anywhere else, an integer literal is an i32, or an i64 if it is too |
+| 5.1.1.4 | rule | 2 | #float_literals_stay_float | A float literal never takes an integer type. An integer literal takes a |
+| 5.1.1.5 | rule | 4 | #literals_not_generic | A literal is never a value of a type parameter. Inside a generic body, |
 | 5.1.2 | header | 9 | #fancy_strings | fancy strings |
-| 5.1.2.1 | rule | 5 |  | A fancy string is a function value. Each distinct ${name} is a |
-| 5.1.2.2 | rule | 3 |  | When the same name appears more than once, it is one parameter. |
-| 5.1.2.3 | rule | 3 |  | Every parameter is a string. Convert other values with to_string (8.6). |
-| 5.1.2.4 | rule | 2 |  | ${name} names a parameter. It never reads a binding called name from |
-| 5.1.2.5 | rule | 3 |  | A fancy string with no ${} has type [-> string]. |
+| 5.1.2.1 | rule | 5 | #fancy_string_value | A fancy string is a function value. Each distinct ${name} is a |
+| 5.1.2.2 | rule | 3 | #repeated_fancy_parameter | When the same name appears more than once, it is one parameter. |
+| 5.1.2.3 | rule | 3 | #fancy_parameters_are_strings | Every parameter is a string. Convert other values with to_string (8.6). |
+| 5.1.2.4 | rule | 2 | #fancy_names_not_bindings | ${name} names a parameter. It never reads a binding called name from |
+| 5.1.2.5 | rule | 3 | #fancy_string_without_parameters | A fancy string with no ${} has type [-> string]. |
 | 5.2 | header | 4 | #calls | calls |
-| 5.2.1 | rule | 6 |  | A call evaluates its callee, then its arguments in the order they are |
-| 5.2.2 | rule | 5 |  | Positional arguments bind to parameters from left to right. A function |
-| 5.2.3 | rule | 10 |  | A parameter that no argument binds takes its default. Leaving out a |
-| 5.2.4 | rule | 4 |  | No name has more than one function behind it: there are no overloads. |
-| 5.2.5 | rule | 10 |  | A <Binding> name = value binds the parameter name. Positional |
-| 5.2.6 | rule | 22 |  | A bar list of parameters may hold the separator @ once: first, |
-| 5.2.7 | rule | 4 |  | @ in its default place, last in a signature or first in a field list, |
-| 5.2.8 | rule | 13 |  | A call binds by name only when its callee's names are known where the |
+| 5.2.1 | rule | 6 | #call_evaluation_order | A call evaluates its callee, then its arguments in the order they are |
+| 5.2.2 | rule | 5 | #positional_arguments | Positional arguments bind to parameters from left to right. A function |
+| 5.2.3 | rule | 10 | #omitted_arguments | A parameter that no argument binds takes its default. Leaving out a |
+| 5.2.4 | rule | 4 | #no_overloads | No name has more than one function behind it: there are no overloads. |
+| 5.2.5 | rule | 10 | #named_arguments | A <Binding> name = value binds the parameter name. Positional |
+| 5.2.6 | rule | 22 | #parameter_separator | A bar list of parameters may hold the separator @ once: first, |
+| 5.2.7 | rule | 4 | #redundant_separator | @ in its default place, last in a signature or first in a field list, |
+| 5.2.8 | rule | 13 | #names_known_at_call | A call binds by name only when its callee's names are known where the |
 | 5.3 | header | 5 | #do | do |
-| 5.3.1 | rule | 2 |  | A do block evaluates its items in order. |
-| 5.3.2 | rule | 3 |  | The block's value is the value of its last item. |
-| 5.3.3 | rule | 3 |  | A let inside the block binds for the items after it, and the binding |
-| 5.3.4 | rule | 6 |  | Every item but the last is discarded. Discarding a value that is not |
-| 5.3.5 | rule | 2 |  | An empty block returns (). |
+| 5.3.1 | rule | 2 | #do_order | A do block evaluates its items in order. |
+| 5.3.2 | rule | 3 | #do_value | The block's value is the value of its last item. |
+| 5.3.3 | rule | 3 | #do_scope | A let inside the block binds for the items after it, and the binding |
+| 5.3.4 | rule | 6 | #do_discards | Every item but the last is discarded. Discarding a value that is not |
+| 5.3.5 | rule | 2 | #empty_do | An empty block returns (). |
 | 5.4 | header | 3 | #fn | fn |
 | 5.4.1 | header | 4 | #anonymous_functions | anonymous functions |
-| 5.4.1.1 | rule | 2 |  | fn creates a function value, so it is always written in { } (2.4.2.5). |
-| 5.4.1.2 | rule | 2 |  | The <Signature> lists the parameters and, after ->, the single output |
-| 5.4.1.3 | rule | 3 |  | The parameters are bound in the body. The body can be any value, |
-| 5.4.1.4 | rule | 8 |  | The body may also use any binding in scope where the fn is written. The |
-| 5.4.1.5 | rule | 3 |  | The type F of the fn is built from its parameter and output types: |
-| 5.4.1.6 | rule | 8 |  | A parameter may shadow any local in scope where the fn is written |
-| 5.4.1.7 | rule | 4 |  | Two parameters of one signature may not have the same name. |
-| 5.4.1.8 | rule | 5 |  | A parameter is positional unless the separator @ says otherwise |
+| 5.4.1.1 | rule | 2 | #fn_value | fn creates a function value, so it is always written in { } (2.4.2.5). |
+| 5.4.1.2 | rule | 2 | #fn_signature | The <Signature> lists the parameters and, after ->, the single output |
+| 5.4.1.3 | rule | 3 | #fn_body | The parameters are bound in the body. The body can be any value, |
+| 5.4.1.4 | rule | 8 | #closures | The body may also use any binding in scope where the fn is written. The |
+| 5.4.1.5 | rule | 3 | #fn_type | The type F of the fn is built from its parameter and output types: |
+| 5.4.1.6 | rule | 8 | #parameter_shadowing | A parameter may shadow any local in scope where the fn is written |
+| 5.4.1.7 | rule | 4 | #unique_parameters | Two parameters of one signature may not have the same name. |
+| 5.4.1.8 | rule | 5 | #positional_parameters | A parameter is positional unless the separator @ says otherwise |
 | 5.4.2 | header | 2 | #default_parameters | default parameters |
-| 5.4.2.1 | rule | 3 |  | A parameter written name : Type = value has a default, used when a call |
-| 5.4.2.2 | rule | 3 |  | A default may be a function value. Its fn brings a second pair of bars |
-| 5.4.2.3 | rule | 6 |  | A default may use the parameters before it. As with let (4.1.3), each |
-| 5.4.2.4 | rule | 5 |  | A default is evaluated at each call that leaves its parameter out, |
+| 5.4.2.1 | rule | 3 | #parameter_default | A parameter written name : Type = value has a default, used when a call |
+| 5.4.2.2 | rule | 3 | #function_default | A default may be a function value. Its fn brings a second pair of bars |
+| 5.4.2.3 | rule | 6 | #defaults_see_earlier_parameters | A default may use the parameters before it. As with let (4.1.3), each |
+| 5.4.2.4 | rule | 5 | #default_evaluation | A default is evaluated at each call that leaves its parameter out, |
 | 5.4.3 | header | 5 | #named_functions | named functions |
-| 5.4.3.1 | rule | 2 |  | In {fn name <Signature> <Value T>}, name is bound to the function |
-| 5.4.3.2 | rule | 3 |  | The name lets the body call the function itself. |
-| 5.4.3.3 | rule | 2 |  | The name is not bound outside the fn. |
-| 5.4.3.4 | rule | 2 |  | The name may not be the same as one of the fn's parameters. |
-| 5.4.3.5 | rule | 2 |  | The name may shadow a binding outside the fn (4.1.5). |
-| 5.4.3.6 | rule | 4 |  | The name refers to the function being called. It is supplied to the |
-| 5.4.3.7 | rule | 4 |  | The name is a binding like any other: a named fn whose name is never |
+| 5.4.3.1 | rule | 2 | #fn_name_binding | In {fn name <Signature> <Value T>}, name is bound to the function |
+| 5.4.3.2 | rule | 3 | #fn_self_call | The name lets the body call the function itself. |
+| 5.4.3.3 | rule | 2 | #fn_name_local | The name is not bound outside the fn. |
+| 5.4.3.4 | rule | 2 | #fn_name_not_parameter | The name may not be the same as one of the fn's parameters. |
+| 5.4.3.5 | rule | 2 | #fn_name_shadows | The name may shadow a binding outside the fn (4.1.5). |
+| 5.4.3.6 | rule | 4 | #fn_name_per_call | The name refers to the function being called. It is supplied to the |
+| 5.4.3.7 | rule | 4 | #unused_fn_name | The name is a binding like any other: a named fn whose name is never |
 | 5.5 | header | 4 | #if | if |
-| 5.5.1 | rule | 2 |  | The condition is a <Value bool>. |
-| 5.5.2 | rule | 4 |  | When the condition is true, the if evaluates the first branch and |
-| 5.5.3 | rule | 9 |  | Both branches have the same type T. A mismatch is a compile error, and |
-| 5.5.4 | rule | 3 |  | The braced form is used exactly when T is a function type (2.4.2). |
+| 5.5.1 | rule | 2 | #if_condition | The condition is a <Value bool>. |
+| 5.5.2 | rule | 4 | #if_branches | When the condition is true, the if evaluates the first branch and |
+| 5.5.3 | rule | 9 | #if_branch_types | Both branches have the same type T. A mismatch is a compile error, and |
+| 5.5.4 | rule | 3 | #braced_if | The braced form is used exactly when T is a function type (2.4.2). |
 | 5.6 | header | 3 | #when_and_unless | when and unless |
-| 5.6.1 | rule | 2 |  | when evaluates its body only if the condition is true. |
-| 5.6.2 | rule | 2 |  | unless evaluates its body only if the condition is false. |
-| 5.6.3 | rule | 4 |  | The body is a single <Value Unit>, and the form returns (). There is no |
-| 5.6.4 | rule | 2 |  | (when c v) is the same as (if c v ()), and (unless c v) is the same as |
+| 5.6.1 | rule | 2 | #when | when evaluates its body only if the condition is true. |
+| 5.6.2 | rule | 2 | #unless | unless evaluates its body only if the condition is false. |
+| 5.6.3 | rule | 4 | #when_body_unit | The body is a single <Value Unit>, and the form returns (). There is no |
+| 5.6.4 | rule | 2 | #when_as_if | (when c v) is the same as (if c v ()), and (unless c v) is the same as |
 | 5.7 | header | 2 | #match | match |
 | 5.7.1 | header | 3 | #arms_and_guards | arms and guards |
-| 5.7.1.1 | rule | 2 |  | Each arm has a pattern, an optional guard, and then a value or next |
-| 5.7.1.2 | rule | 3 |  | An arm applies when its pattern matches and its guard, if it has one, |
-| 5.7.1.3 | rule | 5 |  | The bindings a pattern makes are visible in that arm's guard and value |
-| 5.7.1.4 | rule | 2 |  | The if of a guard is part of the arm, not an if form (5.5). |
-| 5.7.1.5 | rule | 2 |  | Every arm's value has the same type U. |
-| 5.7.1.6 | rule | 6 |  | A binding that the arm never uses warns (4.1.10; lint unused_binding). |
-| 5.7.2 | header | 1 | #order_and_exhaustiveness | order and exhaustiveness |
-| 5.7.2.1 | rule | 4 |  | Arms are tried in order. The first arm that applies is chosen, and only |
-| 5.7.2.2 | rule | 5 |  | A match must be exhaustive: for every possible value of type T, some |
-| 5.7.2.3 | rule | 3 |  | An arm with a guard does not count toward exhaustiveness. |
+| 5.7.1.1 | rule | 2 | #arm_parts | Each arm has a pattern, an optional guard, and then a value or next |
+| 5.7.1.2 | rule | 3 | #arm_applies | An arm applies when its pattern matches and its guard, if it has one, |
+| 5.7.1.3 | rule | 5 | #arm_bindings | The bindings a pattern makes are visible in that arm's guard and value |
+| 5.7.1.4 | rule | 2 | #guard_not_if | The if of a guard is part of the arm, not an if form (5.5). |
+| 5.7.1.5 | rule | 2 | #arm_types | Every arm's value has the same type U. |
+| 5.7.1.6 | rule | 6 | #unused_arm_binding | A binding that the arm never uses warns (4.1.10; lint unused_binding). |
+| 5.7.2 | header | 1 | #match_order | order and exhaustiveness |
+| 5.7.2.1 | rule | 4 | #first_arm_wins | Arms are tried in order. The first arm that applies is chosen, and only |
+| 5.7.2.2 | rule | 5 | #exhaustive_match | A match must be exhaustive: for every possible value of type T, some |
+| 5.7.2.3 | rule | 3 | #guards_not_exhaustive | An arm with a guard does not count toward exhaustiveness. |
 | 5.7.3 | header | 3 | #next | next |
-| 5.7.3.1 | rule | 3 |  | An arm whose value is next shares the value of the arm after it. When |
-| 5.7.3.2 | rule | 4 |  | All arms that share one value must bind the same names, with the same |
-| 5.7.3.3 | rule | 2 |  | The last arm cannot be next. That is a compile error. |
+| 5.7.3.1 | rule | 3 | #next_shares_value | An arm whose value is next shares the value of the arm after it. When |
+| 5.7.3.2 | rule | 4 | #next_same_bindings | All arms that share one value must bind the same names, with the same |
+| 5.7.3.3 | rule | 2 | #next_not_last | The last arm cannot be next. That is a compile error. |
 | 5.8 | header | 5 | #loop | loop |
-| 5.8.1 | rule | 4 |  | Every parameter needs a default, which is its value on the first pass. |
-| 5.8.2 | rule | 3 |  | The output type in the signature is the type of the whole loop, and is |
-| 5.8.3 | rule | 3 |  | Each pass evaluates the body with the parameters bound. A recur in the |
-| 5.8.4 | rule | 2 |  | The loop's value is the value of its first pass, where each recur |
-| 5.8.5 | rule | 2 |  | When the output type is a function type, the loop is written in { }, |
-| 5.8.6 | rule | 6 |  | Loop parameters follow the rules for fn parameters: they may shadow |
+| 5.8.1 | rule | 4 | #loop_defaults | Every parameter needs a default, which is its value on the first pass. |
+| 5.8.2 | rule | 3 | #loop_output_type | The output type in the signature is the type of the whole loop, and is |
+| 5.8.3 | rule | 3 | #loop_passes | Each pass evaluates the body with the parameters bound. A recur in the |
+| 5.8.4 | rule | 2 | #loop_value | The loop's value is the value of its first pass, where each recur |
+| 5.8.5 | rule | 2 | #braced_loop | When the output type is a function type, the loop is written in { }, |
+| 5.8.6 | rule | 6 | #loop_parameters | Loop parameters follow the rules for fn parameters: they may shadow |
 | 5.9 | header | 3 | #recur | recur |
-| 5.9.1 | rule | 4 |  | recur starts a new pass of the innermost loop or fn that contains it. |
-| 5.9.2 | rule | 9 |  | Each argument gives a parameter its value for the new pass. recur |
-| 5.9.3 | rule | 3 |  | A binding's name must be a parameter of that loop or fn. |
-| 5.9.4 | rule | 2 |  | recur evaluates to the value of the pass it starts, so its type T is |
-| 5.9.5 | rule | 2 |  | A recur is in tail position when its value becomes the value of the |
-| 5.9.6 | rule | 3 |  | recur may appear anywhere, but one that is not in tail position warns |
-| 5.9.7 | rule | 3 |  | A recur in tail position runs in constant stack space: it is a jump, |
+| 5.9.1 | rule | 4 | #recur_target | recur starts a new pass of the innermost loop or fn that contains it. |
+| 5.9.2 | rule | 9 | #recur_arguments | Each argument gives a parameter its value for the new pass. recur |
+| 5.9.3 | rule | 3 | #recur_names | A binding's name must be a parameter of that loop or fn. |
+| 5.9.4 | rule | 2 | #recur_type | recur evaluates to the value of the pass it starts, so its type T is |
+| 5.9.5 | rule | 2 | #tail_position | A recur is in tail position when its value becomes the value of the |
+| 5.9.6 | rule | 3 | #recur_not_tail | recur may appear anywhere, but one that is not in tail position warns |
+| 5.9.7 | rule | 3 | #tail_recur_is_jump | A recur in tail position runs in constant stack space: it is a jump, |
 | 5.10 | header | 7 | #for | for |
-| 5.10.1 | rule | 2 |  | for is sugar for a loop that returns Unit. Its parameters are written |
-| 5.10.2 | rule | 4 |  | A for expands to: |
-| 5.10.3 | rule | 3 |  | The condition is checked before every pass. If it holds, the body runs, |
-| 5.10.4 | rule | 2 |  | As in loop, every parameter needs a default (5.8.1). |
-| 5.10.5 | rule | 3 |  | As in loop, the parameters follow the rules for fn parameters (5.8.6), |
+| 5.10.1 | rule | 2 | #for_is_loop | for is sugar for a loop that returns Unit. Its parameters are written |
+| 5.10.2 | rule | 4 | #for_expansion | A for expands to: |
+| 5.10.3 | rule | 3 | #for_passes | The condition is checked before every pass. If it holds, the body runs, |
+| 5.10.4 | rule | 2 | #for_defaults | As in loop, every parameter needs a default (5.8.1). |
+| 5.10.5 | rule | 3 | #for_parameters | As in loop, the parameters follow the rules for fn parameters (5.8.6), |
 | 6 | header | 1 | #patterns | patterns |
 | 6.1 | header | 3 | #wildcard | wildcard |
-| 6.1.1 | rule | 3 |  | _ matches any one value and binds nothing. |
-| 6.2 | header | 1 | #identifiers | identifiers |
-| 6.2.1 | rule | 5 |  | An identifier matches any value, and binds it to that name. If a local |
-| 6.2.2 | rule | 5 |  | An identifier that names a top-level or built-in name does not bind. |
-| 6.2.3 | rule | 3 |  | One pattern may not bind the same name twice. To require two parts to |
-| 6.3 | header | 1 | #literals | literals |
-| 6.3.1 | rule | 4 |  | A literal matches a value equal to it. |
+| 6.1.1 | rule | 3 | #wildcard_pattern | _ matches any one value and binds nothing. |
+| 6.2 | header | 1 | #identifier_patterns | identifiers |
+| 6.2.1 | rule | 5 | #identifier_binds | An identifier matches any value, and binds it to that name. If a local |
+| 6.2.2 | rule | 5 | #unpinned_name | An identifier that names a top-level or built-in name does not bind. |
+| 6.2.3 | rule | 3 | #unique_pattern_names | One pattern may not bind the same name twice. To require two parts to |
+| 6.3 | header | 1 | #literal_patterns | literals |
+| 6.3.1 | rule | 4 | #literal_matches_equal | A literal matches a value equal to it. |
 | 6.4 | header | 8 | #constructor_patterns | constructor patterns |
-| 6.4.1 | rule | 5 |  | A constructor pattern matches a struct or variant value built by that |
-| 6.4.2 | rule | 4 |  | The constructor's name is written in full, as when building: |
-| 6.4.3 | rule | 9 |  | A field is matched as it is bound when building (4.4.2.2): by name, |
-| 6.4.4 | rule | 6 |  | Every field must be listed, unless the pattern ends with .., which |
-| 6.4.5 | rule | 7 |  | A variant with no fields is matched as it is built, by a call with no |
-| 6.4.6 | rule | 2 |  | A constructor pattern never sees through a box: a field of type |
+| 6.4.1 | rule | 5 | #constructor_matches | A constructor pattern matches a struct or variant value built by that |
+| 6.4.2 | rule | 4 | #full_constructor_name | The constructor's name is written in full, as when building: |
+| 6.4.3 | rule | 9 | #pattern_fields | A field is matched as it is bound when building (4.4.2.2): by name, |
+| 6.4.4 | rule | 6 | #skipping_fields | Every field must be listed, unless the pattern ends with .., which |
+| 6.4.5 | rule | 7 | #fieldless_variant_pattern | A variant with no fields is matched as it is built, by a call with no |
+| 6.4.6 | rule | 2 | #no_pattern_through_box | A constructor pattern never sees through a box: a field of type |
 | 6.5 | header | 4 | #list_and_array_patterns | list and array patterns |
-| 6.5.1 | rule | 4 |  | (list p...) matches a list whose elements match the patterns, in order. |
-| 6.5.2 | rule | 5 |  | .. matches zero or more elements and binds nothing. |
-| 6.5.3 | rule | 5 |  | .. may appear more than once, as long as no binding sits between two |
-| 6.5.4 | rule | 2 |  | (array p...) matches an array (3.5) by the same rules, item by item, |
-| 6.5.5 | rule | 6 |  | An array's length is in its type, so whether an array pattern fits |
+| 6.5.1 | rule | 4 | #list_patterns | (list p...) matches a list whose elements match the patterns, in order. |
+| 6.5.2 | rule | 5 | #rest_pattern | .. matches zero or more elements and binds nothing. |
+| 6.5.3 | rule | 5 | #several_rest_patterns | .. may appear more than once, as long as no binding sits between two |
+| 6.5.4 | rule | 2 | #array_patterns | (array p...) matches an array (3.5) by the same rules, item by item, |
+| 6.5.5 | rule | 6 | #array_pattern_fit | An array's length is in its type, so whether an array pattern fits |
 | 6.6 | header | 6 | #box_patterns | box patterns |
-| 6.6.1 | rule | 2 |  | (box p) matches a [Box T] (3.8) when the value inside the box matches |
-| 6.6.2 | rule | 2 |  | It takes exactly one pattern, in a fixed place, not name = pattern. |
-| 6.6.3 | rule | 2 |  | Box patterns nest: inside a constructor pattern, a list or array |
-| 6.6.5 | rule | 2 |  | (box p) matches only a [Box T]. No other pattern sees through a box: |
-| 6.6.6 | rule | 2 |  | A boxed value can also be read with unbox and then matched, like any |
+| 6.6.1 | rule | 2 | #box_pattern | (box p) matches a [Box T] (3.8) when the value inside the box matches |
+| 6.6.2 | rule | 2 | #box_pattern_one_field | It takes exactly one pattern, in a fixed place, not name = pattern. |
+| 6.6.3 | rule | 2 | #nested_box_patterns | Box patterns nest: inside a constructor pattern, a list or array |
+| 6.6.5 | rule | 2 | #only_box_sees_through | (box p) matches only a [Box T]. No other pattern sees through a box: |
+| 6.6.6 | rule | 2 | #unbox_then_match | A boxed value can also be read with unbox and then matched, like any |
 | 6.7 | header | 7 | #whole_value_binding | whole-value binding |
-| 6.7.1 | rule | 4 |  | name @ pattern matches when pattern does, and also binds the whole |
+| 6.7.1 | rule | 4 | #at_binding | name @ pattern matches when pattern does, and also binds the whole |
 | 6.8 | header | 6 | #pins | pins |
-| 6.8.1 | rule | 4 |  | ^name matches only a value equal to the value bound to name, by == |
-| 6.8.2 | rule | 2 |  | The pinned name must already be bound outside the pattern: a local, or |
-| 6.8.3 | rule | 2 |  | Since a pin binds nothing, it may sit between two .. in a list or |
-| 6.8.4 | rule | 2 |  | The name before @ always binds (6.7), so it cannot be pinned. |
+| 6.8.1 | rule | 4 | #pin_compares | ^name matches only a value equal to the value bound to name, by == |
+| 6.8.2 | rule | 2 | #pin_needs_binding | The pinned name must already be bound outside the pattern: a local, or |
+| 6.8.3 | rule | 2 | #pin_between_rests | Since a pin binds nothing, it may sit between two .. in a list or |
+| 6.8.4 | rule | 2 | #no_pin_before_at | The name before @ always binds (6.7), so it cannot be pinned. |
 | 7 | header | 1 | #generics | generics |
 | 7.1 | header | 4 | #type_parameters | type parameters |
-| 7.1.1 | rule | 4 |  | Every type parameter must be declared: in a type header for a struct or |
-| 7.1.2 | rule | 5 |  | A type parameter may not reuse the name of a type parameter that is |
-| 7.1.3 | rule | 4 |  | A type parameter may not have the name of an existing type, built-in or |
-| 7.1.4 | rule | 2 |  | A type parameter may not have the name of a trait either (7.5.1.7). |
-| 7.1.5 | rule | 4 |  | A forall list, type header or trait header may also declare value |
-| 7.2 | header | 18 | #generic_structs_and_enums | generic structs and enums |
-| 7.2.1 | rule | 4 |  | In the header [Name T U...], Name is the new generic type and T U... |
-| 7.2.2 | rule | 7 |  | A generic type is used by giving it type arguments: |
-| 7.2.3 | rule | 16 |  | A generic struct's or variant's constructor is a generic function |
-| 7.2.4 | rule | 7 |  | A generic struct's accessors are generic functions: Couple.first has |
-| 7.2.5 | rule | 15 |  | A type may refer to itself, directly or through other types, as long |
-| 7.2.6 | rule | 2 |  | Whether a type may contain itself without a Box is a separate rule |
+| 7.1.1 | rule | 4 | #declared_type_parameters | Every type parameter must be declared: in a type header for a struct or |
+| 7.1.2 | rule | 5 | #no_reused_type_parameters | A type parameter may not reuse the name of a type parameter that is |
+| 7.1.3 | rule | 4 | #type_parameter_not_a_type | A type parameter may not have the name of an existing type, built-in or |
+| 7.1.4 | rule | 2 | #type_parameter_not_a_trait | A type parameter may not have the name of a trait either (7.5.1.7). |
+| 7.1.5 | rule | 4 | #value_parameters_in_generics | A forall list, type header or trait header may also declare value |
+| 7.2 | header | 18 | #generic_types | generic structs and enums |
+| 7.2.1 | rule | 4 | #type_header | In the header [Name T U...], Name is the new generic type and T U... |
+| 7.2.2 | rule | 7 | #generic_type_use | A generic type is used by giving it type arguments: |
+| 7.2.3 | rule | 16 | #generic_constructors | A generic struct's or variant's constructor is a generic function |
+| 7.2.4 | rule | 7 | #generic_accessors | A generic struct's accessors are generic functions: Couple.first has |
+| 7.2.5 | rule | 15 | #recursive_groups | A type may refer to itself, directly or through other types, as long |
+| 7.2.6 | rule | 2 | #no_bounds_in_headers | Whether a type may contain itself without a Box is a separate rule |
 | 7.3 | header | 14 | #generic_functions | generic functions |
-| 7.3.1 | rule | 3 |  | [forall T U...] declares the function's type parameters, which can be |
-| 7.3.2 | rule | 2 |  | The function's type starts with the same forall list. |
-| 7.3.3 | rule | 6 |  | Each call fills the type parameters: from the type arguments it |
-| 7.3.4 | rule | 4 |  | Inside the body, a value whose type is a type parameter is not known to |
-| 7.3.5 | rule | 2 |  | A forall list may end with the keyword with and one or more bounds: |
-| 7.3.6 | rule | 4 |  | The body is checked once, where the function is written, against its |
-| 7.3.7 | rule | 3 |  | Generics are monomorphized: each distinct set of type and value |
-| 7.3.8 | rule | 7 |  | A generic function may not call itself, directly or through other |
+| 7.3.1 | rule | 3 | #forall_list | [forall T U...] declares the function's type parameters, which can be |
+| 7.3.2 | rule | 2 | #forall_in_type | The function's type starts with the same forall list. |
+| 7.3.3 | rule | 6 | #type_parameters_per_call | Each call fills the type parameters: from the type arguments it |
+| 7.3.4 | rule | 4 | #generic_value_parens | Inside the body, a value whose type is a type parameter is not known to |
+| 7.3.5 | rule | 2 | #forall_bounds | A forall list may end with the keyword with and one or more bounds: |
+| 7.3.6 | rule | 4 | #checked_once | The body is checked once, where the function is written, against its |
+| 7.3.7 | rule | 3 | #monomorphization | Generics are monomorphized: each distinct set of type and value |
+| 7.3.8 | rule | 7 | #no_growing_recursion | A generic function may not call itself, directly or through other |
 | 7.4 | header | 22 | #type_arguments | type arguments |
-| 7.4.1 | rule | 4 |  | A name followed by type arguments is that name with its type parameters |
-| 7.4.2 | rule | 5 |  | In the callee position, this is a call: (first_or [i32] xs 0) calls |
-| 7.4.3 | rule | 2 |  | Each [ ] holds exactly one type or one value argument (7.6.2): [u32], |
-| 7.4.4 | rule | 20 |  | A call of a generic function may leave type arguments out. The ones it |
-| 7.4.6 | rule | 3 |  | Patterns take no type arguments. A pattern gets its types from the |
-| 7.4.7 | rule | 15 |  | A type parameter that is not given is settled by the call's arguments, |
-| 7.4.8 | rule | 24 |  | A type parameter that neither the arguments nor a functional |
-| 7.4.9 | rule | 8 |  | A given type argument and an argument that disagree are an error. Two |
-| 7.4.10 | rule | 10 |  | An unsuffixed literal argument takes its parameter's type only when |
-| 7.4.11 | rule | 2 |  | A type parameter cannot be settled as a type that contains it, such |
+| 7.4.1 | rule | 4 | #type_argument_order | A name followed by type arguments is that name with its type parameters |
+| 7.4.2 | rule | 5 | #type_arguments_in_calls | In the callee position, this is a call: (first_or [i32] xs 0) calls |
+| 7.4.3 | rule | 2 | #one_argument_per_bracket | Each [ ] holds exactly one type or one value argument (7.6.2): [u32], |
+| 7.4.4 | rule | 20 | #omitted_type_arguments | A call of a generic function may leave type arguments out. The ones it |
+| 7.4.6 | rule | 3 | #no_pattern_type_arguments | Patterns take no type arguments. A pattern gets its types from the |
+| 7.4.7 | rule | 15 | #settled_by_arguments | A type parameter that is not given is settled by the call's arguments, |
+| 7.4.8 | rule | 24 | #unsettled_type_parameter | A type parameter that neither the arguments nor a functional |
+| 7.4.9 | rule | 8 | #type_argument_conflicts | A given type argument and an argument that disagree are an error. Two |
+| 7.4.10 | rule | 10 | #literal_argument_types | An unsuffixed literal argument takes its parameter's type only when |
+| 7.4.11 | rule | 2 | #no_infinite_types | A type parameter cannot be settled as a type that contains it, such |
 | 7.5 | header | 13 | #traits | traits |
 | 7.5.1 | header | 14 | #trait_declarations | trait declarations |
-| 7.5.1.2 | rule | 2 |  | In the header [Name T U...], Name is the new trait and T U... are its |
-| 7.5.1.3 | rule | 4 |  | The body holds only methods, and each method has exactly one entry. |
-| 7.5.1.4 | rule | 2 |  | name : <Method Type> is a required method: every impl must supply it |
-| 7.5.1.5 | rule | 2 |  | name = {fn ...} is an auto-implemented method: a method with a body, |
-| 7.5.1.6 | rule | 3 |  | An auto-implemented body is checked once, as if its fn began with a |
-| 7.5.1.7 | rule | 7 |  | A trait's name is capitalized, like a type's (1.4.1). It may not be the |
-| 7.5.1.8 | rule | 2 |  | A trait is not a type. It appears in a bound (7.5.4), in an impl's |
-| 7.5.1.9 | rule | 4 |  | A trait with no methods is allowed. It is useful with supertraits |
-| 7.5.1.10 | rule | 13 |  | A trait may name its inputs: given after the header, then some of its |
-| 7.5.1.11 | rule | 5 |  | Each name after given is a parameter of the header, named once. given |
-| 7.5.1.12 | rule | 3 |  | With supertraits, given comes first, then with (7.5.5.1). |
-| 7.5.1.13 | rule | 7 |  | In a trait's header, and in every impl header, bound or goal for the |
+| 7.5.1.2 | rule | 2 | #trait_header | In the header [Name T U...], Name is the new trait and T U... are its |
+| 7.5.1.3 | rule | 4 | #trait_body | The body holds only methods, and each method has exactly one entry. |
+| 7.5.1.4 | rule | 2 | #required_methods | name : <Method Type> is a required method: every impl must supply it |
+| 7.5.1.5 | rule | 2 | #auto_implemented_methods | name = {fn ...} is an auto-implemented method: a method with a body, |
+| 7.5.1.6 | rule | 3 | #auto_body_checked_once | An auto-implemented body is checked once, as if its fn began with a |
+| 7.5.1.7 | rule | 7 | #trait_names | A trait's name is capitalized, like a type's (1.4.1). It may not be the |
+| 7.5.1.8 | rule | 2 | #trait_not_a_type | A trait is not a type. It appears in a bound (7.5.4), in an impl's |
+| 7.5.1.9 | rule | 4 | #empty_traits | A trait with no methods is allowed. It is useful with supertraits |
+| 7.5.1.10 | rule | 13 | #trait_inputs | A trait may name its inputs: given after the header, then some of its |
+| 7.5.1.11 | rule | 5 | #given_list | Each name after given is a parameter of the header, named once. given |
+| 7.5.1.12 | rule | 3 | #given_before_with | With supertraits, given comes first, then with (7.5.5.1). |
+| 7.5.1.13 | rule | 7 | #input_positions | In a trait's header, and in every impl header, bound or goal for the |
 | 7.5.2 | header | 6 | #methods | methods |
-| 7.5.2.1 | rule | 5 |  | A trait's method is a top-level name of the trait's module. It belongs |
-| 7.5.2.2 | rule | 3 |  | A method is a generic function. Its forall list is the trait's |
-| 7.5.2.3 | rule | 10 |  | Declaration order is use order: a trait's parameters are given as |
-| 7.5.2.4 | rule | 2 |  | A method may have a forall list of its own. Its type parameters come |
-| 7.5.2.5 | rule | 5 |  | A method need not mention every parameter of its trait. The arguments |
-| 7.5.2.6 | rule | 3 |  | A method may not take a built-in or prelude name (4.1.7). So an |
-| 7.5.2.7 | rule | 5 |  | A local binding that hides a method warns, like any top-level name |
-| 7.5.2.8 | rule | 13 |  | A required method marks a parameter optional by writing = _ after its |
-| 7.5.2.9 | rule | 3 |  | The trait decides which parameters are optional, and each impl decides |
+| 7.5.2.1 | rule | 5 | #method_is_top_level | A trait's method is a top-level name of the trait's module. It belongs |
+| 7.5.2.2 | rule | 3 | #method_is_generic | A method is a generic function. Its forall list is the trait's |
+| 7.5.2.3 | rule | 10 | #trait_parameter_order | Declaration order is use order: a trait's parameters are given as |
+| 7.5.2.4 | rule | 2 | #method_forall | A method may have a forall list of its own. Its type parameters come |
+| 7.5.2.5 | rule | 5 | #unmentioned_trait_parameters | A method need not mention every parameter of its trait. The arguments |
+| 7.5.2.6 | rule | 3 | #method_not_builtin_name | A method may not take a built-in or prelude name (4.1.7). So an |
+| 7.5.2.7 | rule | 5 | #method_shadowing | A local binding that hides a method warns, like any top-level name |
+| 7.5.2.8 | rule | 13 | #optional_parameters | A required method marks a parameter optional by writing = _ after its |
+| 7.5.2.9 | rule | 3 | #optional_values_per_impl | The trait decides which parameters are optional, and each impl decides |
 | 7.5.3 | header | 13 | #impls | impls |
-| 7.5.3.1 | rule | 2 |  | impl implements a trait for the types in its header. The header is |
-| 7.5.3.2 | rule | 4 |  | Each entry is name = {fn ...}, and gives one of the trait's methods |
-| 7.5.3.3 | rule | 8 |  | Every required method must have an entry. An auto-implemented method |
-| 7.5.3.5 | rule | 3 |  | An impl may begin with a forall list, written exactly as a function's |
-| 7.5.3.6 | rule | 2 |  | Every type parameter of an impl must appear in its header. |
-| 7.5.3.7 | rule | 6 |  | Each method's type must equal the trait's declared type, with the |
-| 7.5.3.8 | rule | 5 |  | A function type may appear in a header, like any built-in type: |
-| 7.5.3.9 | rule | 5 |  | A function type with a forall list of its own, such as |
-| 7.5.3.10 | rule | 9 |  | Every type parameter in an impl header's output positions (7.5.1.13) |
-| 7.5.3.11 | rule | 4 |  | An impl's input parameters are the type parameters in its header's |
-| 7.5.3.12 | rule | 8 |  | An impl header's input positions hold only literals and value |
+| 7.5.3.1 | rule | 2 | #impl_header | impl implements a trait for the types in its header. The header is |
+| 7.5.3.2 | rule | 4 | #impl_entries | Each entry is name = {fn ...}, and gives one of the trait's methods |
+| 7.5.3.3 | rule | 8 | #impl_completeness | Every required method must have an entry. An auto-implemented method |
+| 7.5.3.5 | rule | 3 | #impl_forall | An impl may begin with a forall list, written exactly as a function's |
+| 7.5.3.6 | rule | 2 | #impl_parameters_in_header | Every type parameter of an impl must appear in its header. |
+| 7.5.3.7 | rule | 6 | #impl_method_types | Each method's type must equal the trait's declared type, with the |
+| 7.5.3.8 | rule | 5 | #function_types_in_impls | A function type may appear in a header, like any built-in type: |
+| 7.5.3.9 | rule | 5 | #no_generic_function_headers | A function type with a forall list of its own, such as |
+| 7.5.3.10 | rule | 9 | #covered_outputs | Every type parameter in an impl header's output positions (7.5.1.13) |
+| 7.5.3.11 | rule | 4 | #impl_input_parameters | An impl's input parameters are the type parameters in its header's |
+| 7.5.3.12 | rule | 8 | #impl_value_arguments | An impl header's input positions hold only literals and value |
 | 7.5.4 | header | 15 | #bounds | bounds |
-| 7.5.4.1 | rule | 7 |  | A bound is a full trait application, [Trait Type...], written like a |
-| 7.5.4.2 | rule | 4 |  | A bound may name concrete types, and any type parameter in scope: its |
-| 7.5.4.3 | rule | 6 |  | Only functions and impls take bounds. The header of a struct or enum |
-| 7.5.4.4 | rule | 9 |  | A generic body may call a trait's method on a type parameter only if |
-| 7.5.4.5 | rule | 5 |  | At each call, the type arguments, given or settled (7.4), are put |
-| 7.5.4.6 | rule | 5 |  | Inside a generic body, a goal over its type parameters is proved by |
-| 7.5.4.7 | rule | 5 |  | Duplicate bounds are allowed: with [Shape T] [Shape T] means the same |
-| 7.5.4.8 | rule | 3 |  | A function type with a forall list of its own cannot appear in a |
-| 7.5.4.9 | rule | 5 |  | A function's bounds settle outputs (7.5.1.10) in the order they are |
-| 7.5.4.10 | rule | 3 |  | A bound's value arguments are literals and value parameters, never |
+| 7.5.4.1 | rule | 7 | #bound_syntax | A bound is a full trait application, [Trait Type...], written like a |
+| 7.5.4.2 | rule | 4 | #bound_names | A bound may name concrete types, and any type parameter in scope: its |
+| 7.5.4.3 | rule | 6 | #only_functions_take_bounds | Only functions and impls take bounds. The header of a struct or enum |
+| 7.5.4.4 | rule | 9 | #bounds_permit_calls | A generic body may call a trait's method on a type parameter only if |
+| 7.5.4.5 | rule | 5 | #bounds_proved_at_call | At each call, the type arguments, given or settled (7.4), are put |
+| 7.5.4.6 | rule | 5 | #bounds_prove_in_body | Inside a generic body, a goal over its type parameters is proved by |
+| 7.5.4.7 | rule | 5 | #duplicate_bounds | Duplicate bounds are allowed: with [Shape T] [Shape T] means the same |
+| 7.5.4.8 | rule | 3 | #no_generic_function_bounds | A function type with a forall list of its own cannot appear in a |
+| 7.5.4.9 | rule | 5 | #bounds_settle_outputs | A function's bounds settle outputs (7.5.1.10) in the order they are |
+| 7.5.4.10 | rule | 3 | #bound_value_arguments | A bound's value arguments are literals and value parameters, never |
 | 7.5.5 | header | 10 | #supertraits | supertraits |
-| 7.5.5.1 | rule | 4 |  | A trait may list supertraits after its header, and after its given |
-| 7.5.5.2 | rule | 3 |  | A supertrait bound names only the trait's own parameters, bare: |
-| 7.5.5.3 | rule | 6 |  | Supertraits are required at the impl. An impl of a trait is an error |
-| 7.5.5.4 | rule | 10 |  | Supertraits are implied at the bound, transitively. A bound stands |
-| 7.5.5.5 | rule | 2 |  | A trait that reaches itself by following supertraits is an error at |
-| 7.5.5.6 | rule | 4 |  | A trait with supertraits and no methods (7.5.1.9) works as one name |
+| 7.5.5.1 | rule | 4 | #supertrait_list | A trait may list supertraits after its header, and after its given |
+| 7.5.5.2 | rule | 3 | #supertrait_bare_parameters | A supertrait bound names only the trait's own parameters, bare: |
+| 7.5.5.3 | rule | 6 | #supertraits_required | Supertraits are required at the impl. An impl of a trait is an error |
+| 7.5.5.4 | rule | 10 | #supertraits_implied | Supertraits are implied at the bound, transitively. A bound stands |
+| 7.5.5.5 | rule | 2 | #supertrait_cycles | A trait that reaches itself by following supertraits is an error at |
+| 7.5.5.6 | rule | 4 | #trait_aliases | A trait with supertraits and no methods (7.5.1.9) works as one name |
 | 7.5.6 | header | 2 | #coherence | coherence |
-| 7.5.6.1 | rule | 13 |  | The orphan rule: an impl with the header [Trait A1 ... An] may be |
-| 7.5.6.2 | rule | 7 |  | A type the module defines is a struct or enum declared in it, with any |
-| 7.5.6.3 | rule | 16 |  | Two impls of one trait may not overlap. They overlap when their |
-| 7.5.6.4 | rule | 8 |  | A module finds impls, and checks overlap, in itself and in every |
-| 7.5.6.5 | rule | 5 |  | Whether the bounds of two impls could hold at once is judged by the |
-| 7.5.6.6 | rule | 6 |  | Two impls with the same inputs always overlap. So a program holds at |
+| 7.5.6.1 | rule | 13 | #orphan_rule | The orphan rule: an impl with the header [Trait A1 ... An] may be |
+| 7.5.6.2 | rule | 7 | #local_types | A type the module defines is a struct or enum declared in it, with any |
+| 7.5.6.3 | rule | 16 | #no_overlap | Two impls of one trait may not overlap. They overlap when their |
+| 7.5.6.4 | rule | 8 | #impl_search_scope | A module finds impls, and checks overlap, in itself and in every |
+| 7.5.6.5 | rule | 5 | #bound_overlap_judgment | Whether the bounds of two impls could hold at once is judged by the |
+| 7.5.6.6 | rule | 6 | #one_impl_per_inputs | Two impls with the same inputs always overlap. So a program holds at |
 | 7.5.7 | header | 5 | #impl_lookup | impl lookup |
-| 7.5.7.1 | rule | 16 |  | An impl's bounds must not grow. For each bound in an impl's forall |
-| 7.5.7.2 | rule | 5 |  | Size counts 1 for every type name and for every occurrence of a type |
-| 7.5.7.3 | rule | 6 |  | A lookup keeps a stack of the goals it is proving. A new goal whose |
-| 7.5.7.4 | rule | 4 |  | With rules 1 and 3, every lookup finishes. No goal in a lookup has |
-| 7.5.7.5 | rule | 3 |  | The repeat error appears where the goal is needed, which may be in |
-| 7.5.7.6 | rule | 8 |  | Lookup matches a goal against impl headers on their inputs |
+| 7.5.7.1 | rule | 16 | #bounds_must_not_grow | An impl's bounds must not grow. For each bound in an impl's forall |
+| 7.5.7.2 | rule | 5 | #type_size | Size counts 1 for every type name and for every occurrence of a type |
+| 7.5.7.3 | rule | 6 | #goal_stack | A lookup keeps a stack of the goals it is proving. A new goal whose |
+| 7.5.7.4 | rule | 4 | #lookup_terminates | With rules 1 and 3, every lookup finishes. No goal in a lookup has |
+| 7.5.7.5 | rule | 3 | #repeat_error_site | The repeat error appears where the goal is needed, which may be in |
+| 7.5.7.6 | rule | 8 | #lookup_by_inputs | Lookup matches a goal against impl headers on their inputs |
 | 7.5.8 | header | 5 | #latent_overlap | latent overlap |
-| 7.5.8.1 | rule | 6 |  | Two impls whose headers' inputs unify (7.5.6.3), and that are kept |
-| 7.5.8.2 | rule | 4 |  | The warning names both impls, the types where their headers meet, and |
-| 7.5.8.3 | rule | 3 |  | A module reports the warning for a pair of impls when both are in its |
-| 7.5.8.5 | rule | 5 |  | Silencing, with lint commands (4.7): |
+| 7.5.8.1 | rule | 6 | #latent_overlap_warning | Two impls whose headers' inputs unify (7.5.6.3), and that are kept |
+| 7.5.8.2 | rule | 4 | #latent_overlap_message | The warning names both impls, the types where their headers meet, and |
+| 7.5.8.3 | rule | 3 | #latent_overlap_reporting | A module reports the warning for a pair of impls when both are in its |
+| 7.5.8.5 | rule | 5 | #latent_overlap_silencing | Silencing, with lint commands (4.7): |
 | 7.6 | header | 10 | #value_parameters | value parameters |
-| 7.6.1 | header | 9 | #declaration | declaration |
-| 7.6.1.1 | rule | 4 |  | A type header (7.2), a forall list (7.3) or a trait header (7.5.1) may |
-| 7.6.1.2 | rule | 4 |  | The kinds are usize and bool. Any other type after : is an error. |
-| 7.6.1.3 | rule | 2 |  | A value parameter is named in PascalCase (1.4.1). |
-| 7.6.1.4 | rule | 2 |  | Value and type parameters may be mixed in any order. Declaration order |
-| 7.6.1.5 | rule | 3 |  | A value parameter is not a value. It appears only in value arguments |
+| 7.6.1 | header | 9 | #value_parameter_declaration | declaration |
+| 7.6.1.1 | rule | 4 | #value_parameter_syntax | A type header (7.2), a forall list (7.3) or a trait header (7.5.1) may |
+| 7.6.1.2 | rule | 4 | #value_parameter_kinds | The kinds are usize and bool. Any other type after : is an error. |
+| 7.6.1.3 | rule | 2 | #value_parameter_naming | A value parameter is named in PascalCase (1.4.1). |
+| 7.6.1.4 | rule | 2 | #mixed_parameter_order | Value and type parameters may be mixed in any order. Declaration order |
+| 7.6.1.5 | rule | 3 | #value_parameter_not_value | A value parameter is not a value. It appears only in value arguments |
 | 7.6.2 | header | 11 | #value_arguments | value arguments |
-| 7.6.2.1 | rule | 5 |  | A value argument fills a value parameter. It is written in [ ], like a |
-| 7.6.2.2 | rule | 4 |  | The operators are fixed: |
-| 7.6.2.3 | rule | 3 |  | An operand is a literal or a value parameter, never an expression: |
-| 7.6.2.6 | rule | 4 |  | An expression may appear in a type in a signature or a field, in a |
-| 7.6.2.7 | rule | 4 |  | A type where a value parameter is expected, a value where a type |
+| 7.6.2.1 | rule | 5 | #value_argument_forms | A value argument fills a value parameter. It is written in [ ], like a |
+| 7.6.2.2 | rule | 4 | #value_operators | The operators are fixed: |
+| 7.6.2.3 | rule | 3 | #flat_operands | An operand is a literal or a value parameter, never an expression: |
+| 7.6.2.6 | rule | 4 | #where_expressions_appear | An expression may appear in a type in a signature or a field, in a |
+| 7.6.2.7 | rule | 4 | #parameter_kind_errors | A type where a value parameter is expected, a value where a type |
 | 7.6.3 | header | 3 | #equal_value_arguments | equal value arguments |
-| 7.6.3.1 | rule | 8 |  | Two value arguments are equal when their normal forms are the same. |
-| 7.6.3.2 | rule | 6 |  | Filling in parameters can put one expression inside another: at a |
-| 7.6.4 | header | 2 | #overflow_and_underflow | overflow and underflow |
-| 7.6.4.1 | rule | 3 |  | A value argument whose value does not fit its kind is a compile |
-| 7.6.4.2 | rule | 5 |  | In generic code, (- A B) is an error unless the facts in scope prove |
-| 7.6.4.3 | rule | 3 |  | A type header takes no bounds (7.5.4.3), so a field cannot use - on a |
-| 7.6.4.4 | rule | 5 |  | + needs no bound. A sum that does not fit is an error at the call |
+| 7.6.3.1 | rule | 8 | #normal_form | Two value arguments are equal when their normal forms are the same. |
+| 7.6.3.2 | rule | 6 | #nested_expressions_flatten | Filling in parameters can put one expression inside another: at a |
+| 7.6.4 | header | 2 | #value_overflow | overflow and underflow |
+| 7.6.4.1 | rule | 3 | #value_argument_fits_kind | A value argument whose value does not fit its kind is a compile |
+| 7.6.4.2 | rule | 5 | #subtraction_needs_bound | In generic code, (- A B) is an error unless the facts in scope prove |
+| 7.6.4.3 | rule | 3 | #no_subtraction_in_headers | A type header takes no bounds (7.5.4.3), so a field cannot use - on a |
+| 7.6.4.4 | rule | 5 | #sum_overflow | + needs no bound. A sum that does not fit is an error at the call |
 | 7.6.5 | header | 2 | #lt_and_le | Lt and Le |
-| 7.6.5.1 | rule | 3 |  | [Lt A B] holds when A < B, and [Le A B] when A <= B. They are built-in |
-| 7.6.5.2 | rule | 3 |  | The compiler decides them (7.6.6). They have no methods, and a program |
-| 7.6.5.3 | rule | 3 |  | There is no equality bound, and no Gt or Ge. Two numbers that must be |
-| 7.6.5.4 | rule | 5 |  | A trait may list Lt and Le as supertraits (7.5.5), over literals and |
-| 7.6.5.5 | rule | 5 |  | A bound with one literal has a preferred spelling: Lt for a lower |
-| 7.6.6 | header | 7 | #what_bounds_prove | what bounds prove |
-| 7.6.6.1 | rule | 9 |  | The facts in scope are the Lt and Le bounds of every forall list in |
-| 7.6.6.2 | rule | 5 |  | At a call, the callee's Lt and Le bounds, with the call's value |
-| 7.6.6.3 | rule | 3 |  | A test at run time adds no fact. Both branches of an if are checked |
-| 7.6.6.4 | rule | 2 |  | Bounds that rule 1 proves cannot all hold, such as [Lt N N], or |
-| 7.6.6.5 | rule | 2 |  | Bounds from which rule 1 derives that two parameters are equal, such |
-| 7.6.6.6 | rule | 4 |  | An expression that the facts in scope could simplify, such as |
-| 7.6.6.7 | rule | 4 |  | Two impls kept apart by Lt and Le bounds that rule 1 proves cannot |
+| 7.6.5.1 | rule | 3 | #lt_le_meaning | [Lt A B] holds when A < B, and [Le A B] when A <= B. They are built-in |
+| 7.6.5.2 | rule | 3 | #lt_le_built_in | The compiler decides them (7.6.6). They have no methods, and a program |
+| 7.6.5.3 | rule | 3 | #no_equality_bound | There is no equality bound, and no Gt or Ge. Two numbers that must be |
+| 7.6.5.4 | rule | 5 | #lt_le_supertraits | A trait may list Lt and Le as supertraits (7.5.5), over literals and |
+| 7.6.5.5 | rule | 5 | #literal_bound | A bound with one literal has a preferred spelling: Lt for a lower |
+| 7.6.6 | header | 7 | #bound_facts | what bounds prove |
+| 7.6.6.1 | rule | 9 | #facts_in_scope | The facts in scope are the Lt and Le bounds of every forall list in |
+| 7.6.6.2 | rule | 5 | #goals_at_call | At a call, the callee's Lt and Le bounds, with the call's value |
+| 7.6.6.3 | rule | 3 | #runtime_tests_add_no_facts | A test at run time adds no fact. Both branches of an if are checked |
+| 7.6.6.4 | rule | 2 | #contradictory_bounds | Bounds that rule 1 proves cannot all hold, such as [Lt N N], or |
+| 7.6.6.5 | rule | 2 | #redundant_value_parameters | Bounds from which rule 1 derives that two parameters are equal, such |
+| 7.6.6.6 | rule | 4 | #simplifiable_value | An expression that the facts in scope could simplify, such as |
+| 7.6.6.7 | rule | 4 | #bounds_separate_impls | Two impls kept apart by Lt and Le bounds that rule 1 proves cannot |
 | 8 | header | 7 | #built_ins | built-ins |
 | 8.1 | header | 4 | #functions_and_special_forms | functions and special forms |
 | 8.1.1 | rule | 7 |  | A built-in that only takes input values and returns an output, with no |
