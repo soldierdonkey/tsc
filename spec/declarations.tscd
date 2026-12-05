@@ -665,3 +665,9 @@ t.first                             ; returns: 1                                
 ;   A field is a <Parameter> (#struct_fields), and no parameter may take a
 ;   keyword's name (#reserved_names). If one may, type must also read as a
 ;   name in c.type, in type = in a call, and in a field pattern.
+; - #open_method_dependencies When a define's value mentions a trait's
+;   method (#methods), which impls' entries (#impl_entries) does finding
+;   what it uses (#define_dependencies) follow? Which impl a call runs is
+;   known only after the type pass (#impl_lookup). The pass could follow
+;   every impl of the method, as it follows a branch that never runs, or
+;   only the impl each call finds, which puts it after the type pass.
