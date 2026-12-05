@@ -1,89 +1,113 @@
 ; TYPED SYMBOLIC CODE
 ; language specification, working draft
 ;
-; Sections 0 to 2 say how this file and the language are written down.
-; Sections 3 to 9 specify the language. Section 10 holds complete example
-; programs, and section 11 lists everything that is still undecided.
+; The conventions, the lexical rules and the grammar say how this spec and
+; the language are written down. The sections after them specify the
+; language. Then come complete example programs, and the open questions,
+; which list everything that is still undecided.
 
-;;;; 0 how to read this file
+;;;; how to read the spec #conventions
 
-;;; 0.1 headers and numbering
-; 1. A line starting with four semicolons starts a section, three start an
-;    entry, and two start a sub-entry. In VS Code, each header folds up to
-;    the next header of the same or a higher level.
-; 2. Rules are numbered inside the innermost header that holds them: rule 3
-;    of entry 5.5 is 5.5.3, and rule 1 of sub-entry 4.4.2 is 4.4.2.1.
-; 3. An entry that has sub-entries keeps all of its rules in them.
-; 4. A number in parentheses, such as (2.4.2), points at an entry or a rule.
-; 5. (todo) after a header marks an entry that is not designed yet.
+;;; headers and ids #headers
+; - #header_levels A line starting with four semicolons starts a section,
+;   three start an entry, and two start a sub-entry. In VS Code, each
+;   header folds up to the next header of the same or a higher level.
+; - Every header ends with its id, as in ;;; reasons #reasons. (todo) or
+;   (old todo) after the id marks an entry that is not designed yet.
+; - An id is # followed by a snake_case name (1.4). Ids share one
+;   namespace across the whole spec, and no two are the same. An id says
+;   what its entry or rule says, not where it sits.
+;   why: a rule can then move to another entry, or to another file,
+;   without any reference to it changing
+; - Rules are bullets. A rule starts with ; - and continues on lines that
+;   start with ; and three spaces. A bullet inside a rule is indented two
+;   more spaces. Rules have no numbers, and neither do headers.
+;   why: nothing could cite a number, and inserting a rule would renumber
+;   every rule after it
+; - A rule that something cites starts with its id, as in
+;   ; - #example_outcomes A trailing comment states the outcome. A rule
+;   that nothing cites has no id. It gets one when the first reference to
+;   it is written.
+; - #sub_entries_hold_rules An entry that has sub-entries keeps all of its
+;   rules in them.
+; - #references An id in parentheses points at an entry or a rule:
+;   (#header_levels), or (#header_levels, #references) for several. A
+;   reference follows the words it supports and is never one of the words
+;   of a sentence: the sentence reads the same without it.
+;   why: a stale number still points at some rule, but a stale id names
+;   nothing, so the tools can report it
+; - Outside the spec, markdown cites an entry or a rule with a code span
+;   that holds only its id: `#header_levels`.
 
-;;; 0.2 grammar notation
+;;; grammar notation #grammar_notation
 ; General forms mix real syntax with placeholders.
-; 1. <Name> is a syntactic category (2.5). Some categories take a type:
-;    <Value T> is a value of type T. A category written without a type, such
-;    as <Value>, allows any type.
-; 2. Inside <...>, single capitals stand for types: T, U and E for any type,
-;    F for a function type. They are placeholders in this file, not type
-;    parameters of the language like the T in [Option T].
-; 3. X... means zero or more X. X X... means one or more.
-; 4. X? means X may be left out.
-; 5. Everything else is literal syntax, including [ ], | | and ->.
-; 6. -> T written after a complete form gives the type of the whole form. It
-;    is not part of the syntax: (do) -> Unit means (do) is a Unit value.
+; - #notation_category <Name> is a syntactic category (2.5). Some
+;   categories take a type: <Value T> is a value of type T. A category
+;   written without a type, such as <Value>, allows any type.
+; - Inside <...>, single capitals stand for types: T, U and E for any
+;   type, F for a function type. They are placeholders in this spec, not
+;   type parameters of the language like the T in [Option T].
+; - X... means zero or more X. X X... means one or more.
+; - #notation_optional X? means X may be left out.
+; - Everything else is literal syntax, including [ ], | | and ->.
+; - -> T written after a complete form gives the type of the whole form.
+;   It is not part of the syntax: (do) -> Unit means (do) is a Unit value.
 
-;;; 0.3 example annotations
-; 1. Examples are fragments. A define, struct, enum, type, trait or impl
-;    example sits at the top level. Any other example reads as part of the
-;    body of main (9.1).
-;    Earlier examples in the same entry are in scope.
-;    The examples of an entry that are not top level read as items of one
-;    do, which is main's body. A bare let example is therefore a do item,
-;    not a top-level let (4.1.11).
-;    Warnings that come only from an example being a fragment are not
-;    shown: a binding that no later example reads (4.1.10), or a
-;    declaration that ends the fragment (2.5.1.3).
-;    A define, struct, enum, type or trait example has no doc unless the
-;    entry is about docs, and the warning for a missing doc (4.6.7.1) is
-;    not shown either. A doc that is there must still be complete.
-; 2. A trailing comment states the outcome, with the outcome words of doc
-;    examples (4.6.6.4):
-;      returns: X    the example evaluates to X
-;      type: T       the example has type T
-;      name : T      the example binds name with type T
-;      prints: X     the example writes X to the console
-;      warning: ...  the example compiles, with this warning
-;      error: ...    the example does not compile
-;      panics: ...   the example compiles, then stops at run time (8.9)
-;    Doc examples follow 4.6.6 in full. Every other example in this file is
-;    only read, never run, so its outcomes are looser: error:, warning: and
-;    panics: give only an explanation, without a category (4.6.6.6), an
-;    outcome may sit on any line, and prints: may list several lines of
-;    output on one line, separated by commas.
-; 3. A tag such as [5.5.3] at the end of the comment names the rule the
-;    example exercises.
-; 4. A comment starting with hypothetical: marks an example that relies on
-;    something this file does not define yet. Each one is listed in 11.9.
-; 5. The operators and the other built-in functions of section 8 are methods
-;    of traits (7.5) that will be defined in the prelude (8.1.3, 11.8.5).
-;    An example that only calls them is not marked. An example that names
-;    a prelude trait, such as Add in a bound or an impl, is marked
-;    hypothetical.
-; 6. In an example, ... inside an impl or a fn stands for entries or a body
-;    that the example leaves out, where only the header or the signature
-;    matters.
-; 7. The examples in this file belong to no module. So the names in their
-;    returns: text, and in other canonical text (8.10), have no module
-;    path: (Circle r = 2.0), not (geometry::Circle r = 2.0). A program's
-;    doc examples write full paths (8.10.2.6).
-; 8. type: T and name : T name a type, not text. A type alias and its
-;    expansion are the same type (4.8.1), so either may be written: with
-;    (type Grid = [List [List u8]]), type: Grid and type: [List [List u8]]
-;    both state the same outcome. Doc examples check it so (4.6.6.12).
+;;; example annotations #example_annotations
+; - #examples_are_fragments Examples are fragments. A define, struct,
+;   enum, type, trait or impl example sits at the top level. Any other
+;   example reads as part of the body of main (9.1).
+;   Earlier examples in the same entry are in scope.
+;   The examples of an entry that are not top level read as items of one
+;   do, which is main's body. A bare let example is therefore a do item,
+;   not a top-level let (4.1.11).
+;   Warnings that come only from an example being a fragment are not
+;   shown: a binding that no later example reads (4.1.10), or a
+;   declaration that ends the fragment (2.5.1.3).
+;   A define, struct, enum, type or trait example has no doc unless the
+;   entry is about docs, and the warning for a missing doc (4.6.7.1) is
+;   not shown either. A doc that is there must still be complete.
+; - #example_outcomes A trailing comment states the outcome, with the
+;   outcome words of doc examples (4.6.6.4):
+;     returns: X    the example evaluates to X
+;     type: T       the example has type T
+;     name : T      the example binds name with type T
+;     prints: X     the example writes X to the console
+;     warning: ...  the example compiles, with this warning
+;     error: ...    the example does not compile
+;     panics: ...   the example compiles, then stops at run time (8.9)
+;   Doc examples follow 4.6.6 in full. Every other example in the spec is
+;   only read, never run, so its outcomes are looser: error:, warning: and
+;   panics: give only an explanation, without a category (4.6.6.6), an
+;   outcome may sit on any line, and prints: may list several lines of
+;   output on one line, separated by commas.
+; - #rule_tags A tag such as [#header_levels] at the end of the comment
+;   names the rule the example exercises. A tag such as
+;   [#header_levels, #references] names several.
+; - A comment starting with hypothetical: marks an example that relies on
+;   something the spec does not define yet. Each one is listed in 11.9.
+; - #prelude_trait_examples The operators and the other built-in
+;   functions of section 8 are methods of traits (7.5) that will be
+;   defined in the prelude (8.1.3, 11.8.5). An example that only calls
+;   them is not marked. An example that names a prelude trait, such as Add
+;   in a bound or an impl, is marked hypothetical.
+; - In an example, ... inside an impl or a fn stands for entries or a body
+;   that the example leaves out, where only the header or the signature
+;   matters.
+; - #examples_have_no_module The examples in the spec belong to no
+;   module. So the names in their returns: text, and in other canonical
+;   text (8.10), have no module path: (Circle r = 2.0), not
+;   (geometry::Circle r = 2.0). A program's doc examples write full paths
+;   (8.10.2.6).
+; - type: T and name : T name a type, not text. A type alias and its
+;   expansion are the same type (4.8.1), so either may be written: with
+;   (type Grid = [List [List u8]]), type: Grid and type: [List [List u8]]
+;   both state the same outcome. Doc examples check it so (4.6.6.12).
 
-;;; 0.4 reasons
-; 1. A line starting with why: gives a reason the author stated.
-; 2. A line starting with why?: gives a reason added during the rewrite and
-;    not yet confirmed. Confirm it by deleting the ?, or delete the line.
+;;; reasons #reasons
+; - A line starting with why: gives a reason the author stated.
+; - A line starting with why?: gives a reason added during the rewrite and
+;   not yet confirmed. Confirm it by deleting the ?, or delete the line.
 
 ;;;; 1 lexical rules
 

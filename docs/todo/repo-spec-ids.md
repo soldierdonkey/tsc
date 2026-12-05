@@ -10,7 +10,7 @@ at `tools/vscode-tsc/`.
 
 - **Area:** `repo`
 - **Added:** 2026-12-04
-- **Progress:** 3/12 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 4/12 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Size
 
@@ -73,7 +73,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
       them one area at a time. Short, unique, and named for what the rule
       says (`outcome_category`, not `examples_rule_6`). You review each
       area's rows.
-- [ ] **Rewrite section 0.** New text for 0.1 (headers, ids, bullets, how
+- [x] **Rewrite section 0.** New text for 0.1 (headers, ids, bullets, how
       to cite), 0.3.3 (tags are `[#id]`) and the opening comment (no
       section numbers). Fold in the reference forms from the Decisions
       above, with `why:` lines carrying the reasoning in Notes (flat ids,
@@ -158,3 +158,12 @@ None.
   comments that look like numbers of the spec (`returns: 2.5`) are not
   citations. About 30 citations sit inside a sentence (`so 7.5.7.1 rejects
   it`) and need rewording into parentheses.
+- 2026-12-04, section 0: rewritten in its final form ahead of the rest:
+  bullets, ids on its headers and cited rules, no numbers. Its examples
+  cite only its own ids, so `check-refs.js` stays clean. Its citations of
+  other sections are still numbers, which step 5 converts with the rest.
+  Step 5 must skip section 0's already-converted lines, and must map the
+  three numeric citations of section 0 elsewhere in the spec (0.3.1,
+  0.3.5, 0.3.7) through the map: a fresh inventory no longer sees section
+  0's numbers. The rewrite added 24 lines, so line-keyed lists from the
+  inventory (the excluded float values) shift by 24.
