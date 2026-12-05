@@ -140,7 +140,7 @@ const grammar = {
         },
         {
           // example main:, example:, example main compile:, example compile:
-          // and the code below them (4.6.9): each following ;: line with at
+          // and the code below them (4.6.6): each following ;: line with at
           // least three spaces is ordinary code, so a form may span several
           // lines (1.5.10), and a blank ;: line does not end the example
           begin: "(;)(::?)\\s*(example(?:\\s+main)?(?:\\s+compile)?)(:)\\s*$",
@@ -161,7 +161,7 @@ const grammar = {
           patterns: [{ include: "#value" }],
         },
         {
-          // ;: doc comment and ;:: module doc (1.1.3, 4.6.12); ;;: is an
+          // ;: doc comment and ;:: module doc (1.1.3, 4.6.9); ;;: is an
           // ordinary comment
           begin: "(;)(::?)",
           end: "$",
@@ -185,7 +185,7 @@ const grammar = {
           patterns: [
             // numbered rule: "; 3. ..." and sub-items "a. ..."
             { match: "\\G\\s*(\\d+\\.|[a-z]\\.)(?=\\s)", captures: { 1: { name: "markup.list.numbered.tsc constant.numeric.rule.tsc" } } },
-            // ;       : 2, a further line of prints: (4.6.9.8)
+            // ;       : 2, a further line of prints: (4.6.6.8)
             { match: "\\G\\s+(:)(?=\\s|$)", captures: { 1: { name: "keyword.other.outcome.tsc" } } },
             { include: "#comment-annotations" },
           ],
@@ -223,7 +223,7 @@ const grammar = {
         { match: "\\G\\s*(why:)", captures: { 1: { name: "keyword.other.reason.tsc" } } },
         { match: "\\G\\s*(hypothetical:)", captures: { 1: { name: "keyword.other.hypothetical.tsc" } } },
         // 0.3.2: outcomes
-        // 4.6.9.6: the category after error:, warning: or panics:, such as
+        // 4.6.6.6: the category after error:, warning: or panics:, such as
         // error: type_mismatch, ... or panics: explicit, ...
         {
           match: "(?<=error:|warning:|panics:)\\s+([a-z][a-z0-9_]*)(?=,|\\s*(?:;|$))",

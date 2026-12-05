@@ -43,10 +43,10 @@
 ;    shown: a binding that no later example reads (4.1.10), or a
 ;    declaration that ends the fragment (2.5.1.3).
 ;    A define, struct, enum, type or trait example has no doc unless the
-;    entry is about docs, and the warning for a missing doc (4.6.10.1) is
+;    entry is about docs, and the warning for a missing doc (4.6.7.1) is
 ;    not shown either. A doc that is there must still be complete.
 ; 2. A trailing comment states the outcome, with the outcome words of doc
-;    examples (4.6.9.4):
+;    examples (4.6.6.4):
 ;      returns: X    the example evaluates to X
 ;      type: T       the example has type T
 ;      name : T      the example binds name with type T
@@ -54,9 +54,9 @@
 ;      warning: ...  the example compiles, with this warning
 ;      error: ...    the example does not compile
 ;      panics: ...   the example compiles, then stops at run time (8.9)
-;    Doc examples follow 4.6.9 in full. Every other example in this file is
+;    Doc examples follow 4.6.6 in full. Every other example in this file is
 ;    only read, never run, so its outcomes are looser: error:, warning: and
-;    panics: give only an explanation, without a category (4.6.9.6), an
+;    panics: give only an explanation, without a category (4.6.6.6), an
 ;    outcome may sit on any line, and prints: may list several lines of
 ;    output on one line, separated by commas.
 ; 3. A tag such as [5.5.3] at the end of the comment names the rule the
@@ -78,7 +78,7 @@
 ; 8. type: T and name : T name a type, not text. A type alias and its
 ;    expansion are the same type (4.8.1), so either may be written: with
 ;    (type Grid = [List [List u8]]), type: Grid and type: [List [List u8]]
-;    both state the same outcome. Doc examples check it so (4.6.9.12).
+;    both state the same outcome. Doc examples check it so (4.6.6.12).
 
 ;;; 0.4 reasons
 ; 1. A line starting with why: gives a reason the author stated.
@@ -1378,7 +1378,7 @@ p.first                             ; returns: 1                                
 ;    why: start-up is predictable and happens in one place, and a define
 ;    that fails, fails at start-up and not partway through a run. Top-level
 ;    values then live for the whole program (9.2.4)
-;    - A doc example evaluates only the defines it uses (4.6.9.11).
+;    - A doc example evaluates only the defines it uses (4.6.6.11).
 ; 5. A define's value may have side effects: it may print, debug or panic.
 ;    They happen before main, in the order of rule 4.
 ;    why: there is no effect system, and any function may print, so
@@ -1697,8 +1697,8 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;    command of the same item is an error too (4.7.1.3).
 ;    why: a let is local, so a let-bound fn takes an ordinary comment; a fn
 ;    passed as an argument is documented by the param entry of the
-;    parameter that takes it (4.6.3.7)
-; 8. A module's own doc is written with ;:: lines, not ;: (4.6.12).
+;    parameter that takes it (4.6.4.5)
+; 8. A module's own doc is written with ;:: lines, not ;: (4.6.9).
 
 ;: The ratio of a circle's circumference to its diameter.
 (define PI : f64 = 3.14)  ; the doc directly above documents PI  [4.6.1.2]
@@ -1749,7 +1749,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;    summary is required.
 ; 2. An entry is a ;: line that starts with an entry word in lowercase,
 ;    then a name for the words that take one (several names for field,
-;    4.6.2.10, and main, compile or both for example, 4.6.9.2), then a :,
+;    4.6.2.10, and main, compile or both for example, 4.6.6.2), then a :,
 ;    then the entry's text. The text continues on the lines below, up to
 ;    the next entry or the end of the doc. Any other line is text: in a
 ;    summary, "Returns the first item" is not an entry.
@@ -1757,7 +1757,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;    type header (7.2, 4.8) or a trait header (7.5.1).
 ; 4. param x: describes the parameter x. param 1: describes the first
 ;    parameter of a function define whose value is not a fn literal
-;    (4.6.3.2) or of a required method (4.6.7.3), param 2: the second, and
+;    (4.6.4.2) or of a required method (4.6.5.2), param 2: the second, and
 ;    so on.
 ; 5. default x: describes what leaving out the parameter or field x means.
 ;    In the in-place doc of a field, it is written default:, with no name.
@@ -1771,7 +1771,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;    same, and is optional.
 ; 9. example main:, example:, example main compile: and example compile:
 ;    are the example entries. Each is followed by an example on the lines
-;    below (4.6.9).
+;    below (4.6.6).
 ; 10. field x: describes the field x. In an enum's doc, the field x of the
 ;     variant V is written field V.x:. One entry may describe several
 ;     fields together, such as field x y: or field V.x V.y:. Its names
@@ -1781,9 +1781,9 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;     and writing it once per field adds nothing
 ; 11. variant V: describes the variant V.
 ; 12. law: states a property that every impl of a trait must keep, such as
-;     "area is never negative". It appears only in a trait's doc (4.6.7).
+;     "area is never negative". It appears only in a trait's doc (4.6.3.4).
 ;     The compiler does not check laws: an impl that breaks one is a bug in
-;     the impl, as with panics: (4.6.3.6).
+;     the impl, as with panics: (4.6.4.4).
 ;     why: laws are the contract that makes generic code over a trait
 ;     correct, so they get an entry that tools and readers can find
 ; 13. No summary or entry may be empty. An example entry needs at least one
@@ -1797,10 +1797,10 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;     declaration, a shared field entry by its first field. A default entry
 ;     comes directly after the entry of its parameter or field, and after a
 ;     shared field entry, in field order. In the doc of a
-;     method inside an impl, which has no param entries (4.6.8.3), default
+;     method inside an impl, which has no param entries (4.6.5.6), default
 ;     entries come after the summary, in parameter order.
 ; 16. An entry that names something that does not exist, or a word that
-;     does not apply to what the doc documents (4.6.3 to 4.6.8), is an
+;     does not apply to what the doc documents (4.6.3 to 4.6.5), is an
 ;     error.
 ; 17. The text of a summary or entry is plain text, not Markdown. Text
 ;     between backticks is a code span. A code span that holds only a name
@@ -1874,28 +1874,128 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 (define step_up = {fn |n : u32 -> u32| (+ n 1_u32)})
     ; error: step does not resolve  [4.6.2.17]
 
-;; 4.6.3 function defines
-; 1. A define whose type is a function type is a function define. Its doc
-;    needs a summary, a type entry for each type parameter in its forall
-;    list, a param entry for each parameter, a default entry for each
-;    parameter with a default, returns:, errors: when its output type is a
-;    Result, panics: when it can panic (4.6.2.8), and at least one example
-;    (4.6.9.2).
+;; 4.6.3 what a doc needs
+; 1. Every doc needs a summary (4.6.2.1), and an entry for each part of
+;    what it documents, unless that part is documented in place (4.6.1.3):
+;    - a type entry for each parameter declared in its forall list, type
+;      header or trait header;
+;    - a param entry for each parameter of a function;
+;    - a field entry for each field, and a variant entry for each variant;
+;    - a default entry for each parameter or field with a default, and for
+;      each parameter that a trait marks optional (7.5.2.8).
+;    Only what the declaration itself declares is a part. A type parameter
+;    of the trait around a method, a bound, a supertrait, the parameters of
+;    a parameter's function type, the name of a named fn (5.4.3) and the
+;    bindings in a body take no entries.
+;    why: a doc covers what its declaration adds, and each part is
+;    documented once, where it is declared
+; 2. A doc in place is a doc like any other, for the field, variant or
+;    method it documents. So a variant's doc needs entries for its fields
+;    that are not documented in place, and a field's doc needs default:
+;    (4.6.2.5) when the field has a default.
+; 3. Every doc may have examples (4.6.6).
+; 4. What a doc documents decides which other entries it needs or allows:
+;      function define    needs returns:, errors: when its output type is
+;                         a Result, panics: when it can panic (4.6.2.8),
+;                         and at least one example (4.6.4)
+;      method in a trait  as a function define, but a required method
+;                         needs no example (4.6.5.2)
+;      trait              allows law: (4.6.2.12)
+;      impl               takes no type entries (4.6.5.5)
+;      method in an impl  takes no type, param, returns:, errors: or
+;                         panics: entries (4.6.5.6)
+;    Any other entry is an error (4.6.2.16). So the doc of a value define,
+;    a struct, an enum, a type alias or a module (4.6.9) holds a summary,
+;    entries for its parts and examples, and nothing else.
+
+;: The most items a basket holds.
+(define BASKET_SIZE : u32 = 12)  ; a value declares no parts: a summary is all it needs  [4.6.3.1]
+;: The first few primes.
+;: example main:
+;:   (get FIRST_PRIMES 0)  ; returns: (Option.Some [i32] value = 2)
+(define FIRST_PRIMES = (list 2 3 5))  ; any doc may have examples  [4.6.3.3]
+;: How fast light goes, in meters per second.
+;: returns: 299792458
+(define LIGHT_SPEED : u64 = 299792458)  ; error: returns: is only for a function  [4.6.3.4]
+;: Two values of any types.
+;: type A: the type of the first value
+;: type B: the type of the second value
+;: field first: the first value
+;: field second: the second value
+(struct [Duo A B] |first : A second : B|)  ; [4.6.3.1]
+;: A sound to play.
+;: field pitch: how high, in hertz
+;: default pitch: concert A
+;: field length: how long, in milliseconds
+(struct Tone |pitch : u32 = 440 length : u32|)  ; a default, documented by an entry  [4.6.3.1]
+;: A sound to play.
+;: field pitch: how high, in hertz
+;: field length: how long, in milliseconds
+(struct Note |pitch : u32 = 440 length : u32|)  ; error: pitch has a default; add default pitch:  [4.6.3.1]
+;: A rectangle's size.
+;: field width: pixels across
+(struct Area |width : u32 height : u32|)  ; error: height is not documented  [4.6.3.1]
+;: A color.
+;: field r g b: the red, green and blue parts, from 0 to 255
+;: field alpha: how opaque, from 0 to 255
+;: default alpha: fully opaque
+(struct Color |r : u8 g : u8 b : u8 alpha : u8 = 255|)  ; one entry for three fields  [4.6.2.10]
+;: A spot on a map.
+;: field y x: the coordinates
+(struct Spot |x : i32 y : i32|)  ; error: y and x are out of order  [4.6.2.10]
+;: A traffic light's color.
+;: variant Red: stop
+;: variant Amber: get ready to stop
+;: variant Green: go
+(enum Light Red Amber Green)  ; variants on one line are documented by entries  [4.6.3.1]
+;: A mark drawn on the grid.
+(enum Mark
+    Dot   |at : Cell|              ;: A single point.
+                                   ;: field at: where it is
+    Line  |from : Cell to : Cell|  ;: A straight line.
+                                   ;: field from: one end
+                                   ;: field to: the other end
+    Blank)                         ;: Nothing drawn.
+    ; each variant's doc documents its fields  [4.6.3.1, 4.6.3.2]
+;: A sound or its absence.
+;: variant Beep: a tone
+;: field Beep.pitch: how high, in hertz
+;: variant Hush: no tone
+(enum Chime
+    Beep |pitch : u32 = 440|
+    Hush)  ; error: Beep.pitch has a default; add default Beep.pitch:  [4.6.3.1]
+;: A choice of one of two values.
+;: variant Left: the first kind
+;: variant Right: the second kind
+(enum [Fork L R]
+    Left  |value : L|
+    Right |value : R|)  ; error: L, R, Left.value and Right.value are not documented  [4.6.3.1]
+; with Couple from 7.2:
+;: Two values of one type.
+;: type T: the type of both values
+(type [Twin T] = [Couple T T])    ; a type entry for T                 [4.6.3.1]
+;: Two values of one type.
+(type [Double T] = [Couple T T])  ; error: T is not documented         [4.6.3.1]
+;: A grid of cells, row by row.
+;: field rows: the rows
+(type Grid = [List [List u8]])  ; error: a type alias has no field rows  [4.6.2.16]
+
+;; 4.6.4 function defines
+; 1. A define whose type is a function type is a function define, and any
+;    other define is a value define. A function define's doc needs the
+;    entries of 4.6.3. main is a function define like any other, with no
+;    exceptions.
 ; 2. When the define's value is not a fn literal, its parameters have no
 ;    names, and their entries are written param 1:, param 2:, and so on,
 ;    in the order of the function type's inputs.
-; 3. The name of a named fn (5.4.3), and the bindings inside the body, take
-;    no entries.
-; 4. main is a function define like any other, with no exceptions.
-; 5. returns: is required even when the output type is Unit. Write
+; 3. returns: is required even when the output type is Unit. Write
 ;    returns: ().
-; 6. The compiler does not check panics: against the body. It is the
-;    author's word, written by the style of 4.6.11.
+; 4. The compiler does not check panics: against the body. It is the
+;    author's word, written by the style of 4.6.8.
 ;    why?: whether a function can panic depends on every function it calls,
 ;    and the compiler cannot always tell
-; 7. A parameter of function type is documented by its param entry alone,
-;    which says what the function is given and what it must return. Its
-;    own parameters take no entries.
+; 5. A parameter of function type is documented by its param entry alone,
+;    which says what the function is given and what it must return.
 
 ;: Returns the first item of a list, or a fallback when the list is empty.
 ;: type T: the type of the items
@@ -1909,37 +2009,37 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 (define head_or = {fn [forall T] |xs : [List T] fallback : T -> T|
     (match (get xs 0)
         (Option.Some value = first) => first
-        ^Option.None                => fallback)})  ; every part is documented  [4.6.3.1]
+        ^Option.None                => fallback)})  ; every part is documented  [4.6.3.1, 4.6.3.4]
 ;: Adds two u32s.
 ;: param 1: the first number
 ;: param 2: the second number
 ;: returns: their sum
 ;: example main:
 ;:   (sum_u32 2 3)  ; returns: 5
-(define sum_u32 = + [u32])  ; not a fn literal, so parameters go by position  [4.6.3.2]
+(define sum_u32 = + [u32])  ; not a fn literal, so parameters go by position  [4.6.4.2]
 ;: Returns n factorial.
 ;: param n: the number to take the factorial of
 ;: returns: the product of 1 to n, or 1 when n is 0
 ;: example main:
 ;:   (factorial 5)  ; returns: 120
 (define factorial = {fn fact |n : u64 -> u64|
-    (if (== n 0_u64) 1 (* n (fact (- n 1_u64))))})  ; fact takes no entry  [4.6.3.3]
+    (if (== n 0_u64) 1 (* n (fact (- n 1_u64))))})  ; fact takes no entry  [4.6.3.1]
 ;: Prints a greeting.
 ;: returns: ()
 ;: example main:
 ;:   (main)  ; prints: hello
-(define main = {fn |-> Unit| (print "hello")})  ; main is documented like any function  [4.6.3.4, 4.6.3.5]
+(define main = {fn |-> Unit| (print "hello")})  ; main is documented like any function  [4.6.4.1, 4.6.4.3]
 ;: Wraps n in an Ok.
 ;: param n: the number to wrap
 ;: returns: n, as an Ok
 ;: example main:
 ;:   (always_ok 3)  ; returns: (Result.Ok [u32] [string] value = 3)
 (define always_ok = {fn |n : u32 -> [Result u32 string]| (Result.Ok [u32] [string] value = n)})
-    ; error: the output is a Result, so errors: is required  [4.6.3.1]
+    ; error: the output is a Result, so errors: is required  [4.6.3.4]
 ;: Returns its input.
 ;: param n: any number
 ;: returns: n
-(define same = {fn |n : u32 -> u32| n})  ; error: the doc needs an example  [4.6.3.1]
+(define same = {fn |n : u32 -> u32| n})  ; error: the doc needs an example  [4.6.3.4]
 ;: Applies a function to a number twice.
 ;: param f: given a number, returns the next one
 ;: param n: the starting number
@@ -1947,119 +2047,30 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;: example main:
 ;:   (apply_twice {fn |x : u32 -> u32| (+ x 1_u32)} 0)  ; returns: 2
 (define apply_twice = {fn |f : [u32 -> u32] n : u32 -> u32| (f (f n))})
-    ; f's own parameter takes no entry  [4.6.3.7]
+    ; f's own parameter takes no entry  [4.6.3.1, 4.6.4.5]
 
-;; 4.6.4 value defines
-; 1. A define whose type is not a function type is a value define. Its doc
-;    needs a summary.
-; 2. It may have examples. Any other entry is an error.
-
-;: The most items a basket holds.
-(define BASKET_SIZE : u32 = 12)  ; a summary is all a value needs  [4.6.4.1]
-;: The first few primes.
-;: example main:
-;:   (get FIRST_PRIMES 0)  ; returns: (Option.Some [i32] value = 2)
-(define FIRST_PRIMES = (list 2 3 5))  ; an example is allowed  [4.6.4.2]
-;: How fast light goes, in meters per second.
-;: returns: 299792458
-(define LIGHT_SPEED : u64 = 299792458)  ; error: a value define takes no returns:  [4.6.4.2]
-
-;; 4.6.5 structs
-; 1. A struct's doc needs a summary and a type entry for each parameter in
-;    its type header. Each of its fields needs a doc, in place or by a field
-;    entry (4.6.1).
-; 2. A field with a default also needs a default entry: default: in its
-;    in-place doc, or default x: after its field entry.
-; 3. The struct's doc may have examples. Any other entry is an error.
-
-;: Two values of any types.
-;: type A: the type of the first value
-;: type B: the type of the second value
-;: field first: the first value
-;: field second: the second value
-(struct [Duo A B] |first : A second : B|)  ; [4.6.5.1]
-;: A sound to play.
-;: field pitch: how high, in hertz
-;: default pitch: concert A
-;: field length: how long, in milliseconds
-(struct Tone |pitch : u32 = 440 length : u32|)  ; a default, documented by an entry  [4.6.5.2]
-;: A sound to play.
-;: field pitch: how high, in hertz
-;: field length: how long, in milliseconds
-(struct Note |pitch : u32 = 440 length : u32|)  ; error: pitch has a default; add default pitch:  [4.6.5.2]
-;: A rectangle's size.
-;: field width: pixels across
-(struct Area |width : u32 height : u32|)  ; error: height is not documented  [4.6.5.1]
-;: A color.
-;: field r g b: the red, green and blue parts, from 0 to 255
-;: field alpha: how opaque, from 0 to 255
-;: default alpha: fully opaque
-(struct Color |r : u8 g : u8 b : u8 alpha : u8 = 255|)  ; one entry for three fields  [4.6.2.10]
-;: A spot on a map.
-;: field y x: the coordinates
-(struct Spot |x : i32 y : i32|)  ; error: y and x are out of order  [4.6.2.10]
-
-;; 4.6.6 enums
-; 1. An enum's doc needs a summary and a type entry for each parameter in
-;    its type header. Each of its variants, and each field of each variant,
-;    needs a doc, in place or by an entry (4.6.1).
-; 2. A variant's in-place doc is a summary, then entries for its fields
-;    that are not documented in place.
-; 3. A variant field with a default needs a default entry, as a struct
-;    field does (4.6.5.2).
-; 4. The enum's doc may have examples. Any other entry is an error.
-
-;: A traffic light's color.
-;: variant Red: stop
-;: variant Amber: get ready to stop
-;: variant Green: go
-(enum Light Red Amber Green)  ; variants on one line are documented by entries  [4.6.6.1]
-;: A mark drawn on the grid.
-(enum Mark
-    Dot   |at : Cell|              ;: A single point.
-                                   ;: field at: where it is
-    Line  |from : Cell to : Cell|  ;: A straight line.
-                                   ;: field from: one end
-                                   ;: field to: the other end
-    Blank)                         ;: Nothing drawn.
-    ; [4.6.6.1, 4.6.6.2]
-;: A sound or its absence.
-;: variant Beep: a tone
-;: field Beep.pitch: how high, in hertz
-;: variant Hush: no tone
-(enum Chime
-    Beep |pitch : u32 = 440|
-    Hush)  ; error: Beep.pitch has a default; add default Beep.pitch:  [4.6.6.3]
-;: A choice of one of two values.
-;: variant Left: the first kind
-;: variant Right: the second kind
-(enum [Fork L R]
-    Left  |value : L|
-    Right |value : R|)  ; error: L, R, Left.value and Right.value are not documented  [4.6.6.1]
-
-;; 4.6.7 traits
-; 1. A trait's doc needs a summary and a type entry for each parameter in
-;    its header. It may have law: entries (4.6.2.12) and examples. Any
-;    other entry is an error. Supertraits (7.5.5) take no entry, since the
-;    header already names them.
-; 2. Every method in the trait's body needs a doc, in place (4.6.1.3). A
-;    method's doc follows the rules for a function define (4.6.3), with the
-;    differences of rules 3 to 5. The trait's parameters are documented by
-;    the trait's doc, so a method's doc has type entries only for type
-;    parameters of its own (7.5.2.4).
-; 3. A required method has no fn, so its parameters go by position:
-;    param 1:, param 2: (4.6.2.4). An auto-implemented method names its
-;    parameters from its fn.
-; 4. Examples are optional on a required method, since the trait's module
-;    may have no impl to run them against. They are required on an
-;    auto-implemented method, as on any function.
-; 5. A parameter that the trait marks optional (7.5.2.8) needs a default
-;    entry, default x: or default 1:, that says what leaving it out means.
-;    Each impl keeps to that meaning.
-; 6. An example in a trait's doc runs in the trait's module (4.6.9.3), so
+;; 4.6.5 traits and impls
+; 1. Every method in a trait's body needs a doc, in place (4.6.1.3). It is
+;    documented like a function define (4.6.4).
+; 2. A required method has no fn, so its parameters go by position:
+;    param 1:, param 2: (4.6.2.4). Its examples are optional, since the
+;    trait's module may have no impl to run them against. An
+;    auto-implemented method names its parameters from its fn, and needs
+;    an example like any function.
+; 3. The default entry of a parameter that the trait marks optional says
+;    what leaving it out means. Each impl keeps to that meaning.
+; 4. An example in a trait's doc runs in the trait's module (4.6.6.3), so
 ;    it can only use impls that module can find (7.5.6.4).
-; 7. Bounds (7.5.4) take no entry anywhere: a generic function's type entry
-;    covers its parameter, and its bounds are in the signature.
+; 5. An impl's doc is optional, and an impl with no doc gets no warning
+;    (4.6.7.1). It takes no type entries.
+;    why: the trait already says what each method does, and an impl's
+;    type parameters only fit its header to the trait's. An impl's doc is
+;    the natural place for examples that run, since the impl's module has
+;    the impl
+; 6. A doc on a method inside an impl is optional too. It takes no type,
+;    param, returns:, errors: or panics: entries, which would repeat the
+;    trait's. It needs a default entry for each default the impl gives,
+;    since the value belongs to the impl (7.5.3.7).
 
 ; with (struct Square |side : f64|) in the same module
 ;: Things with an area.
@@ -2078,7 +2089,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
     ;:   (double_area (Square side = 2.0))  ; returns: 8.0
     double_area = {fn |s : T -> f64| (* (area s) 2.0)})
     ; a law, a required method by position, and an auto-implemented method
-    ; with its example  [4.6.7.1, 4.6.7.3, 4.6.7.4]
+    ; with its example  [4.6.3.4, 4.6.5.2]
 ;: Things that can grow.
 ;: type T: the type that grows
 (trait [Grow T]
@@ -2087,52 +2098,38 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
     ;: param 2: how much to grow it by
     ;: default 2: grows by one unit
     ;: returns: the grown value
-    grow : [T f64 = _ -> T])  ; an optional parameter needs its default entry  [4.6.7.5]
+    grow : [T f64 = _ -> T])  ; an optional parameter needs its default entry  [4.6.3.1, 4.6.5.3]
 ;: Things with a name.
 (trait [Named T]
     ;: Returns the name.
     ;: param 1: the thing to name
     ;: returns: its name
-    name_of : [T -> string])  ; error: the doc needs type T:  [4.6.7.1]
+    name_of : [T -> string])  ; error: the doc needs type T:  [4.6.3.1]
 ;: Things with a weight.
 ;: type T: the type that is weighed
 (trait [Weigh T]
-    weigh : [T -> f64])  ; error: the method weigh is not documented  [4.6.7.2]
-
-;; 4.6.8 impls
-; 1. An impl's doc is optional, and an impl with no doc gets no warning
-;    (4.6.10.1). If it has one, the doc needs a summary and may have
-;    examples, like a value define (4.6.4). Any other entry is an error.
-;    why: the trait already says what each method does; an impl's doc is
-;    the natural place for examples that run, since the impl's module has
-;    the impl
-; 2. A doc on a method inside an impl is optional too. If present, it has
-;    a summary, a default x: entry for each default the impl gives (the
-;    value belongs to the impl, 7.5.3.7), and may have examples.
-; 3. param and returns: entries inside an impl would repeat the trait, so
-;    they are errors.
-
+    weigh : [T -> f64])  ; error: the method weigh is not documented  [4.6.5.1]
 ;: A square's area is its side squared.
 ;: example main:
 ;:   (area (Square side = 3.0))  ; returns: 9.0
 (impl [Shape Square]
-    area = {fn |s : Square -> f64| (* s.side s.side)})  ; an impl's doc, with an example  [4.6.8.1]
+    area = {fn |s : Square -> f64| (* s.side s.side)})  ; an impl's doc, with an example  [4.6.5.5]
 (struct Disc |r : f64|)
 (impl [Shape Disc]
-    area = {fn |d : Disc -> f64| (* 3.14 (* d.r d.r))})  ; no doc, and no warning  [4.6.8.1]
+    area = {fn |d : Disc -> f64| (* 3.14 (* d.r d.r))})  ; no doc, and no warning  [4.6.5.5]
 (impl [Grow Square]
     ;: Grows a square's side.
     ;: default by: one unit longer
     grow = {fn |s : Square by : f64 = 1.0 -> Square| (Square side = (+ s.side by))})
-    ; a method doc inside an impl: a summary and the default  [4.6.8.2]
+    ; a method doc inside an impl: a summary and the default  [4.6.5.6]
 (impl [Grow Disc]
     ;: Grows a disc's radius.
     ;: param d: the disc
     ;: default by: one unit wider
     grow = {fn |d : Disc by : f64 = 1.0 -> Disc| (Disc r = (+ d.r by))})
-    ; error: param repeats the trait's doc  [4.6.8.3]
+    ; error: param repeats the trait's doc  [4.6.5.6]
 
-;; 4.6.9 examples
+;; 4.6.6 examples
 ; 1. An example is the code on the lines after an example entry, up to the
 ;    next entry or the end of the doc. Its ;: is followed by two spaces
 ;    more than the entry's (1.5.10). A blank ;: line inside an example does
@@ -2160,7 +2157,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;    documented module is in scope in it, private ones included. In an
 ;    example:, the module's main is not in scope, so the example may define
 ;    its own. Earlier examples are not in scope. Declarations in an example
-;    take no doc, and missing_doc (4.6.10.1) is not shown for them.
+;    take no doc, and missing_doc (4.6.7.1) is not shown for them.
 ; 4. A trailing comment on a line of an example states outcomes when it
 ;    starts with an outcome word. Any other trailing comment is ordinary,
 ;    and is not checked. One comment may state several outcomes, separated
@@ -2244,7 +2241,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;:   (larger 2 7)  ; returns: 7
 ;: example main:
 ;:   (larger 2 "7")  ; error: type_mismatch, b is an i32, not a string
-(define larger = {fn |a : i32 b : i32 -> i32| (if (>= a b) a b)})  ; one example shows a mistake  [4.6.9.6]
+(define larger = {fn |a : i32 b : i32 -> i32| (if (>= a b) a b)})  ; one example shows a mistake  [4.6.6.6]
 ;: Prints the numbers from n down to 1, one per line.
 ;: param n: the number to start from
 ;: returns: ()
@@ -2265,7 +2262,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 (define countdown = {fn |n : u32 -> Unit|
     (for |i : u32 = n| (> i 0_u32) (recur i = (- i 1_u32))
         (print (to_string i)))})
-    ; a blank ;: line, output over several lines, and a helper of the example's own  [4.6.9.1, 4.6.9.2, 4.6.9.8]
+    ; a blank ;: line, output over several lines, and a helper of the example's own  [4.6.6.1, 4.6.6.2, 4.6.6.8]
 ;: Returns the first item of a list.
 ;: type T: the type of the items
 ;: param xs: the list to read
@@ -2278,7 +2275,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 (define front = {fn [forall T] |xs : [List T] -> T|
     (match (get xs 0)
         (Option.Some value = x) => x
-        ^Option.None            => (panic "the list is empty"))})  ; the panic is stated on the last item  [4.6.9.5]
+        ^Option.None            => (panic "the list is empty"))})  ; the panic is stated on the last item  [4.6.6.5]
 ;: Returns n plus one.
 ;: param n: the number
 ;: returns: one more than n
@@ -2287,20 +2284,20 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;: example main:
 ;:   (let a : u32 = (inc "one"))  ; error: type_mismatch, "one" is a string
 ;:   (inc (inc a 2))              ; error: arity, inc takes one argument
-(define inc = {fn |n : u32 -> u32| (+ n 1_u32)})  ; every error is stated on its line  [4.6.9.9]
+(define inc = {fn |n : u32 -> u32| (+ n 1_u32)})  ; every error is stated on its line  [4.6.6.9]
 ;: Returns n plus two.
 ;: param n: the number
 ;: returns: two more than n
 ;: example main:
 ;:   (inc_twice "one")
 (define inc_twice = {fn |n : u32 -> u32| (+ n 2_u32)})
-    ; error: the example's type_mismatch is not stated  [4.6.9.9]
+    ; error: the example's type_mismatch is not stated  [4.6.6.9]
 ;: Doubles a number.
 ;: param n: the number to double
 ;: returns: n times 2
 ;: example main:
 ;:   (double 4)  ; returns: 9
-(define double = {fn |n : u32 -> u32| (* n 2_u32)})  ; builds, but fails under tsc test: the example returns 8, not 9  [4.6.9.10]
+(define double = {fn |n : u32 -> u32| (* n 2_u32)})  ; builds, but fails under tsc test: the example returns 8, not 9  [4.6.6.10]
 ;: Halves a number, rounding down.
 ;: param n: the number to halve
 ;: returns: n divided by 2
@@ -2308,41 +2305,41 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;:   (halve 4)  ; returns: 2
 ;:   (halve 5)  ; returns: 2
 (define halve = {fn |n : u32 -> u32| (/ n 2_u32)})
-    ; error: returns: may only be on the last item  [4.6.9.5]
+    ; error: returns: may only be on the last item  [4.6.6.5]
 ;: Prints the start-up banner.
 ;: returns: ()
 ;: example main compile:
 ;:   (show_banner)  ; type: Unit
-(define show_banner = {fn |-> Unit| (print "welcome")})  ; checked, never run  [4.6.9.2]
+(define show_banner = {fn |-> Unit| (print "welcome")})  ; checked, never run  [4.6.6.2]
 ;: Prints the closing banner.
 ;: returns: ()
 ;: example main compile:
 ;:   (hide_banner)  ; prints: goodbye
 (define hide_banner = {fn |-> Unit| (print "goodbye")})
-    ; error: an example that never runs cannot check prints:  [4.6.9.5]
+    ; error: an example that never runs cannot check prints:  [4.6.6.5]
 
-;; 4.6.10 missing and incomplete docs
+;; 4.6.7 missing and incomplete docs
 ; 1. A define, struct, enum, type alias or trait with no doc at all, on it
 ;    or on any of its fields, variants or methods, is a warning (lint
-;    missing_doc, 4.7.3). An impl with no doc is not (4.6.8.1).
+;    missing_doc, 4.7.3). An impl with no doc is not (4.6.5.5).
 ; 2. Once any of its docs is there, the declaration must be documented in
-;    full. Breaking any rule of 4.6.1 to 4.6.9 is an error.
+;    full. Breaking any rule of 4.6.1 to 4.6.6 is an error.
 ;    why?: a missing doc marks code that is not documented yet, which is
 ;    normal in a draft; a doc that is there but partial or wrong misleads
 ;    whoever reads it
 ; 3. Private declarations follow the same rules as exported ones (9.6).
 
-(define triple = {fn |n : u32 -> u32| (* n 3_u32)})  ; warning: triple has no doc  [4.6.10.1]
+(define triple = {fn |n : u32 -> u32| (* n 3_u32)})  ; warning: triple has no doc  [4.6.7.1]
 (struct Gap |
     ;: Pixels across.
-    width : u32|)  ; error: Gap has a field doc, so it needs a summary too  [4.6.10.2]
+    width : u32|)  ; error: Gap has a field doc, so it needs a summary too  [4.6.7.2]
 ;: Returns n tripled.
 ;: param n: the number to triple
 (define treble = {fn |n : u32 -> u32| (* n 3_u32)})
-    ; error: the doc needs returns: and an example  [4.6.10.2]
-(trait [Shape T] area : [T -> f64])  ; warning: Shape has no doc  [4.6.10.1]
+    ; error: the doc needs returns: and an example  [4.6.7.2]
+(trait [Shape T] area : [T -> f64])  ; warning: Shape has no doc  [4.6.7.1]
 
-;; 4.6.11 style
+;; 4.6.8 style
 ; The recommended way to write a doc. None of it is checked.
 ; 1. A summary is one sentence, with a capital and a period. A function's
 ;    starts with what it does: "Returns ...", "Prints ...". A type's or a
@@ -2376,9 +2373,9 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
     (match (get xs i)
         (Option.Some value = x) => x
         ^Option.None            => (panic "index past the end"))})
-    ; follows 4.6.11.5, but by 4.6.11.7 it would be better to return an [Option T]  [4.6.11.5, 4.6.11.7]
+    ; follows 4.6.8.5, but by 4.6.8.7 it would be better to return an [Option T]  [4.6.8.5, 4.6.8.7]
 
-;; 4.6.12 module docs
+;; 4.6.9 module docs
 ; 1. A module doc is one or more ;:: lines with nothing else between them.
 ;    It documents the module of its file (9.3.1).
 ; 2. A module doc comes before the module's first form and before every
@@ -2387,9 +2384,9 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;    else is an error.
 ;    why: what a module is for is the first thing a reader needs, before
 ;    its lint settings or its code
-; 3. A module doc follows the rules of 4.6.2 with ;:: in place of ;:. It
-;    needs a summary and may have examples, which run in the module like
-;    any other (4.6.9.3). Any other entry is an error.
+; 3. A module doc follows 4.6.2 and 4.6.3 with ;:: in place of ;:. A
+;    module declares no parts, so its doc has a summary and examples, which
+;    run in the module like any other (4.6.6.3).
 ; 4. A module with no module doc is a warning (lint missing_doc, 4.7.3).
 
 ; as a whole module, in src/geometry/shapes.tsc:
@@ -2399,32 +2396,15 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;::   (area (Square side = 2.0))  ; returns: 4.0
 ;!! allow layout
 ;: A square, by the length of its side.
-(struct Square |side : f64|)  ; the module doc, then ;!! lines, then the first form's doc  [4.6.12.2]
+(struct Square |side : f64|)  ; the module doc, then ;!! lines, then the first form's doc  [4.6.9.2]
 ; as a whole module:
 ;!! allow layout
 ;:: Shapes and their areas.
-(struct Square |side : f64|)  ; error: the module doc comes before the ;!! lines  [4.6.12.2]
+(struct Square |side : f64|)  ; error: the module doc comes before the ;!! lines  [4.6.9.2]
 ; as a whole module:
 ;:: Shapes and their areas.
 ;:: field side: the side of a square
-(struct Square |side : f64|)  ; error: a module doc takes no field entry  [4.6.12.3]
-
-;; 4.6.13 type aliases
-; 1. A type alias's doc (4.8) needs a summary and a type entry for each
-;    parameter in its header. It may have examples. Any other entry is an
-;    error.
-;    why: an exported alias can appear in public signatures (9.6.6), so it
-;    is documented like any type, and its header reads like a struct's
-
-; with Couple from 7.2:
-;: Two values of one type.
-;: type T: the type of both values
-(type [Twin T] = [Couple T T])    ; a type entry for T                 [4.6.13.1]
-;: Two values of one type.
-(type [Double T] = [Couple T T])  ; error: T is not documented         [4.6.13.1]
-;: A grid of cells, row by row.
-;: field rows: the rows
-(type Grid = [List [List u8]])  ; error: a type alias takes no field entry  [4.6.13.1]
+(struct Square |side : f64|)  ; error: a module doc takes no field entry  [4.6.9.3]
 
 ;;; 4.7 lint commands
 ; Every warning has a name, called its lint. A lint command (1.1.4) changes
@@ -2458,7 +2438,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;      has one.
 ; 5. A ;!! comment is a lint command for the whole module. It never
 ;    attaches to anything. Every ;!! line comes after the module doc, if
-;    there is one (4.6.12.2), and before the module's first form. Blank
+;    there is one (4.6.9.2), and before the module's first form. Blank
 ;    lines and ordinary comments may come before it or between ;!! lines.
 ;    A ;!! after the first form is an error. A doc for the first form
 ;    still goes directly above that form, after the ;!! lines.
@@ -2563,8 +2543,8 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;                           (4.1.8, 5.4.1.6, 7.5.2.7, 9.4.9, 11.8.5)
 ;   unused_binding          a binding that is never read, including a named
 ;                           fn's name (4.1.10, 5.4.3.7, 5.7.1.6)
-;   missing_doc             a declaration or module with no doc (4.6.10.1,
-;                           4.6.12.4)
+;   missing_doc             a declaration or module with no doc (4.6.7.1,
+;                           4.6.9.4)
 ;   unused_lint             a lint command that changes nothing (4.7.2.3)
 ;   redundant_separator     a separator @ in its default place, which
 ;                           changes nothing (5.2.7)
@@ -2684,7 +2664,7 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ; 11. An alias is exported like a struct (9.6.2), and is then reached as
 ;     m::Grid. An exported alias may not expand to a private type, trait or
 ;     alias, and an exported item may not mention a private alias (9.6.6).
-;     Its doc follows 4.6.13.
+;     Its doc follows 4.6.3.
 ; 12. A use whose expansion puts one value expression inside another is
 ;     flattened, as a call's result is (7.6.3.2). One that cannot be
 ;     flattened is an error, since an alias has its expansion's errors
@@ -4175,7 +4155,7 @@ Option.Some [i32]            ; type: [i32 -> [Option i32]]                      
 ; 9. The trait decides which parameters are optional, and each impl decides
 ;    their values (7.5.3.7). A default's value may differ between impls, as
 ;    a method's behavior does. The trait's doc says what leaving the
-;    parameter out means (4.6.7.5), and each impl keeps to it.
+;    parameter out means (4.6.5.3), and each impl keeps to it.
 ;    why: a call in a generic body that leaves the parameter out is checked
 ;    once, before T is known (7.5.4.4). Since the trait fixes which
 ;    arguments may be left out, the call is valid for every T or for none
@@ -5325,7 +5305,7 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;    Whether a type can get one automatically is open (11.7.8). No
 ;    function type has ==, so comparing functions is a compile error.
 ;    why: whether two functions are equal cannot be decided in general
-;    why: tests compare canonical text (4.6.9.7, 8.9.6), so no type needs
+;    why: tests compare canonical text (4.6.6.7, 8.9.6), so no type needs
 ;    == just to be tested
 ; 3. NaN is not equal to NaN, and every ordering comparison that involves
 ;    a quiet NaN is false. A signaling NaN panics at once in any operation
@@ -5885,7 +5865,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 ;    (8.10), laid out as in 8.10.4, then a newline. A type with no
 ;    Canonical impl uses magic, which warns as any magic does (8.10.1.6).
 ;    It does not write to the console that print writes to, and prints:
-;    never checks it (4.6.9.8).
+;    never checks it (4.6.6.8).
 ;    - A setting that adds the source location, depending on the editor
 ;      in use, may come later.
 ;    why: debug is for finding out what a value is. Canonical text keeps
@@ -5903,7 +5883,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
 ;    --- left and +++ right, then the lines of the texts, each unchanged
 ;    line once, and each differing line as a - line for the left value,
 ;    then a + line for the right.
-;    why: a test compares a value with text (4.6.9.7), so an assert that
+;    why: a test compares a value with text (4.6.6.7), so an assert that
 ;    needs no equality impl compares the same way. == keeps one meaning
 ;    everywhere, and the failure can show both sides as text
 ;    - Later: elide long unchanged stretches of a list with ... in the
@@ -5958,7 +5938,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [8.7.8.2]
     ; error: release_only, debug is not allowed in a release build  [8.9.5, 9.9.4]
 
 ;;; 8.10 canonical text
-; Canonical text is the text of a value that returns: (4.6.9.7) and
+; Canonical text is the text of a value that returns: (4.6.6.7) and
 ; assert_eq (8.9.6) compare, and that debug writes (8.9.4). It reads like
 ; the code that would build the value.
 
@@ -6163,7 +6143,7 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;    closure in a method that the trait auto-implements (7.5.2).
 ;    why: no new path syntax, and adding or reordering examples changes no
 ;    text. Two examples may give one path to different code, which is
-;    harmless, since each is a program of its own (4.6.9.3)
+;    harmless, since each is a program of its own (4.6.6.3)
 ; 7. A built-in function has no path: <fn + [u32 u32 -> u32]>. A trait's
 ;    method used as a value is its path, then the trait's type arguments as
 ;    one group:
@@ -6212,7 +6192,7 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;     why: only written text goes stale when closures are renumbered.
 ;     assert_eq builds both of its texts as it runs, so it needs no check
 
-; make_adder is from 2.4.2, and factorial and sum_u32 from 4.6.3
+; make_adder is from 2.4.2, and factorial and sum_u32 from 4.6.4
 {make_adder 1}   ; returns: <fn make_adder::fn.0 [u32 -> u32] |x = 1|>; warning: unnamed_test_fn  [8.10.3.2, 8.10.3.12]
 (define add_to = {fn |x : u32 -> [u32 -> u32]| {fn add |y : u32 -> u32| (+ x y)}})
 {add_to 1}       ; returns: <fn add_to::add [u32 -> u32] |x = 1|>                 [8.10.3.1]
@@ -6233,7 +6213,7 @@ Option.Some [u8]
 ; 1. The compiler lays canonical text out itself, from its tokens,
 ;    whatever spacing an impl returns. So the text is the same on every
 ;    compiler, and so is assert_eq's listing (8.9.6). Equality ignores the
-;    spaces between tokens (4.6.9.7), so layout only changes how the text
+;    spaces between tokens (4.6.6.7), so layout only changes how the text
 ;    looks.
 ; 2. There is no line width. A form that holds no other form stays on one
 ;    line, however long: (list 1 2 3). A form that holds another is spread
@@ -6550,7 +6530,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
     ; built-in sugar for a loop (5.10.2); prints: once  [9.7.1]
 
 ;;; 9.8 tests
-; 1. tsc test runs every doc example in the project (4.6.9). tsc test
+; 1. tsc test runs every doc example in the project (4.6.6). tsc test
 ;    followed by one or more paths runs only the examples those paths
 ;    name. Each path is written as in 9.4, and names one of these:
 ;    a. A directory: every module under it.
@@ -6568,7 +6548,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    module is a top-level name, since a module is a file and holds no
 ;    modules.
 ; 3. A build compiles the examples and checks what compiling can, but never
-;    runs them (4.6.9.10). Only tsc test runs them.
+;    runs them (4.6.6.10). Only tsc test runs them.
 ; 4. Each example runs on its own, as a separate program. A panic stops only
 ;    the example it is in, and the run goes on with the next one.
 ; 5. A failing example is reported at its failing line, with the outcome
@@ -6602,7 +6582,7 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; tsc test geometry::shapes::volume        error: shapes has no volume    [9.8.1]
 ; tsc test geometry::shapes::Square.side   error: a field has no path     [9.8.1]
 
-; tsc test on a project whose only doc is double's, from 4.6.9:
+; tsc test on a project whose only doc is double's, from 4.6.6:
 ;   src/numbers.tsc:5: returns:
 ;   --- left
 ;   +++ right
@@ -6624,12 +6604,12 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ;    canonical text they build (8.10). A [Canonical T] bound is not a use.
 ;    why: generic Canonical impls can build further Canonical impls for dev
 ;    builds, so bounds and impls stay legal
-; 3. Test context is the code of doc examples (4.6.9) and the bodies of
+; 3. Test context is the code of doc examples (4.6.6) and the bodies of
 ;    Canonical impls (8.10.1), in every build, a release build included.
 ;    In test context, test-only uses and magic (8.10.1.2) are allowed and
 ;    never warn.
 ;    why: only tests run that code. A release build compiles doc examples
-;    but never runs them (4.6.9.10), and type-checks Canonical impls,
+;    but never runs them (4.6.6.10), and type-checks Canonical impls,
 ;    calls inside them included, but emits no code for them
 ;    - Cost: a generic Canonical impl that turns an unbounded T into text
 ;      uses magic without a warning, so nothing there suggests a
@@ -6885,9 +6865,9 @@ circle::Shape.Round                      ; type: circle::Shape          [9.6.3]
 ; item from the previous todo list.
 
 ;;; 11.1 lexical
-; 1. Doc examples and tests (4.6.9, 9.8). Open:
+; 1. Doc examples and tests (4.6.6, 9.8). Open:
 ;    - Error names and panic kinds, the categories of error: and panics:
-;      (4.6.9.6). (todo) Panics will get types, which panics: will name.
+;      (4.6.6.6). (todo) Panics will get types, which panics: will name.
 ;      (todo) Warnings use the lint names of 4.7.3. Until errors and panics
 ;      are designed, the categories this file uses are provisional:
 ;        error   type_mismatch  a value of the wrong type

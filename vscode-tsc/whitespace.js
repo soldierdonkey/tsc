@@ -506,7 +506,7 @@ function quietLines(text, starts, tokens) {
   return quiet;
 }
 
-// ---- doc examples (4.6.7) -------------------------------------------------
+// ---- doc examples (4.6.6) -------------------------------------------------
 
 // The code of a doc example: the lines after an example: entry whose ;: is
 // followed by at least two spaces more than the entry's (1.5.10). Returns

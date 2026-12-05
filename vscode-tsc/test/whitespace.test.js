@@ -46,7 +46,7 @@ const FIXES = [
     "(do\n    (f x)  ; one\n    (g x y)    ; two\n    (h))  ; three",
     "(do\n    (f x)    ; one\n    (g x y)  ; two\n    (h))     ; three",
   ],
-  // doc examples (4.6.7) are checked as code
+  // doc examples (4.6.6) are checked as code
   ["spacing in a doc example", ";: example:\n;:   (f  x )  ; returns 1", ";: example:\n;:   (f x)  ; returns 1"],
   ["no space around . in a doc example", ";: example:\n;:   (print jane . dept)", ";: example:\n;:   (print jane.dept)"],
   ["a doc example starts at its own column", ";: example:\n;:    (f x)", ";: example:\n;:   (f x)"],
