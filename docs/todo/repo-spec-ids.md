@@ -168,7 +168,7 @@ None.
   0's numbers. The rewrite added 24 lines, so line-keyed lists from the
   inventory (the excluded float values) shift by 24.
 - 2026-12-04, spec rewrite: scripted from the inventory's citation spans
-  and the map, then 113 hand rewordings that move a citation out of its
+  and the map, then 114 hand rewordings that move a citation out of its
   sentence into parentheses ("by #maximal_munch" became "by maximal munch
   (#maximal_munch)"). There were more than the ~30 estimated, since bare
   `rule N`, `section N` and example context lines ("with Couple from
