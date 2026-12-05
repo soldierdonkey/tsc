@@ -627,193 +627,193 @@ Headers: 177. Cited rules: 672. Cited lettered items: 0.
 | 7.6.6.5 | rule | 2 | #redundant_value_parameters | Bounds from which rule 1 derives that two parameters are equal, such |
 | 7.6.6.6 | rule | 4 | #simplifiable_value | An expression that the facts in scope could simplify, such as |
 | 7.6.6.7 | rule | 4 | #bounds_separate_impls | Two impls kept apart by Lt and Le bounds that rule 1 proves cannot |
-| 8 | header | 7 | #built_ins | built-ins |
-| 8.1 | header | 4 | #functions_and_special_forms | functions and special forms |
-| 8.1.1 | rule | 7 |  | A built-in that only takes input values and returns an output, with no |
-| 8.1.2 | rule | 9 |  | The other built-ins are special forms: print, panic, assert, |
-| 8.1.3 | rule | 22 |  | A built-in function that works on several types, such as +, is the |
-| 8.1.4 | rule | 5 |  | list and array take any number of arguments, so neither has a single |
-| 8.1.5 | rule | 2 |  | The casts take their target type as a type argument: (as [i64] x) |
-| 8.1.6 | rule | 2 |  | A program cannot take a built-in name for a method of its own |
-| 8.1.7 | rule | 10 |  | value_of reads a value parameter (7.6): (value_of [N]) is N's value, |
+| 8 | header | 7 | #builtins | built-ins |
+| 8.1 | header | 4 | #builtin_functions_and_forms | functions and special forms |
+| 8.1.1 | rule | 7 | #builtin_functions_are_values | A built-in that only takes input values and returns an output, with no |
+| 8.1.2 | rule | 9 | #builtin_special_forms | The other built-ins are special forms: print, panic, assert, |
+| 8.1.3 | rule | 22 | #operators_are_methods | A built-in function that works on several types, such as +, is the |
+| 8.1.4 | rule | 5 | #list_array_not_values | list and array take any number of arguments, so neither has a single |
+| 8.1.5 | rule | 2 | #cast_target_argument | The casts take their target type as a type argument: (as [i64] x) |
+| 8.1.6 | rule | 2 | #operators_by_impl | A program cannot take a built-in name for a method of its own |
+| 8.1.7 | rule | 10 | #value_of | value_of reads a value parameter (7.6): (value_of [N]) is N's value, |
 | 8.2 | header | 7 | #arithmetic | arithmetic |
-| 8.2.1 | rule | 11 |  | All operands have the same type, which is also the type of the result, |
-| 8.2.2 | rule | 9 |  | - always takes two arguments. Negation is neg. The signed integer |
-| 8.2.3 | rule | 3 |  | + on two strings joins them. Whether that stays, or joining gets a |
-| 8.2.4 | rule | 14 |  | / on integers gives an integer, by rule 1, rounded toward zero: |
-| 8.2.5 | rule | 8 |  | (clamp a b c) returns b if a < b, c if a > c, and a otherwise. When |
-| 8.2.6 | rule | 9 |  | zero and one take no arguments, so their T is always given (7.4.8). |
-| 8.2.7 | rule | 11 |  | All of these are methods of prelude traits (8.1.3, todo), one trait |
-| 8.2.8 | rule | 12 |  | On the integer types, a result that does not fit the type panics with |
-| 8.2.9 | rule | 11 |  | pow : [T u32 -> T], on every numerical type, raises a to a whole |
+| 8.2.1 | rule | 11 | #arithmetic_operand_types | All operands have the same type, which is also the type of the result, |
+| 8.2.2 | rule | 9 | #minus_and_neg | - always takes two arguments. Negation is neg. The signed integer |
+| 8.2.3 | rule | 3 | #string_plus | + on two strings joins them. Whether that stays, or joining gets a |
+| 8.2.4 | rule | 14 | #integer_division | / on integers gives an integer, by rule 1, rounded toward zero: |
+| 8.2.5 | rule | 8 | #clamp | (clamp a b c) returns b if a < b, c if a > c, and a otherwise. When |
+| 8.2.6 | rule | 9 | #zero_and_one | zero and one take no arguments, so their T is always given (7.4.8). |
+| 8.2.7 | rule | 11 | #arithmetic_traits | All of these are methods of prelude traits (8.1.3, todo), one trait |
+| 8.2.8 | rule | 12 | #integer_overflow | On the integer types, a result that does not fit the type panics with |
+| 8.2.9 | rule | 11 | #pow | pow : [T u32 -> T], on every numerical type, raises a to a whole |
 | 8.3 | header | 3 | #comparison | comparison |
-| 8.3.1 | rule | 4 |  | Both operands have the same type, and the result is a bool. |
-| 8.3.2 | rule | 20 |  | == is the method of PartialEq (rule 5), and works on the types that |
-| 8.3.3 | rule | 8 |  | NaN is not equal to NaN, and every ordering comparison that involves |
-| 8.3.4 | rule | 7 |  | <, >, <= and >= work on numerical types only. Whether string, char |
-| 8.3.5 | rule | 9 |  | These are methods of prelude traits (8.1.3, todo). The working design |
-| 8.3.6 | rule | 7 |  | bineq compares the binary representations of two values: the |
+| 8.3.1 | rule | 4 | #comparison_operand_types | Both operands have the same type, and the result is a bool. |
+| 8.3.2 | rule | 20 | #equality | == is the method of PartialEq (rule 5), and works on the types that |
+| 8.3.3 | rule | 8 | #nan_comparison | NaN is not equal to NaN, and every ordering comparison that involves |
+| 8.3.4 | rule | 7 | #ordering_numerical_only | <, >, <= and >= work on numerical types only. Whether string, char |
+| 8.3.5 | rule | 9 | #comparison_traits | These are methods of prelude traits (8.1.3, todo). The working design |
+| 8.3.6 | rule | 7 | #bineq | bineq compares the binary representations of two values: the |
 | 8.4 | header | 1 | #boolean_logic | boolean logic |
-| 8.4.1 | rule | 6 |  | The operands and the result are bools. |
-| 8.4.2 | rule | 3 |  | and, or and xor are eager. As functions (8.1.1), they evaluate both |
-| 8.4.3 | rule | 2 |  | These are plain functions on bool, not trait methods (8.1.3), so they |
+| 8.4.1 | rule | 6 | #boolean_operands | The operands and the result are bools. |
+| 8.4.2 | rule | 3 | #eager_logic | and, or and xor are eager. As functions (8.1.1), they evaluate both |
+| 8.4.3 | rule | 2 | #logic_not_methods | These are plain functions on bool, not trait methods (8.1.3), so they |
 | 8.5 | header | 1 | #bitwise | bitwise |
-| 8.5.1 | rule | 9 |  | These work on all stack types, which include the fixed-size integer |
-| 8.5.2 | rule | 3 |  | n defaults to 1 in shl and shr. n is written as a u32 in their |
-| 8.5.3 | rule | 4 |  | These are methods of a prelude trait (8.1.3, todo), with the working |
-| 8.6 | header | 10 | #casting_and_conversion | casting and conversion |
-| 8.6.1 | rule | 8 |  | The casts are the only way to change a value's type (3.1.3). Each cast |
-| 8.6.2 | rule | 14 |  | as only compiles when the target type is wider than the value's type, |
-| 8.6.3 | rule | 7 |  | try_as returns Option.None when the value does not fit the target type. |
-| 8.6.4 | rule | 9 |  | wrap wraps around on overflow. It is native for numerical types. Its |
-| 8.6.5 | rule | 9 |  | parse reads a string as a value of the target type. It returns |
-| 8.6.6 | rule | 16 |  | to_string turns a value into display text, the text a program shows |
-| 8.6.7 | rule | 9 |  | Widen has one impl for each pair that rule 2 calls wider, and an |
-| 8.6.8 | rule | 4 |  | The traits are prelude traits (8.1.3, todo). Widen and ToString |
-| 8.6.9 | rule | 10 |  | ParseError is a built-in enum, defined as if by: |
-| 8.7 | header | 4 | #lists_and_arrays | lists and arrays |
-| 8.7.1 | header | 4 | #list | list |
-| 8.7.1.1 | rule | 3 |  | list returns a list of its arguments, in order. |
-| 8.7.1.2 | rule | 5 |  | list takes any number of arguments. It cannot be passed as a value |
-| 8.7.1.3 | rule | 6 |  | (list [T]) is an empty [List T]. With no arguments, list needs its type |
-| 8.7.1.4 | rule | 3 |  | list is a special built-in: neither a trait method nor a generic |
+| 8.5.1 | rule | 9 | #bitwise_stack_types | These work on all stack types, which include the fixed-size integer |
+| 8.5.2 | rule | 3 | #shift_amount | n defaults to 1 in shl and shr. n is written as a u32 in their |
+| 8.5.3 | rule | 4 | #bits_trait | These are methods of a prelude trait (8.1.3, todo), with the working |
+| 8.6 | header | 10 | #casting | casting and conversion |
+| 8.6.1 | rule | 8 | #casts_are_methods | The casts are the only way to change a value's type (3.1.3). Each cast |
+| 8.6.2 | rule | 14 | #as_widens | as only compiles when the target type is wider than the value's type, |
+| 8.6.3 | rule | 7 | #try_as | try_as returns Option.None when the value does not fit the target type. |
+| 8.6.4 | rule | 9 | #wrap | wrap wraps around on overflow. It is native for numerical types. Its |
+| 8.6.5 | rule | 9 | #parse | parse reads a string as a value of the target type. It returns |
+| 8.6.6 | rule | 16 | #to_string | to_string turns a value into display text, the text a program shows |
+| 8.6.7 | rule | 9 | #widen_impls | Widen has one impl for each pair that rule 2 calls wider, and an |
+| 8.6.8 | rule | 4 | #cast_traits | The traits are prelude traits (8.1.3, todo). Widen and ToString |
+| 8.6.9 | rule | 10 | #parse_error | ParseError is a built-in enum, defined as if by: |
+| 8.7 | header | 4 | #list_array_builtins | lists and arrays |
+| 8.7.1 | header | 4 | #list_builtin | list |
+| 8.7.1.1 | rule | 3 | #list_returns_arguments | list returns a list of its arguments, in order. |
+| 8.7.1.2 | rule | 5 | #list_variadic | list takes any number of arguments. It cannot be passed as a value |
+| 8.7.1.3 | rule | 6 | #empty_list | (list [T]) is an empty [List T]. With no arguments, list needs its type |
+| 8.7.1.4 | rule | 3 | #list_special_builtin | list is a special built-in: neither a trait method nor a generic |
 | 8.7.2 | header | 10 | #get | get |
-| 8.7.2.1 | rule | 4 |  | get returns (Option.Some [T] value = x) when x is the item at the |
-| 8.7.2.2 | rule | 3 |  | The index can be any usize value, not just a literal (compare 3.4.2 |
-| 8.7.2.3 | rule | 6 |  | get is the method of the prelude trait Get, declared as if by: |
-| 8.7.2.4 | rule | 3 |  | get is the only read that takes an index known only at run time. |
-| 8.7.3 | header | 3 | #array | array |
-| 8.7.3.1 | rule | 2 |  | array returns an array of its arguments, in order (3.5). N is the |
-| 8.7.3.2 | rule | 4 |  | array works as list does (8.7.1.2 to 8.7.1.4): it takes any number of |
-| 8.7.3.3 | rule | 2 |  | An annotation never settles T or N (7.4.7). N always comes from the |
+| 8.7.2.1 | rule | 4 | #get_returns_option | get returns (Option.Some [T] value = x) when x is the item at the |
+| 8.7.2.2 | rule | 3 | #get_runtime_index | The index can be any usize value, not just a literal (compare 3.4.2 |
+| 8.7.2.3 | rule | 6 | #get_trait | get is the method of the prelude trait Get, declared as if by: |
+| 8.7.2.4 | rule | 3 | #get_only_runtime_read | get is the only read that takes an index known only at run time. |
+| 8.7.3 | header | 3 | #array_builtin | array |
+| 8.7.3.1 | rule | 2 | #array_returns_arguments | array returns an array of its arguments, in order (3.5). N is the |
+| 8.7.3.2 | rule | 4 | #array_like_list | array works as list does (8.7.1.2 to 8.7.1.4): it takes any number of |
+| 8.7.3.3 | rule | 2 | #array_length_from_count | An annotation never settles T or N (7.4.7). N always comes from the |
 | 8.7.4 | header | 1 | #fill_and_build | fill and build |
-| 8.7.4.1 | rule | 3 |  | fill returns an array of N copies of its value. Its type is |
-| 8.7.4.2 | rule | 2 |  | build calls f with each index from 0 up to N - 1, in order, and |
-| 8.7.4.3 | rule | 2 |  | N may be a literal, a value parameter or one expression (7.6.2), so |
-| 8.7.5 | header | 2 | #to_list_and_to_array | to_list and to_array |
-| 8.7.5.1 | rule | 2 |  | to_list returns a list of an array's items, in order. Its type is |
-| 8.7.5.2 | rule | 3 |  | to_array returns the list's items as an array when the list has |
-| 8.7.6 | header | 3 | #head_rest_and_append | head, rest and append |
-| 8.7.6.1 | rule | 5 |  | head returns an array's first item, and rest the array without it. |
-| 8.7.6.2 | rule | 2 |  | append returns the items of its first array, then those of its |
-| 8.7.7 | header | 5 | #take_drop_and_split | take, drop and split |
-| 8.7.7.1 | rule | 3 |  | take returns the first N items of an array of N + M items, and drop |
-| 8.7.7.2 | rule | 4 |  | The input's length is an expression, which never settles N or M |
-| 8.7.7.3 | rule | 3 |  | split returns both parts at once, as a pair (3.9): first the first N |
-| 8.7.8 | header | 3 | #at_set_and_set_at | at, set and set_at |
-| 8.7.8.1 | rule | 4 |  | at returns item I, where I is a value argument. Its type is |
-| 8.7.8.2 | rule | 2 |  | Values are immutable (4.1.1), so set and set_at return a new array: |
-| 8.7.8.3 | rule | 3 |  | set takes an index known only at run time. It returns the new array |
-| 8.7.8.4 | rule | 2 |  | set_at takes its index as a value argument, under [Lt I N], so it |
-| 8.7.9 | header | 5 | #map_fold_and_zip | map, fold and zip |
-| 8.7.9.1 | rule | 3 |  | map calls f on each item, in order, and returns the results in a |
-| 8.7.9.2 | rule | 2 |  | fold calls step with the value so far, starting from init, and each |
-| 8.7.9.3 | rule | 4 |  | zip calls f on the two items at each index of two containers, and |
-| 8.7.9.4 | rule | 2 |  | They are the methods of prelude traits, declared as if by: |
-| 8.8 | header | 7 | #boxes | boxes |
-| 8.8.1 | rule | 3 |  | box puts a value on the heap and returns a [Box T] that refers to it |
-| 8.8.2 | rule | 9 |  | unbox returns the value inside a box. Anything in the value that is |
-| 8.8.3 | rule | 2 |  | box is a plain generic function, not a trait method, so its type |
-| 8.8.5 | rule | 2 |  | Copying a box, by binding it, passing it or copying a field with |
-| 8.8.6 | rule | 2 |  | A box's identity cannot be observed: no operation tells whether two |
+| 8.7.4.1 | rule | 3 | #fill | fill returns an array of N copies of its value. Its type is |
+| 8.7.4.2 | rule | 2 | #build | build calls f with each index from 0 up to N - 1, in order, and |
+| 8.7.4.3 | rule | 2 | #built_array_length | N may be a literal, a value parameter or one expression (7.6.2), so |
+| 8.7.5 | header | 2 | #to_list_to_array | to_list and to_array |
+| 8.7.5.1 | rule | 2 | #to_list | to_list returns a list of an array's items, in order. Its type is |
+| 8.7.5.2 | rule | 3 | #to_array | to_array returns the list's items as an array when the list has |
+| 8.7.6 | header | 3 | #head_rest_append | head, rest and append |
+| 8.7.6.1 | rule | 5 | #head_and_rest | head returns an array's first item, and rest the array without it. |
+| 8.7.6.2 | rule | 2 | #append | append returns the items of its first array, then those of its |
+| 8.7.7 | header | 5 | #take_drop_split | take, drop and split |
+| 8.7.7.1 | rule | 3 | #take_and_drop | take returns the first N items of an array of N + M items, and drop |
+| 8.7.7.2 | rule | 4 | #take_drop_lengths | The input's length is an expression, which never settles N or M |
+| 8.7.7.3 | rule | 3 | #split | split returns both parts at once, as a pair (3.9): first the first N |
+| 8.7.8 | header | 3 | #at_set_set_at | at, set and set_at |
+| 8.7.8.1 | rule | 4 | #at | at returns item I, where I is a value argument. Its type is |
+| 8.7.8.2 | rule | 2 | #set_returns_new_array | Values are immutable (4.1.1), so set and set_at return a new array: |
+| 8.7.8.3 | rule | 3 | #set | set takes an index known only at run time. It returns the new array |
+| 8.7.8.4 | rule | 2 | #set_at | set_at takes its index as a value argument, under [Lt I N], so it |
+| 8.7.9 | header | 5 | #map_fold_zip | map, fold and zip |
+| 8.7.9.1 | rule | 3 | #map_items | map calls f on each item, in order, and returns the results in a |
+| 8.7.9.2 | rule | 2 | #fold | fold calls step with the value so far, starting from init, and each |
+| 8.7.9.3 | rule | 4 | #zip | zip calls f on the two items at each index of two containers, and |
+| 8.7.9.4 | rule | 2 | #map_fold_zip_traits | They are the methods of prelude traits, declared as if by: |
+| 8.8 | header | 7 | #box_builtins | boxes |
+| 8.8.1 | rule | 3 | #box_function | box puts a value on the heap and returns a [Box T] that refers to it |
+| 8.8.2 | rule | 9 | #unbox | unbox returns the value inside a box. Anything in the value that is |
+| 8.8.3 | rule | 2 | #box_plain_generic | box is a plain generic function, not a trait method, so its type |
+| 8.8.5 | rule | 2 | #box_copy_shares | Copying a box, by binding it, passing it or copying a field with |
+| 8.8.6 | rule | 2 | #box_identity_hidden | A box's identity cannot be observed: no operation tells whether two |
 | 8.9 | header | 11 | #output_and_failure | output and failure |
-| 8.9.1 | rule | 4 |  | print writes its string to the console, then a newline. It only takes |
-| 8.9.2 | rule | 4 |  | panic stops the program with its message, which defaults to "panic". It |
-| 8.9.3 | rule | 5 |  | assert does nothing when its condition is true. When it is false, it |
-| 8.9.4 | rule | 6 |  | debug writes a value of any type to standard error: its canonical text |
-| 8.9.5 | rule | 4 |  | debug is an anti-pattern outside of debugging. It is test-only |
-| 8.9.6 | rule | 12 |  | assert_eq compares its two values, which have the same type, by their |
-| 8.9.7 | rule | 2 |  | assert_eq is a testing tool, so it is test-only (9.9.2): outside test |
-| 8.9.8 | rule | 3 |  | When the type of assert_eq's values has == (8.3.2), assert_eq warns |
+| 8.9.1 | rule | 4 | #print | print writes its string to the console, then a newline. It only takes |
+| 8.9.2 | rule | 4 | #panic | panic stops the program with its message, which defaults to "panic". It |
+| 8.9.3 | rule | 5 | #assert | assert does nothing when its condition is true. When it is false, it |
+| 8.9.4 | rule | 6 | #debug | debug writes a value of any type to standard error: its canonical text |
+| 8.9.5 | rule | 4 | #debug_test_only | debug is an anti-pattern outside of debugging. It is test-only |
+| 8.9.6 | rule | 12 | #assert_eq | assert_eq compares its two values, which have the same type, by their |
+| 8.9.7 | rule | 2 | #assert_eq_test_only | assert_eq is a testing tool, so it is test-only (9.9.2): outside test |
+| 8.9.8 | rule | 3 | #prefer_assert | When the type of assert_eq's values has == (8.3.2), assert_eq warns |
 | 8.10 | header | 12 | #canonical_text | canonical text |
 | 8.10.1 | header | 9 | #canonical_and_magic | Canonical and magic |
-| 8.10.1.2 | rule | 3 |  | A type with no Canonical impl gets magic stringification, or magic: |
-| 8.10.1.3 | rule | 2 |  | Each part of a value uses its own type's impl, and magic where it has |
-| 8.10.1.4 | rule | 4 |  | The built-in impls cover the numbers, bool, char, string and Unit, |
-| 8.10.1.5 | rule | 6 |  | In a generic body, a value of T, or one that holds a T however |
-| 8.10.1.6 | rule | 4 |  | In a dev build (9.9.1), each place that uses magic outside test |
-| 8.10.1.7 | rule | 5 |  | law: canonical text follows the type's equality. Values equal by its |
-| 8.10.2 | header | 3 | #the_text_of_values | the text of values |
-| 8.10.2.1 | rule | 3 |  | A number has no type suffix: 5_u8 gives 5. |
-| 8.10.2.2 | rule | 7 |  | A float gives the shortest text that reads back as the same value, so |
-| 8.10.2.4 | rule | 4 |  | A string or char is written as its literal (1.3.3, 1.3.4). Only \\, |
-| 8.10.2.5 | rule | 12 |  | A struct, a variant, a list, an array and a box are written in one |
-| 8.10.2.6 | rule | 7 |  | Every name of a program's type or value is written with its module's |
-| 8.10.2.7 | rule | 2 |  | Canonical text shows everything. A value of a type private to another |
-| 8.10.2.8 | rule | 3 |  | The text of a Map (11.3.3) and of a struct with no fields (11.3.4) is |
-| 8.10.2.9 | rule | 2 |  | A fancy string (5.1.2), though a function, is written as its backtick |
-| 8.10.2.10 | rule | 2 |  | A value argument is written in its normal form (7.6.3.1), so |
-| 8.10.3 | header | 4 | #the_text_of_functions | the text of functions |
-| 8.10.3.1 | rule | 3 |  | A function value's text is <fn, its path (rules 2 to 8), one [...] |
-| 8.10.3.2 | rule | 3 |  | The path is the module's full path (8.10.2.6), then the names of the |
-| 8.10.3.3 | rule | 4 |  | A fn literal that is a define's value has the define's path, named or |
-| 8.10.3.4 | rule | 2 |  | When several named fns directly under one path share a name, as in |
-| 8.10.3.5 | rule | 3 |  | A fn written in a default value adds the name of the field or |
-| 8.10.3.6 | rule | 2 |  | The items of a doc example take the documented module's path, as if |
-| 8.10.3.7 | rule | 5 |  | A built-in function has no path: <fn + [u32 u32 -> u32]>. A trait's |
-| 8.10.3.8 | rule | 3 |  | The text describes the value, not the name it was reached through: |
-| 8.10.3.9 | rule | 3 |  | Captures are sorted by name, and each is written like any value |
-| 8.10.3.11 | rule | 4 |  | Every function type has a built-in Canonical impl, generic function |
-| 8.10.3.12 | rule | 5 |  | A written returns: text that names a closure by its position, fn.N, |
-| 8.10.4 | header | 5 | #layout | layout |
-| 8.10.4.2 | rule | 2 |  | There is no line width. A form that holds no other form stays on one |
-| 8.10.4.3 | rule | 2 |  | A spread <fn ...> keeps <fn, the path, the type arguments and the |
-| 8.10.4.4 | rule | 3 |  | <fn is written together, and > has no space before it. The :: and = |
+| 8.10.1.2 | rule | 3 | #magic | A type with no Canonical impl gets magic stringification, or magic: |
+| 8.10.1.3 | rule | 2 | #magic_per_part | Each part of a value uses its own type's impl, and magic where it has |
+| 8.10.1.4 | rule | 4 | #builtin_canonical_impls | The built-in impls cover the numbers, bool, char, string and Unit, |
+| 8.10.1.5 | rule | 6 | #generic_canonical_text | In a generic body, a value of T, or one that holds a T however |
+| 8.10.1.6 | rule | 4 | #magic_string | In a dev build (9.9.1), each place that uses magic outside test |
+| 8.10.1.7 | rule | 5 | #canonical_follows_equality | law: canonical text follows the type's equality. Values equal by its |
+| 8.10.2 | header | 3 | #value_text | the text of values |
+| 8.10.2.1 | rule | 3 | #number_text | A number has no type suffix: 5_u8 gives 5. |
+| 8.10.2.2 | rule | 7 | #float_text | A float gives the shortest text that reads back as the same value, so |
+| 8.10.2.4 | rule | 4 | #string_and_char_text | A string or char is written as its literal (1.3.3, 1.3.4). Only \\, |
+| 8.10.2.5 | rule | 12 | #constructed_value_text | A struct, a variant, a list, an array and a box are written in one |
+| 8.10.2.6 | rule | 7 | #full_paths | Every name of a program's type or value is written with its module's |
+| 8.10.2.7 | rule | 2 | #text_shows_everything | Canonical text shows everything. A value of a type private to another |
+| 8.10.2.8 | rule | 3 | #pending_type_text | The text of a Map (11.3.3) and of a struct with no fields (11.3.4) is |
+| 8.10.2.9 | rule | 2 | #fancy_string_text | A fancy string (5.1.2), though a function, is written as its backtick |
+| 8.10.2.10 | rule | 2 | #value_argument_text | A value argument is written in its normal form (7.6.3.1), so |
+| 8.10.3 | header | 4 | #function_text | the text of functions |
+| 8.10.3.1 | rule | 3 | #function_text_form | A function value's text is <fn, its path (rules 2 to 8), one [...] |
+| 8.10.3.2 | rule | 3 | #function_path | The path is the module's full path (8.10.2.6), then the names of the |
+| 8.10.3.3 | rule | 4 | #define_fn_path | A fn literal that is a define's value has the define's path, named or |
+| 8.10.3.4 | rule | 2 | #same_name_positions | When several named fns directly under one path share a name, as in |
+| 8.10.3.5 | rule | 3 | #default_fn_path | A fn written in a default value adds the name of the field or |
+| 8.10.3.6 | rule | 2 | #example_fn_path | The items of a doc example take the documented module's path, as if |
+| 8.10.3.7 | rule | 5 | #builtin_function_text | A built-in function has no path: <fn + [u32 u32 -> u32]>. A trait's |
+| 8.10.3.8 | rule | 3 | #text_describes_value | The text describes the value, not the name it was reached through: |
+| 8.10.3.9 | rule | 3 | #capture_text | Captures are sorted by name, and each is written like any value |
+| 8.10.3.11 | rule | 4 | #function_canonical_impl | Every function type has a built-in Canonical impl, generic function |
+| 8.10.3.12 | rule | 5 | #unnamed_test_fn | A written returns: text that names a closure by its position, fn.N, |
+| 8.10.4 | header | 5 | #canonical_layout | layout |
+| 8.10.4.2 | rule | 2 | #no_line_width | There is no line width. A form that holds no other form stays on one |
+| 8.10.4.3 | rule | 2 | #spread_fn_layout | A spread <fn ...> keeps <fn, the path, the type arguments and the |
+| 8.10.4.4 | rule | 3 | #fn_text_spacing | <fn is written together, and > has no space before it. The :: and = |
 | 8.10.5 | header | 2 | #canonical_of | canonical_of |
-| 8.10.5.1 | rule | 3 |  | canonical_of gives the magic text of its value, ignoring the |
-| 8.10.5.2 | rule | 2 |  | It is for a hand-written Canonical impl that keeps magic's form for |
-| 8.10.5.3 | rule | 3 |  | Every call is a magic use and a test-only use (9.9.2). Inside a |
+| 8.10.5.1 | rule | 3 | #canonical_of_magic | canonical_of gives the magic text of its value, ignoring the |
+| 8.10.5.2 | rule | 2 | #canonical_of_purpose | It is for a hand-written Canonical impl that keeps magic's form for |
+| 8.10.5.3 | rule | 3 | #canonical_of_test_only | Every call is a magic use and a test-only use (9.9.2). Inside a |
 | 9 | header | 1 | #programs | programs |
 | 9.1 | header | 4 | #main | main |
-| 9.1.1 | rule | 3 |  | Every program defines main, a function of type [-> Unit]. Running the |
-| 9.1.2 | rule | 4 |  | When main returns, the program exits with code 0. A panic that ends |
+| 9.1.1 | rule | 3 | #main_type | Every program defines main, a function of type [-> Unit]. Running the |
+| 9.1.2 | rule | 4 | #exit_codes | When main returns, the program exits with code 0. A panic that ends |
 | 9.2 | header | 2 | #memory | memory |
-| 9.2.1 | rule | 2 |  | Memory is managed by reference counting, which programs never see. |
-| 9.2.2 | rule | 6 |  | A value stays alive while anything refers to it. A function value |
-| 9.2.3 | rule | 7 |  | Values are acyclic. A value can only refer to values that existed |
-| 9.2.4 | rule | 5 |  | Two things that look like cycles are not. A named fn's name is |
-| 9.2.5 | rule | 3 |  | box (8.8) makes one heap allocation that holds a T, counted like |
-| 9.2.6 | rule | 2 |  | When a box is not used again, a new box built from its contents is |
-| 9.3 | header | 1 | #modules_and_files | modules and files |
-| 9.3.1 | rule | 2 |  | Each .tsc file is exactly one module. |
-| 9.3.2 | rule | 6 |  | A module's path is its file path from the project root, without .tsc, |
-| 9.3.3 | rule | 3 |  | A directory is only a namespace. It is not a module, and has no file of |
-| 9.3.4 | rule | 4 |  | Every segment of a path is snake_case (1.4). Breaking this is a |
-| 9.3.5 | rule | 3 |  | The file that defines main (9.1) is the entry module. It sits at the |
+| 9.2.1 | rule | 2 | #reference_counting | Memory is managed by reference counting, which programs never see. |
+| 9.2.2 | rule | 6 | #lifetime_by_reference | A value stays alive while anything refers to it. A function value |
+| 9.2.3 | rule | 7 | #acyclic_values | Values are acyclic. A value can only refer to values that existed |
+| 9.2.4 | rule | 5 | #no_hidden_cycles | Two things that look like cycles are not. A named fn's name is |
+| 9.2.5 | rule | 3 | #box_allocation | box (8.8) makes one heap allocation that holds a T, counted like |
+| 9.2.6 | rule | 2 | #box_reuse | When a box is not used again, a new box built from its contents is |
+| 9.3 | header | 1 | #modules | modules and files |
+| 9.3.1 | rule | 2 | #file_is_module | Each .tsc file is exactly one module. |
+| 9.3.2 | rule | 6 | #module_path | A module's path is its file path from the project root, without .tsc, |
+| 9.3.3 | rule | 3 | #directory_namespace | A directory is only a namespace. It is not a module, and has no file of |
+| 9.3.4 | rule | 4 | #path_segments_snake_case | Every segment of a path is snake_case (1.4). Breaking this is a |
+| 9.3.5 | rule | 3 | #entry_module | The file that defines main (9.1) is the entry module. It sits at the |
 | 9.4 | header | 11 | #mod | mod |
-| 9.4.2 | rule | 2 |  | A path always starts at the project root. There are no relative paths. |
-| 9.4.3 | rule | 2 |  | (mod a::b::c) binds the prefix c, the path's last segment. It is the |
-| 9.4.4 | rule | 4 |  | (mod b::c = a::b::c) binds the prefix b::c instead. The left side must |
-| 9.4.5 | rule | 3 |  | Writing the default prefix out, as in (mod c = a::b::c), is a warning |
-| 9.4.6 | rule | 6 |  | Every item the module exports (9.6) is reachable as prefix::item in the |
-| 9.4.7 | rule | 2 |  | A prefix is not a value. It can only appear on the left of ::. |
-| 9.4.8 | rule | 2 |  | Two mod forms that bind the same prefix are an error, and so is |
-| 9.4.9 | rule | 5 |  | A prefix may not have the name of a define, struct, enum, type alias, |
-| 9.5 | header | 3 | #visibility_of_modules | visibility of modules |
-| 9.5.1 | rule | 5 |  | A module whose path contains the segment internal can only be imported |
-| 9.5.2 | rule | 2 |  | If a path contains internal more than once, rule 1 applies to each one. |
-| 9.5.3 | rule | 4 |  | A module cannot import a module in its own directory (a sibling). Code |
-| 9.5.4 | rule | 4 |  | An import cycle, where a module reaches itself by following mod forms, |
-| 9.5.5 | rule | 2 |  | Because of 3, the entry module cannot import other files at the project |
+| 9.4.2 | rule | 2 | #root_paths | A path always starts at the project root. There are no relative paths. |
+| 9.4.3 | rule | 2 | #default_prefix | (mod a::b::c) binds the prefix c, the path's last segment. It is the |
+| 9.4.4 | rule | 4 | #suffix_prefix | (mod b::c = a::b::c) binds the prefix b::c instead. The left side must |
+| 9.4.5 | rule | 3 | #explicit_default_prefix | Writing the default prefix out, as in (mod c = a::b::c), is a warning |
+| 9.4.6 | rule | 6 | #prefix_qualified_access | Every item the module exports (9.6) is reachable as prefix::item in the |
+| 9.4.7 | rule | 2 | #prefix_not_value | A prefix is not a value. It can only appear on the left of ::. |
+| 9.4.8 | rule | 2 | #duplicate_imports | Two mod forms that bind the same prefix are an error, and so is |
+| 9.4.9 | rule | 5 | #prefix_name_clashes | A prefix may not have the name of a define, struct, enum, type alias, |
+| 9.5 | header | 3 | #module_visibility | visibility of modules |
+| 9.5.1 | rule | 5 | #internal_modules | A module whose path contains the segment internal can only be imported |
+| 9.5.2 | rule | 2 | #nested_internal | If a path contains internal more than once, rule 1 applies to each one. |
+| 9.5.3 | rule | 4 | #no_sibling_imports | A module cannot import a module in its own directory (a sibling). Code |
+| 9.5.4 | rule | 4 | #import_cycles | An import cycle, where a module reaches itself by following mod forms, |
+| 9.5.5 | rule | 2 | #modules_in_directories | Because of 3, the entry module cannot import other files at the project |
 | 9.6 | header | 7 | #export | export |
-| 9.6.1 | rule | 3 |  | export may appear anywhere in the file, any number of times. |
-| 9.6.2 | rule | 4 |  | Each identifier must name a define, struct, enum, type alias or trait |
-| 9.6.3 | rule | 6 |  | Exporting a struct exports its type, constructor and fields. Exporting |
-| 9.6.4 | rule | 3 |  | A name that is not exported is private. Reaching it through :: is an |
-| 9.6.5 | rule | 2 |  | Exporting a name twice, in one form or across forms, is an error. |
-| 9.6.6 | rule | 7 |  | Private in public: an exported item may not mention a private type, |
-| 9.6.7 | rule | 4 |  | An impl has no visibility of its own, and is never exported. It is |
+| 9.6.1 | rule | 3 | #export_anywhere | export may appear anywhere in the file, any number of times. |
+| 9.6.2 | rule | 4 | #exportable_names | Each identifier must name a define, struct, enum, type alias or trait |
+| 9.6.3 | rule | 6 | #export_includes_parts | Exporting a struct exports its type, constructor and fields. Exporting |
+| 9.6.4 | rule | 3 | #private_by_default | A name that is not exported is private. Reaching it through :: is an |
+| 9.6.5 | rule | 2 | #export_once | Exporting a name twice, in one form or across forms, is an error. |
+| 9.6.6 | rule | 7 | #private_in_public | Private in public: an exported item may not mention a private type, |
+| 9.6.7 | rule | 4 | #impl_visibility | An impl has no visibility of its own, and is never exported. It is |
 | 9.7 | header | 2 | #sugar | sugar |
-| 9.7.1 | rule | 2 |  | All syntactic sugar, such as for (5.10) and fancy strings (5.1.2), is |
+| 9.7.1 | rule | 2 | #builtin_sugar | All syntactic sugar, such as for (5.10) and fancy strings (5.1.2), is |
 | 9.8 | header | 5 | #tests | tests |
-| 9.8.1 | rule | 8 |  | tsc test runs every doc example in the project (4.6.6). tsc test |
-| 9.8.5 | rule | 3 |  | A failing example is reported at its failing line, with the outcome |
-| 9.8.7 | rule | 4 |  | While examples run, every string that a Canonical impl returns |
+| 9.8.1 | rule | 8 | #tsc_test | tsc test runs every doc example in the project (4.6.6). tsc test |
+| 9.8.5 | rule | 3 | #failed_example_report | A failing example is reported at its failing line, with the outcome |
+| 9.8.7 | rule | 4 | #canonical_text_checks | While examples run, every string that a Canonical impl returns |
 | 9.9 | header | 2 | #builds | builds |
-| 9.9.1 | rule | 3 |  | tsc build compiles a program as a dev build. tsc build --release |
-| 9.9.2 | rule | 7 |  | The test-only uses are a call of debug, assert_eq or canonical_of, and |
-| 9.9.3 | rule | 7 |  | Test context is the code of doc examples (4.6.6) and the bodies of |
-| 9.9.4 | rule | 13 |  | Outside test context, a test-only use is an error in a release build |
+| 9.9.1 | rule | 3 | #dev_and_release | tsc build compiles a program as a dev build. tsc build --release |
+| 9.9.2 | rule | 7 | #test_only_uses | The test-only uses are a call of debug, assert_eq or canonical_of, and |
+| 9.9.3 | rule | 7 | #test_context | Test context is the code of doc examples (4.6.6) and the bodies of |
+| 9.9.4 | rule | 13 | #release_only_error | Outside test context, a test-only use is an error in a release build |
 | 10 | header | 5 | #example_programs | example programs |
 | 10.1 | header | 1 | #fizzbuzz | fizzbuzz |
 | 10.2 | header | 1 | #summing_a_list | summing a list |
@@ -821,41 +821,41 @@ Headers: 177. Cited rules: 672. Cited lettered items: 0.
 | 10.4 | header | 1 | #parsing_with_result | parsing with Result |
 | 10.5 | header | 1 | #functions_as_values | functions as values |
 | 11 | header | 7 | #open_questions | open questions |
-| 11.1 | header | 2 | #lexical | lexical |
-| 11.1.1 | rule | 10 |  | Doc examples and tests (4.6.6, 9.8). Open: |
-| 11.1.2 | rule | 3 |  | The lint long_identifier (1.4.5). Its name and its limit of 30 |
-| 11.2 | header | 3 | #grammar | grammar |
-| 11.3 | header | 2 | #types | types |
-| 11.3.1 | rule | 5 |  | Which types implement the bitwise trait, Bits (8.5.3)? Today the rule |
-| 11.3.2 | rule | 4 |  | Can chars be compared with <? (char is not numerical: 1.3.3.4.) |
-| 11.3.3 | rule | 5 |  | How is a [Map K V] built, read and matched? (todo) Its canonical text |
-| 11.3.4 | rule | 3 |  | Is a struct with no fields allowed, such as (struct Empty)? If so, it |
-| 11.3.6 | rule | 2 |  | Should a function value keep its defaults in its type when it is |
-| 11.3.7 | rule | 3 |  | Should value parameters have other kinds than usize and bool |
-| 11.3.8 | rule | 2 |  | Should a branch be chosen at compile time by whether a bound holds, |
-| 11.4 | header | 2 | #declarations | declarations |
-| 11.5 | header | 2 | #expressions | expressions |
-| 11.5.1 | rule | 2 |  | Can an unsuffixed integer literal take a float type from where it is |
-| 11.5.4 | rule | 4 |  | Refine the number literal rules (1.3.1, 5.1.1). (todo) |
-| 11.6 | header | 2 | #patterns | patterns |
-| 11.7 | header | 4 | #generics_and_built_ins | generics and built-ins |
-| 11.7.2 | rule | 4 |  | Which pairs have a Widen impl (8.6.7)? Is i32 to f64 wider? i64 to |
-| 11.7.3 | rule | 4 |  | What text does to_string produce for containers, a box and a pair |
-| 11.7.4 | rule | 6 |  | Which list operations exist: len, push, filter, set? (len is used |
-| 11.7.6 | rule | 3 |  | Are variadic functions allowed? Will the useer be allowed to define their own? |
-| 11.7.7 | rule | 18 |  | The prelude's traits. (todo) Section 7.5 defines how traits work. The |
-| 11.7.8 | rule | 7 |  | Automatic impls. (todo) == (8.3.2) and to_string (8.6.6) work only on |
-| 11.7.9 | rule | 3 |  | The wording of the new errors and warnings: |
-| 11.7.10 | rule | 2 |  | One impl over a function type covers one number of parameters |
-| 11.7.11 | rule | 2 |  | (later) Should a repeated goal succeed when the cycle follows the |
-| 11.7.12 | rule | 5 |  | (later) Sugar. Today everything the arguments cannot settle is |
-| 11.7.13 | rule | 2 |  | The indirection list of 3.8.4 is written out. It should become a |
-| 11.7.14 | rule | 2 |  | Should lists and arrays have a read beside get (8.7.2.4) that panics |
-| 11.8 | header | 2 | #programs | programs |
-| 11.8.1 | rule | 3 |  | Input and output beyond print, such as reading input or files. (old |
-| 11.8.2 | rule | 2 |  | Command-line arguments, and a way for a program to choose its own |
-| 11.8.4 | rule | 17 |  | Macros, so programs can define their own sugar. (old notes: "macros |
-| 11.8.5 | rule | 8 |  | The standard library. (todo) Settled: a small unqualified prelude, |
-| 11.8.7 | rule | 3 |  | How does the compiler find the entry module, and where is the root of |
-| 11.8.8 | rule | 3 |  | Linting (4.7). Open: |
-| 11.9 | header | 5 | #hypothetical_examples | hypothetical examples |
+| 11.1 | header | 2 | #open_lexical | lexical |
+| 11.1.1 | rule | 10 | #open_error_categories | Doc examples and tests (4.6.6, 9.8). Open: |
+| 11.1.2 | rule | 3 | #open_long_identifier | The lint long_identifier (1.4.5). Its name and its limit of 30 |
+| 11.2 | header | 3 | #open_grammar | grammar |
+| 11.3 | header | 2 | #open_types | types |
+| 11.3.1 | rule | 5 | #open_bits_types | Which types implement the bitwise trait, Bits (8.5.3)? Today the rule |
+| 11.3.2 | rule | 4 | #open_char_ordering | Can chars be compared with <? (char is not numerical: 1.3.3.4.) |
+| 11.3.3 | rule | 5 | #open_map | How is a [Map K V] built, read and matched? (todo) Its canonical text |
+| 11.3.4 | rule | 3 | #open_empty_struct | Is a struct with no fields allowed, such as (struct Empty)? If so, it |
+| 11.3.6 | rule | 2 | #open_function_defaults | Should a function value keep its defaults in its type when it is |
+| 11.3.7 | rule | 3 | #open_value_kinds | Should value parameters have other kinds than usize and bool |
+| 11.3.8 | rule | 2 | #open_bound_branches | Should a branch be chosen at compile time by whether a bound holds, |
+| 11.4 | header | 2 | #open_declarations | declarations |
+| 11.5 | header | 2 | #open_expressions | expressions |
+| 11.5.1 | rule | 2 | #open_float_from_integer | Can an unsuffixed integer literal take a float type from where it is |
+| 11.5.4 | rule | 4 | #open_number_literals | Refine the number literal rules (1.3.1, 5.1.1). (todo) |
+| 11.6 | header | 2 | #open_patterns | patterns |
+| 11.7 | header | 4 | #open_generics_builtins | generics and built-ins |
+| 11.7.2 | rule | 4 | #open_widen_pairs | Which pairs have a Widen impl (8.6.7)? Is i32 to f64 wider? i64 to |
+| 11.7.3 | rule | 4 | #open_to_string_text | What text does to_string produce for containers, a box and a pair |
+| 11.7.4 | rule | 6 | #open_list_operations | Which list operations exist: len, push, filter, set? (len is used |
+| 11.7.6 | rule | 3 | #open_variadic_functions | Are variadic functions allowed? Will the useer be allowed to define their own? |
+| 11.7.7 | rule | 18 | #open_prelude_traits | The prelude's traits. (todo) Section 7.5 defines how traits work. The |
+| 11.7.8 | rule | 7 | #open_automatic_impls | Automatic impls. (todo) == (8.3.2) and to_string (8.6.6) work only on |
+| 11.7.9 | rule | 3 | #open_diagnostic_wording | The wording of the new errors and warnings: |
+| 11.7.10 | rule | 2 | #open_function_impls | One impl over a function type covers one number of parameters |
+| 11.7.11 | rule | 2 | #open_structural_cycles | (later) Should a repeated goal succeed when the cycle follows the |
+| 11.7.12 | rule | 5 | #open_inference_sugar | (later) Sugar. Today everything the arguments cannot settle is |
+| 11.7.13 | rule | 2 | #open_indirection_rule | The indirection list of 3.8.4 is written out. It should become a |
+| 11.7.14 | rule | 2 | #open_panicking_read | Should lists and arrays have a read beside get (8.7.2.4) that panics |
+| 11.8 | header | 2 | #open_programs | programs |
+| 11.8.1 | rule | 3 | #open_input_output | Input and output beyond print, such as reading input or files. (old |
+| 11.8.2 | rule | 2 | #open_arguments_exit_codes | Command-line arguments, and a way for a program to choose its own |
+| 11.8.4 | rule | 17 | #open_macros | Macros, so programs can define their own sugar. (old notes: "macros |
+| 11.8.5 | rule | 8 | #open_standard_library | The standard library. (todo) Settled: a small unqualified prelude, |
+| 11.8.7 | rule | 3 | #open_project_root | How does the compiler find the entry module, and where is the root of |
+| 11.8.8 | rule | 3 | #open_linting | Linting (4.7). Open: |
+| 11.9 | header | 5 | #open_hypothetical_examples | hypothetical examples |

@@ -10,7 +10,7 @@ at `tools/vscode-tsc/`.
 
 - **Area:** `repo`
 - **Added:** 2026-12-04
-- **Progress:** 2/12 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 3/12 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Size
 
@@ -69,7 +69,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
       `rule N` against its entry and `section N` against the section
       header. Output: `docs/todo/repo-spec-ids.map.md`, one row per target:
       number | proposed id | first line of the rule.
-- [ ] **Name.** Draft ids from the header titles and rule text, then refine
+- [x] **Name.** Draft ids from the header titles and rule text, then refine
       them one area at a time. Short, unique, and named for what the rule
       says (`outcome_category`, not `examples_rule_6`). You review each
       area's rows.
