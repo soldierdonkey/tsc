@@ -56,7 +56,7 @@ const FIXES = [
     "(do\n    (f x)  ; one\n    (g x y)    ; two\n    (h))  ; three",
     "(do\n    (f x)    ; one\n    (g x y)  ; two\n    (h))     ; three",
   ],
-  // doc examples (4.6.6) are checked as code
+  // doc examples (#doc_examples) are checked as code
   ["spacing in a doc example", ";: example:\n;:   (f  x )  ; returns 1", ";: example:\n;:   (f x)  ; returns 1"],
   ["no space around . in a doc example", ";: example:\n;:   (print jane . dept)", ";: example:\n;:   (print jane.dept)"],
   ["a doc example starts at its own column", ";: example:\n;:    (f x)", ";: example:\n;:   (f x)"],
@@ -98,15 +98,15 @@ const CLEAN = [
   "(let s : [-> string] = `hi ${name}`)",
   "'日'  ; one\n'é'   ; two",
   // spec examples that state their warning or error are left alone
-  "jane . dept  ; error: no whitespace around .  [1.2.10]",
-  "(do\n    (print \"a\")\n)  ; warning: a closer never starts a line  [1.5.6]",
+  "jane . dept  ; error: no whitespace around .  [#joiner_spacing]",
+  "(do\n    (print \"a\")\n)  ; warning: a closer never starts a line  [#closers_stack]",
   "jane . dept  ; error: no whitespace around .  [#joiner_spacing]",
   "(do\n    (print \"a\")\n)  ; warning: a closer never starts a line  [#closers, #indent]",
   // doc text that is not an example is not code
   ";: Adds x  to y.\n;: param x: the ( first\n;: example:\n;:   (add 1 2)  ; returns 3\n;: example:\n;:   (add 2 \"7\")  ; error: not a number",
   // grammar notation is not code
   "<Arm T U>  ; <Pattern T> <Guard>? => <Value U>",
-  // a worked breakdown (spec 2.6)
+  // a worked breakdown (spec #worked_breakdowns)
   "(define PI : f64 = 3.14)  ; whole\n define                   ; Keyword\n        PI : f64          ; annotated",
 ];
 

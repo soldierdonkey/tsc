@@ -61,12 +61,12 @@
         "tsc.whitespace.enable": {
           "type": "boolean",
           "default": true,
-          "description": "Warn about whitespace that breaks the spec's layout rules (1.2, 1.5), with quick fixes."
+          "description": "Warn about whitespace that breaks the spec's layout rules (#tokens, #layout), with quick fixes."
         },
         "tsc.lints.enable": {
           "type": "boolean",
           "default": true,
-          "description": "Report the lints of the spec's 4.7.3 that the extension checks: long_identifier (1.4.5)."
+          "description": "Report the spec's lints (#lints) that the extension checks: long_identifier (#long_identifier)."
         }
       }
     }

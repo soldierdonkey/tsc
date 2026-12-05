@@ -1,14 +1,14 @@
 "use strict";
-// Lints other than layout, following the spec's 4.7.3. No dependency on
+// Lints other than layout, following the spec's lints (#lints). No dependency on
 // vscode, so it can be run and tested with plain node.
 //
 // checkLints(text) returns issues:
 //   { start, end, message, severity: "warning" | "error", lint }
-// start/end are offsets of the range to underline. Lint commands (4.7.1)
+// start/end are offsets of the range to underline. Lint commands (#lint_command_form)
 // for a lint are honored: ;!! for the whole file, ;! for the item below.
 //
 // Lints checked:
-//   long_identifier  an identifier longer than 30 characters (1.4.5)
+//   long_identifier  an identifier longer than 30 characters (#long_identifier)
 
 const { lex, annotate, lineStartsOf, lineOf, quietLines, exampleBlocks } = require("./whitespace");
 
@@ -16,7 +16,7 @@ const LONG_IDENTIFIER_LIMIT = 30;
 const LINT_COMMAND = /^;(!!?)\s+(allow|warn|deny)\s+([a-z_]+)/;
 
 // The level of each lint, for the whole file and for single items. An
-// item's ;! lines sit directly above it, among its doc's ;: lines (4.7.1.3).
+// item's ;! lines sit directly above it, among its doc's ;: lines (#lint_after_doc).
 // The item runs from its first token to its closer if it opens a form, or
 // to the end of its line otherwise (a field or variant).
 function lintLevels(tokens) {
@@ -48,7 +48,7 @@ function lintLevels(tokens) {
     }
     items.push({ lint, level, from: item.start, to: end });
   }
-  // The innermost item wins (4.7.2.1), then the file, then warn.
+  // The innermost item wins (#closest_command_wins), then the file, then warn.
   return (lint, offset) => {
     let best = null;
     for (const it of items) {
@@ -76,7 +76,7 @@ function lintCode(text) {
     issues.push({
       start: t.start,
       end: t.end,
-      message: `${t.text} has ${length} characters; the limit is ${LONG_IDENTIFIER_LIMIT} (1.4.5)`,
+      message: `${t.text} has ${length} characters; the limit is ${LONG_IDENTIFIER_LIMIT} (#long_identifier)`,
       severity: level === "deny" ? "error" : "warning",
       lint: "long_identifier",
     });
@@ -84,7 +84,7 @@ function lintCode(text) {
   return issues;
 }
 
-// Each doc example (4.6.6) is a program of its own, so it is checked with
+// Each doc example (#doc_examples) is a program of its own, so it is checked with
 // only its own lint commands.
 function checkLints(text) {
   const issues = lintCode(text);

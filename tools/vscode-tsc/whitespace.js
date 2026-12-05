@@ -1,6 +1,6 @@
 "use strict";
-// Whitespace checks for Typed Symbolic Code, following the spec's 1.2
-// (tokens and whitespace) and 1.5 (layout). No dependency on vscode, so it
+// Whitespace checks for Typed Symbolic Code, following the spec's rules
+// for tokens and whitespace (#tokens) and layout (#layout). No dependency on vscode, so it
 // can be run and tested with plain node.
 //
 // checkWhitespace(text) returns issues:
@@ -9,9 +9,9 @@
 // { start, end, text } replacements that fix the issue.
 // fixAll(text) applies every fix, repeating until nothing changes.
 
-// 1.2.7: the fixed set of symbol tokens, longest first for maximal munch.
+// #maximal_munch: the fixed set of symbol tokens, longest first for maximal munch.
 const SYMBOLS = ["->", "=>", "==", "<=", ">=", "::", "..", ".", ":", "=", "@", "^", "+", "-", "*", "/", "%", "<", ">"];
-// 1.2.8: spacing categories of the symbol tokens.
+// #spacing_categories: spacing categories of the symbol tokens.
 const OPERATORS = new Set(["+", "-", "*", "/", "%", "==", "<", ">", "<=", ">="]);
 const SEPARATORS = new Set(["->", "=", "=>", "@", ":"]);
 const CLOSER_OF = { "(": ")", "[": "]", "{": "}" };
@@ -24,7 +24,7 @@ const isDigit = (c) => c >= "0" && c <= "9";
 // a spec example's outcome comment.
 const TAG_ITEM = "(?:\\d+(?:\\.\\d+)+|#[a-z][a-z0-9_]*)";
 const SPEC_OUTCOME = new RegExp(`\\b(warning|error):.*\\[${TAG_ITEM}(?:,\\s*${TAG_ITEM})*\\]\\s*$`);
-// Grammar notation (spec 0.2): <Category T>, X..., which is not real code.
+// Grammar notation (spec #grammar_notation): <Category T>, X..., which is not real code.
 const NOTATION = /<[A-Z]|[\w>\]]\.\.\.(?!\.)/;
 
 // Wide characters, such as 日, take two columns in the editor.
@@ -57,7 +57,7 @@ function lineOf(starts, offset) {
   return lo;
 }
 
-// ---- lexing (1.2) ---------------------------------------------------------
+// ---- lexing (#tokens) ---------------------------------------------------------
 
 // kind: comment | word | sep | join | prefix | dots | bracket | other
 //   word    identifiers, keywords, literals, _ and the operators
@@ -93,7 +93,7 @@ function lex(text) {
     const prev = tokens[tokens.length - 1];
     if (isDigit(c) || (c === "-" && isDigit(text[i + 1]))) {
       if (prev && prev.text === "." && prev.end === start) {
-        // 2.3.3: digits after a . are a list index, never a float.
+        // #dot_index: digits after a . are a list index, never a float.
         while (isDigit(text[i])) i++;
       } else {
         WORD_TAIL.lastIndex = c === "-" ? i + 1 : i;
@@ -149,7 +149,7 @@ function lex(text) {
 // ---- structure ------------------------------------------------------------
 
 // Pairs brackets and bars, and records for every token the form it sits in.
-// Bars pair up within one level of brackets (2.4.1.2). A header comment
+// Bars pair up within one level of brackets (#bar_pairing). A header comment
 // (;; or more at the start of a line) resets everything, so one broken
 // example cannot throw off the rest of a file.
 function annotate(text, tokens, starts) {
@@ -209,8 +209,8 @@ function headOf(tokens, entry) {
   return h ? h.text : null;
 }
 
-// .. before a name copies fields (4.4.4) and is a joiner; anywhere else it
-// skips items in a pattern (6.5) and is a separator. A list pattern never
+// .. before a name copies fields (#copying_fields) and is a joiner; anywhere else it
+// skips items in a pattern (#list_and_array_patterns) and is a separator. A list pattern never
 // copies, and a .. followed by a field binding (name = ...) is a skip.
 function classifyDots(tokens) {
   for (const t of tokens) {
@@ -260,7 +260,7 @@ function alignColumn(tokens, group, message, issues, handled) {
   }
 }
 
-// 1.5.9: => in one column in a multi-line match, the opening | of each
+// #column_alignment: => in one column in a multi-line match, the opening | of each
 // variant in one column in a multi-line enum, and the : of each field or
 // parameter in one column in a multi-line bar list.
 function checkAlignment(tokens, issues, handled) {
@@ -293,17 +293,17 @@ function checkAlignment(tokens, issues, handled) {
   }
   const soleOnLine = (list) => list.filter((t) => list.filter((u) => u.line === t.line).length === 1);
   for (const list of arms.values()) {
-    alignColumn(tokens, soleOnLine(list), "line up => with the other arms of this match (1.5.9)", issues, handled);
+    alignColumn(tokens, soleOnLine(list), "line up => with the other arms of this match (#column_alignment)", issues, handled);
   }
   for (const list of variants.values()) {
-    alignColumn(tokens, soleOnLine(list), "line up the opening | of each variant (1.5.9)", issues, handled);
+    alignColumn(tokens, soleOnLine(list), "line up the opening | of each variant (#column_alignment)", issues, handled);
   }
   for (const list of fields.values()) {
-    alignColumn(tokens, list, "line up : with the other fields or parameters (1.5.9)", issues, handled);
+    alignColumn(tokens, list, "line up : with the other fields or parameters (#column_alignment)", issues, handled);
   }
 }
 
-// 1.2.5, 1.2.10 and 1.5.1: the spacing between two tokens on one line.
+// #pin_token, #joiner_spacing and #category_spacing: the spacing between two tokens on one line.
 function checkPairs(tokens, issues, handled) {
   const code = tokens.filter((t) => t.kind !== "comment");
   for (let k = 0; k + 1 < code.length; k++) {
@@ -315,7 +315,7 @@ function checkPairs(tokens, issues, handled) {
     if (a.role === "open" || b.role === "close" || a.kind === "join" || b.kind === "join" || a.kind === "prefix") want = 0;
     if (gap === want) continue;
 
-    // 1.5.10: two spaces may separate the parameters of a signature.
+    // #parameter_gap: two spaces may separate the parameters of a signature.
     if (want === 1 && gap === 2 && b.enclosing && b.enclosing.kind === "|" && b.sub === "ident") {
       const next = code[k + 2];
       if (next && next.text === ":") continue;
@@ -324,28 +324,28 @@ function checkPairs(tokens, issues, handled) {
     let message, severity = "warning";
     if (want === 1) {
       message = gap === 0
-        ? `add a space between ${show(a)} and ${show(b)} (1.5.1)`
-        : `use one space between ${show(a)} and ${show(b)} (1.5.1)`;
+        ? `add a space between ${show(a)} and ${show(b)} (#category_spacing)`
+        : `use one space between ${show(a)} and ${show(b)} (#category_spacing)`;
     } else if (a.text === "." || b.text === ".") {
-      message = "no whitespace around . (1.2.10)";
+      message = "no whitespace around . (#joiner_spacing)";
       severity = "error";
     } else if (a.text === "^") {
-      message = "no whitespace after ^ (1.2.5)";
+      message = "no whitespace after ^ (#pin_token)";
       severity = "error";
     } else if (a.text === "::" || b.text === "::") {
-      message = "no whitespace around :: (1.2.10)";
+      message = "no whitespace around :: (#joiner_spacing)";
     } else if (a.kind === "prefix") {
-      message = "no whitespace after .. before a name (1.2.10)";
+      message = "no whitespace after .. before a name (#joiner_spacing)";
     } else if (a.role === "open") {
-      message = `no space after ${a.text} (1.5.1)`;
+      message = `no space after ${a.text} (#category_spacing)`;
     } else {
-      message = `no space before ${b.text} (1.5.1)`;
+      message = `no space before ${b.text} (#category_spacing)`;
     }
     issues.push(gapIssue(a, b, want, message, severity));
   }
 }
 
-// 1.5.2 and 1.5.6: indentation, and closers that start a line.
+// #indent_width and #closers_stack: indentation, and closers that start a line.
 function checkLines(text, tokens, starts, lineIndent, issues) {
   const firstOnLine = new Map();
   for (const t of tokens) if (!firstOnLine.has(t.line)) firstOnLine.set(t.line, t);
@@ -380,15 +380,15 @@ function checkLines(text, tokens, starts, lineIndent, issues) {
       issues.push({
         start: first.start,
         end: last.end,
-        message: "a closer never starts a line; move it to the end of the line above (1.5.6)",
+        message: "a closer never starts a line; move it to the end of the line above (#closers_stack)",
         severity: "warning",
         edits,
       });
       continue;
     }
 
-    // 1.5.3: 4 more than the line the innermost open form starts on.
-    // 1.5.7: an arm broken after => indents 4 more than the arm.
+    // #long_forms: 4 more than the line the innermost open form starts on.
+    // #long_arms: an arm broken after => indents 4 more than the arm.
     const entry = first.stackAtStart[first.stackAtStart.length - 1];
     let want = entry ? entry.lineIndent + 4 : 0;
     if (prev && prev.text === "=>" && headOf(tokens, prev.enclosing) === "match") want = lineIndent.get(prev.line) + 4;
@@ -398,8 +398,8 @@ function checkLines(text, tokens, starts, lineIndent, issues) {
         start: lineStart,
         end: first.start > lineStart ? first.start : first.end,
         message: indentText.includes("\t")
-          ? `indent with ${want} spaces, not tabs (1.5.2)`
-          : `indent this line ${want} spaces (1.5.2, 1.5.3)`,
+          ? `indent with ${want} spaces, not tabs (#indent_width)`
+          : `indent this line ${want} spaces (#indent_width, #long_forms)`,
         severity: "warning",
         edits: [{ start: lineStart, end: first.start, text: spaces(want) }],
       });
@@ -407,7 +407,7 @@ function checkLines(text, tokens, starts, lineIndent, issues) {
   }
 }
 
-// 1.5.8: at least two spaces before a trailing comment, and trailing
+// #trailing_comments: at least two spaces before a trailing comment, and trailing
 // comments on consecutive lines in one column.
 function checkComments(tokens, issues) {
   const trailing = [];
@@ -444,8 +444,8 @@ function checkComments(tokens, issues) {
         target = column;
       }
       const message = t.col < least
-        ? "put at least two spaces before a trailing comment (1.5.8)"
-        : "line up this comment with the trailing comments around it (1.5.8)";
+        ? "put at least two spaces before a trailing comment (#trailing_comments)"
+        : "line up this comment with the trailing comments around it (#trailing_comments)";
       issues.push(gapIssue(prev, t, target - prev.endCol, message));
     }
     group = [];
@@ -466,9 +466,9 @@ function checkComments(tokens, issues) {
 }
 
 // Lines that are not checked:
-// - grammar notation (spec 0.2), which is not code;
+// - grammar notation (spec #grammar_notation), which is not code;
 // - spec examples whose comment says they warn or fail, such as
-//   "; warning: layout (1.5)  [1.2.7]", together with the lines of the form
+//   "; warning: layout (#layout)  [#maximal_munch]", together with the lines of the form
 //   they end, and a comment-only line that continues them.
 function quietLines(text, starts, tokens) {
   const quiet = new Set();
@@ -477,7 +477,7 @@ function quietLines(text, starts, tokens) {
     if (!byLine.has(t.line)) byLine.set(t.line, []);
     byLine.get(t.line).push(t);
   }
-  let head = null; // tokens of the first line of a worked breakdown (spec 2.6)
+  let head = null; // tokens of the first line of a worked breakdown (spec #worked_breakdowns)
   for (const [line, list] of [...byLine].sort((x, y) => x[0] - y[0])) {
     const code = list.filter((t) => t.kind !== "comment");
     if (!code.length) continue;
@@ -504,10 +504,10 @@ function quietLines(text, starts, tokens) {
   return quiet;
 }
 
-// ---- doc examples (4.6.6) -------------------------------------------------
+// ---- doc examples (#doc_examples) -------------------------------------------------
 
 // The code of a doc example: the lines after an example: entry whose ;: is
-// followed by at least two spaces more than the entry's (1.5.11). Returns
+// followed by at least two spaces more than the entry's (#doc_columns). Returns
 // blocks of { lines: [{ start, prefix, code }] }, where start is the offset
 // of the line, prefix the length of its "  ;:   " and code the rest.
 const EXAMPLE_ENTRY = /;:( *)example:\s*$/;

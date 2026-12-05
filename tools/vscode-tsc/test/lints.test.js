@@ -37,7 +37,7 @@ const CASES = [
   ],
   ["a doc example is checked", `;: example:\n;:   (${LONG} 1)`, [{ text: LONG, severity: "warning" }]],
   ["a doc example does not see the file's ;!!", `;!! allow long_identifier\n;: example:\n;:   (${LONG} 1)`, [{ text: LONG, severity: "warning" }]],
-  ["a spec example that states its warning", `(define ${LONG} = 1)\n    ; warning: too long  [1.4.5]`, []],
+  ["a spec example that states its warning", `(define ${LONG} = 1)\n    ; warning: too long  [#long_identifier]`, []],
 ];
 
 let failed = 0;

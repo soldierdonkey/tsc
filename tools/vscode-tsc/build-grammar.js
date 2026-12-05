@@ -5,12 +5,12 @@
 // Follows typed_symbolic_code.tsc (the working-draft spec). Section numbers in
 // the comments below point into it.
 //
-// Delimiters (2.4):
+// Delimiters (#delimiters):
 //   ( ... )   a value that is not a function   -> the head is the callee
 //   { ... }   a value that is a function
 //   [ ... ]   a type, type header, forall list or type argument
 //   | ... |   a signature or a field list
-// Grammar notation (0.2): <Category T>, X..., X?, and -> T after a form.
+// Grammar notation (#grammar_notation): <Category T>, X..., X?, and -> T after a form.
 const fs = require("fs");
 const path = require("path");
 
@@ -19,15 +19,15 @@ const alt = (words) => [...words].sort((a, b) => b.length - a.length).map(esc).j
 
 // ---- word lists (keep in sync with the spec) -----------------------------
 
-// 2.2
+// #keywords
 const KEYWORDS = [
   "do", "fn", "forall", "with", "given", "define", "let", "if", "when", "unless",
   "struct", "enum", "type", "trait", "impl", "match", "next", "loop", "recur", "for",
   "mod", "export",
 ];
-// 8.1.2: called like functions, but never values
+// #builtin_special_forms: called like functions, but never values
 const SPECIAL_FORMS = ["print", "panic", "assert", "assert_eq", "debug", "canonical_of"];
-// 8.2 - 8.10: built-in functions with names
+// #builtins, #canonical_text: built-in functions with names
 const BUILTINS = [
   "pow", "powf", "abs", "neg", "zero", "one", "min", "max", "clamp",
   "not", "and", "or", "xor",
@@ -37,19 +37,19 @@ const BUILTINS = [
   "array", "fill", "build", "to_list", "to_array", "head", "rest", "append",
   "take", "drop", "split", "at", "set", "set_at", "map", "fold", "zip",
 ];
-// 8.2, 8.3: built-in operators
+// #arithmetic, #comparison: built-in operators
 const OPERATORS = ["==", "<=", ">=", "+", "-", "*", "/", "%", "<", ">"];
-// 3.1
+// #primitive_types
 const PRIMITIVES = [
   "u8", "u16", "u32", "u64", "u128", "u256", "ubig", "usize",
   "i8", "i16", "i32", "i64", "i128", "i256", "ibig", "isize",
   "f32", "f64", "f128", "f256",
   "bool", "char", "string"];
-// 3.2, 3.4 - 3.9, 8.6.9
+// #unit_and_never, #list, #array, #map, #option_and_result, #box, #pair, #parse_error
 const BUILTIN_TYPES = ["Unit", "Never", "List", "Array", "Map", "Option", "Result", "Box", "Pair", "ParseError"];
-// 1.3.2
+// #bool_and_unit_literals
 const BOOLEANS = ["true", "false"];
-// 2.5: categories used in general forms; anything else after <Category is a type
+// #syntactic_categories: categories used in general forms; anything else after <Category is a type
 const CATEGORIES = [
   "Special", "Declaration", "Callee", "Application", "Expression", "Value",
   "Type Argument", "Type Header", "Type", "Annotated", "Parameter", "Fields",
@@ -58,7 +58,7 @@ const CATEGORIES = [
   "Literal", "Path", "Suffix", "Name", "Bound", "Trait Header", "Method Type",
   "Trait Entry", "Impl Entry", "Level", "Lint", "Argument",
 ];
-// 4.7.1: lint command levels
+// #lint_command_form: lint command levels
 const LINT_LEVELS = ["allow", "warn", "deny"];
 
 // ---- token building blocks ------------------------------------------------
@@ -74,10 +74,10 @@ const OP = `(?:${alt(OPERATORS)})(?=[\\s()\\[\\]{}|;]|$)`;
 const QNAME = `(?:[a-z_][A-Za-z0-9_]*::)*${ID}(?:\\.(?:${ID}|\\d+))*`;
 // A single type token after : or ->, such as u32 or circle::Circle
 const TYPE_ATOM = `(?:[a-z_][A-Za-z0-9_]*::)*${ID}`;
-// 1.3.1: digits with single _ separators (rule 5); a float is decimal with a
-// . or an exponent (rules 3, 4) and takes only a float suffix; an integer is
-// decimal or radix (rule 2) and takes any suffix (rules 6, 7).
-// A - ends any identifier before it (1.2.6), so x-1 is x and -1.
+// #number_literals: digits with single _ separators (#digit_separator); a float is decimal with a
+// . or an exponent (#float_literal, #exponent) and takes only a float suffix; an integer is
+// decimal or radix (#radix_integer) and takes any suffix (#type_suffix, #suffix_kinds).
+// A - ends any identifier before it (#minus_token), so x-1 is x and -1.
 const DIGITS = (d) => `${d}(?:_?${d})*`;
 const DEC = DIGITS("\\d");
 const INT_SUFFIX = "_[ui](?:8|16|32|64|128|256|big|size)";
@@ -91,11 +91,11 @@ const NUMBER = `(?:(?<![A-Za-z0-9_.])|(?=-))-?(?:${FLOAT_LIT}|${INT_LIT})(?![A-Z
 const NAME_ID = "#[a-z][a-z0-9_]*";
 const ID_B = "(?<![A-Za-z0-9_#&])";
 const ID_E = "(?![A-Za-z0-9_#])";
-// 1.3.5: the escapes a string or char literal may hold
+// #escapes: the escapes a string or char literal may hold
 const ESCAPE = "\\\\(?:[nrt0\\\\`$\"']|x[0-7][0-9A-Fa-f]|u\\{[0-9A-Fa-f]{1,6}\\})";
 
 // `= {...}`, `= \`...\`` or `: [... -> ...]` after a defined name means the
-// name is bound to a function (2.4.2, 3.3.1). Group 4 is the recursive bracket.
+// name is bound to a function (#parens_vs_braces, #function_type_syntax). Group 4 is the recursive bracket.
 const FN_FOLLOWS =
   `(?=\\s*(?:=\\s*[{\`]|:\\s*\\[(?:[^\\[\\]-]|-(?!>)|(\\[(?:[^\\[\\]]|\\g<4>)*\\]))*->))`;
 
@@ -107,10 +107,10 @@ const grammar = {
   scopeName: "source.tsc",
   patterns: [{ include: "#value" }],
   repository: {
-    // ---- comments (0.1, 0.3, 0.4, 1.1) ------------------------------------
+    // ---- comments (#headers, #example_annotations, #reasons, #comments) ------------------------------------
     comment: {
       patterns: [
-        // ;;;; section, ;;; entry, ;; sub-entry (0.1.1): "N title (todo)",
+        // ;;;; section, ;;; entry, ;; sub-entry (#header_levels): "N title (todo)",
         // or "title #id (todo)"
         ...[[";;;;+", 4], [";;;", 3], [";;", 2]].map(([semis, level]) => ({
           match: `^\\s*(${semis})(?![;:!])\\s*(\\d+(?:\\.\\d+)*)?\\s*(.*?)\\s*(${ID_B}${NAME_ID})?\\s*(\\((?:old )?todo\\))?\\s*$`,
@@ -124,7 +124,7 @@ const grammar = {
           },
         })),
         {
-          // ;! and ;!! lint commands (1.1.4, 4.7.1): level, lint, argument
+          // ;! and ;!! lint commands (#lint_command_syntax, #lint_command_form): level, lint, argument
           begin: "(;)(!!?)(?!!)",
           end: "$",
           beginCaptures: {
@@ -148,9 +148,9 @@ const grammar = {
         },
         {
           // example main:, example:, example main compile:, example compile:
-          // and the code below them (4.6.6): each following ;: line with at
+          // and the code below them (#doc_examples): each following ;: line with at
           // least three spaces is ordinary code, so a form may span several
-          // lines (1.5.11), and a blank ;: line does not end the example
+          // lines (#doc_columns), and a blank ;: line does not end the example
           begin: "(;)(::?)\\s*(example(?:\\s+main)?(?:\\s+compile)?)(:)\\s*$",
           while: "^\\s*(;)(::?)(?=\\s{3,}\\S|\\s*$)",
           beginCaptures: {
@@ -169,7 +169,7 @@ const grammar = {
           patterns: [{ include: "#value" }],
         },
         {
-          // ;: doc comment and ;:: module doc (1.1.3, 4.6.9); ;;: is an
+          // ;: doc comment and ;:: module doc (#doc_comment_syntax, #module_docs); ;;: is an
           // ordinary comment
           begin: "(;)(::?)",
           end: "$",
@@ -180,7 +180,7 @@ const grammar = {
           name: "comment.line.documentation.tsc",
           patterns: [
             { include: "#doc-entries" },
-            // `name` or `code`: a code span (4.6.2.17)
+            // `name` or `code`: a code span (#code_spans)
             { match: "`[^`]*`", name: "markup.inline.raw.tsc" },
             { include: "#comment-annotations" },
           ],
@@ -201,14 +201,14 @@ const grammar = {
                 2: { name: "entity.name.section.id.tsc" },
               },
             },
-            // ;       : 2, a further line of prints: (4.6.6.8)
+            // ;       : 2, a further line of prints: (#prints_check)
             { match: "\\G\\s+(:)(?=\\s|$)", captures: { 1: { name: "keyword.other.outcome.tsc" } } },
             { include: "#comment-annotations" },
           ],
         },
       ],
     },
-    // 4.6.2: doc entries
+    // #doc_entries: doc entries
     "doc-entries": {
       patterns: [
         // type T:, param x:, param 1:, default x:, default 2:, field V.x:,
@@ -234,12 +234,12 @@ const grammar = {
     },
     "comment-annotations": {
       patterns: [
-        // 0.4: reasons
+        // #reasons: reasons
         { match: "\\G\\s*(why\\?:)", captures: { 1: { name: "keyword.other.reason.unconfirmed.tsc" } } },
         { match: "\\G\\s*(why:)", captures: { 1: { name: "keyword.other.reason.tsc" } } },
         { match: "\\G\\s*(hypothetical:)", captures: { 1: { name: "keyword.other.hypothetical.tsc" } } },
-        // 0.3.2: outcomes
-        // 4.6.6.6: the category after error:, warning: or panics:, such as
+        // #example_outcomes: outcomes
+        // #outcome_category: the category after error:, warning: or panics:, such as
         // error: type_mismatch, ... or panics: explicit, ...
         {
           match: "(?<=error:|warning:|panics:)\\s+([a-z][a-z0-9_]*)(?=,|\\s*(?:;|$))",
@@ -251,10 +251,10 @@ const grammar = {
         { match: "\\b(?:prints|type):", name: "keyword.other.outcome.tsc" },
         { match: "\\G\\s*(returns)\\b", captures: { 1: { name: "keyword.other.outcome.tsc" } } },
         { match: "(?<=;\\s)returns\\b", name: "keyword.other.outcome.tsc" },
-        // 0.3.3: [5.5.3] or [4.1.5, 4.1.3], [#id] or [#a, #b]
+        // #rule_tags: [5.5.3] or [4.1.5, 4.1.3], [#id] or [#a, #b]
         { match: "\\[\\d+(?:\\.\\d+)+(?:,\\s*\\d+(?:\\.\\d+)+)*\\]", name: "constant.other.rule-tag.tsc" },
         { match: `\\[${NAME_ID}(?:,\\s*${NAME_ID})*\\]`, name: "constant.other.rule-tag.tsc" },
-        // 0.1.4: (2.4.2) or (7.5.4, 8.6)
+        // #references: (2.4.2) or (7.5.4, 8.6)
         { match: "\\(\\d+(?:\\.\\d+)*(?:,\\s*\\d+(?:\\.\\d+)*)*\\)", name: "markup.underline.link.reference.tsc" },
         { match: "\\((?:old )?todo\\)", name: "keyword.other.todo.tsc" },
         { include: "#id-reference" },
@@ -266,7 +266,7 @@ const grammar = {
       name: "markup.underline.link.reference.id.tsc",
     },
 
-    // ---- literals (1.3) ---------------------------------------------------
+    // ---- literals (#literals) ---------------------------------------------------
     literal: {
       patterns: [
         { include: "#string" },
@@ -282,7 +282,7 @@ const grammar = {
     escape: {
       patterns: [
         { match: ESCAPE, name: "constant.character.escape.tsc" },
-        // 1.3.5.5: any other escape is an error
+        // #unknown_escape: any other escape is an error
         { match: "\\\\.", name: "invalid.illegal.escape.tsc" },
       ],
     },
@@ -295,7 +295,7 @@ const grammar = {
       patterns: [{ include: "#escape" }],
     },
     "fancy-string": {
-      // 1.3.4.2, 5.1.2: a function value; each ${name} is a string parameter
+      // #fancy_string_syntax, #fancy_strings: a function value; each ${name} is a string parameter
       begin: "`",
       end: "`",
       beginCaptures: { 0: { name: "punctuation.definition.string.begin.tsc" } },
@@ -317,7 +317,7 @@ const grammar = {
     char: {
       patterns: [
         {
-          // 1.3.3: a single character
+          // #char_literals: a single character
           match: `(')(?:[^'\\\\]|(${ESCAPE}))(')`,
           name: "string.quoted.single.char.tsc",
           captures: {
@@ -326,7 +326,7 @@ const grammar = {
             3: { name: "punctuation.definition.string.end.tsc" },
           },
         },
-        // 1.3.3.2: ' never delimits a string
+        // #single_quotes: ' never delimits a string
         { match: "'[^'\\n]*'", name: "invalid.illegal.char.tsc" },
       ],
     },
@@ -357,7 +357,7 @@ const grammar = {
       ],
     },
 
-    // (define name = ...) and (let name : T = ...) (4.2, 4.3)
+    // (define name = ...) and (let name : T = ...) (#define, #let)
     define: {
       patterns: [
         {
@@ -389,7 +389,7 @@ const grammar = {
     },
 
     // (struct Name |...|), (struct [Pair A B] |...|), (enum Name Variant |...| ...),
-    // (type Name = T), (type [Name T] = T) (4.4, 4.5, 4.8, 7.2)
+    // (type Name = T), (type [Name T] = T) (#struct, #enum, #type_aliases, #generic_types)
     "type-decl": {
       patterns: ["struct", "enum", "type"].map((kw) => ({
         begin: `(\\()\\s*(${kw})${E}\\s*(?:(\\[)\\s*(${ID})((?:\\s+${ID})*)\\s*(\\])|(${ID}))?`,
@@ -397,7 +397,7 @@ const grammar = {
           1: { name: "punctuation.section.parens.begin.tsc" },
           2: { name: "keyword.control.tsc" },
           3: { name: "punctuation.definition.type.begin.tsc" },
-          // the name in a type header (7.2)
+          // the name in a type header (#generic_types)
           4: { name: `entity.name.type.header.${kw}.tsc` },
           5: { patterns: [{ match: ID, name: "entity.name.type.parameter.tsc" }] },
           6: { name: "punctuation.definition.type.end.tsc" },
@@ -420,7 +420,7 @@ const grammar = {
       })),
     },
 
-    // (trait [Name T U] given T with [Bound]... entries...) (7.5.1, 7.5.5)
+    // (trait [Name T U] given T with [Bound]... entries...) (#trait_declarations, #supertraits)
     "trait-decl": {
       begin: `(\\()\\s*(trait)${E}\\s*(?:(\\[)\\s*(${ID})((?:\\s+${ID})*)\\s*(\\])|(${ID}))?`,
       beginCaptures: {
@@ -444,7 +444,7 @@ const grammar = {
       ],
     },
 
-    // (impl [forall T with [Bound]]? [Trait Types...] entries...) (7.5.3)
+    // (impl [forall T with [Bound]]? [Trait Types...] entries...) (#impls)
     impl: {
       begin: `(\\()\\s*(impl)${E}`,
       beginCaptures: {
@@ -463,7 +463,7 @@ const grammar = {
       ],
     },
 
-    // area : [T -> f64] or area = {fn ...}: a trait or impl entry (2.5.2)
+    // area : [T -> f64] or area = {fn ...}: a trait or impl entry (#types_parameters_fields)
     "method-entry": {
       match: `(?<![^\\s(])(${ID}|${alt(OPERATORS)})\\s*(?:(:)(?!:)|(?==(?![=>])))`,
       captures: {
@@ -472,8 +472,8 @@ const grammar = {
       },
     },
 
-    // given L R: a trait's inputs (7.5.1.10); ends at with, or at the first
-    // entry, whose name is followed by : or = (7.5.1.11)
+    // given L R: a trait's inputs (#trait_inputs); ends at with, or at the first
+    // entry, whose name is followed by : or = (#given_list)
     "given-clause": {
       begin: `${B}(given)${E}`,
       beginCaptures: { 1: { name: "keyword.control.tsc" } },
@@ -485,7 +485,7 @@ const grammar = {
     },
 
     // with [Bound] [Bound]...: the bounds of a forall list, or a trait's
-    // supertraits (7.5.4, 7.5.5); ends at the first thing that is not a bound
+    // supertraits (#bounds, #supertraits); ends at the first thing that is not a bound
     "with-clause": {
       begin: `${B}(with)${E}`,
       beginCaptures: { 1: { name: "keyword.control.tsc" } },
@@ -493,7 +493,7 @@ const grammar = {
       patterns: [{ include: "#comment" }, { include: "#bound" }],
     },
 
-    // [Trait Type...]: a trait applied to types (7.5.4.1)
+    // [Trait Type...]: a trait applied to types (#bound_syntax)
     bound: {
       begin: `(\\[)\\s*((?:[a-z_][A-Za-z0-9_]*::)*)(${ID})(?=[\\s\\]])`,
       beginCaptures: {
@@ -512,7 +512,7 @@ const grammar = {
       patterns: [{ include: "#type" }],
     },
 
-    // (mod a::b::c), (mod b::c = a::b::c) (9.4)
+    // (mod a::b::c), (mod b::c = a::b::c) (#mod)
     mod: {
       begin: `(\\()\\s*(mod)${E}`,
       beginCaptures: {
@@ -531,7 +531,7 @@ const grammar = {
       ],
     },
 
-    // {fn name? [forall T]? |...| body} (5.4, 7.3)
+    // {fn name? [forall T]? |...| body} (#fn, #generic_functions)
     fn: {
       begin: `(\\{)\\s*(fn)${E}(?:\\s+(${ID})(?=\\s*[\\[|<]))?`,
       beginCaptures: {
@@ -592,13 +592,13 @@ const grammar = {
       ],
     },
 
-    // a binding by name: name = value in calls, recur and patterns (5.2.5)
+    // a binding by name: name = value in calls, recur and patterns (#named_arguments)
     "binding-name": {
       match: `${B}(${ID})(?=\\s*=(?![=>]))`,
       captures: { 1: { name: "variable.other.property.binding.tsc" } },
     },
 
-    // : Type (4.2, 4.3)
+    // : Type (#define, #let)
     annotation: {
       match: `(:)(?!:)\\s*(${TYPE_ATOM})?`,
       captures: {
@@ -615,7 +615,7 @@ const grammar = {
         { match: "\\.\\.", name: "keyword.operator.spread.tsc" },
         { match: "::", name: "punctuation.separator.namespace.tsc" },
         {
-          // ^name pins a name in a pattern (6.7)
+          // ^name pins a name in a pattern (#pins)
           match: `(\\^)(${QNAME})?`,
           captures: {
             1: { name: "keyword.operator.pin.tsc" },
@@ -627,7 +627,7 @@ const grammar = {
         { match: "=", name: "keyword.operator.assignment.tsc" },
         { match: `${B}_${E}`, name: "variable.language.wildcard.tsc" },
         { match: OP, name: "support.function.builtin.operator.tsc" },
-        // X? in grammar notation (0.2.4)
+        // X? in grammar notation (#notation_optional)
         { match: "(?<=[>)\\]|}])\\?", name: "keyword.operator.optional.notation.tsc" },
       ],
     },
@@ -657,7 +657,7 @@ const grammar = {
     },
 
     // ---- type context --------------------------------------------------
-    // [forall T U] (7.3)
+    // [forall T U] (#generic_functions)
     forall: {
       begin: `(\\[)\\s*(forall)${E}`,
       beginCaptures: {
@@ -676,7 +676,7 @@ const grammar = {
       ],
     },
     // [List T], [Pair i32 string]: a generic type given its type arguments
-    // (7.2.2). The head is followed by at least one type, and no -> at the
+    // (#generic_type_use). The head is followed by at least one type, and no -> at the
     // bracket's own level (so [T -> f64] is a function type). Group 4 is the
     // recursive bracket.
     "type-application": {
@@ -716,7 +716,7 @@ const grammar = {
         { match: "->", name: "storage.type.function.arrow.tsc" },
         { match: "\\.\\.\\.", name: "keyword.operator.repetition.notation.tsc" },
         { match: "(?<=[>)\\]|}])\\?", name: "keyword.operator.optional.notation.tsc" },
-        // [T f64 = _ -> T]: an optional parameter of a required method (7.5.2.8)
+        // [T f64 = _ -> T]: an optional parameter of a required method (#optional_parameters)
         { match: "=", name: "keyword.operator.assignment.tsc" },
         { match: `${B}_${E}`, name: "variable.language.wildcard.tsc" },
         { include: "#literal" },
@@ -735,7 +735,7 @@ const grammar = {
       ],
     },
 
-    // <Category T> in general forms (0.2.1, 2.5)
+    // <Category T> in general forms (#notation_category, #syntactic_categories)
     category: {
       begin: `(<)(${alt(CATEGORIES)})(?![A-Za-z])`,
       beginCaptures: {
@@ -748,7 +748,7 @@ const grammar = {
       patterns: [{ include: "#type" }],
     },
 
-    // | name : Type = default ... -> Type | (2.5.2)
+    // | name : Type = default ... -> Type | (#types_parameters_fields)
     signature: {
       begin: "\\|",
       end: "\\|",
@@ -765,7 +765,7 @@ const grammar = {
             3: typeName("meta.type.tsc"),
           },
         },
-        // @ separates positional parameters from name-only ones (5.2.6)
+        // @ separates positional parameters from name-only ones (#parameter_separator)
         { match: "@", name: "punctuation.separator.parameters.tsc" },
         {
           // the output type
@@ -783,7 +783,7 @@ const grammar = {
 
 // ---- the two grammars ----------------------------------------------------
 
-// Grammar notation (0.2: <Category T>, X..., X?) is part of spec documents
+// Grammar notation (#grammar_notation: <Category T>, X..., X?) is part of spec documents
 // only. Until the spec is split into .tscd files (repo-spec-ids), the .tsc
 // grammar keeps it too, since the spec is still typed_symbolic_code.tsc.
 const NOTATION_IN_TSC = true;

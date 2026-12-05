@@ -7,8 +7,8 @@ const { scan, fileKind, lineStarts, definitionText, checkRefs, isName } = requir
 const LANGUAGES = ["tsc", "tscd"];
 const isTsc = (doc) => LANGUAGES.includes(doc.languageId);
 
-// A line starting with two or more semicolons is a header (spec 0.1.1), except
-// ;;: and ;;!, which are ordinary comments (spec 1.1.3, 1.1.4).
+// A line starting with two or more semicolons is a header (spec #header_levels), except
+// ;;: and ;;!, which are ordinary comments (spec #doc_comment_syntax, #lint_command_syntax).
 // A header with N semicolons runs until the next header with N or more
 // semicolons, so ;; ends at the next ;; or ;;;, and ;;; contains its ;; sections.
 const HEADER = /^\s*(;{2,})(?![:!])/;
@@ -67,7 +67,7 @@ function bracketRanges(doc) {
   return [...ends].map(([start, end]) => new vscode.FoldingRange(start, end));
 }
 
-// ---- whitespace (spec 1.2 and 1.5) -----------------------------------------
+// ---- whitespace (spec #tokens and #layout) -----------------------------------------
 
 const SOURCE = "tsc whitespace";
 const LINT_SOURCE = "tsc lint";
