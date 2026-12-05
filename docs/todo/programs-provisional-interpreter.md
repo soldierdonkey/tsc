@@ -132,12 +132,12 @@ possible, then the rest of the spec.
         (`#no_hidden_cycles`). A cycle that reaches a define whose value
         is not a function is an error that names every define in it, as
         in `cycle R -> S -> get_r -> R`.
-      - A call of a trait method may run any impl of it, and which one
-        is known only after the type pass. The spec does not say which
-        impls such a mention follows. Add that question to
-        `#open_declarations` before writing this part (Behaviour, in
-        [Decisions](#decisions)). The example programs call no method of
-        their own, so the rest of the pass need not wait for the answer.
+      - A call of a trait method is followed only into the impl that
+        lookup finds for it, per instance of a generic function
+        (`#method_dependencies`). That impl is known only after the type
+        pass, so this step leaves method mentions out of the uses, with a
+        way to add the impl each call finds; the type pass adds them. The
+        example programs call no method of their own.
       - Order: as `#define_order_walk` says. Modules come in the order of
         their mod forms, each after the modules it imports. Within a
         module, defines come in file order, each after the defines it
@@ -198,6 +198,10 @@ possible, then the rest of the spec.
         `#function_text_form`): each fn literal's path
         (`#function_path`), the type arguments of each constructor, and
         the names and types of each closure's captures.
+      - Method uses: for each call of a trait method, give the dependency
+        pass the impl entry lookup found, for each instance
+        (`#method_dependencies`), then run its cycle check and order. A
+        cycle through a method is reported there.
       - Tests: the spec's `type:` and `error:` examples under
         `#literal_types` and `#type_arguments`, each test naming its id,
         and the five examples, which check with no diagnostics.
@@ -406,3 +410,10 @@ None.
   follows the rule as written, and the question went into the spec
   (`#open_keyword_fields`). Renaming the keyword `next` to `ditto` later
   removed the conflict for these examples; the general question stays open.
+- 2026-12-05, method uses: the spec did not say which impls a mention of a
+  trait's method follows when finding a define's uses. Following every
+  impl, which keeps the whole pass before the type pass, or only the impl
+  each call finds were considered. The author chose the impl each call
+  finds (`#method_dependencies`): following every impl would report cycles
+  no run can reach, such as a define that adds two f64s tied to an impl of
+  + for another type that reads it.
