@@ -8,7 +8,7 @@ Progress = done steps / total steps in the todo file (rough).
 
 | Todo | Added | Progress | File |
 | --- | --- | --- | --- |
-| Name the spec's rules instead of numbering them, and split the spec into one file per area | 2026-12-04 | 1/12 | [todo/repo-spec-ids.md](todo/repo-spec-ids.md) |
+| Name the spec's rules instead of numbering them, and split the spec into one file per area | 2026-12-04 | 2/12 | [todo/repo-spec-ids.md](todo/repo-spec-ids.md) |
 | Design the tokens a macro reads and returns | 2026-12-03 | 0/3 | [todo/macros-macro-tokens.md](todo/macros-macro-tokens.md) |
 
 <!--

@@ -10,7 +10,7 @@ at `tools/vscode-tsc/`.
 
 - **Area:** `repo`
 - **Added:** 2026-12-04
-- **Progress:** 1/12 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 2/12 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Size
 
@@ -64,7 +64,7 @@ Settled on 2026-12-04. Change them here if the plan changes.
       the rule-tag regex in `whitespace.js` (line 23) accept `[#id]`. Add
       `refs.js` + `test/refs.test.js` and the VS Code providers. Commit
       `vscode-tsc: ...`.
-- [ ] **Inventory.** A script lists every cited target with its kind
+- [x] **Inventory.** A script lists every cited target with its kind
       (header, rule, lettered item, `rule N`, `section N`), resolving
       `rule N` against its entry and `section N` against the section
       header. Output: `docs/todo/repo-spec-ids.map.md`, one row per target:
@@ -152,3 +152,9 @@ None.
   until the split (`NOTATION_IN_TSC` in `build-grammar.js`), since the spec
   is still a `.tsc` file until then. Placeholder ids in markdown are
   written `#<id>`, which the ref check does not read as a citation.
+- 2026-12-04, inventory: 177 headers and 672 cited rules get ids. No
+  lettered item is cited. Ranges such as `4.6.3 to 4.6.5` cite every entry
+  between their ends; the rewrite lists those ids. 15 float values in
+  comments that look like numbers of the spec (`returns: 2.5`) are not
+  citations. About 30 citations sit inside a sentence (`so 7.5.7.1 rejects
+  it`) and need rewording into parentheses.
