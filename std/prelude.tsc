@@ -502,48 +502,27 @@
         (if (< high low)
             (panic "low is greater than high" kind = bad_bounds)  ; (#panic_kind)
             (if (< a low) low (if (< high a) high a)))})
-(impl [PartialOrd u8]
-    < = intrinsic)
-(impl [PartialOrd u16]
-    < = intrinsic)
-(impl [PartialOrd u32]
-    < = intrinsic)
-(impl [PartialOrd u64]
-    < = intrinsic)
-(impl [PartialOrd u128]
-    < = intrinsic)
-(impl [PartialOrd u256]
-    < = intrinsic)
-(impl [PartialOrd ubig]
-    < = intrinsic)
-(impl [PartialOrd usize]
-    < = intrinsic)
-(impl [PartialOrd i8]
-    < = intrinsic)
-(impl [PartialOrd i16]
-    < = intrinsic)
-(impl [PartialOrd i32]
-    < = intrinsic)
-(impl [PartialOrd i64]
-    < = intrinsic)
-(impl [PartialOrd i128]
-    < = intrinsic)
-(impl [PartialOrd i256]
-    < = intrinsic)
-(impl [PartialOrd ibig]
-    < = intrinsic)
-(impl [PartialOrd isize]
-    < = intrinsic)
-(impl [PartialOrd bool]
-    < = intrinsic)
-(impl [PartialOrd char]
-    < = intrinsic)
-(impl [PartialOrd string]
-    < = intrinsic)
-(impl [PartialOrd Unit]
-    < = intrinsic)
-(impl [PartialOrd Never]
-    < = intrinsic)
+(impl [PartialOrd u8] < = intrinsic)
+(impl [PartialOrd u16] < = intrinsic)
+(impl [PartialOrd u32] < = intrinsic)
+(impl [PartialOrd u64] < = intrinsic)
+(impl [PartialOrd u128] < = intrinsic)
+(impl [PartialOrd u256] < = intrinsic)
+(impl [PartialOrd ubig] < = intrinsic)
+(impl [PartialOrd usize] < = intrinsic)
+(impl [PartialOrd i8] < = intrinsic)
+(impl [PartialOrd i16] < = intrinsic)
+(impl [PartialOrd i32] < = intrinsic)
+(impl [PartialOrd i64] < = intrinsic)
+(impl [PartialOrd i128] < = intrinsic)
+(impl [PartialOrd i256] < = intrinsic)
+(impl [PartialOrd ibig] < = intrinsic)
+(impl [PartialOrd isize] < = intrinsic)
+(impl [PartialOrd bool] < = intrinsic)
+(impl [PartialOrd char] < = intrinsic)
+(impl [PartialOrd string] < = intrinsic)
+(impl [PartialOrd Unit] < = intrinsic)
+(impl [PartialOrd Never] < = intrinsic)
 ; a NaN in any argument of min, max or clamp gives nan (#min_max_clamp)
 (impl [PartialOrd f32]
     < = intrinsic
