@@ -11,7 +11,7 @@ pass at start-up (`#define_dependencies`), hard-coded built-in traits
 
 - **Area:** `programs`
 - **Added:** 2026-12-04
-- **Progress:** 5/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 6/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Decisions
 
@@ -206,7 +206,7 @@ possible, then the rest of the spec.
         `#literal_types` and `#type_arguments`, each test naming its id,
         and the five examples, which check with no diagnostics.
       - Done when the tests pass.
-- [ ] Evaluator over the typed IR, in its own crate, with the built-ins
+- [x] Evaluator over the typed IR, in its own crate, with the built-ins
       hard-coded on the built-in types, and panics that write the line of
       `#exit_codes`, including a host stack overflow turned into a
       `stack_overflow` panic (`#resource_panics`).
@@ -478,3 +478,31 @@ None.
   monomorphization nests types. The facts of `#facts_in_scope` are chained
   as difference constraints, without the intervals, so a fact only an
   interval proves is not proved.
+- 2026-12-05, evaluator: the evaluator is `compiler/eval/`. `eval::run`
+  evaluates the defines in order, then main, inside `eval::with_stack`,
+  which starts a thread with a 256 MiB stack and turns its last 4 MiB into
+  a `stack_overflow` panic. A value holds no type (`src/value.rs`); an
+  integer of any type up to 64 bits is an i128, checked against its type's
+  range after each operation. A feature not run yet, such as a big or wide
+  type, ends the run with `not supported by the interpreter yet: <what>`,
+  in the layout of the panic line, and is not a panic.
+- 2026-12-05, temporary choices of the evaluator, each marked in code:
+  - min and max with a NaN give nan, as clamp does (`#open_prelude_traits`).
+  - try_as from f64 to f32 rounds to the nearest f32, and gives
+    Option.None only outside f32's range (`#open_widen_pairs`).
+  - parse to a float type reads a decimal integer such as 5 too
+    (`#open_float_from_integer`). A string that ends too early, such as
+    "5." or "-", is Invalid at its length.
+  - canonical, canonical_of, debug and assert_eq end the run as not
+    supported, until canonical text is built (the next step).
+  - Only lists, arrays and strings panic with kind `out_of_memory` when
+    they cannot grow. Every other allocation still stops the process when
+    it fails.
+  - No signaling NaN can arise, since no operation makes one, so nothing
+    checks for one (`#nan_comparison`).
+- 2026-12-05, front-end bugs found by the evaluator, fixed in `check`: a
+  constructor's value arguments did not reach the type it builds, so
+  `(Dial [10] reading = 3)` was a `[Dial Max]`; and a ditto arm's guard
+  read the arm's own locals while its pattern bound the shared ones. Still
+  open: name resolution rejects a shared field's accessor, such as
+  `Shape.name` (`#shared_fields`), with "Shape has no variant name".

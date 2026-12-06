@@ -1,0 +1,823 @@
+//! How each built-in runs, hard-coded on the built-in types (`#builtins`).
+//!
+//! Provisional: this stands in for the prelude's impls, which are not
+//! designed yet (`#open_prelude_traits`). Only the interpreter may
+//! hard-code them (Shortcuts, in the todo programs-provisional-interpreter).
+//! The signatures and impls the type pass uses are in `check::prelude`.
+
+use std::cmp::Ordering;
+use std::rc::Rc;
+
+use check::ty::{GArg, Ty, Val};
+use syntax::Span;
+use syntax::token::NumType;
+
+use crate::fail::{Failure, kind};
+use crate::interp::{Interp, R, bug};
+use crate::num::{self, Num, ParseFail};
+use crate::value::{Value, equal};
+
+/// A built-in, by what it does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Op {
+    Eq,
+    Lt,
+    Gt,
+    Le,
+    Ge,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Pow,
+    Powf,
+    Abs,
+    Neg,
+    Zero,
+    One,
+    Min,
+    Max,
+    Clamp,
+    Not,
+    And,
+    Or,
+    Xor,
+    BitNot,
+    BitAnd,
+    BitOr,
+    BitXor,
+    Shl,
+    Shr,
+    As,
+    TryAs,
+    Wrap,
+    Parse,
+    ToString,
+    Bineq,
+    List,
+    Get,
+    Box,
+    Unbox,
+    Fill,
+    Build,
+    ToList,
+    ToArray,
+    Head,
+    Rest,
+    Append,
+    Take,
+    Drop,
+    Split,
+    At,
+    Set,
+    SetAt,
+    Map,
+    Fold,
+    Zip,
+    Print,
+    Panic,
+    Assert,
+    /// canonical, canonical_of, debug and assert_eq, which need canonical
+    /// text (`#canonical_text`). Not run yet.
+    Text,
+    /// A type or bound, never called.
+    None,
+}
+
+impl Op {
+    pub(crate) fn of(name: &str) -> Op {
+        match name {
+            "==" => Op::Eq,
+            "<" => Op::Lt,
+            ">" => Op::Gt,
+            "<=" => Op::Le,
+            ">=" => Op::Ge,
+            "+" => Op::Add,
+            "-" => Op::Sub,
+            "*" => Op::Mul,
+            "/" => Op::Div,
+            "%" => Op::Rem,
+            "pow" => Op::Pow,
+            "powf" => Op::Powf,
+            "abs" => Op::Abs,
+            "neg" => Op::Neg,
+            "zero" => Op::Zero,
+            "one" => Op::One,
+            "min" => Op::Min,
+            "max" => Op::Max,
+            "clamp" => Op::Clamp,
+            "not" => Op::Not,
+            "and" => Op::And,
+            "or" => Op::Or,
+            "xor" => Op::Xor,
+            "bit_not" => Op::BitNot,
+            "bit_and" => Op::BitAnd,
+            "bit_or" => Op::BitOr,
+            "bit_xor" => Op::BitXor,
+            "shl" => Op::Shl,
+            "shr" => Op::Shr,
+            "as" => Op::As,
+            "try_as" => Op::TryAs,
+            "wrap" => Op::Wrap,
+            "parse" => Op::Parse,
+            "to_string" => Op::ToString,
+            "bineq" => Op::Bineq,
+            "list" | "array" => Op::List,
+            "get" => Op::Get,
+            "box" => Op::Box,
+            "unbox" => Op::Unbox,
+            "fill" => Op::Fill,
+            "build" => Op::Build,
+            "to_list" => Op::ToList,
+            "to_array" => Op::ToArray,
+            "head" => Op::Head,
+            "rest" => Op::Rest,
+            "append" => Op::Append,
+            "take" => Op::Take,
+            "drop" => Op::Drop,
+            "split" => Op::Split,
+            "at" => Op::At,
+            "set" => Op::Set,
+            "set_at" => Op::SetAt,
+            "map" => Op::Map,
+            "fold" => Op::Fold,
+            "zip" => Op::Zip,
+            "print" => Op::Print,
+            "panic" => Op::Panic,
+            "assert" => Op::Assert,
+            "canonical" | "canonical_of" | "debug" | "assert_eq" => Op::Text,
+            _ => Op::None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Op::Add => "+",
+            Op::Sub => "-",
+            Op::Mul => "*",
+            Op::Div => "/",
+            Op::Rem => "%",
+            Op::Pow => "pow",
+            Op::Abs => "abs",
+            Op::Neg => "neg",
+            _ => "the operation",
+        }
+    }
+}
+
+/// An empty vector with room for `n` items, or an out_of_memory panic when
+/// the host has no room (`#resource_panics`). Every other allocation still
+/// stops the process when it fails.
+pub(crate) fn vec(n: usize, span: Span) -> Result<Vec<Value>, Failure> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(n).map_err(|_| out_of_memory(span))?;
+    Ok(v)
+}
+
+/// An empty string with room for `n` bytes; see [`vec`].
+pub(crate) fn string(n: usize, span: Span) -> Result<String, Failure> {
+    let mut s = String::new();
+    s.try_reserve_exact(n).map_err(|_| out_of_memory(span))?;
+    Ok(s)
+}
+
+fn out_of_memory(span: Span) -> Failure {
+    Failure::panic(kind::OUT_OF_MEMORY, span, "out of memory")
+}
+
+/// "a u8", "an i32".
+fn a(t: NumType) -> String {
+    let name = t.as_str();
+    let article = if name.starts_with('u') { "a" } else { "an" };
+    format!("{article} {name}")
+}
+
+fn overflow(op: Op, t: NumType, span: Span) -> Failure {
+    Failure::panic(
+        kind::OVERFLOW,
+        span,
+        format!("the result of {} does not fit in {}", op.name(), a(t)),
+    )
+}
+
+fn arg_ty(targs: &[GArg], i: usize) -> &Ty {
+    match targs.get(i) {
+        Some(GArg::Ty(t)) => t,
+        _ => bug("a built-in is missing a type argument"),
+    }
+}
+
+/// A numerical type argument, with the interpreter's form of it.
+fn num_arg(targs: &[GArg], i: usize, span: Span) -> Result<(NumType, Num), Failure> {
+    let Ty::Num(k) = arg_ty(targs, i) else {
+        bug("a numerical built-in on a type that is not numerical")
+    };
+    match Num::of(*k) {
+        Some(n) => Ok((*k, n)),
+        None => Err(Failure::unsupported(span, k.as_str())),
+    }
+}
+
+/// A value argument, after monomorphization: a number.
+fn nat_arg(targs: &[GArg], i: usize) -> usize {
+    match targs.get(i) {
+        Some(GArg::Val(v)) => match v.normalize() {
+            Ok(Val::Nat(n)) => n as usize,
+            _ => bug("a value argument is not a number"),
+        },
+        _ => bug("a built-in is missing a value argument"),
+    }
+}
+
+fn int(v: &Value) -> i128 {
+    v.as_int()
+        .unwrap_or_else(|| bug("an integer operand is not an integer"))
+}
+
+fn items(v: &Value) -> &[Value] {
+    v.as_items()
+        .unwrap_or_else(|| bug("a list operand is not a list or array"))
+}
+
+fn text(v: &Value) -> &str {
+    v.as_str()
+        .unwrap_or_else(|| bug("a string operand is not a string"))
+}
+
+/// The arguments, the optional ones that were left out as None.
+struct Args(Vec<Option<Value>>);
+
+impl Args {
+    fn get(&self, i: usize) -> &Value {
+        match self.0.get(i) {
+            Some(Some(v)) => v,
+            _ => bug("a built-in's argument is missing"),
+        }
+    }
+
+    fn opt(&self, i: usize) -> Option<&Value> {
+        self.0.get(i).and_then(Option::as_ref)
+    }
+}
+
+fn ordering(a: &Value, b: &Value) -> Option<Ordering> {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => Some(x.cmp(y)),
+        (Value::F32(x), Value::F32(y)) => x.partial_cmp(y),
+        (Value::F64(x), Value::F64(y)) => x.partial_cmp(y),
+        _ => bug("an ordering of values that are not numbers"),
+    }
+}
+
+/// `pow` by squaring, a few multiplications (`#pow`). An integer result
+/// that does not fit is None (`#integer_overflow`).
+fn int_pow(t: Num, mut base: i128, mut e: i128) -> Option<i128> {
+    let mut acc: i128 = 1;
+    loop {
+        if e & 1 == 1 {
+            acc = acc.checked_mul(base)?;
+            if !t.fits(acc) {
+                return None;
+            }
+        }
+        e >>= 1;
+        if e == 0 {
+            return Some(acc);
+        }
+        // |base| >= 2 here means a later factor holds this square, so a
+        // square too large for i128 is too large for the result
+        base = base.checked_mul(base)?;
+    }
+}
+
+macro_rules! float_pow {
+    ($base:expr, $e:expr) => {{
+        let (mut base, mut e, mut acc) = ($base, $e, 1.0);
+        while e > 0 {
+            if e & 1 == 1 {
+                acc *= base;
+            }
+            e >>= 1;
+            if e > 0 {
+                base *= base;
+            }
+        }
+        acc
+    }};
+}
+
+/// min or max with a NaN gives nan.
+///
+/// Temporary choice: what min and max do with a NaN is open
+/// (`#open_prelude_traits`). nan matches what clamp gives (`#clamp`).
+macro_rules! float_min_max {
+    ($x:expr, $y:expr, $min:expr) => {{
+        let (x, y) = ($x, $y);
+        if x.is_nan() || y.is_nan() {
+            x + y
+        } else if $min {
+            if y < x { y } else { x }
+        } else if y > x {
+            y
+        } else {
+            x
+        }
+    }};
+}
+
+impl Interp<'_> {
+    /// Runs a built-in with its type arguments.
+    pub(crate) fn builtin(
+        &mut self,
+        op: Op,
+        targs: &[GArg],
+        slots: Vec<Option<Value>>,
+        span: Span,
+    ) -> R<Value> {
+        if op == Op::List {
+            // #list_returns_arguments, #array_returns_arguments
+            let mut v = vec(slots.len(), span)?;
+            v.extend(
+                slots
+                    .into_iter()
+                    .map(|s| s.unwrap_or_else(|| bug("an item is missing"))),
+            );
+            return Ok(Value::items(v));
+        }
+        let args = Args(slots);
+        let x = || args.get(0);
+        Ok(match op {
+            // #comparison
+            Op::Eq => Value::Bool(equal(x(), args.get(1))),
+            Op::Lt | Op::Gt | Op::Le | Op::Ge => {
+                // #nan_comparison: every ordering with a NaN is false
+                let o = ordering(x(), args.get(1));
+                Value::Bool(match op {
+                    Op::Lt => o == Some(Ordering::Less),
+                    Op::Gt => o == Some(Ordering::Greater),
+                    Op::Le => matches!(o, Some(Ordering::Less | Ordering::Equal)),
+                    _ => matches!(o, Some(Ordering::Greater | Ordering::Equal)),
+                })
+            }
+            Op::Bineq => Value::Bool(match (x(), args.get(1)) {
+                // #bineq: the binary representations
+                (Value::F32(a), Value::F32(b)) => a.to_bits() == b.to_bits(),
+                (Value::F64(a), Value::F64(b)) => a.to_bits() == b.to_bits(),
+                (a, b) => equal(a, b),
+            }),
+            // #arithmetic
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem => {
+                if let Ty::Str = arg_ty(targs, 0) {
+                    // #string_plus
+                    let (a, b) = (text(x()), text(args.get(1)));
+                    let mut s = string(a.len() + b.len(), span)?;
+                    s.push_str(a);
+                    s.push_str(b);
+                    return Ok(Value::str(s));
+                }
+                let (k, t) = num_arg(targs, 0, span)?;
+                arith(op, k, t, x(), args.get(1), span)?
+            }
+            Op::Pow => {
+                let (k, t) = num_arg(targs, 0, span)?;
+                let e = int(args.get(1));
+                match x() {
+                    Value::Int(b) => match int_pow(t, *b, e) {
+                        Some(r) => Value::Int(r),
+                        None => return Err(overflow(op, k, span).into()),
+                    },
+                    Value::F32(b) => Value::F32(float_pow!(*b, e)),
+                    Value::F64(b) => Value::F64(float_pow!(*b, e)),
+                    _ => bug("pow of a value that is not a number"),
+                }
+            }
+            Op::Powf => match (x(), args.get(1)) {
+                (Value::F32(a), Value::F32(b)) => Value::F32(a.powf(*b)),
+                (Value::F64(a), Value::F64(b)) => Value::F64(a.powf(*b)),
+                _ => bug("powf of values that are not floats"),
+            },
+            Op::Abs | Op::Neg => {
+                let (k, t) = num_arg(targs, 0, span)?;
+                match x() {
+                    Value::Int(n) => {
+                        let r = if op == Op::Abs { n.abs() } else { -n };
+                        if !t.fits(r) {
+                            return Err(overflow(op, k, span).into());
+                        }
+                        Value::Int(r)
+                    }
+                    Value::F32(n) => Value::F32(if op == Op::Abs { n.abs() } else { -n }),
+                    Value::F64(n) => Value::F64(if op == Op::Abs { n.abs() } else { -n }),
+                    _ => bug("abs or neg of a value that is not a number"),
+                }
+            }
+            Op::Zero | Op::One => {
+                // #zero_and_one
+                let one = op == Op::One;
+                match num_arg(targs, 0, span)?.1 {
+                    Num::Int { .. } => Value::Int(i128::from(one)),
+                    Num::F32 => Value::F32(if one { 1.0 } else { 0.0 }),
+                    Num::F64 => Value::F64(if one { 1.0 } else { 0.0 }),
+                }
+            }
+            Op::Min | Op::Max => {
+                let min = op == Op::Min;
+                match (x(), args.get(1)) {
+                    (Value::Int(a), Value::Int(b)) => {
+                        Value::Int(if min { *a.min(b) } else { *a.max(b) })
+                    }
+                    (Value::F32(a), Value::F32(b)) => Value::F32(float_min_max!(*a, *b, min)),
+                    (Value::F64(a), Value::F64(b)) => Value::F64(float_min_max!(*a, *b, min)),
+                    _ => bug("min or max of values that are not numbers"),
+                }
+            }
+            Op::Clamp => clamp(x(), args.get(1), args.get(2), span)?,
+            // #boolean_logic: eager, so both operands are already values
+            // (#eager_logic)
+            Op::Not => Value::Bool(!bool_of(x())),
+            Op::And => Value::Bool(bool_of(x()) & bool_of(args.get(1))),
+            Op::Or => Value::Bool(bool_of(x()) | bool_of(args.get(1))),
+            Op::Xor => Value::Bool(bool_of(x()) ^ bool_of(args.get(1))),
+            // #bitwise
+            Op::BitNot | Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr => {
+                let (k, t) = num_arg(targs, 0, span)?;
+                bits(op, k, t, &args, span)?
+            }
+            // #casting
+            Op::As | Op::TryAs | Op::Wrap => cast(op, targs, x(), span)?,
+            Op::Parse => parse(arg_ty(targs, 0), text(x()), span)?,
+            Op::ToString => to_string(x()),
+            // #list_array_builtins
+            Op::List => bug("list is run above"),
+            Op::Get => {
+                // #get_returns_option
+                let i = usize::try_from(int(args.get(1))).ok();
+                Value::option(i.and_then(|i| items(x()).get(i)).cloned())
+            }
+            Op::Box => Value::Box(Rc::new(x().clone())),
+            Op::Unbox => match x() {
+                Value::Box(b) => (**b).clone(),
+                _ => bug("unbox of a value that is not a box"),
+            },
+            Op::Fill => {
+                // #fill: N copies
+                let n = nat_arg(targs, 0);
+                let mut v = vec(n, span)?;
+                v.extend(std::iter::repeat_n(x().clone(), n));
+                Value::items(v)
+            }
+            Op::Build => {
+                // #build: each index from 0 up, in order
+                let n = nat_arg(targs, 0);
+                let f = x().clone();
+                let mut v = vec(n, span)?;
+                for i in 0..n {
+                    v.push(self.apply(&f, vec![Some(Value::Int(i as i128))], span)?);
+                }
+                Value::items(v)
+            }
+            // a list and an array hold their items alike, and sharing them
+            // cannot be observed (#acyclic_values)
+            Op::ToList => x().clone(),
+            Op::ToArray => {
+                let n = nat_arg(targs, 0);
+                Value::option((items(x()).len() == n).then(|| x().clone()))
+            }
+            Op::Head => match items(x()).first() {
+                Some(v) => v.clone(),
+                None => bug("head of an empty array"),
+            },
+            Op::Rest => slice(&items(x())[1..], span)?,
+            Op::Append => {
+                let (a, b) = (items(x()), items(args.get(1)));
+                let mut v = vec(a.len() + b.len(), span)?;
+                v.extend(a.iter().cloned());
+                v.extend(b.iter().cloned());
+                Value::items(v)
+            }
+            Op::Take | Op::Drop | Op::Split => {
+                // #take_and_drop, #split: the first N, then the last M
+                let n = nat_arg(targs, 0);
+                let xs = items(x());
+                let (first, last) = xs.split_at(n.min(xs.len()));
+                match op {
+                    Op::Take => slice(first, span)?,
+                    Op::Drop => slice(last, span)?,
+                    _ => Value::data(0, vec![slice(first, span)?, slice(last, span)?]),
+                }
+            }
+            Op::At => match items(x()).get(nat_arg(targs, 0)) {
+                Some(v) => v.clone(),
+                None => bug("at past the end of an array"),
+            },
+            Op::Set => {
+                // #set: Option.None when the index is out of range
+                let xs = items(x());
+                match usize::try_from(int(args.get(1))) {
+                    Ok(i) if i < xs.len() => Value::some(replaced(xs, i, args.get(2), span)?),
+                    _ => Value::none(),
+                }
+            }
+            Op::SetAt => replaced(items(x()), nat_arg(targs, 0), args.get(1), span)?,
+            Op::Map => {
+                // #map_items: in order
+                let f = args.get(1).clone();
+                let xs = items(x());
+                let mut v = vec(xs.len(), span)?;
+                for item in xs {
+                    v.push(self.apply(&f, vec![Some(item.clone())], span)?);
+                }
+                Value::items(v)
+            }
+            Op::Fold => {
+                // #fold
+                let step = args.get(2).clone();
+                let mut acc = args.get(1).clone();
+                for item in items(x()) {
+                    acc = self.apply(&step, vec![Some(acc), Some(item.clone())], span)?;
+                }
+                acc
+            }
+            Op::Zip => {
+                // #zip: the two items at each index
+                let f = args.get(2).clone();
+                let (a, b) = (items(x()), items(args.get(1)));
+                let mut v = vec(a.len(), span)?;
+                for (p, q) in a.iter().zip(b) {
+                    v.push(self.apply(&f, vec![Some(p.clone()), Some(q.clone())], span)?);
+                }
+                Value::items(v)
+            }
+            // #output_and_failure
+            Op::Print => {
+                // #print: the string, then a newline. Output that cannot be
+                // written is lost, as a closed console loses it.
+                let _ = writeln!(self.out, "{}", text(x()));
+                Value::Unit
+            }
+            Op::Panic => {
+                // #panic
+                let message = args.opt(0).map_or("panic", text);
+                return Err(Failure::panic(kind::EXPLICIT, span, message).into());
+            }
+            Op::Assert => {
+                // #assert
+                if !bool_of(x()) {
+                    let message = args.opt(1).map_or("assertion failed", text);
+                    return Err(Failure::panic(kind::ASSERTION, span, message).into());
+                }
+                Value::Unit
+            }
+            Op::Text => {
+                // Provisional: canonical text is not built yet
+                return Err(Failure::unsupported(span, "canonical text").into());
+            }
+            Op::None => bug("a built-in that is not a function is called"),
+        })
+    }
+}
+
+/// `(clamp a b c)` (`#clamp`).
+fn clamp(a: &Value, b: &Value, c: &Value, span: Span) -> Result<Value, Failure> {
+    if ordering(b, c) == Some(Ordering::Greater) {
+        let show = |v: &Value| text_of(v);
+        return Err(Failure::panic(
+            kind::BAD_BOUNDS,
+            span,
+            format!(
+                "the lower bound {} is above the upper bound {}",
+                show(b),
+                show(c)
+            ),
+        ));
+    }
+    let nan = |v: &Value| {
+        matches!(v, Value::F32(x) if x.is_nan()) || matches!(v, Value::F64(x) if x.is_nan())
+    };
+    if nan(a) || nan(b) || nan(c) {
+        return Ok(match a {
+            Value::F32(_) => Value::F32(f32::NAN),
+            _ => Value::F64(f64::NAN),
+        });
+    }
+    Ok(if ordering(a, b) == Some(Ordering::Less) {
+        b.clone()
+    } else if ordering(a, c) == Some(Ordering::Greater) {
+        c.clone()
+    } else {
+        a.clone()
+    })
+}
+
+/// The bitwise operations and shifts (`#bitwise`).
+fn bits(op: Op, k: NumType, t: Num, args: &Args, span: Span) -> Result<Value, Failure> {
+    let Num::Int { bits, signed } = t else {
+        bug("a bitwise operation on a float")
+    };
+    let x = int(args.get(0));
+    Ok(Value::Int(match op {
+        Op::BitNot => {
+            if signed {
+                !x
+            } else {
+                x ^ t.max()
+            }
+        }
+        Op::BitAnd => x & int(args.get(1)),
+        Op::BitOr => x | int(args.get(1)),
+        Op::BitXor => x ^ int(args.get(1)),
+        _ => {
+            // #shift_amount: n defaults to 1
+            let n = args.opt(1).map_or(1, int);
+            if n >= i128::from(bits) {
+                // #shift_width
+                return Err(Failure::panic(
+                    kind::OVERFLOW,
+                    span,
+                    format!(
+                        "a shift by {n} is not less than the {bits} bits of {}",
+                        a(k)
+                    ),
+                ));
+            }
+            if op == Op::Shl {
+                // #shl_drops_bits
+                t.wrap(((x as u128) << n) as i128)
+            } else {
+                // #shr_sign: x holds its sign, so >> copies it
+                x >> n
+            }
+        }
+    }))
+}
+
+fn bool_of(v: &Value) -> bool {
+    v.as_bool()
+        .unwrap_or_else(|| bug("a bool operand is not a bool"))
+}
+
+/// +, -, *, / and % on numbers (`#arithmetic_operand_types`,
+/// `#integer_division`, `#integer_overflow`).
+fn arith(op: Op, k: NumType, t: Num, a: &Value, b: &Value, span: Span) -> Result<Value, Failure> {
+    Ok(match (a, b) {
+        (Value::Int(x), Value::Int(y)) => {
+            if matches!(op, Op::Div | Op::Rem) && *y == 0 {
+                let what = if op == Op::Div {
+                    "division"
+                } else {
+                    "remainder"
+                };
+                return Err(Failure::panic(
+                    kind::DIVISION_BY_ZERO,
+                    span,
+                    format!("{what} by zero"),
+                ));
+            }
+            // rounded toward zero, % with the sign of x
+            let r = match op {
+                Op::Add => x.checked_add(*y),
+                Op::Sub => x.checked_sub(*y),
+                Op::Mul => x.checked_mul(*y),
+                Op::Div => x.checked_div(*y),
+                _ => x.checked_rem(*y),
+            };
+            match r {
+                Some(r) if t.fits(r) => Value::Int(r),
+                _ => return Err(overflow(op, k, span)),
+            }
+        }
+        (Value::F32(x), Value::F32(y)) => Value::F32(match op {
+            Op::Add => x + y,
+            Op::Sub => x - y,
+            Op::Mul => x * y,
+            Op::Div => x / y,
+            _ => x % y,
+        }),
+        (Value::F64(x), Value::F64(y)) => Value::F64(match op {
+            Op::Add => x + y,
+            Op::Sub => x - y,
+            Op::Mul => x * y,
+            Op::Div => x / y,
+            _ => x % y,
+        }),
+        _ => bug("arithmetic on values that are not numbers"),
+    })
+}
+
+/// as, try_as and wrap, whose type arguments are the target, then the
+/// source (`#casts_are_methods`). Which pairs each has is the type pass's
+/// table (`check::prelude`).
+fn cast(op: Op, targs: &[GArg], x: &Value, span: Span) -> Result<Value, Failure> {
+    let to = arg_ty(targs, 0);
+    if let Ty::Char = to {
+        // #try_as: from an integer to char, None for a surrogate or a
+        // number past the last code point
+        let c = u32::try_from(int(x)).ok().and_then(char::from_u32);
+        return Ok(Value::option(c.map(Value::Char)));
+    }
+    let (_, t) = num_arg(targs, 0, span)?;
+    if let Ty::Num(from) = arg_ty(targs, 1)
+        && Num::of(*from).is_none()
+    {
+        return Err(Failure::unsupported(span, from.as_str()));
+    }
+    let n = match x {
+        // #as_widens: the code point of a char
+        Value::Char(c) => Value::Int(i128::from(u32::from(*c))),
+        v => v.clone(),
+    };
+    Ok(match op {
+        // #as_widens: the value is unchanged, an f32 made an f64
+        Op::As => match &n {
+            Value::F32(v) if t == Num::F64 => Value::F64(f64::from(*v)),
+            _ => n,
+        },
+        // #try_as
+        Op::TryAs => match &n {
+            Value::Int(v) => Value::option(t.fits(*v).then_some(Value::Int(*v))),
+            Value::F32(v) if t == Num::F64 => Value::some(Value::F64(f64::from(*v))),
+            Value::F64(v) if t == Num::F32 => {
+                // Temporary choice (#open_widen_pairs): an f64 rounds to
+                // the nearest f32, and only one outside f32's range does
+                // not fit
+                let r = *v as f32;
+                Value::option((r.is_finite() || !v.is_finite()).then_some(Value::F32(r)))
+            }
+            _ => Value::some(n),
+        },
+        // #wrap
+        _ => match &n {
+            Value::Int(v) => Value::Int(t.wrap(*v)),
+            _ => bug("wrap of a value that is not an integer"),
+        },
+    })
+}
+
+/// `(parse [T] text)` (`#parse`, `#parse_error`).
+fn parse(t: &Ty, text: &str, span: Span) -> Result<Value, Failure> {
+    let r: Result<Value, ParseFail> = match t {
+        Ty::Num(k) => match Num::of(*k) {
+            Some(n @ Num::Int { .. }) => num::parse_int(text, n).map(Value::Int),
+            Some(Num::F32) => num::parse_f32(text).map(Value::F32),
+            Some(Num::F64) => num::parse_f64(text).map(Value::F64),
+            None => return Err(Failure::unsupported(span, k.as_str())),
+        },
+        Ty::Bool => num::parse_bool(text).map(Value::Bool),
+        Ty::Char => num::parse_char(text).map(Value::Char),
+        _ => bug("parse to a type with no Parse impl"),
+    };
+    // Result.Ok is variant 0 and Result.Error 1; ParseError's variants are
+    // Empty, Invalid and OutOfRange, in that order
+    Ok(match r {
+        Ok(v) => Value::data(0, vec![v]),
+        Err(e) => {
+            let error = match e {
+                ParseFail::Empty => Value::data(0, Vec::new()),
+                ParseFail::Invalid(at) => Value::data(1, vec![Value::Int(at as i128)]),
+                ParseFail::OutOfRange => Value::data(2, Vec::new()),
+            };
+            Value::data(1, vec![error])
+        }
+    })
+}
+
+/// The display text of a primitive value (`#to_string`): a number's
+/// canonical text (`#number_text`, `#float_text`), true or false, a
+/// string's or char's raw contents, and () for Unit.
+pub(crate) fn to_string(v: &Value) -> Value {
+    match v {
+        Value::Str(_) => v.clone(),
+        _ => Value::str(text_of(v)),
+    }
+}
+
+fn text_of(v: &Value) -> String {
+    match v {
+        Value::Int(n) => n.to_string(),
+        Value::F32(x) => num::f32_text(*x),
+        Value::F64(x) => num::f64_text(*x),
+        Value::Bool(b) => b.to_string(),
+        Value::Char(c) => c.to_string(),
+        Value::Str(s) => s.to_string(),
+        Value::Unit => "()".into(),
+        _ => bug("to_string of a value with no ToString impl"),
+    }
+}
+
+fn slice(xs: &[Value], span: Span) -> Result<Value, Failure> {
+    let mut v = vec(xs.len(), span)?;
+    v.extend(xs.iter().cloned());
+    Ok(Value::items(v))
+}
+
+/// A new array with item `i` replaced (`#set_returns_new_array`).
+fn replaced(xs: &[Value], i: usize, x: &Value, span: Span) -> Result<Value, Failure> {
+    let mut v = vec(xs.len(), span)?;
+    v.extend(xs.iter().cloned());
+    match v.get_mut(i) {
+        Some(slot) => *slot = x.clone(),
+        None => bug("set_at past the end of an array"),
+    }
+    Ok(Value::items(v))
+}

@@ -1,0 +1,619 @@
+//! Running whole programs (`#main_type`, `#define_evaluation_order`) and
+//! the evaluation of each form (`#expressions`), against the spec's
+//! examples under each id.
+
+mod common;
+
+use common::{run, run_main, shown};
+
+#[test]
+fn main_runs() {
+    // #main_type
+    assert_eq!(run("(define main = {fn |-> Unit| ()})").ok(), "");
+    assert_eq!(
+        run("(define main = {fn |-> Unit| (print \"hello world!\")})").ok(),
+        "hello world!\n"
+    );
+}
+
+#[test]
+fn every_define_runs_before_main() {
+    // #define_evaluation_order, #define_side_effects
+    let r = run(
+        "(define banner : string = (do (print \"starting\") \"hi\"))\n\
+         (define unused : u32 = (do (print \"unused\") 1_u32))\n\
+         (define main = {fn |-> Unit| (print banner)})",
+    );
+    assert_eq!(r.ok(), "starting\nunused\nhi\n");
+}
+
+#[test]
+fn defines_run_in_the_order_of_the_walk() {
+    // #define_order_walk
+    let r = run("(define a : u32 = (do (print \"a\") b))\n\
+         (define c : u32 = (do (print \"c\") 0_u32))\n\
+         (define b : u32 = (do (print \"b\") 1_u32))\n\
+         (define main = {fn |-> Unit| ()})");
+    assert_eq!(r.ok(), "b\na\nc\n");
+    let r = run("(define a : u32 = (do (print \"a\") (+ c b)))\n\
+         (define b : u32 = (do (print \"b\") 1_u32))\n\
+         (define c : u32 = (do (print \"c\") 2_u32))\n\
+         (define main = {fn |-> Unit| ()})");
+    assert_eq!(r.ok(), "b\nc\na\n");
+}
+
+#[test]
+fn a_define_that_panics_stops_the_program() {
+    // #define_side_effects, #exit_codes
+    let r = run("(define x : u8 = (+ 200_u8 100_u8))\n\
+         (define main = {fn |-> Unit| (print \"never\")})");
+    r.panics("overflow");
+    assert_eq!(r.out, "");
+}
+
+#[test]
+fn defines_in_other_modules_run_first() {
+    // #define_order_walk: an imported module is taken first
+    let r = eval::with_stack(|| {
+        common::run_project(&common::project(&[
+            (
+                "main",
+                "(mod lib::util)\n\
+                 (define greeting : string = (do (print \"main\") util::name))\n\
+                 (define main = {fn |-> Unit| (print greeting)})",
+            ),
+            (
+                "lib::util",
+                "(export name)\n(define name : string = (do (print \"util\") \"tsc\"))",
+            ),
+        ]))
+    });
+    assert_eq!(r.ok(), "util\nmain\ntsc\n");
+}
+
+#[test]
+fn stack_overflow() {
+    // #resource_panics: forever never stops calling itself
+    let r = run(
+        "(define forever = {fn |n : u32 -> u32| (+ (forever n) 1_u32)})\n\
+         (define main = {fn |-> Unit| (print (to_string (forever 0_u32)))})",
+    );
+    r.panics("stack_overflow");
+    assert_eq!(
+        r.failure.as_deref(),
+        Some("src/main.tsc:1: panic (stack_overflow): out of stack: calls nest too deeply")
+    );
+}
+
+#[test]
+fn a_tail_recur_uses_no_stack() {
+    // #tail_recur_is_jump, #resource_limits_vary
+    let r = run_main(
+        "(define count = {fn |n : u32 acc : u32 = 0 -> u32|
+            (if (== n 0_u32) acc (recur n = (- n 1_u32) acc = (+ acc 1_u32)))})",
+        "(do
+            (print (to_string (count 1000000_u32)))
+            (print (to_string (loop |i : u32 = 0 -> u32|
+                (if (< i 1000000_u32) (recur i = (+ i 1_u32)) i)))))",
+    );
+    assert_eq!(r.ok(), "1000000\n1000000\n");
+}
+
+#[test]
+fn deep_recursion_that_fits_runs() {
+    let r = run_main(
+        "(define depth = {fn |n : u32 -> u32| (if (== n 0_u32) 0_u32 (+ (depth (- n 1_u32)) 1_u32))})",
+        "(print (to_string (depth 10000_u32)))",
+    );
+    assert_eq!(r.ok(), "10000\n");
+}
+
+#[test]
+fn a_million_boxes_are_built_and_freed() {
+    // #resource_panics: freeing never runs out of stack, however deeply
+    // boxes nest
+    let r = run_main(
+        "(enum Chain Link |rest : [Box Chain]| End)",
+        "(do
+            (let chain = (loop |i : u32 = 0 acc : [Box Chain] = (box (Chain.End)) -> [Box Chain]|
+                (if (< i 1000000_u32)
+                    (recur i = (+ i 1_u32) acc = (box (Chain.Link rest = acc)))
+                    acc)))
+            (print \"built\"))",
+    );
+    assert_eq!(r.ok(), "built\n");
+}
+
+#[test]
+fn fancy_strings() {
+    // #fancy_string_value, #repeated_fancy_parameter,
+    // #fancy_string_without_parameters
+    assert_eq!(
+        shown("", "(`name: ${name}, number: ${num}` \"jane\" \"22\")"),
+        "name: jane, number: 22"
+    );
+    assert_eq!(shown("", "(`${b} before ${a}` \"1\" \"2\")"), "1 before 2");
+    assert_eq!(shown("", "(`${a} and ${a} again` \"x\")"), "x and x again");
+    assert_eq!(shown("", "(`count: ${n}` (to_string 5))"), "count: 5");
+    assert_eq!(shown("", "(`hello`)"), "hello");
+}
+
+#[test]
+fn call_evaluation_order() {
+    // #call_evaluation_order: the callee, then the arguments as written
+    let items = "(define say = {fn |s : string n : u32 -> u32| (do (print s) n)})\n\
+                 (define pick = {fn |a : u32 b : u32 -> u32| (+ a b)})\n\
+                 (define get_pick = {fn |-> [u32 u32 -> u32]| {do (print \"callee\") pick}})";
+    let r = run_main(
+        items,
+        "(print (to_string ({get_pick} (say \"first\" 1_u32) (say \"second\" 2_u32))))",
+    );
+    assert_eq!(r.ok(), "callee\nfirst\nsecond\n3\n");
+    let r = run_main(
+        items,
+        "(print (to_string (pick b = (say \"b\" 1_u32) a = (say \"a\" 2_u32))))",
+    );
+    assert_eq!(r.ok(), "b\na\n3\n");
+}
+
+#[test]
+fn closures() {
+    // #closures, #parameter_shadowing, #lifetime_by_reference
+    let adder = "(define make_adder = {fn |x : u32 -> [u32 -> u32]| {fn |y : u32 -> u32| (+ x y)}})\n\
+                 (define inner_wins = {fn |x : u32 -> [u32 -> u32]| {fn |x : u32 -> u32| x}})";
+    assert_eq!(shown(adder, "({make_adder 10} 5)"), "15");
+    assert_eq!(shown(adder, "({inner_wins 10} 5)"), "5");
+    assert_eq!(
+        shown(
+            "",
+            "(do (let n : u32 = 1) ({fn |n : u32 -> u32| (* n 2_u32)} 4))"
+        ),
+        "8"
+    );
+    let r = run_main(
+        "",
+        "(do
+            (do
+                (let big : [List i32] = (list 1 2 3))
+                ())
+            (let add_ten : [u32 -> u32] = {do
+                (let ten : u32 = 10)
+                {fn |y : u32 -> u32| (+ y ten)}})
+            (print (to_string (add_ten 5))))",
+    );
+    assert_eq!(r.ok(), "15\n");
+}
+
+#[test]
+fn defaults() {
+    // #parameter_default, #positional_parameters, #function_default,
+    // #defaults_see_earlier_parameters, #default_evaluation
+    let items = "(define make_adder = {fn |x : u32 -> [u32 -> u32]| {fn |y : u32 -> u32| (+ x y)}})\n\
+                 (define scale = {fn |x : u32 @ by : u32 = 2 -> u32| (* x by)})\n\
+                 (define adder_default = {fn |x : u32 y : u32 = 5 -> u32| (+ x y)})\n\
+                 (define apply_or_inc = {fn |x : u32  f : [u32 -> u32] = {fn |y : u32 -> u32| (+ y 1_u32)} -> u32| (f x)})\n\
+                 (define span = {fn |start : u32 stop : u32 = (+ start 10_u32) -> u32| (- stop start)})\n\
+                 (define noisy = {fn |n : u32 = (do (print \"default\") 1_u32) -> u32| n})";
+    assert_eq!(shown(items, "(scale 5)"), "10");
+    assert_eq!(shown(items, "(scale 5 by = 3)"), "15");
+    assert_eq!(shown(items, "(adder_default 2)"), "7");
+    assert_eq!(shown(items, "(adder_default 2 3)"), "5");
+    assert_eq!(shown(items, "(apply_or_inc 1)"), "2");
+    assert_eq!(shown(items, "(apply_or_inc 1 {make_adder 10})"), "11");
+    assert_eq!(shown(items, "(span 5)"), "10");
+    assert_eq!(shown(items, "(span 5 7)"), "2");
+    let r = run_main(
+        items,
+        "(do (print (to_string (noisy))) (print (to_string (noisy))) (print (to_string (noisy 5))))",
+    );
+    assert_eq!(r.ok(), "default\n1\ndefault\n1\n5\n");
+}
+
+#[test]
+fn named_fns() {
+    // #fn_name_binding, #fn_self_call, #fn_name_shadows, #fn_name_per_call
+    assert_eq!(
+        shown(
+            "",
+            "(do
+                (let factorial = {fn fact |n : u64 -> u64|
+                    (if (== n 0_u64) 1 (* n (fact (- n 1_u64))))})
+                (factorial 5))"
+        ),
+        "120"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(do
+                (let fact = {fn fact |n : u64 -> u64| (if (== n 0_u64) 1 (* n (fact (- n 1_u64))))})
+                (fact 5))"
+        ),
+        "120"
+    );
+    let make = "(define make = {fn self |n : u64 -> [-> u64]|
+        {fn |-> u64| (if (== n 0_u64) 7_u64 ({self (- n 1_u64)}))}})";
+    assert_eq!(shown(make, "({make 3})"), "7");
+}
+
+#[test]
+fn mutual_recursion() {
+    // #no_hidden_cycles
+    let items = "(define is_even = {fn |n : u32 -> bool| (if (== n 0_u32) true (is_odd (- n 1_u32)))})\n\
+                 (define is_odd = {fn |n : u32 -> bool| (if (== n 0_u32) false (is_even (- n 1_u32)))})";
+    assert_eq!(shown(items, "(is_even 10_u32)"), "true");
+    assert_eq!(shown(items, "(is_odd 7_u32)"), "true");
+}
+
+#[test]
+fn generic_lets() {
+    // #monomorphization: a let-bound generic fn, used at two types
+    let r = run_main(
+        "",
+        "(do
+            (let twice = {fn [forall T] |x : T f : [T -> T] -> T| (f (f x))})
+            (print (to_string (twice [u32] 3_u32 {fn |n : u32 -> u32| (* n 2_u32)})))
+            (print (twice [string] \"a\" {fn |s : string -> string| (+ s \"b\")})))",
+    );
+    assert_eq!(r.ok(), "12\nabb\n");
+}
+
+#[test]
+fn if_when_unless() {
+    // #if_branches, #when, #unless
+    assert_eq!(shown("", "(if (== 5 2) 4 3)"), "3");
+    assert_eq!(shown("", "(if true \"yes\" \"no\")"), "yes");
+    assert_eq!(
+        run_main("", "(if (> 3 2) (print \"big\") (print \"small\"))").ok(),
+        "big\n"
+    );
+    let r = run_main(
+        "",
+        "(do
+            (let x : u32 = 5)
+            (when (> x 3_u32) (print \"x is big\"))
+            (unless (> x 3_u32) (print \"x is small\")))",
+    );
+    assert_eq!(r.ok(), "x is big\n");
+}
+
+#[test]
+fn matches() {
+    // #first_arm_wins, #ditto_shares_value, #guard_not_if
+    assert_eq!(
+        shown(
+            "",
+            "(match 3
+                n if (> n 1) => \"more than one\"
+                3            => \"three\"
+                _            => \"other\")"
+        ),
+        "more than one"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(match 2
+                1 => ditto
+                2 => ditto
+                3 => \"small\"
+                _ => \"large\")"
+        ),
+        "small"
+    );
+    let weapon = "(enum Weapon Bow |damage : f64| Fist)\n\
+                  (define gunbow : Weapon = (Weapon.Bow damage = 5.0))";
+    assert_eq!(
+        shown(
+            weapon,
+            "(match gunbow
+                (Weapon.Bow damage = d) if (> d 10.0) => ditto
+                (Weapon.Bow damage = d)               => (* d 2.0)
+                _                                     => 0.0)"
+        ),
+        "10.0"
+    );
+    assert_eq!(
+        shown(
+            weapon,
+            "({match gunbow
+                (Weapon.Bow damage = _) => ditto
+                (Weapon.Fist)           => {fn |-> string| \"other\"}})"
+        ),
+        "other"
+    );
+}
+
+#[test]
+fn list_patterns() {
+    // #list_patterns, #rest_pattern, #several_rest_patterns,
+    // #whole_value_binding
+    let numbers = "(define numbers : [List i32] = (list 1 2 3))";
+    assert_eq!(
+        shown(
+            numbers,
+            "(match numbers
+                (list 1 2 3)  => true
+                (list 1 2 ..) => true
+                _             => false)"
+        ),
+        "true"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(match (list 1 2 3 4 5)
+                (list 1 .. 3 .. 5)     => true
+                (list a b .. e f)      => (> (+ a b) (+ e f))
+                _                      => false)"
+        ),
+        "true"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(match (list 1 2 4 5)
+                (list 1 .. 3 .. 5)     => 0
+                (list a b .. e f)      => (+ a f)
+                _                      => 9)"
+        ),
+        "6"
+    );
+    assert_eq!(
+        shown(
+            numbers,
+            "(match numbers
+                (list)        => \"empty\"
+                (list _)      => \"one\"
+                (list _ _ ..) => \"two or more\")"
+        ),
+        "two or more"
+    );
+    assert_eq!(
+        shown(
+            numbers,
+            "(match numbers
+                (list 1 3) => \"one, three\"
+                _          => \"other\")"
+        ),
+        "other"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(match (array [u8] 255 0 0)
+                (array 255 _ _) => \"red\"
+                (array _ ..)    => \"other\")"
+        ),
+        "red"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(match (list 1 2 3 4 5)
+                l @ (list 1 .. 5) => l.2
+                _                 => 0)"
+        ),
+        "3"
+    );
+}
+
+#[test]
+fn pins() {
+    // #pin_compares, #pin_between_rests
+    assert_eq!(
+        shown(
+            "",
+            "(do
+                (let limit : i32 = 3)
+                (match (Option.Some [i32] value = 3)
+                    (Option.Some value = ^limit) => \"at the limit\"
+                    _                            => \"elsewhere\"))"
+        ),
+        "at the limit"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(do
+                (let middle : i32 = 3)
+                (match (list 1 2 3 4 5)
+                    (list 1 .. ^middle .. 5) => \"has it\"
+                    _                        => \"lacks it\"))"
+        ),
+        "has it"
+    );
+}
+
+#[test]
+fn box_patterns() {
+    // #box_patterns
+    assert_eq!(
+        shown(
+            "",
+            "(match (box (Option.Some [u8] value = 4))
+                (box (Option.Some value = v)) => v
+                (box (Option.None))           => 0_u8)"
+        ),
+        "4"
+    );
+}
+
+#[test]
+fn loops() {
+    // #loop_passes, #loop_value, #loop_parameters
+    let r = run_main(
+        "",
+        "(loop |number : u32 = 1 -> Unit| (do
+            (print (`hello ${number}` (to_string number)))
+            (if (< number 3_u32)
+                (recur number = (+ number 1_u32))
+                (print \"loop terminated!\"))))",
+    );
+    assert_eq!(r.ok(), "hello 1\nhello 2\nhello 3\nloop terminated!\n");
+    assert_eq!(
+        shown(
+            "",
+            "(loop |n : u32 = 1 -> u32| (if (< n 9_u32) (recur n = (* n 2_u32)) n))"
+        ),
+        "16"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(loop |i : u32 = 0 total : u32 = 0 -> u32|
+                (if (< i 4_u32) (recur i = (+ i 1_u32) total = (+ total i)) total))"
+        ),
+        "6"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(loop |lo : u32 = 2 hi : u32 = (* lo 3_u32) -> u32| hi)"
+        ),
+        "6"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(loop |@ i : u32 = 0 -> u32| (if (< i 3_u32) (recur i = (+ i 1_u32)) i))"
+        ),
+        "3"
+    );
+}
+
+#[test]
+fn recur() {
+    // #recur_arguments, #recur_target, #recur_type, #tail_position
+    assert_eq!(
+        shown(
+            "",
+            "(loop |i : u32 = 0 acc : u32 = 1 -> u32|
+                (if (< i 5_u32) (recur i = (+ i 1_u32) acc = (* acc 2_u32)) acc))"
+        ),
+        "32"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(loop |i : u32 = 0 limit : u32 = 3 -> u32|
+                (if (< i limit) (recur i = (+ i 1_u32)) i))"
+        ),
+        "3"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(loop |i : u32 = 0 acc : u32 = 1 -> u32|
+                (if (< i 5_u32) (recur (+ i 1_u32) (* acc 2_u32)) acc))"
+        ),
+        "32"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(loop |i : u32 = 0 @ limit : u32 = 3 -> u32|
+                (if (< i limit) (recur (+ i 1_u32)) i))"
+        ),
+        "3"
+    );
+    let fact = "(define factorial_2 = {fn |n : u64 acc : u64 = 1 -> u64|
+        (if (== n 0_u64) acc (recur n = (- n 1_u64) acc = (* acc n)))})";
+    assert_eq!(shown(fact, "(factorial_2 5)"), "120");
+    assert_eq!(
+        shown(
+            "",
+            "(loop |i : u32 = 0 -> u32|
+                (if (< i 2_u32)
+                    (recur i = (+ i 1_u32))
+                    (loop |j : u32 = 10 -> u32|
+                        (if (< j 12_u32) (recur j = (+ j 1_u32)) (+ i j)))))"
+        ),
+        "14"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(loop |n : u32 = 3 -> u32|
+                (if (== n 0_u32) 0 (+ n (recur n = (- n 1_u32)))))"
+        ),
+        "6"
+    );
+    assert_eq!(
+        shown(
+            "",
+            "(loop |i : u32 = 0 -> u32|
+                (match (> i 2_u32)
+                    true  => i
+                    false => (recur i = (+ i 1_u32))))"
+        ),
+        "3"
+    );
+}
+
+#[test]
+fn a_recur_not_in_tail_position_keeps_its_pass() {
+    // #loop_value: each pass keeps its own parameters, read after the
+    // recur returns
+    assert_eq!(
+        shown(
+            "",
+            "(loop |n : u32 = 3 -> u32|
+                (if (== n 0_u32) 0 (+ (recur n = (- n 1_u32)) n)))"
+        ),
+        "6"
+    );
+    let sum = "(define sum_to = {fn |n : u32 -> u32|
+        (if (== n 0_u32) 0 (+ (recur n = (- n 1_u32)) n))})";
+    assert_eq!(shown(sum, "(sum_to 4_u32)"), "10");
+}
+
+#[test]
+fn for_loops() {
+    // #for_passes, #for_expansion, #for_parameters
+    let r = run_main(
+        "",
+        "(for |i : u32 = 0| (< i 3_u32) (recur i = (+ i 1_u32)) (print (to_string i)))",
+    );
+    assert_eq!(r.ok(), "0\n1\n2\n");
+    let r = run_main(
+        "",
+        "(for |i : u32 = 10| (< i 3_u32) (recur i = (+ i 1_u32)) (print \"never\"))",
+    );
+    assert_eq!(r.ok(), "");
+    let r = run_main(
+        "",
+        "(for |i : u32 = 0 j : u32 = 10| (< i j) (recur (+ i 1_u32) (- j 1_u32))
+            (print (`${a}-${b}` (to_string i) (to_string j))))",
+    );
+    assert_eq!(r.ok(), "0-10\n1-9\n2-8\n3-7\n4-6\n");
+}
+
+#[test]
+fn structs_and_enums() {
+    // #copy_source, #copy_override, #parameter_separator,
+    // #shared_field_read, #accessor_functions
+    let range = "(struct Range |start : i32 stop : i32 @ step : i32 = 1|)\n\
+                 (define r = (Range 0 10))";
+    assert_eq!(shown(range, "r.step"), "1");
+    let r = run_main(
+        range,
+        "(do (let s = (Range ..r step = 2)) (print (`${a} ${b} ${c}` (to_string s.start) (to_string s.stop) (to_string s.step))))",
+    );
+    assert_eq!(r.ok(), "0 10 2\n");
+    let span = "(struct Span |start : i32 stop : i32 = (+ start 10)|)";
+    assert_eq!(
+        shown(span, "(match (Span start = 5) (Span stop = s ..) => s)"),
+        "15"
+    );
+    let ring = "(enum Shape Circle |name : string radius : f64| Square |name : string side : f64|)\n\
+                (define ring : Shape = (Shape.Circle name = \"ring\" radius = 1.0))\n\
+                (define box_shape : Shape = (Shape.Square name = \"box\" side = 2.0))";
+    assert_eq!(shown(ring, "ring.name"), "ring");
+    assert_eq!(shown(ring, "box_shape.name"), "box");
+    let r = run_main(
+        range,
+        "(do (let get_stop = Range.stop) (print (to_string (get_stop r))))",
+    );
+    assert_eq!(r.ok(), "10\n");
+}
