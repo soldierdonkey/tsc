@@ -427,6 +427,13 @@ impl<'a> Resolver<'a> {
             span: name.span,
             kind,
         });
+        if self.project.modules[self.module.0 as usize]
+            .hidden
+            .contains(&index)
+        {
+            // an item a doc example's program adds, which no name reaches
+            return id;
+        }
         if let Some(b) = builtins::lookup(&name.name) {
             if b.kind() == BuiltinKind::SpecialForm {
                 // #reserved_names
@@ -584,10 +591,16 @@ impl<'a> Resolver<'a> {
 
     /// `#main_type`, `#entry_module`
     fn check_main(&mut self) {
+        // a doc example's program needs no main, and its documented module
+        // may define one: an example: may define its own (#example_kinds)
+        let example = self.project.example;
         for m in 0..self.project.modules.len() {
             let module = ModuleId(m as u32);
             let main = self.out.define(module, "main");
-            if m == 0 && main.is_none() {
+            if example == Some(m) {
+                continue;
+            }
+            if m == 0 && main.is_none() && example.is_none() {
                 let span = Span::new(self.project.modules[0].file, 0, 0);
                 self.error(
                     category::NAME,

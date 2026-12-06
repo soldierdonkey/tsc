@@ -9,9 +9,9 @@ The plan is in
 
 | Crate | What it holds |
 | --- | --- |
-| `syntax/` | The lexer, the parser and project loading (`#lexical`, `#grammar`, `#file_is_module`). |
-| `check/` | Name resolution, the dependency pass (`#define_dependencies`), the type pass (`#settled_by_arguments`), monomorphization (`#monomorphization`) and the typed IR. `check::check` runs them all on a loaded project. |
-| `eval/` | The evaluator. It reads only the typed IR from `check`. |
+| `syntax/` | The lexer, the parser and project loading (`#lexical`, `#grammar`, `#file_is_module`), and reading doc examples (`#doc_examples`). |
+| `check/` | Name resolution, the dependency pass (`#define_dependencies`), the type pass (`#settled_by_arguments`), monomorphization (`#monomorphization`) and the typed IR. `check::check` runs them all on a loaded project. `check::examples` checks each doc example as a program of its own (`#example_checking`). |
+| `eval/` | The evaluator, canonical text (`#canonical_text`), and running doc examples (`eval::test_project`). It reads only the typed IR from `check`. |
 | `tsc/` | The `tsc` binary: `tsc run <project>` and `tsc test <project>`, and later `tsc build`. |
 
 `syntax` and `check` are the compiler's own front end and are kept. `eval`

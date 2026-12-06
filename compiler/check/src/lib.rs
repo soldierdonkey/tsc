@@ -8,6 +8,7 @@
 
 pub mod builtins;
 pub mod deps;
+pub mod examples;
 pub mod ir;
 pub mod mono;
 pub mod prelude;

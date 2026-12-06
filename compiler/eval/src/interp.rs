@@ -118,11 +118,7 @@ pub struct Interp<'a> {
 }
 
 impl<'a> Interp<'a> {
-    pub fn new(
-        program: &'a Program,
-        out: &'a mut dyn Write,
-        err: &'a mut dyn Write,
-    ) -> Interp<'a> {
+    pub fn new(program: &'a Program, out: &'a mut dyn Write, err: &'a mut dyn Write) -> Interp<'a> {
         Interp {
             program,
             globals: HashMap::new(),
@@ -152,6 +148,32 @@ impl<'a> Interp<'a> {
     /// A define's value, once evaluated.
     pub fn global(&self, item: ItemId) -> Option<&Value> {
         self.globals.get(&item)
+    }
+
+    /// Runs the do that is the value of an `example main:`'s main, one item
+    /// at a time, in one scope (`#example_kinds`), calling `after` with each
+    /// item's index once it has run. Gives the last item's value, or the
+    /// failure and the index of the item it stopped.
+    pub fn run_do(
+        &mut self,
+        item: ItemId,
+        after: &mut dyn FnMut(usize),
+    ) -> Result<Value, (usize, Failure)> {
+        let program = self.program;
+        let Some(e) = program.globals.get(&item) else {
+            bug("an example's main has no value")
+        };
+        let items: Vec<&Expr> = match &e.kind {
+            E::Do(xs) => xs.iter().collect(),
+            _ => vec![e],
+        };
+        let mut f = Frame::new(None);
+        let mut last = Value::Unit;
+        for (k, x) in items.into_iter().enumerate() {
+            last = self.eval(x, &mut f).map_err(|flow| (k, fail(flow)))?;
+            after(k);
+        }
+        Ok(last)
     }
 
     /// Calls an instance that takes no arguments, such as main.

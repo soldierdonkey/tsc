@@ -10,6 +10,7 @@
 //! `stack_overflow` panic and not a crash (`#resource_panics`).
 
 mod builtins;
+pub mod examples;
 pub mod fail;
 mod interp;
 pub mod num;
@@ -22,6 +23,7 @@ use std::io::Write;
 use check::Checked;
 use check::resolve::ModuleId;
 
+pub use examples::{ExampleReport, TestReport, test_project};
 pub use fail::{Failure, Panic};
 pub use interp::Interp;
 pub use stack::{STACK_SIZE, with_stack};

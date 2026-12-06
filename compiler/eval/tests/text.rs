@@ -42,7 +42,10 @@ const ITEMS: &str = "
 fn text(expr: &str) -> String {
     let r = run_main(ITEMS, &format!("(debug {expr})"));
     r.ok();
-    r.err.strip_suffix('\n').expect("debug ends its line").to_string()
+    r.err
+        .strip_suffix('\n')
+        .expect("debug ends its line")
+        .to_string()
 }
 
 /// What `(print expr)` prints, without its newline, for an expr that gives
@@ -50,7 +53,10 @@ fn text(expr: &str) -> String {
 #[track_caller]
 fn printed(expr: &str) -> String {
     let r = run_main(ITEMS, &format!("(print {expr})"));
-    r.ok().strip_suffix('\n').expect("print ends its line").to_string()
+    r.ok()
+        .strip_suffix('\n')
+        .expect("print ends its line")
+        .to_string()
 }
 
 #[test]
@@ -237,7 +243,10 @@ fn assert_eq_compares_text() {
     // #assert_eq
     assert_eq!(run_main(ITEMS, "(assert_eq 2 (+ 1 1))").ok(), "");
     // nan matches nan as text, and 0.0 is not -0.0 (#float_text)
-    assert_eq!(run_main(ITEMS, "(assert_eq (/ 0.0 0.0) (/ 0.0 0.0))").ok(), "");
+    assert_eq!(
+        run_main(ITEMS, "(assert_eq (/ 0.0 0.0) (/ 0.0 0.0))").ok(),
+        ""
+    );
     let r = run_main(ITEMS, "(assert_eq 0.0 -0.0)");
     r.panics("assertion");
     let r = run_main(ITEMS, "(assert_eq 1 2 \"math broke\")");

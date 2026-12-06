@@ -53,6 +53,9 @@ pub struct Typed {
     pub trait_bodies: HashMap<ItemId, ir::Expr>,
     /// Each impl entry's value, by impl and entry (`#impl_entries`).
     pub impl_entries: HashMap<(ItemId, usize), ir::Expr>,
+    /// What each alias with no type parameters expands to
+    /// (`#alias_is_expansion`).
+    pub alias_types: HashMap<ItemId, Ty>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -136,6 +139,14 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         impls: c.impls,
         trait_bodies: c.trait_bodies,
         impl_entries: c.impl_entries,
+        alias_types: c
+            .aliases
+            .into_iter()
+            .filter_map(|(k, v)| match v {
+                Some((ps, t)) if ps.is_empty() => Some((k, t)),
+                _ => None,
+            })
+            .collect(),
         diagnostics: c.diags,
     }
 }

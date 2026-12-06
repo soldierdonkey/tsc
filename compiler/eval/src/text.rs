@@ -172,7 +172,12 @@ impl Writer<'_> {
             info.path.clone()
         };
         head.push_str(&groups(self.program, args));
-        let s: Subst = info.params.iter().copied().zip(args.iter().cloned()).collect();
+        let s: Subst = info
+            .params
+            .iter()
+            .copied()
+            .zip(args.iter().cloned())
+            .collect();
         let items = variant
             .fields
             .iter()
@@ -194,9 +199,15 @@ impl Writer<'_> {
                     head(def.path.clone(), path_groups(self.program, def))
                 }
                 // #builtin_function_text: no path, and no type arguments
-                FnRef::Builtin { id, .. } => head(BUILTINS[id.0 as usize].name.to_string(), String::new()),
+                FnRef::Builtin { id, .. } => {
+                    head(BUILTINS[id.0 as usize].name.to_string(), String::new())
+                }
                 // as code writes it, with every type argument
-                FnRef::Ctor { adt, variant, targs } => {
+                FnRef::Ctor {
+                    adt,
+                    variant,
+                    targs,
+                } => {
                     let info = &self.program.adts[adt];
                     let name = match variant {
                         Some(k) => format!("{}.{}", info.path, info.variants[*k].name),
@@ -211,7 +222,10 @@ impl Writer<'_> {
                         Access::Shared(idx) => &info.variants[0].fields[idx[0]].name,
                         _ => bug("an accessor of a list index"),
                     };
-                    head(format!("{}.{field}", info.path), groups(self.program, targs))
+                    head(
+                        format!("{}.{field}", info.path),
+                        groups(self.program, targs),
+                    )
                 }
                 FnRef::ValueOf(v) => head(
                     "value_of".into(),
@@ -595,9 +609,15 @@ mod tests {
         };
         assert_eq!(text(&flat_closure), "<fn add_to::add [u32 -> u32] |x = 1|>");
         // <fn ...> counts as a form
-        let list = paren("list".into(), vec![(None, fn_form("+ [u32 u32 -> u32]".into()))]);
+        let list = paren(
+            "list".into(),
+            vec![(None, fn_form("+ [u32 u32 -> u32]".into()))],
+        );
         assert_eq!(text(&list), "(list\n    <fn + [u32 u32 -> u32]>)");
-        let nested = paren("box".into(), vec![(None, paren("box".into(), vec![(None, list)]))]);
+        let nested = paren(
+            "box".into(),
+            vec![(None, paren("box".into(), vec![(None, list)]))],
+        );
         assert_eq!(
             text(&nested),
             "(box\n    (box\n        (list\n            <fn + [u32 u32 -> u32]>)))"
@@ -608,8 +628,10 @@ mod tests {
     fn the_listing_merges_both_texts() {
         // #assert_eq, #failed_example_report
         assert_eq!(listing("9", "8"), "--- left\n+++ right\n-9\n+8");
-        let left = "(Team\n    name = \"core\"\n    lead = (Hacker skill = \"locks\" salary = 1.0))";
-        let right = "(Team\n    name = \"core\"\n    lead = (Hacker skill = \"locks\" salary = 2.0))";
+        let left =
+            "(Team\n    name = \"core\"\n    lead = (Hacker skill = \"locks\" salary = 1.0))";
+        let right =
+            "(Team\n    name = \"core\"\n    lead = (Hacker skill = \"locks\" salary = 2.0))";
         assert_eq!(
             listing(left, right),
             "--- left\n+++ right\n (Team\n     name = \"core\"\n-    lead = (Hacker skill = \"locks\" salary = 1.0))\n+    lead = (Hacker skill = \"locks\" salary = 2.0))"

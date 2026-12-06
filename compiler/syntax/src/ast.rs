@@ -441,4 +441,9 @@ pub struct Module {
     /// The `;!!` lines (`#module_lint_commands`).
     pub lints: Vec<Comment>,
     pub items: Vec<Item>,
+    /// The items, by index, whose names no code can reach: those a doc
+    /// example's program adds for its own use, such as the main of an
+    /// `example main:`, which does not hide the module's own main
+    /// (`#example_kinds`). Empty in a module read from a file.
+    pub hidden: Vec<usize>,
 }

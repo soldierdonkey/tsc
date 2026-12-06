@@ -11,7 +11,7 @@ pass at start-up (`#define_dependencies`), hard-coded built-in traits
 
 - **Area:** `programs`
 - **Added:** 2026-12-04
-- **Progress:** 6/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 7/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Decisions
 
@@ -274,7 +274,7 @@ possible, then the rest of the spec.
         boxes freed without overflow, and the five examples, whose
         `main` prints what its doc example states.
       - Done when the tests pass.
-- [ ] Canonical text, `debug`, `assert_eq` and the checks of doc examples
+- [x] Canonical text, `debug`, `assert_eq` and the checks of doc examples
       (`#constructed_value_text`, `#doc_examples`).
       - Canonical text is built from a value and its type. The IR gives
         the type at each place that makes text: `debug`, `assert_eq`,
@@ -509,6 +509,28 @@ None.
   literal, the type arguments of the generics around it, which
   monomorphization fills in, so a closure inside a generic fn is written with
   them (`#function_text_form`).
+- 2026-12-05, doc examples: reading them is `compiler/syntax/src/examples.rs`,
+  checking each as a program of its own `compiler/check/src/examples.rs`, and
+  running them `compiler/eval/src/examples.rs` (`eval::test_project`). Only
+  the example entries are read: the other rules of docs (`#doc_summary`,
+  `#entry_order`, `#doc_needs`, `#code_spans`) are not checked yet. An
+  example's program is the whole project with its code added to its module,
+  and `Project::example` lets that module define main, or none.
+  - An `example main:` adds a hidden define named main, which no name
+    reaches, so the module's own main stays in scope. Its value is a do of
+    the example's lines, with no bracket to check, not a fn: the last
+    item's type, which main's output would need, is known only after the
+    check. Running it evaluates the do one item at a time, so each item's
+    output is known for its `prints:`.
+  - Each type a `type:` or `name : T` outcome states is added as a hidden
+    alias, so it is resolved and expanded in the module's scope. In an
+    `example:`, these outcomes go on a define's line.
+  - Temporary choices, each marked in code: `warning:` is left unchecked,
+    since the interpreter runs no lints, and the report says so on a line of
+    its own, without failing the example. The wording of each failure
+    (`#failed_example_report`) is chosen here, since it is open
+    (`#open_error_categories`). An error from outside the example, such as
+    one in its module, fails every example of the module.
 - 2026-12-05, front-end bugs found by the evaluator, fixed in `check`: a
   constructor's value arguments did not reach the type it builds, so
   `(Dial [10] reading = 3)` was a `[Dial Max]`; and a ditto arm's guard

@@ -34,6 +34,10 @@ pub struct Project {
     /// forms first name it.
     pub modules: Vec<Module>,
     pub diagnostics: Vec<Diagnostic>,
+    /// When the project is a doc example's program, the index of the
+    /// documented module (`#example_scope`). Main is then not required, and
+    /// that module may define one: an `example:` may define its own.
+    pub example: Option<usize>,
 }
 
 impl Project {
@@ -142,5 +146,6 @@ pub fn load_project(dir: &Path) -> Result<Project, LoadError> {
         sources,
         modules,
         diagnostics,
+        example: None,
     })
 }

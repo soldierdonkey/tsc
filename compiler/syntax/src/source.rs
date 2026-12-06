@@ -43,7 +43,7 @@ impl Span {
 }
 
 /// One source file: the name shown in reports, and its text.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct SourceFile {
     /// The path shown in reports: from the project folder, as in the report
     /// of `#tsc_test`.
@@ -94,7 +94,7 @@ pub fn line_index(line_starts: &[usize], offset: usize) -> usize {
 }
 
 /// Every file of a project, by id.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct SourceMap {
     files: Vec<SourceFile>,
 }

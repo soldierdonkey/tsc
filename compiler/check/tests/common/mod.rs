@@ -29,6 +29,7 @@ pub fn project(files: &[(&str, &str)]) -> Project {
         sources,
         modules,
         diagnostics,
+        example: None,
     }
 }
 

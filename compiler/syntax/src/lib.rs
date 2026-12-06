@@ -7,6 +7,7 @@
 pub mod ast;
 pub mod diag;
 mod docs;
+pub mod examples;
 pub mod lexer;
 pub mod parser;
 pub mod project;
@@ -33,5 +34,6 @@ pub fn parse_module(
         doc,
         lints,
         items,
+        hidden: Vec::new(),
     }
 }

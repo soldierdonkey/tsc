@@ -21,19 +21,57 @@ pub fn parse_items(
     tokens: &[Token],
     diags: &mut Vec<Diagnostic>,
 ) -> Vec<Item> {
-    let mut parser = Parser {
-        file,
-        text,
-        line_starts: line_starts(text),
-        toks: tokens,
-        matching: vec![usize::MAX; tokens.len()],
-        pos: 0,
-        diags,
-    };
+    let mut parser = Parser::new(file, text, tokens, diags);
     if !parser.match_brackets() {
         return Vec::new();
     }
     parser.items()
+}
+
+/// Parses the tokens of an `example main:` into the items of its do: values,
+/// lets included (`#example_kinds`).
+pub fn parse_values(
+    file: FileId,
+    text: &str,
+    tokens: &[Token],
+    diags: &mut Vec<Diagnostic>,
+) -> Vec<Expr> {
+    let mut parser = Parser::new(file, text, tokens, diags);
+    if !parser.match_brackets() {
+        return Vec::new();
+    }
+    let mut values = Vec::new();
+    while parser.pos < parser.toks.len() {
+        let start = parser.pos;
+        if let Ok(v) = parser.value() {
+            values.push(v);
+        }
+        if parser.pos == start {
+            parser.pos += 1;
+        }
+    }
+    values
+}
+
+/// Parses tokens that hold one type, such as the type a `type:` outcome
+/// states (`#type_outcomes`). None when they do not.
+pub fn parse_type(
+    file: FileId,
+    text: &str,
+    tokens: &[Token],
+    diags: &mut Vec<Diagnostic>,
+) -> Option<Type> {
+    let mut parser = Parser::new(file, text, tokens, diags);
+    if !parser.match_brackets() {
+        return None;
+    }
+    let t = parser.ty().ok()?;
+    if parser.pos < parser.toks.len() {
+        let span = parser.here();
+        parser.error(span, "a type ends here");
+        return None;
+    }
+    Some(t)
 }
 
 struct Parser<'t, 'd> {
@@ -45,6 +83,25 @@ struct Parser<'t, 'd> {
     matching: Vec<usize>,
     pos: usize,
     diags: &'d mut Vec<Diagnostic>,
+}
+
+impl<'t, 'd> Parser<'t, 'd> {
+    fn new(
+        file: FileId,
+        text: &'t str,
+        tokens: &'t [Token],
+        diags: &'d mut Vec<Diagnostic>,
+    ) -> Parser<'t, 'd> {
+        Parser {
+            file,
+            text,
+            line_starts: line_starts(text),
+            toks: tokens,
+            matching: vec![usize::MAX; tokens.len()],
+            pos: 0,
+            diags,
+        }
+    }
 }
 
 impl<'t> Parser<'t, '_> {
