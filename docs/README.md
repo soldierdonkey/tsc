@@ -33,7 +33,7 @@ that depend on each area are in [area-map.md](area-map.md).
 | generics | `#generics` | `spec/generics.tscd` |
 | traits | `#traits` | `spec/traits.tscd` |
 | value-parameters | `#value_parameters` | `spec/value-parameters.tscd` |
-| builtins | `#builtins` | `spec/builtins.tscd` |
+| builtins | `#builtins` | `spec/builtins.tscd`, `std/prelude.tsc` |
 | canonical-text | `#canonical_text` | `spec/canonical-text.tscd` |
 | programs | `#programs` | `spec/programs.tscd` |
 | macros | none yet (open question `#open_macros`) | `docs/todo/macros-macro-tokens.md` |

@@ -41,6 +41,7 @@ name in snake_case.
 
 | Area | Path | What it is |
 | --- | --- | --- |
+| builtins | `std/prelude.tsc` | The prelude, the module `std::prelude` (`#prelude`): the built-in traits, their methods and their impls for the built-in types, matching `spec/builtins.tscd`. Not loaded by the interpreter yet. Later `std::` modules go under `std/` too. |
 | compiler | `compiler/Cargo.toml`, `compiler/Cargo.lock`, `compiler/README.md` | The cargo workspace of the Rust toolchain and its lock file. The README says what each crate holds, how to build and test, the interpreter's decisions, and its temporary choices where the spec is open. Run `cargo test` there. |
 | compiler | `compiler/syntax/` | The lexer, the parser, project loading, and reading doc examples (`src/examples.rs`), with tests in `tests/`. Kept for the compiler. |
 | compiler | `compiler/check/` | Name resolution (`src/resolve.rs`), the dependency pass (`src/deps.rs`), the types (`src/ty.rs`), the type pass (`src/typeck/`), the typed IR (`src/ir.rs`), monomorphization (`src/mono.rs`) and the check of each doc example as a program of its own (`src/examples.rs`), with tests in `tests/`. Kept for the compiler. `src/builtins.rs` lists the built-in names of `#types` and `#builtins`, kept in sync with the spec as the word lists of `ext/build-grammar.js` are. `src/prelude.rs` hard-codes the built-ins' signatures and the built-in types that implement them, standing in for the prelude's traits (`#prelude`) until the interpreter loads `std/prelude.tsc`. |

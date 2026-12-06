@@ -11,7 +11,7 @@ hypothetical.
 
 - **Area:** `builtins`
 - **Added:** 2026-12-05
-- **Progress:** 2/7 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 3/7 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Decisions
 
@@ -66,7 +66,7 @@ Settled on 2026-12-05. Change them here if the plan changes.
       first (`/resolve`).
 - [x] Make the edits in [Spec changes](#spec-changes): declare each trait,
       its methods and its impls, and drop the working names.
-- [ ] Write the prelude source, `std/prelude.tsc`: each trait, its methods
+- [x] Write the prelude source, `std/prelude.tsc`: each trait, its methods
       and its impls, matching the spec. Map `std/` to `builtins` in
       `docs/area-map.md`.
 - [ ] Load the prelude in the interpreter as the module `std::prelude`,
@@ -451,3 +451,8 @@ None.
   method another way. The `PartialOrd` defaults for `<=` and `>=` use
   `(or (< a b) (== a b))`, not `(not (< b a))`, which would make
   `(<= nan 1.0)` true.
+- 2026-12-05, the prelude: written once by a throwaway script, then kept
+  as source, as "Impls for the built-in types" asks. 1849 lines. The
+  current parser reads it with no diagnostic other than the missing
+  `!=` token, now in the spec. Each trait and method has a doc, since
+  `#missing_doc` applies to the prelude like any module.

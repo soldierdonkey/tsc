@@ -1,0 +1,1849 @@
+;:: The prelude: the built-in traits, their methods, and their impls for the
+;:: built-in types. Its names are in scope unqualified in every module, and
+;:: can also be written qualified, as std::prelude::Add.
+; The spec declares each trait (#prelude), and this file matches it. Each
+; impl for a built-in type is written out (#prelude_impls_written_out), and
+; a body only the compiler can give is intrinsic (#intrinsic).
+(export Add Subtract Multiply Divide Remainder Pow PowFloat Abs Neg Zero One
+    Num Scale PartialEq Eq PartialOrd Ord BinEq BitNot BitAnd BitOr BitXor
+    Shl Shr Bits Widen TryAs Wrap Parse ToString Canonical Get MapItems Fold
+    Zip Unbox)
+
+; arithmetic (#arithmetic_traits)
+
+;: Adds two values.
+;: type T: the type of the operands and the result
+(trait [Add T]
+    ;: Adds two values.
+    ;: param 1: the first value
+    ;: param 2: the second value
+    ;: returns: their sum; for strings, the first followed by the second
+    ;: panics: overflow, on an integer type, when the result does not fit
+    ;: the type (#integer_overflow)
+    + : [T T -> T])
+(impl [Add u8] + = intrinsic)
+(impl [Add u16] + = intrinsic)
+(impl [Add u32] + = intrinsic)
+(impl [Add u64] + = intrinsic)
+(impl [Add u128] + = intrinsic)
+(impl [Add u256] + = intrinsic)
+(impl [Add ubig] + = intrinsic)
+(impl [Add usize] + = intrinsic)
+(impl [Add i8] + = intrinsic)
+(impl [Add i16] + = intrinsic)
+(impl [Add i32] + = intrinsic)
+(impl [Add i64] + = intrinsic)
+(impl [Add i128] + = intrinsic)
+(impl [Add i256] + = intrinsic)
+(impl [Add ibig] + = intrinsic)
+(impl [Add isize] + = intrinsic)
+(impl [Add f32] + = intrinsic)
+(impl [Add f64] + = intrinsic)
+(impl [Add f128] + = intrinsic)
+(impl [Add f256] + = intrinsic)
+(impl [Add string] + = intrinsic)
+
+;: Subtracts one value from another.
+;: type T: the type of the operands and the result
+(trait [Subtract T]
+    ;: Subtracts one value from another.
+    ;: param 1: the value to subtract from
+    ;: param 2: the value to subtract
+    ;: returns: the difference
+    ;: panics: overflow, on an integer type, when the result does not fit
+    ;: the type (#integer_overflow)
+    - : [T T -> T])
+(impl [Subtract u8] - = intrinsic)
+(impl [Subtract u16] - = intrinsic)
+(impl [Subtract u32] - = intrinsic)
+(impl [Subtract u64] - = intrinsic)
+(impl [Subtract u128] - = intrinsic)
+(impl [Subtract u256] - = intrinsic)
+(impl [Subtract ubig] - = intrinsic)
+(impl [Subtract usize] - = intrinsic)
+(impl [Subtract i8] - = intrinsic)
+(impl [Subtract i16] - = intrinsic)
+(impl [Subtract i32] - = intrinsic)
+(impl [Subtract i64] - = intrinsic)
+(impl [Subtract i128] - = intrinsic)
+(impl [Subtract i256] - = intrinsic)
+(impl [Subtract ibig] - = intrinsic)
+(impl [Subtract isize] - = intrinsic)
+(impl [Subtract f32] - = intrinsic)
+(impl [Subtract f64] - = intrinsic)
+(impl [Subtract f128] - = intrinsic)
+(impl [Subtract f256] - = intrinsic)
+
+;: Multiplies two values.
+;: type T: the type of the operands and the result
+(trait [Multiply T]
+    ;: Multiplies two values.
+    ;: param 1: the first value
+    ;: param 2: the second value
+    ;: returns: their product
+    ;: panics: overflow, on an integer type, when the result does not fit
+    ;: the type (#integer_overflow)
+    * : [T T -> T])
+(impl [Multiply u8] * = intrinsic)
+(impl [Multiply u16] * = intrinsic)
+(impl [Multiply u32] * = intrinsic)
+(impl [Multiply u64] * = intrinsic)
+(impl [Multiply u128] * = intrinsic)
+(impl [Multiply u256] * = intrinsic)
+(impl [Multiply ubig] * = intrinsic)
+(impl [Multiply usize] * = intrinsic)
+(impl [Multiply i8] * = intrinsic)
+(impl [Multiply i16] * = intrinsic)
+(impl [Multiply i32] * = intrinsic)
+(impl [Multiply i64] * = intrinsic)
+(impl [Multiply i128] * = intrinsic)
+(impl [Multiply i256] * = intrinsic)
+(impl [Multiply ibig] * = intrinsic)
+(impl [Multiply isize] * = intrinsic)
+(impl [Multiply f32] * = intrinsic)
+(impl [Multiply f64] * = intrinsic)
+(impl [Multiply f128] * = intrinsic)
+(impl [Multiply f256] * = intrinsic)
+
+;: Divides one value by another.
+;: type T: the type of the operands and the result
+(trait [Divide T]
+    ;: Divides one value by another.
+    ;: param 1: the dividend
+    ;: param 2: the divisor
+    ;: returns: the quotient; on an integer type, rounded toward zero (#integer_division)
+    ;: panics: division_by_zero, on an integer type, when the divisor is 0;
+    ;: overflow when the most negative value is divided by -1
+    / : [T T -> T])
+(impl [Divide u8] / = intrinsic)
+(impl [Divide u16] / = intrinsic)
+(impl [Divide u32] / = intrinsic)
+(impl [Divide u64] / = intrinsic)
+(impl [Divide u128] / = intrinsic)
+(impl [Divide u256] / = intrinsic)
+(impl [Divide ubig] / = intrinsic)
+(impl [Divide usize] / = intrinsic)
+(impl [Divide i8] / = intrinsic)
+(impl [Divide i16] / = intrinsic)
+(impl [Divide i32] / = intrinsic)
+(impl [Divide i64] / = intrinsic)
+(impl [Divide i128] / = intrinsic)
+(impl [Divide i256] / = intrinsic)
+(impl [Divide ibig] / = intrinsic)
+(impl [Divide isize] / = intrinsic)
+(impl [Divide f32] / = intrinsic)
+(impl [Divide f64] / = intrinsic)
+(impl [Divide f128] / = intrinsic)
+(impl [Divide f256] / = intrinsic)
+
+;: Returns the remainder of a division.
+;: type T: the type of the operands and the result
+(trait [Remainder T]
+    ;: Returns the remainder of a division.
+    ;: param 1: the dividend
+    ;: param 2: the divisor
+    ;: returns: the remainder, with the sign of the dividend
+    ;: panics: division_by_zero, on an integer type, when the divisor is 0
+    % : [T T -> T])
+(impl [Remainder u8] % = intrinsic)
+(impl [Remainder u16] % = intrinsic)
+(impl [Remainder u32] % = intrinsic)
+(impl [Remainder u64] % = intrinsic)
+(impl [Remainder u128] % = intrinsic)
+(impl [Remainder u256] % = intrinsic)
+(impl [Remainder ubig] % = intrinsic)
+(impl [Remainder usize] % = intrinsic)
+(impl [Remainder i8] % = intrinsic)
+(impl [Remainder i16] % = intrinsic)
+(impl [Remainder i32] % = intrinsic)
+(impl [Remainder i64] % = intrinsic)
+(impl [Remainder i128] % = intrinsic)
+(impl [Remainder i256] % = intrinsic)
+(impl [Remainder ibig] % = intrinsic)
+(impl [Remainder isize] % = intrinsic)
+(impl [Remainder f32] % = intrinsic)
+(impl [Remainder f64] % = intrinsic)
+(impl [Remainder f128] % = intrinsic)
+(impl [Remainder f256] % = intrinsic)
+
+;: Raises a value to a whole power.
+;: type T: the type of the value and the result
+(trait [Pow T]
+    ;: Raises a value to a whole power. Any value to the power 0 is 1.
+    ;: param 1: the base
+    ;: param 2: the exponent
+    ;: returns: the base to the power of the exponent
+    ;: panics: overflow, on an integer type, when the result does not fit
+    ;: the type (#integer_overflow)
+    pow : [T u32 -> T])
+(impl [Pow u8] pow = intrinsic)
+(impl [Pow u16] pow = intrinsic)
+(impl [Pow u32] pow = intrinsic)
+(impl [Pow u64] pow = intrinsic)
+(impl [Pow u128] pow = intrinsic)
+(impl [Pow u256] pow = intrinsic)
+(impl [Pow ubig] pow = intrinsic)
+(impl [Pow usize] pow = intrinsic)
+(impl [Pow i8] pow = intrinsic)
+(impl [Pow i16] pow = intrinsic)
+(impl [Pow i32] pow = intrinsic)
+(impl [Pow i64] pow = intrinsic)
+(impl [Pow i128] pow = intrinsic)
+(impl [Pow i256] pow = intrinsic)
+(impl [Pow ibig] pow = intrinsic)
+(impl [Pow isize] pow = intrinsic)
+(impl [Pow f32] pow = intrinsic)
+(impl [Pow f64] pow = intrinsic)
+(impl [Pow f128] pow = intrinsic)
+(impl [Pow f256] pow = intrinsic)
+
+;: Raises a float to a float power.
+;: type T: the float type
+(trait [PowFloat T]
+    ;: Raises a float to a float power, which may be fractional or negative.
+    ;: param 1: the base
+    ;: param 2: the exponent
+    ;: returns: the base to the power of the exponent
+    powf : [T T -> T])
+(impl [PowFloat f32] powf = intrinsic)
+(impl [PowFloat f64] powf = intrinsic)
+(impl [PowFloat f128] powf = intrinsic)
+(impl [PowFloat f256] powf = intrinsic)
+
+;: Gives the absolute value.
+;: type T: the type of the value
+(trait [Abs T]
+    ;: Returns a value without its sign. On an unsigned type, the value itself.
+    ;: param 1: the value
+    ;: returns: its absolute value
+    ;: panics: overflow, for the most negative value of a fixed-size signed type
+    abs : [T -> T])
+(impl [Abs u8] abs = intrinsic)
+(impl [Abs u16] abs = intrinsic)
+(impl [Abs u32] abs = intrinsic)
+(impl [Abs u64] abs = intrinsic)
+(impl [Abs u128] abs = intrinsic)
+(impl [Abs u256] abs = intrinsic)
+(impl [Abs ubig] abs = intrinsic)
+(impl [Abs usize] abs = intrinsic)
+(impl [Abs i8] abs = intrinsic)
+(impl [Abs i16] abs = intrinsic)
+(impl [Abs i32] abs = intrinsic)
+(impl [Abs i64] abs = intrinsic)
+(impl [Abs i128] abs = intrinsic)
+(impl [Abs i256] abs = intrinsic)
+(impl [Abs ibig] abs = intrinsic)
+(impl [Abs isize] abs = intrinsic)
+(impl [Abs f32] abs = intrinsic)
+(impl [Abs f64] abs = intrinsic)
+(impl [Abs f128] abs = intrinsic)
+(impl [Abs f256] abs = intrinsic)
+
+;: Negates a value.
+;: type T: a signed type
+(trait [Neg T]
+    ;: Returns a value with its sign flipped.
+    ;: param 1: the value
+    ;: returns: its negation
+    ;: panics: overflow, for the most negative value of a fixed-size signed type
+    neg : [T -> T])
+(impl [Neg i8] neg = intrinsic)
+(impl [Neg i16] neg = intrinsic)
+(impl [Neg i32] neg = intrinsic)
+(impl [Neg i64] neg = intrinsic)
+(impl [Neg i128] neg = intrinsic)
+(impl [Neg i256] neg = intrinsic)
+(impl [Neg ibig] neg = intrinsic)
+(impl [Neg isize] neg = intrinsic)
+(impl [Neg f32] neg = intrinsic)
+(impl [Neg f64] neg = intrinsic)
+(impl [Neg f128] neg = intrinsic)
+(impl [Neg f256] neg = intrinsic)
+
+;: Gives the zero of a type.
+;: type T: the type
+(trait [Zero T]
+    ;: Returns 0 as a T.
+    ;: returns: zero
+    zero : [-> T])
+(impl [Zero u8] zero = intrinsic)
+(impl [Zero u16] zero = intrinsic)
+(impl [Zero u32] zero = intrinsic)
+(impl [Zero u64] zero = intrinsic)
+(impl [Zero u128] zero = intrinsic)
+(impl [Zero u256] zero = intrinsic)
+(impl [Zero ubig] zero = intrinsic)
+(impl [Zero usize] zero = intrinsic)
+(impl [Zero i8] zero = intrinsic)
+(impl [Zero i16] zero = intrinsic)
+(impl [Zero i32] zero = intrinsic)
+(impl [Zero i64] zero = intrinsic)
+(impl [Zero i128] zero = intrinsic)
+(impl [Zero i256] zero = intrinsic)
+(impl [Zero ibig] zero = intrinsic)
+(impl [Zero isize] zero = intrinsic)
+(impl [Zero f32] zero = intrinsic)
+(impl [Zero f64] zero = intrinsic)
+(impl [Zero f128] zero = intrinsic)
+(impl [Zero f256] zero = intrinsic)
+
+;: Gives the one of a type.
+;: type T: the type
+(trait [One T]
+    ;: Returns 1 as a T.
+    ;: returns: one
+    one : [-> T])
+(impl [One u8] one = intrinsic)
+(impl [One u16] one = intrinsic)
+(impl [One u32] one = intrinsic)
+(impl [One u64] one = intrinsic)
+(impl [One u128] one = intrinsic)
+(impl [One u256] one = intrinsic)
+(impl [One ubig] one = intrinsic)
+(impl [One usize] one = intrinsic)
+(impl [One i8] one = intrinsic)
+(impl [One i16] one = intrinsic)
+(impl [One i32] one = intrinsic)
+(impl [One i64] one = intrinsic)
+(impl [One i128] one = intrinsic)
+(impl [One i256] one = intrinsic)
+(impl [One ibig] one = intrinsic)
+(impl [One isize] one = intrinsic)
+(impl [One f32] one = intrinsic)
+(impl [One f64] one = intrinsic)
+(impl [One f128] one = intrinsic)
+(impl [One f256] one = intrinsic)
+
+;: The arithmetic traits in one bound (#num_bundle). A type opts in with an
+;: impl of its own.
+;: type T: the numerical type
+(trait [Num T] with [Add T] [Subtract T] [Multiply T] [Divide T]
+    [Remainder T] [Zero T] [One T])
+(impl [Num u8])
+(impl [Num u16])
+(impl [Num u32])
+(impl [Num u64])
+(impl [Num u128])
+(impl [Num u256])
+(impl [Num ubig])
+(impl [Num usize])
+(impl [Num i8])
+(impl [Num i16])
+(impl [Num i32])
+(impl [Num i64])
+(impl [Num i128])
+(impl [Num i256])
+(impl [Num ibig])
+(impl [Num isize])
+(impl [Num f32])
+(impl [Num f64])
+(impl [Num f128])
+(impl [Num f256])
+
+;: Scales a value by a value of another type, as a vector by a number
+;: (#scale).
+;: type V: the type of the value scaled
+;: type S: the type of the scale
+;: type Out: the type of the result, decided by V and S
+(trait [Scale V S Out] given V S
+    ;: Returns a value scaled.
+    ;: param 1: the value to scale
+    ;: param 2: the scale
+    ;: returns: the scaled value
+    scale : [V S -> Out])
+
+; comparison (#comparison_traits)
+
+;: Equality. == need not be reflexive: a NaN is not equal to itself.
+;: type T: the type compared
+(trait [PartialEq T]
+    ;: Returns whether two values are equal.
+    ;: param 1: the first value
+    ;: param 2: the second value
+    ;: returns: true if they are equal
+    == : [T T -> bool]
+
+    ;: Returns whether two values are not equal.
+    ;: param a: the first value
+    ;: param b: the second value
+    ;: returns: the opposite of (== a b)
+    ;: example main:
+    ;:   (!= 1 2)  ; returns: true
+    != = {fn |a : T b : T -> bool| (not (== a b))})
+(impl [PartialEq u8] == = intrinsic)
+(impl [PartialEq u16] == = intrinsic)
+(impl [PartialEq u32] == = intrinsic)
+(impl [PartialEq u64] == = intrinsic)
+(impl [PartialEq u128] == = intrinsic)
+(impl [PartialEq u256] == = intrinsic)
+(impl [PartialEq ubig] == = intrinsic)
+(impl [PartialEq usize] == = intrinsic)
+(impl [PartialEq i8] == = intrinsic)
+(impl [PartialEq i16] == = intrinsic)
+(impl [PartialEq i32] == = intrinsic)
+(impl [PartialEq i64] == = intrinsic)
+(impl [PartialEq i128] == = intrinsic)
+(impl [PartialEq i256] == = intrinsic)
+(impl [PartialEq ibig] == = intrinsic)
+(impl [PartialEq isize] == = intrinsic)
+(impl [PartialEq f32] == = intrinsic)
+(impl [PartialEq f64] == = intrinsic)
+(impl [PartialEq f128] == = intrinsic)
+(impl [PartialEq f256] == = intrinsic)
+(impl [PartialEq bool] == = intrinsic)
+(impl [PartialEq char] == = intrinsic)
+(impl [PartialEq string] == = intrinsic)
+(impl [PartialEq Unit] == = intrinsic)
+(impl [PartialEq Never] == = intrinsic)
+(impl [PartialEq ParseError] == = intrinsic)
+(impl [forall T with [PartialEq T]] [PartialEq [List T]] == = intrinsic)
+(impl [forall T (N : usize) with [PartialEq T]] [PartialEq [Array T N]] == = intrinsic)
+(impl [forall T with [PartialEq T]] [PartialEq [Option T]] == = intrinsic)
+(impl [forall T E with [PartialEq T] [PartialEq E]] [PartialEq [Result T E]] == = intrinsic)
+(impl [forall A B with [PartialEq A] [PartialEq B]] [PartialEq [Pair A B]] == = intrinsic)
+(impl [forall T with [PartialEq T]] [PartialEq [Box T]] == = intrinsic)
+; the bound on a map's keys is settled with maps (#open_map)
+(impl [forall K V with [PartialEq K] [PartialEq V]] [PartialEq [Map K V]] == = intrinsic)
+
+;: Equality that is reflexive: every value equals itself.
+;: type T: the type compared
+;: law: (== a a) is true for every a
+(trait [Eq T] with [PartialEq T])
+(impl [Eq u8])
+(impl [Eq u16])
+(impl [Eq u32])
+(impl [Eq u64])
+(impl [Eq u128])
+(impl [Eq u256])
+(impl [Eq ubig])
+(impl [Eq usize])
+(impl [Eq i8])
+(impl [Eq i16])
+(impl [Eq i32])
+(impl [Eq i64])
+(impl [Eq i128])
+(impl [Eq i256])
+(impl [Eq ibig])
+(impl [Eq isize])
+(impl [Eq bool])
+(impl [Eq char])
+(impl [Eq string])
+(impl [Eq Unit])
+(impl [Eq Never])
+(impl [Eq ParseError])
+(impl [forall T with [Eq T]] [Eq [List T]])
+(impl [forall T (N : usize) with [Eq T]] [Eq [Array T N]])
+(impl [forall T with [Eq T]] [Eq [Option T]])
+(impl [forall T E with [Eq T] [Eq E]] [Eq [Result T E]])
+(impl [forall A B with [Eq A] [Eq B]] [Eq [Pair A B]])
+(impl [forall T with [Eq T]] [Eq [Box T]])
+(impl [forall K V with [Eq K] [Eq V]] [Eq [Map K V]])
+
+;: Ordering. Some pairs may be unordered: every comparison with a NaN is
+;: false (#nan_comparison).
+;: type T: the type compared
+(trait [PartialOrd T] with [PartialEq T]
+    ;: Returns whether one value is less than another.
+    ;: param 1: the first value
+    ;: param 2: the second value
+    ;: returns: true if the first is less than the second
+    < : [T T -> bool]
+
+    ;: Returns whether one value is greater than another.
+    ;: param a: the first value
+    ;: param b: the second value
+    ;: returns: true if a is greater than b
+    ;: example main:
+    ;:   (> 3 2)  ; returns: true
+    > = {fn |a : T b : T -> bool| (< b a)}
+
+    ;: Returns whether one value is less than or equal to another.
+    ;: param a: the first value
+    ;: param b: the second value
+    ;: returns: true if a is less than b or equal to it
+    ;: example main:
+    ;:   (<= 2 2)  ; returns: true
+    <= = {fn |a : T b : T -> bool| (or (< a b) (== a b))}
+
+    ;: Returns whether one value is greater than or equal to another.
+    ;: param a: the first value
+    ;: param b: the second value
+    ;: returns: true if a is greater than b or equal to it
+    ;: example main:
+    ;:   (>= 2 3)  ; returns: false
+    >= = {fn |a : T b : T -> bool| (or (< b a) (== a b))}
+
+    ;: Returns the smaller of two values (#min_max_clamp).
+    ;: param a: the first value
+    ;: param b: the second value
+    ;: returns: b if it is less than a, and a otherwise
+    ;: example main:
+    ;:   (min 3 8)  ; returns: 3
+    min = {fn |a : T b : T -> T| (if (< b a) b a)}
+
+    ;: Returns the larger of two values.
+    ;: param a: the first value
+    ;: param b: the second value
+    ;: returns: a if b is less than it, and b otherwise
+    ;: example main:
+    ;:   (max 3 8)  ; returns: 8
+    max = {fn |a : T b : T -> T| (if (< b a) a b)}
+
+    ;: Keeps a value between two bounds (#clamp).
+    ;: param a: the value
+    ;: param low: the lower bound
+    ;: param high: the upper bound
+    ;: returns: low if a is less than it, high if a is greater, and a
+    ;: otherwise
+    ;: panics: bad_bounds, when low is greater than high
+    ;: example main:
+    ;:   (clamp 15 0 10)  ; returns: 10
+    clamp = {fn |a : T low : T high : T -> T|
+        (if (< high low)
+            (panic "bad_bounds")  ; the kind should be bad_bounds (#open_prelude_panic_kinds)
+            (if (< a low) low (if (< high a) high a)))})
+; clamp is intrinsic in every built-in impl, so it panics with kind bad_bounds
+(impl [PartialOrd u8]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd u16]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd u32]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd u64]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd u128]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd u256]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd ubig]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd usize]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd i8]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd i16]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd i32]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd i64]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd i128]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd i256]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd ibig]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd isize]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd bool]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd char]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd string]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd Unit]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd Never]
+    < = intrinsic
+    clamp = intrinsic)
+; a NaN in any argument of min, max or clamp gives nan (#min_max_clamp)
+(impl [PartialOrd f32]
+    < = intrinsic
+    min = intrinsic
+    max = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd f64]
+    < = intrinsic
+    min = intrinsic
+    max = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd f128]
+    < = intrinsic
+    min = intrinsic
+    max = intrinsic
+    clamp = intrinsic)
+(impl [PartialOrd f256]
+    < = intrinsic
+    min = intrinsic
+    max = intrinsic
+    clamp = intrinsic)
+(impl [forall T with [PartialOrd T]] [PartialOrd [List T]]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [forall T (N : usize) with [PartialOrd T]] [PartialOrd [Array T N]]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [forall T with [PartialOrd T]] [PartialOrd [Option T]]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [forall A B with [PartialOrd A] [PartialOrd B]] [PartialOrd [Pair A B]]
+    < = intrinsic
+    clamp = intrinsic)
+(impl [forall T with [PartialOrd T]] [PartialOrd [Box T]]
+    < = intrinsic
+    clamp = intrinsic)
+
+;: A total order: every two values are ordered.
+;: type T: the type compared
+;: law: exactly one of (< a b), (== a b) and (< b a) is true for every a and b
+(trait [Ord T] with [Eq T] [PartialOrd T])
+(impl [Ord u8])
+(impl [Ord u16])
+(impl [Ord u32])
+(impl [Ord u64])
+(impl [Ord u128])
+(impl [Ord u256])
+(impl [Ord ubig])
+(impl [Ord usize])
+(impl [Ord i8])
+(impl [Ord i16])
+(impl [Ord i32])
+(impl [Ord i64])
+(impl [Ord i128])
+(impl [Ord i256])
+(impl [Ord ibig])
+(impl [Ord isize])
+(impl [Ord bool])
+(impl [Ord char])
+(impl [Ord string])
+(impl [Ord Unit])
+(impl [Ord Never])
+(impl [forall T with [Ord T]] [Ord [List T]])
+(impl [forall T (N : usize) with [Ord T]] [Ord [Array T N]])
+(impl [forall T with [Ord T]] [Ord [Option T]])
+(impl [forall A B with [Ord A] [Ord B]] [Ord [Pair A B]])
+(impl [forall T with [Ord T]] [Ord [Box T]])
+
+;: Comparison of binary representations (#bineq). Meant to become closed.
+;: type T: the type compared
+(trait [BinEq T]
+    ;: Returns whether two values have the same binary representation.
+    ;: param 1: the first value
+    ;: param 2: the second value
+    ;: returns: true if their bits are the same; big integers compare by value
+    bineq : [T T -> bool])
+(impl [BinEq u8] bineq = intrinsic)
+(impl [BinEq u16] bineq = intrinsic)
+(impl [BinEq u32] bineq = intrinsic)
+(impl [BinEq u64] bineq = intrinsic)
+(impl [BinEq u128] bineq = intrinsic)
+(impl [BinEq u256] bineq = intrinsic)
+(impl [BinEq ubig] bineq = intrinsic)
+(impl [BinEq usize] bineq = intrinsic)
+(impl [BinEq i8] bineq = intrinsic)
+(impl [BinEq i16] bineq = intrinsic)
+(impl [BinEq i32] bineq = intrinsic)
+(impl [BinEq i64] bineq = intrinsic)
+(impl [BinEq i128] bineq = intrinsic)
+(impl [BinEq i256] bineq = intrinsic)
+(impl [BinEq ibig] bineq = intrinsic)
+(impl [BinEq isize] bineq = intrinsic)
+(impl [BinEq f32] bineq = intrinsic)
+(impl [BinEq f64] bineq = intrinsic)
+(impl [BinEq f128] bineq = intrinsic)
+(impl [BinEq f256] bineq = intrinsic)
+(impl [BinEq bool] bineq = intrinsic)
+(impl [BinEq char] bineq = intrinsic)
+
+; bitwise (#bits_trait)
+
+;: Flips every bit.
+;: type T: an integer type
+(trait [BitNot T]
+    ;: Flips every bit.
+    ;: param 1: the value
+    ;: returns: the value with every bit flipped
+    bit_not : [T -> T])
+(impl [BitNot u8] bit_not = intrinsic)
+(impl [BitNot u16] bit_not = intrinsic)
+(impl [BitNot u32] bit_not = intrinsic)
+(impl [BitNot u64] bit_not = intrinsic)
+(impl [BitNot u128] bit_not = intrinsic)
+(impl [BitNot u256] bit_not = intrinsic)
+(impl [BitNot usize] bit_not = intrinsic)
+(impl [BitNot i8] bit_not = intrinsic)
+(impl [BitNot i16] bit_not = intrinsic)
+(impl [BitNot i32] bit_not = intrinsic)
+(impl [BitNot i64] bit_not = intrinsic)
+(impl [BitNot i128] bit_not = intrinsic)
+(impl [BitNot i256] bit_not = intrinsic)
+(impl [BitNot ibig] bit_not = intrinsic)
+(impl [BitNot isize] bit_not = intrinsic)
+
+;: Ands the bits of two values.
+;: type T: an integer type
+(trait [BitAnd T]
+    ;: Ands the bits of two values.
+    ;: param 1: the first value
+    ;: param 2: the second value
+    ;: returns: the bits set in both
+    bit_and : [T T -> T])
+(impl [BitAnd u8] bit_and = intrinsic)
+(impl [BitAnd u16] bit_and = intrinsic)
+(impl [BitAnd u32] bit_and = intrinsic)
+(impl [BitAnd u64] bit_and = intrinsic)
+(impl [BitAnd u128] bit_and = intrinsic)
+(impl [BitAnd u256] bit_and = intrinsic)
+(impl [BitAnd ubig] bit_and = intrinsic)
+(impl [BitAnd usize] bit_and = intrinsic)
+(impl [BitAnd i8] bit_and = intrinsic)
+(impl [BitAnd i16] bit_and = intrinsic)
+(impl [BitAnd i32] bit_and = intrinsic)
+(impl [BitAnd i64] bit_and = intrinsic)
+(impl [BitAnd i128] bit_and = intrinsic)
+(impl [BitAnd i256] bit_and = intrinsic)
+(impl [BitAnd ibig] bit_and = intrinsic)
+(impl [BitAnd isize] bit_and = intrinsic)
+
+;: Ors the bits of two values.
+;: type T: an integer type
+(trait [BitOr T]
+    ;: Ors the bits of two values.
+    ;: param 1: the first value
+    ;: param 2: the second value
+    ;: returns: the bits set in either
+    bit_or : [T T -> T])
+(impl [BitOr u8] bit_or = intrinsic)
+(impl [BitOr u16] bit_or = intrinsic)
+(impl [BitOr u32] bit_or = intrinsic)
+(impl [BitOr u64] bit_or = intrinsic)
+(impl [BitOr u128] bit_or = intrinsic)
+(impl [BitOr u256] bit_or = intrinsic)
+(impl [BitOr ubig] bit_or = intrinsic)
+(impl [BitOr usize] bit_or = intrinsic)
+(impl [BitOr i8] bit_or = intrinsic)
+(impl [BitOr i16] bit_or = intrinsic)
+(impl [BitOr i32] bit_or = intrinsic)
+(impl [BitOr i64] bit_or = intrinsic)
+(impl [BitOr i128] bit_or = intrinsic)
+(impl [BitOr i256] bit_or = intrinsic)
+(impl [BitOr ibig] bit_or = intrinsic)
+(impl [BitOr isize] bit_or = intrinsic)
+
+;: Exclusive-ors the bits of two values.
+;: type T: an integer type
+(trait [BitXor T]
+    ;: Exclusive-ors the bits of two values.
+    ;: param 1: the first value
+    ;: param 2: the second value
+    ;: returns: the bits set in exactly one
+    bit_xor : [T T -> T])
+(impl [BitXor u8] bit_xor = intrinsic)
+(impl [BitXor u16] bit_xor = intrinsic)
+(impl [BitXor u32] bit_xor = intrinsic)
+(impl [BitXor u64] bit_xor = intrinsic)
+(impl [BitXor u128] bit_xor = intrinsic)
+(impl [BitXor u256] bit_xor = intrinsic)
+(impl [BitXor ubig] bit_xor = intrinsic)
+(impl [BitXor usize] bit_xor = intrinsic)
+(impl [BitXor i8] bit_xor = intrinsic)
+(impl [BitXor i16] bit_xor = intrinsic)
+(impl [BitXor i32] bit_xor = intrinsic)
+(impl [BitXor i64] bit_xor = intrinsic)
+(impl [BitXor i128] bit_xor = intrinsic)
+(impl [BitXor i256] bit_xor = intrinsic)
+(impl [BitXor ibig] bit_xor = intrinsic)
+(impl [BitXor isize] bit_xor = intrinsic)
+
+;: Shifts bits left.
+;: type T: an integer type
+(trait [Shl T]
+    ;: Shifts bits left.
+    ;: param 1: the value
+    ;: param 2: how many bits to shift by
+    ;: default 2: shifts by one bit
+    ;: panics: overflow, when the shift is the type's width or more
+    ;: returns: the shifted value; bits shifted out of a fixed-size type are dropped
+    shl : [T u32 = _ -> T])
+(impl [Shl u8] shl = intrinsic)
+(impl [Shl u16] shl = intrinsic)
+(impl [Shl u32] shl = intrinsic)
+(impl [Shl u64] shl = intrinsic)
+(impl [Shl u128] shl = intrinsic)
+(impl [Shl u256] shl = intrinsic)
+(impl [Shl ubig] shl = intrinsic)
+(impl [Shl usize] shl = intrinsic)
+(impl [Shl i8] shl = intrinsic)
+(impl [Shl i16] shl = intrinsic)
+(impl [Shl i32] shl = intrinsic)
+(impl [Shl i64] shl = intrinsic)
+(impl [Shl i128] shl = intrinsic)
+(impl [Shl i256] shl = intrinsic)
+(impl [Shl ibig] shl = intrinsic)
+(impl [Shl isize] shl = intrinsic)
+
+;: Shifts bits right, copying the sign bit on a signed type.
+;: type T: an integer type
+(trait [Shr T]
+    ;: Shifts bits right, copying the sign bit on a signed type.
+    ;: param 1: the value
+    ;: param 2: how many bits to shift by
+    ;: default 2: shifts by one bit
+    ;: panics: overflow, when the shift is the type's width or more
+    ;: returns: the shifted value
+    shr : [T u32 = _ -> T])
+(impl [Shr u8] shr = intrinsic)
+(impl [Shr u16] shr = intrinsic)
+(impl [Shr u32] shr = intrinsic)
+(impl [Shr u64] shr = intrinsic)
+(impl [Shr u128] shr = intrinsic)
+(impl [Shr u256] shr = intrinsic)
+(impl [Shr ubig] shr = intrinsic)
+(impl [Shr usize] shr = intrinsic)
+(impl [Shr i8] shr = intrinsic)
+(impl [Shr i16] shr = intrinsic)
+(impl [Shr i32] shr = intrinsic)
+(impl [Shr i64] shr = intrinsic)
+(impl [Shr i128] shr = intrinsic)
+(impl [Shr i256] shr = intrinsic)
+(impl [Shr ibig] shr = intrinsic)
+(impl [Shr isize] shr = intrinsic)
+
+;: The bitwise traits in one bound. A type opts in with an impl of its own.
+;: type T: an integer type
+(trait [Bits T] with [BitNot T] [BitAnd T] [BitOr T] [BitXor T]
+    [Shl T] [Shr T])
+(impl [Bits u8])
+(impl [Bits u16])
+(impl [Bits u32])
+(impl [Bits u64])
+(impl [Bits u128])
+(impl [Bits u256])
+(impl [Bits usize])
+(impl [Bits i8])
+(impl [Bits i16])
+(impl [Bits i32])
+(impl [Bits i64])
+(impl [Bits i128])
+(impl [Bits i256])
+(impl [Bits ibig])
+(impl [Bits isize])
+
+; casts (#cast_traits)
+
+;: Converts a value to a wider type, one that holds every value of the
+;: source (#as_widens). Never fails.
+;: type To: the target type
+;: type From: the source type
+(trait [Widen To From]
+    ;: Returns a value as the wider type.
+    ;: param 1: the value
+    ;: returns: the same value, as a To
+    as : [From -> To])
+; the identity of every numerical type (#widen_impls)
+(impl [Widen u8 u8] as = intrinsic)
+(impl [Widen u16 u16] as = intrinsic)
+(impl [Widen u32 u32] as = intrinsic)
+(impl [Widen u64 u64] as = intrinsic)
+(impl [Widen u128 u128] as = intrinsic)
+(impl [Widen u256 u256] as = intrinsic)
+(impl [Widen ubig ubig] as = intrinsic)
+(impl [Widen usize usize] as = intrinsic)
+(impl [Widen i8 i8] as = intrinsic)
+(impl [Widen i16 i16] as = intrinsic)
+(impl [Widen i32 i32] as = intrinsic)
+(impl [Widen i64 i64] as = intrinsic)
+(impl [Widen i128 i128] as = intrinsic)
+(impl [Widen i256 i256] as = intrinsic)
+(impl [Widen ibig ibig] as = intrinsic)
+(impl [Widen isize isize] as = intrinsic)
+(impl [Widen f32 f32] as = intrinsic)
+(impl [Widen f64 f64] as = intrinsic)
+(impl [Widen f128 f128] as = intrinsic)
+(impl [Widen f256 f256] as = intrinsic)
+; from u8
+(impl [Widen u16 u8] as = intrinsic)
+(impl [Widen u32 u8] as = intrinsic)
+(impl [Widen u64 u8] as = intrinsic)
+(impl [Widen u128 u8] as = intrinsic)
+(impl [Widen u256 u8] as = intrinsic)
+(impl [Widen ubig u8] as = intrinsic)
+(impl [Widen usize u8] as = intrinsic)
+(impl [Widen i16 u8] as = intrinsic)
+(impl [Widen i32 u8] as = intrinsic)
+(impl [Widen i64 u8] as = intrinsic)
+(impl [Widen i128 u8] as = intrinsic)
+(impl [Widen i256 u8] as = intrinsic)
+(impl [Widen ibig u8] as = intrinsic)
+(impl [Widen isize u8] as = intrinsic)
+; from u16
+(impl [Widen u32 u16] as = intrinsic)
+(impl [Widen u64 u16] as = intrinsic)
+(impl [Widen u128 u16] as = intrinsic)
+(impl [Widen u256 u16] as = intrinsic)
+(impl [Widen ubig u16] as = intrinsic)
+(impl [Widen usize u16] as = intrinsic)
+(impl [Widen i32 u16] as = intrinsic)
+(impl [Widen i64 u16] as = intrinsic)
+(impl [Widen i128 u16] as = intrinsic)
+(impl [Widen i256 u16] as = intrinsic)
+(impl [Widen ibig u16] as = intrinsic)
+(impl [Widen isize u16] as = intrinsic)
+; from u32
+(impl [Widen u64 u32] as = intrinsic)
+(impl [Widen u128 u32] as = intrinsic)
+(impl [Widen u256 u32] as = intrinsic)
+(impl [Widen ubig u32] as = intrinsic)
+(impl [Widen usize u32] as = intrinsic)
+(impl [Widen i64 u32] as = intrinsic)
+(impl [Widen i128 u32] as = intrinsic)
+(impl [Widen i256 u32] as = intrinsic)
+(impl [Widen ibig u32] as = intrinsic)
+; from u64
+(impl [Widen u128 u64] as = intrinsic)
+(impl [Widen u256 u64] as = intrinsic)
+(impl [Widen ubig u64] as = intrinsic)
+(impl [Widen i128 u64] as = intrinsic)
+(impl [Widen i256 u64] as = intrinsic)
+(impl [Widen ibig u64] as = intrinsic)
+; from u128
+(impl [Widen u256 u128] as = intrinsic)
+(impl [Widen ubig u128] as = intrinsic)
+(impl [Widen i256 u128] as = intrinsic)
+(impl [Widen ibig u128] as = intrinsic)
+; from u256
+(impl [Widen ubig u256] as = intrinsic)
+(impl [Widen ibig u256] as = intrinsic)
+; from ubig
+(impl [Widen ibig ubig] as = intrinsic)
+; from usize
+(impl [Widen u64 usize] as = intrinsic)
+(impl [Widen u128 usize] as = intrinsic)
+(impl [Widen u256 usize] as = intrinsic)
+(impl [Widen ubig usize] as = intrinsic)
+(impl [Widen i128 usize] as = intrinsic)
+(impl [Widen i256 usize] as = intrinsic)
+(impl [Widen ibig usize] as = intrinsic)
+; from i8
+(impl [Widen i16 i8] as = intrinsic)
+(impl [Widen i32 i8] as = intrinsic)
+(impl [Widen i64 i8] as = intrinsic)
+(impl [Widen i128 i8] as = intrinsic)
+(impl [Widen i256 i8] as = intrinsic)
+(impl [Widen ibig i8] as = intrinsic)
+(impl [Widen isize i8] as = intrinsic)
+; from i16
+(impl [Widen i32 i16] as = intrinsic)
+(impl [Widen i64 i16] as = intrinsic)
+(impl [Widen i128 i16] as = intrinsic)
+(impl [Widen i256 i16] as = intrinsic)
+(impl [Widen ibig i16] as = intrinsic)
+(impl [Widen isize i16] as = intrinsic)
+; from i32
+(impl [Widen i64 i32] as = intrinsic)
+(impl [Widen i128 i32] as = intrinsic)
+(impl [Widen i256 i32] as = intrinsic)
+(impl [Widen ibig i32] as = intrinsic)
+(impl [Widen isize i32] as = intrinsic)
+; from i64
+(impl [Widen i128 i64] as = intrinsic)
+(impl [Widen i256 i64] as = intrinsic)
+(impl [Widen ibig i64] as = intrinsic)
+; from i128
+(impl [Widen i256 i128] as = intrinsic)
+(impl [Widen ibig i128] as = intrinsic)
+; from i256
+(impl [Widen ibig i256] as = intrinsic)
+; from ibig
+; from isize
+(impl [Widen i64 isize] as = intrinsic)
+(impl [Widen i128 isize] as = intrinsic)
+(impl [Widen i256 isize] as = intrinsic)
+(impl [Widen ibig isize] as = intrinsic)
+; from f32
+(impl [Widen f64 f32] as = intrinsic)
+(impl [Widen f128 f32] as = intrinsic)
+(impl [Widen f256 f32] as = intrinsic)
+; from f64
+(impl [Widen f128 f64] as = intrinsic)
+(impl [Widen f256 f64] as = intrinsic)
+; from f128
+(impl [Widen f256 f128] as = intrinsic)
+; from f256
+; from char
+(impl [Widen u32 char] as = intrinsic)
+(impl [Widen u64 char] as = intrinsic)
+(impl [Widen u128 char] as = intrinsic)
+(impl [Widen u256 char] as = intrinsic)
+(impl [Widen ubig char] as = intrinsic)
+(impl [Widen usize char] as = intrinsic)
+(impl [Widen i64 char] as = intrinsic)
+(impl [Widen i128 char] as = intrinsic)
+(impl [Widen i256 char] as = intrinsic)
+(impl [Widen ibig char] as = intrinsic)
+
+;: Converts a value to another type when the target represents it
+;: exactly (#try_as).
+;: type To: the target type
+;: type From: the source type
+(trait [TryAs To From]
+    ;: Returns a value as another type, if that type holds it exactly.
+    ;: param 1: the value
+    ;: returns: Option.Some with the same value as a To, or Option.None when
+    ;: no To is equal to it
+    try_as : [From -> [Option To]])
+; from u8
+(impl [TryAs u8 u8] try_as = intrinsic)
+(impl [TryAs u16 u8] try_as = intrinsic)
+(impl [TryAs u32 u8] try_as = intrinsic)
+(impl [TryAs u64 u8] try_as = intrinsic)
+(impl [TryAs u128 u8] try_as = intrinsic)
+(impl [TryAs u256 u8] try_as = intrinsic)
+(impl [TryAs ubig u8] try_as = intrinsic)
+(impl [TryAs usize u8] try_as = intrinsic)
+(impl [TryAs i8 u8] try_as = intrinsic)
+(impl [TryAs i16 u8] try_as = intrinsic)
+(impl [TryAs i32 u8] try_as = intrinsic)
+(impl [TryAs i64 u8] try_as = intrinsic)
+(impl [TryAs i128 u8] try_as = intrinsic)
+(impl [TryAs i256 u8] try_as = intrinsic)
+(impl [TryAs ibig u8] try_as = intrinsic)
+(impl [TryAs isize u8] try_as = intrinsic)
+(impl [TryAs f32 u8] try_as = intrinsic)
+(impl [TryAs f64 u8] try_as = intrinsic)
+(impl [TryAs f128 u8] try_as = intrinsic)
+(impl [TryAs f256 u8] try_as = intrinsic)
+; from u16
+(impl [TryAs u8 u16] try_as = intrinsic)
+(impl [TryAs u16 u16] try_as = intrinsic)
+(impl [TryAs u32 u16] try_as = intrinsic)
+(impl [TryAs u64 u16] try_as = intrinsic)
+(impl [TryAs u128 u16] try_as = intrinsic)
+(impl [TryAs u256 u16] try_as = intrinsic)
+(impl [TryAs ubig u16] try_as = intrinsic)
+(impl [TryAs usize u16] try_as = intrinsic)
+(impl [TryAs i8 u16] try_as = intrinsic)
+(impl [TryAs i16 u16] try_as = intrinsic)
+(impl [TryAs i32 u16] try_as = intrinsic)
+(impl [TryAs i64 u16] try_as = intrinsic)
+(impl [TryAs i128 u16] try_as = intrinsic)
+(impl [TryAs i256 u16] try_as = intrinsic)
+(impl [TryAs ibig u16] try_as = intrinsic)
+(impl [TryAs isize u16] try_as = intrinsic)
+(impl [TryAs f32 u16] try_as = intrinsic)
+(impl [TryAs f64 u16] try_as = intrinsic)
+(impl [TryAs f128 u16] try_as = intrinsic)
+(impl [TryAs f256 u16] try_as = intrinsic)
+; from u32
+(impl [TryAs u8 u32] try_as = intrinsic)
+(impl [TryAs u16 u32] try_as = intrinsic)
+(impl [TryAs u32 u32] try_as = intrinsic)
+(impl [TryAs u64 u32] try_as = intrinsic)
+(impl [TryAs u128 u32] try_as = intrinsic)
+(impl [TryAs u256 u32] try_as = intrinsic)
+(impl [TryAs ubig u32] try_as = intrinsic)
+(impl [TryAs usize u32] try_as = intrinsic)
+(impl [TryAs i8 u32] try_as = intrinsic)
+(impl [TryAs i16 u32] try_as = intrinsic)
+(impl [TryAs i32 u32] try_as = intrinsic)
+(impl [TryAs i64 u32] try_as = intrinsic)
+(impl [TryAs i128 u32] try_as = intrinsic)
+(impl [TryAs i256 u32] try_as = intrinsic)
+(impl [TryAs ibig u32] try_as = intrinsic)
+(impl [TryAs isize u32] try_as = intrinsic)
+(impl [TryAs f32 u32] try_as = intrinsic)
+(impl [TryAs f64 u32] try_as = intrinsic)
+(impl [TryAs f128 u32] try_as = intrinsic)
+(impl [TryAs f256 u32] try_as = intrinsic)
+; from u64
+(impl [TryAs u8 u64] try_as = intrinsic)
+(impl [TryAs u16 u64] try_as = intrinsic)
+(impl [TryAs u32 u64] try_as = intrinsic)
+(impl [TryAs u64 u64] try_as = intrinsic)
+(impl [TryAs u128 u64] try_as = intrinsic)
+(impl [TryAs u256 u64] try_as = intrinsic)
+(impl [TryAs ubig u64] try_as = intrinsic)
+(impl [TryAs usize u64] try_as = intrinsic)
+(impl [TryAs i8 u64] try_as = intrinsic)
+(impl [TryAs i16 u64] try_as = intrinsic)
+(impl [TryAs i32 u64] try_as = intrinsic)
+(impl [TryAs i64 u64] try_as = intrinsic)
+(impl [TryAs i128 u64] try_as = intrinsic)
+(impl [TryAs i256 u64] try_as = intrinsic)
+(impl [TryAs ibig u64] try_as = intrinsic)
+(impl [TryAs isize u64] try_as = intrinsic)
+(impl [TryAs f32 u64] try_as = intrinsic)
+(impl [TryAs f64 u64] try_as = intrinsic)
+(impl [TryAs f128 u64] try_as = intrinsic)
+(impl [TryAs f256 u64] try_as = intrinsic)
+; from u128
+(impl [TryAs u8 u128] try_as = intrinsic)
+(impl [TryAs u16 u128] try_as = intrinsic)
+(impl [TryAs u32 u128] try_as = intrinsic)
+(impl [TryAs u64 u128] try_as = intrinsic)
+(impl [TryAs u128 u128] try_as = intrinsic)
+(impl [TryAs u256 u128] try_as = intrinsic)
+(impl [TryAs ubig u128] try_as = intrinsic)
+(impl [TryAs usize u128] try_as = intrinsic)
+(impl [TryAs i8 u128] try_as = intrinsic)
+(impl [TryAs i16 u128] try_as = intrinsic)
+(impl [TryAs i32 u128] try_as = intrinsic)
+(impl [TryAs i64 u128] try_as = intrinsic)
+(impl [TryAs i128 u128] try_as = intrinsic)
+(impl [TryAs i256 u128] try_as = intrinsic)
+(impl [TryAs ibig u128] try_as = intrinsic)
+(impl [TryAs isize u128] try_as = intrinsic)
+(impl [TryAs f32 u128] try_as = intrinsic)
+(impl [TryAs f64 u128] try_as = intrinsic)
+(impl [TryAs f128 u128] try_as = intrinsic)
+(impl [TryAs f256 u128] try_as = intrinsic)
+; from u256
+(impl [TryAs u8 u256] try_as = intrinsic)
+(impl [TryAs u16 u256] try_as = intrinsic)
+(impl [TryAs u32 u256] try_as = intrinsic)
+(impl [TryAs u64 u256] try_as = intrinsic)
+(impl [TryAs u128 u256] try_as = intrinsic)
+(impl [TryAs u256 u256] try_as = intrinsic)
+(impl [TryAs ubig u256] try_as = intrinsic)
+(impl [TryAs usize u256] try_as = intrinsic)
+(impl [TryAs i8 u256] try_as = intrinsic)
+(impl [TryAs i16 u256] try_as = intrinsic)
+(impl [TryAs i32 u256] try_as = intrinsic)
+(impl [TryAs i64 u256] try_as = intrinsic)
+(impl [TryAs i128 u256] try_as = intrinsic)
+(impl [TryAs i256 u256] try_as = intrinsic)
+(impl [TryAs ibig u256] try_as = intrinsic)
+(impl [TryAs isize u256] try_as = intrinsic)
+(impl [TryAs f32 u256] try_as = intrinsic)
+(impl [TryAs f64 u256] try_as = intrinsic)
+(impl [TryAs f128 u256] try_as = intrinsic)
+(impl [TryAs f256 u256] try_as = intrinsic)
+; from ubig
+(impl [TryAs u8 ubig] try_as = intrinsic)
+(impl [TryAs u16 ubig] try_as = intrinsic)
+(impl [TryAs u32 ubig] try_as = intrinsic)
+(impl [TryAs u64 ubig] try_as = intrinsic)
+(impl [TryAs u128 ubig] try_as = intrinsic)
+(impl [TryAs u256 ubig] try_as = intrinsic)
+(impl [TryAs ubig ubig] try_as = intrinsic)
+(impl [TryAs usize ubig] try_as = intrinsic)
+(impl [TryAs i8 ubig] try_as = intrinsic)
+(impl [TryAs i16 ubig] try_as = intrinsic)
+(impl [TryAs i32 ubig] try_as = intrinsic)
+(impl [TryAs i64 ubig] try_as = intrinsic)
+(impl [TryAs i128 ubig] try_as = intrinsic)
+(impl [TryAs i256 ubig] try_as = intrinsic)
+(impl [TryAs ibig ubig] try_as = intrinsic)
+(impl [TryAs isize ubig] try_as = intrinsic)
+(impl [TryAs f32 ubig] try_as = intrinsic)
+(impl [TryAs f64 ubig] try_as = intrinsic)
+(impl [TryAs f128 ubig] try_as = intrinsic)
+(impl [TryAs f256 ubig] try_as = intrinsic)
+; from usize
+(impl [TryAs u8 usize] try_as = intrinsic)
+(impl [TryAs u16 usize] try_as = intrinsic)
+(impl [TryAs u32 usize] try_as = intrinsic)
+(impl [TryAs u64 usize] try_as = intrinsic)
+(impl [TryAs u128 usize] try_as = intrinsic)
+(impl [TryAs u256 usize] try_as = intrinsic)
+(impl [TryAs ubig usize] try_as = intrinsic)
+(impl [TryAs usize usize] try_as = intrinsic)
+(impl [TryAs i8 usize] try_as = intrinsic)
+(impl [TryAs i16 usize] try_as = intrinsic)
+(impl [TryAs i32 usize] try_as = intrinsic)
+(impl [TryAs i64 usize] try_as = intrinsic)
+(impl [TryAs i128 usize] try_as = intrinsic)
+(impl [TryAs i256 usize] try_as = intrinsic)
+(impl [TryAs ibig usize] try_as = intrinsic)
+(impl [TryAs isize usize] try_as = intrinsic)
+(impl [TryAs f32 usize] try_as = intrinsic)
+(impl [TryAs f64 usize] try_as = intrinsic)
+(impl [TryAs f128 usize] try_as = intrinsic)
+(impl [TryAs f256 usize] try_as = intrinsic)
+; from i8
+(impl [TryAs u8 i8] try_as = intrinsic)
+(impl [TryAs u16 i8] try_as = intrinsic)
+(impl [TryAs u32 i8] try_as = intrinsic)
+(impl [TryAs u64 i8] try_as = intrinsic)
+(impl [TryAs u128 i8] try_as = intrinsic)
+(impl [TryAs u256 i8] try_as = intrinsic)
+(impl [TryAs ubig i8] try_as = intrinsic)
+(impl [TryAs usize i8] try_as = intrinsic)
+(impl [TryAs i8 i8] try_as = intrinsic)
+(impl [TryAs i16 i8] try_as = intrinsic)
+(impl [TryAs i32 i8] try_as = intrinsic)
+(impl [TryAs i64 i8] try_as = intrinsic)
+(impl [TryAs i128 i8] try_as = intrinsic)
+(impl [TryAs i256 i8] try_as = intrinsic)
+(impl [TryAs ibig i8] try_as = intrinsic)
+(impl [TryAs isize i8] try_as = intrinsic)
+(impl [TryAs f32 i8] try_as = intrinsic)
+(impl [TryAs f64 i8] try_as = intrinsic)
+(impl [TryAs f128 i8] try_as = intrinsic)
+(impl [TryAs f256 i8] try_as = intrinsic)
+; from i16
+(impl [TryAs u8 i16] try_as = intrinsic)
+(impl [TryAs u16 i16] try_as = intrinsic)
+(impl [TryAs u32 i16] try_as = intrinsic)
+(impl [TryAs u64 i16] try_as = intrinsic)
+(impl [TryAs u128 i16] try_as = intrinsic)
+(impl [TryAs u256 i16] try_as = intrinsic)
+(impl [TryAs ubig i16] try_as = intrinsic)
+(impl [TryAs usize i16] try_as = intrinsic)
+(impl [TryAs i8 i16] try_as = intrinsic)
+(impl [TryAs i16 i16] try_as = intrinsic)
+(impl [TryAs i32 i16] try_as = intrinsic)
+(impl [TryAs i64 i16] try_as = intrinsic)
+(impl [TryAs i128 i16] try_as = intrinsic)
+(impl [TryAs i256 i16] try_as = intrinsic)
+(impl [TryAs ibig i16] try_as = intrinsic)
+(impl [TryAs isize i16] try_as = intrinsic)
+(impl [TryAs f32 i16] try_as = intrinsic)
+(impl [TryAs f64 i16] try_as = intrinsic)
+(impl [TryAs f128 i16] try_as = intrinsic)
+(impl [TryAs f256 i16] try_as = intrinsic)
+; from i32
+(impl [TryAs u8 i32] try_as = intrinsic)
+(impl [TryAs u16 i32] try_as = intrinsic)
+(impl [TryAs u32 i32] try_as = intrinsic)
+(impl [TryAs u64 i32] try_as = intrinsic)
+(impl [TryAs u128 i32] try_as = intrinsic)
+(impl [TryAs u256 i32] try_as = intrinsic)
+(impl [TryAs ubig i32] try_as = intrinsic)
+(impl [TryAs usize i32] try_as = intrinsic)
+(impl [TryAs i8 i32] try_as = intrinsic)
+(impl [TryAs i16 i32] try_as = intrinsic)
+(impl [TryAs i32 i32] try_as = intrinsic)
+(impl [TryAs i64 i32] try_as = intrinsic)
+(impl [TryAs i128 i32] try_as = intrinsic)
+(impl [TryAs i256 i32] try_as = intrinsic)
+(impl [TryAs ibig i32] try_as = intrinsic)
+(impl [TryAs isize i32] try_as = intrinsic)
+(impl [TryAs f32 i32] try_as = intrinsic)
+(impl [TryAs f64 i32] try_as = intrinsic)
+(impl [TryAs f128 i32] try_as = intrinsic)
+(impl [TryAs f256 i32] try_as = intrinsic)
+; from i64
+(impl [TryAs u8 i64] try_as = intrinsic)
+(impl [TryAs u16 i64] try_as = intrinsic)
+(impl [TryAs u32 i64] try_as = intrinsic)
+(impl [TryAs u64 i64] try_as = intrinsic)
+(impl [TryAs u128 i64] try_as = intrinsic)
+(impl [TryAs u256 i64] try_as = intrinsic)
+(impl [TryAs ubig i64] try_as = intrinsic)
+(impl [TryAs usize i64] try_as = intrinsic)
+(impl [TryAs i8 i64] try_as = intrinsic)
+(impl [TryAs i16 i64] try_as = intrinsic)
+(impl [TryAs i32 i64] try_as = intrinsic)
+(impl [TryAs i64 i64] try_as = intrinsic)
+(impl [TryAs i128 i64] try_as = intrinsic)
+(impl [TryAs i256 i64] try_as = intrinsic)
+(impl [TryAs ibig i64] try_as = intrinsic)
+(impl [TryAs isize i64] try_as = intrinsic)
+(impl [TryAs f32 i64] try_as = intrinsic)
+(impl [TryAs f64 i64] try_as = intrinsic)
+(impl [TryAs f128 i64] try_as = intrinsic)
+(impl [TryAs f256 i64] try_as = intrinsic)
+; from i128
+(impl [TryAs u8 i128] try_as = intrinsic)
+(impl [TryAs u16 i128] try_as = intrinsic)
+(impl [TryAs u32 i128] try_as = intrinsic)
+(impl [TryAs u64 i128] try_as = intrinsic)
+(impl [TryAs u128 i128] try_as = intrinsic)
+(impl [TryAs u256 i128] try_as = intrinsic)
+(impl [TryAs ubig i128] try_as = intrinsic)
+(impl [TryAs usize i128] try_as = intrinsic)
+(impl [TryAs i8 i128] try_as = intrinsic)
+(impl [TryAs i16 i128] try_as = intrinsic)
+(impl [TryAs i32 i128] try_as = intrinsic)
+(impl [TryAs i64 i128] try_as = intrinsic)
+(impl [TryAs i128 i128] try_as = intrinsic)
+(impl [TryAs i256 i128] try_as = intrinsic)
+(impl [TryAs ibig i128] try_as = intrinsic)
+(impl [TryAs isize i128] try_as = intrinsic)
+(impl [TryAs f32 i128] try_as = intrinsic)
+(impl [TryAs f64 i128] try_as = intrinsic)
+(impl [TryAs f128 i128] try_as = intrinsic)
+(impl [TryAs f256 i128] try_as = intrinsic)
+; from i256
+(impl [TryAs u8 i256] try_as = intrinsic)
+(impl [TryAs u16 i256] try_as = intrinsic)
+(impl [TryAs u32 i256] try_as = intrinsic)
+(impl [TryAs u64 i256] try_as = intrinsic)
+(impl [TryAs u128 i256] try_as = intrinsic)
+(impl [TryAs u256 i256] try_as = intrinsic)
+(impl [TryAs ubig i256] try_as = intrinsic)
+(impl [TryAs usize i256] try_as = intrinsic)
+(impl [TryAs i8 i256] try_as = intrinsic)
+(impl [TryAs i16 i256] try_as = intrinsic)
+(impl [TryAs i32 i256] try_as = intrinsic)
+(impl [TryAs i64 i256] try_as = intrinsic)
+(impl [TryAs i128 i256] try_as = intrinsic)
+(impl [TryAs i256 i256] try_as = intrinsic)
+(impl [TryAs ibig i256] try_as = intrinsic)
+(impl [TryAs isize i256] try_as = intrinsic)
+(impl [TryAs f32 i256] try_as = intrinsic)
+(impl [TryAs f64 i256] try_as = intrinsic)
+(impl [TryAs f128 i256] try_as = intrinsic)
+(impl [TryAs f256 i256] try_as = intrinsic)
+; from ibig
+(impl [TryAs u8 ibig] try_as = intrinsic)
+(impl [TryAs u16 ibig] try_as = intrinsic)
+(impl [TryAs u32 ibig] try_as = intrinsic)
+(impl [TryAs u64 ibig] try_as = intrinsic)
+(impl [TryAs u128 ibig] try_as = intrinsic)
+(impl [TryAs u256 ibig] try_as = intrinsic)
+(impl [TryAs ubig ibig] try_as = intrinsic)
+(impl [TryAs usize ibig] try_as = intrinsic)
+(impl [TryAs i8 ibig] try_as = intrinsic)
+(impl [TryAs i16 ibig] try_as = intrinsic)
+(impl [TryAs i32 ibig] try_as = intrinsic)
+(impl [TryAs i64 ibig] try_as = intrinsic)
+(impl [TryAs i128 ibig] try_as = intrinsic)
+(impl [TryAs i256 ibig] try_as = intrinsic)
+(impl [TryAs ibig ibig] try_as = intrinsic)
+(impl [TryAs isize ibig] try_as = intrinsic)
+(impl [TryAs f32 ibig] try_as = intrinsic)
+(impl [TryAs f64 ibig] try_as = intrinsic)
+(impl [TryAs f128 ibig] try_as = intrinsic)
+(impl [TryAs f256 ibig] try_as = intrinsic)
+; from isize
+(impl [TryAs u8 isize] try_as = intrinsic)
+(impl [TryAs u16 isize] try_as = intrinsic)
+(impl [TryAs u32 isize] try_as = intrinsic)
+(impl [TryAs u64 isize] try_as = intrinsic)
+(impl [TryAs u128 isize] try_as = intrinsic)
+(impl [TryAs u256 isize] try_as = intrinsic)
+(impl [TryAs ubig isize] try_as = intrinsic)
+(impl [TryAs usize isize] try_as = intrinsic)
+(impl [TryAs i8 isize] try_as = intrinsic)
+(impl [TryAs i16 isize] try_as = intrinsic)
+(impl [TryAs i32 isize] try_as = intrinsic)
+(impl [TryAs i64 isize] try_as = intrinsic)
+(impl [TryAs i128 isize] try_as = intrinsic)
+(impl [TryAs i256 isize] try_as = intrinsic)
+(impl [TryAs ibig isize] try_as = intrinsic)
+(impl [TryAs isize isize] try_as = intrinsic)
+(impl [TryAs f32 isize] try_as = intrinsic)
+(impl [TryAs f64 isize] try_as = intrinsic)
+(impl [TryAs f128 isize] try_as = intrinsic)
+(impl [TryAs f256 isize] try_as = intrinsic)
+; from f32
+(impl [TryAs u8 f32] try_as = intrinsic)
+(impl [TryAs u16 f32] try_as = intrinsic)
+(impl [TryAs u32 f32] try_as = intrinsic)
+(impl [TryAs u64 f32] try_as = intrinsic)
+(impl [TryAs u128 f32] try_as = intrinsic)
+(impl [TryAs u256 f32] try_as = intrinsic)
+(impl [TryAs ubig f32] try_as = intrinsic)
+(impl [TryAs usize f32] try_as = intrinsic)
+(impl [TryAs i8 f32] try_as = intrinsic)
+(impl [TryAs i16 f32] try_as = intrinsic)
+(impl [TryAs i32 f32] try_as = intrinsic)
+(impl [TryAs i64 f32] try_as = intrinsic)
+(impl [TryAs i128 f32] try_as = intrinsic)
+(impl [TryAs i256 f32] try_as = intrinsic)
+(impl [TryAs ibig f32] try_as = intrinsic)
+(impl [TryAs isize f32] try_as = intrinsic)
+(impl [TryAs f32 f32] try_as = intrinsic)
+(impl [TryAs f64 f32] try_as = intrinsic)
+(impl [TryAs f128 f32] try_as = intrinsic)
+(impl [TryAs f256 f32] try_as = intrinsic)
+; from f64
+(impl [TryAs u8 f64] try_as = intrinsic)
+(impl [TryAs u16 f64] try_as = intrinsic)
+(impl [TryAs u32 f64] try_as = intrinsic)
+(impl [TryAs u64 f64] try_as = intrinsic)
+(impl [TryAs u128 f64] try_as = intrinsic)
+(impl [TryAs u256 f64] try_as = intrinsic)
+(impl [TryAs ubig f64] try_as = intrinsic)
+(impl [TryAs usize f64] try_as = intrinsic)
+(impl [TryAs i8 f64] try_as = intrinsic)
+(impl [TryAs i16 f64] try_as = intrinsic)
+(impl [TryAs i32 f64] try_as = intrinsic)
+(impl [TryAs i64 f64] try_as = intrinsic)
+(impl [TryAs i128 f64] try_as = intrinsic)
+(impl [TryAs i256 f64] try_as = intrinsic)
+(impl [TryAs ibig f64] try_as = intrinsic)
+(impl [TryAs isize f64] try_as = intrinsic)
+(impl [TryAs f32 f64] try_as = intrinsic)
+(impl [TryAs f64 f64] try_as = intrinsic)
+(impl [TryAs f128 f64] try_as = intrinsic)
+(impl [TryAs f256 f64] try_as = intrinsic)
+; from f128
+(impl [TryAs u8 f128] try_as = intrinsic)
+(impl [TryAs u16 f128] try_as = intrinsic)
+(impl [TryAs u32 f128] try_as = intrinsic)
+(impl [TryAs u64 f128] try_as = intrinsic)
+(impl [TryAs u128 f128] try_as = intrinsic)
+(impl [TryAs u256 f128] try_as = intrinsic)
+(impl [TryAs ubig f128] try_as = intrinsic)
+(impl [TryAs usize f128] try_as = intrinsic)
+(impl [TryAs i8 f128] try_as = intrinsic)
+(impl [TryAs i16 f128] try_as = intrinsic)
+(impl [TryAs i32 f128] try_as = intrinsic)
+(impl [TryAs i64 f128] try_as = intrinsic)
+(impl [TryAs i128 f128] try_as = intrinsic)
+(impl [TryAs i256 f128] try_as = intrinsic)
+(impl [TryAs ibig f128] try_as = intrinsic)
+(impl [TryAs isize f128] try_as = intrinsic)
+(impl [TryAs f32 f128] try_as = intrinsic)
+(impl [TryAs f64 f128] try_as = intrinsic)
+(impl [TryAs f128 f128] try_as = intrinsic)
+(impl [TryAs f256 f128] try_as = intrinsic)
+; from f256
+(impl [TryAs u8 f256] try_as = intrinsic)
+(impl [TryAs u16 f256] try_as = intrinsic)
+(impl [TryAs u32 f256] try_as = intrinsic)
+(impl [TryAs u64 f256] try_as = intrinsic)
+(impl [TryAs u128 f256] try_as = intrinsic)
+(impl [TryAs u256 f256] try_as = intrinsic)
+(impl [TryAs ubig f256] try_as = intrinsic)
+(impl [TryAs usize f256] try_as = intrinsic)
+(impl [TryAs i8 f256] try_as = intrinsic)
+(impl [TryAs i16 f256] try_as = intrinsic)
+(impl [TryAs i32 f256] try_as = intrinsic)
+(impl [TryAs i64 f256] try_as = intrinsic)
+(impl [TryAs i128 f256] try_as = intrinsic)
+(impl [TryAs i256 f256] try_as = intrinsic)
+(impl [TryAs ibig f256] try_as = intrinsic)
+(impl [TryAs isize f256] try_as = intrinsic)
+(impl [TryAs f32 f256] try_as = intrinsic)
+(impl [TryAs f64 f256] try_as = intrinsic)
+(impl [TryAs f128 f256] try_as = intrinsic)
+(impl [TryAs f256 f256] try_as = intrinsic)
+; a code point to a char
+(impl [TryAs char u32] try_as = intrinsic)
+
+;: Converts an integer to a fixed-size integer type, wrapping around on
+;: overflow (#wrap).
+;: type To: the target type, not a big type
+;: type From: the source type
+(trait [Wrap To From]
+    ;: Returns a value wrapped into the target type.
+    ;: param 1: the value
+    ;: returns: the To equal to the value modulo 2 to the power of To's width
+    wrap : [From -> To])
+; from u8
+(impl [Wrap u8 u8] wrap = intrinsic)
+(impl [Wrap u16 u8] wrap = intrinsic)
+(impl [Wrap u32 u8] wrap = intrinsic)
+(impl [Wrap u64 u8] wrap = intrinsic)
+(impl [Wrap u128 u8] wrap = intrinsic)
+(impl [Wrap u256 u8] wrap = intrinsic)
+(impl [Wrap usize u8] wrap = intrinsic)
+(impl [Wrap i8 u8] wrap = intrinsic)
+(impl [Wrap i16 u8] wrap = intrinsic)
+(impl [Wrap i32 u8] wrap = intrinsic)
+(impl [Wrap i64 u8] wrap = intrinsic)
+(impl [Wrap i128 u8] wrap = intrinsic)
+(impl [Wrap i256 u8] wrap = intrinsic)
+(impl [Wrap isize u8] wrap = intrinsic)
+; from u16
+(impl [Wrap u8 u16] wrap = intrinsic)
+(impl [Wrap u16 u16] wrap = intrinsic)
+(impl [Wrap u32 u16] wrap = intrinsic)
+(impl [Wrap u64 u16] wrap = intrinsic)
+(impl [Wrap u128 u16] wrap = intrinsic)
+(impl [Wrap u256 u16] wrap = intrinsic)
+(impl [Wrap usize u16] wrap = intrinsic)
+(impl [Wrap i8 u16] wrap = intrinsic)
+(impl [Wrap i16 u16] wrap = intrinsic)
+(impl [Wrap i32 u16] wrap = intrinsic)
+(impl [Wrap i64 u16] wrap = intrinsic)
+(impl [Wrap i128 u16] wrap = intrinsic)
+(impl [Wrap i256 u16] wrap = intrinsic)
+(impl [Wrap isize u16] wrap = intrinsic)
+; from u32
+(impl [Wrap u8 u32] wrap = intrinsic)
+(impl [Wrap u16 u32] wrap = intrinsic)
+(impl [Wrap u32 u32] wrap = intrinsic)
+(impl [Wrap u64 u32] wrap = intrinsic)
+(impl [Wrap u128 u32] wrap = intrinsic)
+(impl [Wrap u256 u32] wrap = intrinsic)
+(impl [Wrap usize u32] wrap = intrinsic)
+(impl [Wrap i8 u32] wrap = intrinsic)
+(impl [Wrap i16 u32] wrap = intrinsic)
+(impl [Wrap i32 u32] wrap = intrinsic)
+(impl [Wrap i64 u32] wrap = intrinsic)
+(impl [Wrap i128 u32] wrap = intrinsic)
+(impl [Wrap i256 u32] wrap = intrinsic)
+(impl [Wrap isize u32] wrap = intrinsic)
+; from u64
+(impl [Wrap u8 u64] wrap = intrinsic)
+(impl [Wrap u16 u64] wrap = intrinsic)
+(impl [Wrap u32 u64] wrap = intrinsic)
+(impl [Wrap u64 u64] wrap = intrinsic)
+(impl [Wrap u128 u64] wrap = intrinsic)
+(impl [Wrap u256 u64] wrap = intrinsic)
+(impl [Wrap usize u64] wrap = intrinsic)
+(impl [Wrap i8 u64] wrap = intrinsic)
+(impl [Wrap i16 u64] wrap = intrinsic)
+(impl [Wrap i32 u64] wrap = intrinsic)
+(impl [Wrap i64 u64] wrap = intrinsic)
+(impl [Wrap i128 u64] wrap = intrinsic)
+(impl [Wrap i256 u64] wrap = intrinsic)
+(impl [Wrap isize u64] wrap = intrinsic)
+; from u128
+(impl [Wrap u8 u128] wrap = intrinsic)
+(impl [Wrap u16 u128] wrap = intrinsic)
+(impl [Wrap u32 u128] wrap = intrinsic)
+(impl [Wrap u64 u128] wrap = intrinsic)
+(impl [Wrap u128 u128] wrap = intrinsic)
+(impl [Wrap u256 u128] wrap = intrinsic)
+(impl [Wrap usize u128] wrap = intrinsic)
+(impl [Wrap i8 u128] wrap = intrinsic)
+(impl [Wrap i16 u128] wrap = intrinsic)
+(impl [Wrap i32 u128] wrap = intrinsic)
+(impl [Wrap i64 u128] wrap = intrinsic)
+(impl [Wrap i128 u128] wrap = intrinsic)
+(impl [Wrap i256 u128] wrap = intrinsic)
+(impl [Wrap isize u128] wrap = intrinsic)
+; from u256
+(impl [Wrap u8 u256] wrap = intrinsic)
+(impl [Wrap u16 u256] wrap = intrinsic)
+(impl [Wrap u32 u256] wrap = intrinsic)
+(impl [Wrap u64 u256] wrap = intrinsic)
+(impl [Wrap u128 u256] wrap = intrinsic)
+(impl [Wrap u256 u256] wrap = intrinsic)
+(impl [Wrap usize u256] wrap = intrinsic)
+(impl [Wrap i8 u256] wrap = intrinsic)
+(impl [Wrap i16 u256] wrap = intrinsic)
+(impl [Wrap i32 u256] wrap = intrinsic)
+(impl [Wrap i64 u256] wrap = intrinsic)
+(impl [Wrap i128 u256] wrap = intrinsic)
+(impl [Wrap i256 u256] wrap = intrinsic)
+(impl [Wrap isize u256] wrap = intrinsic)
+; from ubig
+(impl [Wrap u8 ubig] wrap = intrinsic)
+(impl [Wrap u16 ubig] wrap = intrinsic)
+(impl [Wrap u32 ubig] wrap = intrinsic)
+(impl [Wrap u64 ubig] wrap = intrinsic)
+(impl [Wrap u128 ubig] wrap = intrinsic)
+(impl [Wrap u256 ubig] wrap = intrinsic)
+(impl [Wrap usize ubig] wrap = intrinsic)
+(impl [Wrap i8 ubig] wrap = intrinsic)
+(impl [Wrap i16 ubig] wrap = intrinsic)
+(impl [Wrap i32 ubig] wrap = intrinsic)
+(impl [Wrap i64 ubig] wrap = intrinsic)
+(impl [Wrap i128 ubig] wrap = intrinsic)
+(impl [Wrap i256 ubig] wrap = intrinsic)
+(impl [Wrap isize ubig] wrap = intrinsic)
+; from usize
+(impl [Wrap u8 usize] wrap = intrinsic)
+(impl [Wrap u16 usize] wrap = intrinsic)
+(impl [Wrap u32 usize] wrap = intrinsic)
+(impl [Wrap u64 usize] wrap = intrinsic)
+(impl [Wrap u128 usize] wrap = intrinsic)
+(impl [Wrap u256 usize] wrap = intrinsic)
+(impl [Wrap usize usize] wrap = intrinsic)
+(impl [Wrap i8 usize] wrap = intrinsic)
+(impl [Wrap i16 usize] wrap = intrinsic)
+(impl [Wrap i32 usize] wrap = intrinsic)
+(impl [Wrap i64 usize] wrap = intrinsic)
+(impl [Wrap i128 usize] wrap = intrinsic)
+(impl [Wrap i256 usize] wrap = intrinsic)
+(impl [Wrap isize usize] wrap = intrinsic)
+; from i8
+(impl [Wrap u8 i8] wrap = intrinsic)
+(impl [Wrap u16 i8] wrap = intrinsic)
+(impl [Wrap u32 i8] wrap = intrinsic)
+(impl [Wrap u64 i8] wrap = intrinsic)
+(impl [Wrap u128 i8] wrap = intrinsic)
+(impl [Wrap u256 i8] wrap = intrinsic)
+(impl [Wrap usize i8] wrap = intrinsic)
+(impl [Wrap i8 i8] wrap = intrinsic)
+(impl [Wrap i16 i8] wrap = intrinsic)
+(impl [Wrap i32 i8] wrap = intrinsic)
+(impl [Wrap i64 i8] wrap = intrinsic)
+(impl [Wrap i128 i8] wrap = intrinsic)
+(impl [Wrap i256 i8] wrap = intrinsic)
+(impl [Wrap isize i8] wrap = intrinsic)
+; from i16
+(impl [Wrap u8 i16] wrap = intrinsic)
+(impl [Wrap u16 i16] wrap = intrinsic)
+(impl [Wrap u32 i16] wrap = intrinsic)
+(impl [Wrap u64 i16] wrap = intrinsic)
+(impl [Wrap u128 i16] wrap = intrinsic)
+(impl [Wrap u256 i16] wrap = intrinsic)
+(impl [Wrap usize i16] wrap = intrinsic)
+(impl [Wrap i8 i16] wrap = intrinsic)
+(impl [Wrap i16 i16] wrap = intrinsic)
+(impl [Wrap i32 i16] wrap = intrinsic)
+(impl [Wrap i64 i16] wrap = intrinsic)
+(impl [Wrap i128 i16] wrap = intrinsic)
+(impl [Wrap i256 i16] wrap = intrinsic)
+(impl [Wrap isize i16] wrap = intrinsic)
+; from i32
+(impl [Wrap u8 i32] wrap = intrinsic)
+(impl [Wrap u16 i32] wrap = intrinsic)
+(impl [Wrap u32 i32] wrap = intrinsic)
+(impl [Wrap u64 i32] wrap = intrinsic)
+(impl [Wrap u128 i32] wrap = intrinsic)
+(impl [Wrap u256 i32] wrap = intrinsic)
+(impl [Wrap usize i32] wrap = intrinsic)
+(impl [Wrap i8 i32] wrap = intrinsic)
+(impl [Wrap i16 i32] wrap = intrinsic)
+(impl [Wrap i32 i32] wrap = intrinsic)
+(impl [Wrap i64 i32] wrap = intrinsic)
+(impl [Wrap i128 i32] wrap = intrinsic)
+(impl [Wrap i256 i32] wrap = intrinsic)
+(impl [Wrap isize i32] wrap = intrinsic)
+; from i64
+(impl [Wrap u8 i64] wrap = intrinsic)
+(impl [Wrap u16 i64] wrap = intrinsic)
+(impl [Wrap u32 i64] wrap = intrinsic)
+(impl [Wrap u64 i64] wrap = intrinsic)
+(impl [Wrap u128 i64] wrap = intrinsic)
+(impl [Wrap u256 i64] wrap = intrinsic)
+(impl [Wrap usize i64] wrap = intrinsic)
+(impl [Wrap i8 i64] wrap = intrinsic)
+(impl [Wrap i16 i64] wrap = intrinsic)
+(impl [Wrap i32 i64] wrap = intrinsic)
+(impl [Wrap i64 i64] wrap = intrinsic)
+(impl [Wrap i128 i64] wrap = intrinsic)
+(impl [Wrap i256 i64] wrap = intrinsic)
+(impl [Wrap isize i64] wrap = intrinsic)
+; from i128
+(impl [Wrap u8 i128] wrap = intrinsic)
+(impl [Wrap u16 i128] wrap = intrinsic)
+(impl [Wrap u32 i128] wrap = intrinsic)
+(impl [Wrap u64 i128] wrap = intrinsic)
+(impl [Wrap u128 i128] wrap = intrinsic)
+(impl [Wrap u256 i128] wrap = intrinsic)
+(impl [Wrap usize i128] wrap = intrinsic)
+(impl [Wrap i8 i128] wrap = intrinsic)
+(impl [Wrap i16 i128] wrap = intrinsic)
+(impl [Wrap i32 i128] wrap = intrinsic)
+(impl [Wrap i64 i128] wrap = intrinsic)
+(impl [Wrap i128 i128] wrap = intrinsic)
+(impl [Wrap i256 i128] wrap = intrinsic)
+(impl [Wrap isize i128] wrap = intrinsic)
+; from i256
+(impl [Wrap u8 i256] wrap = intrinsic)
+(impl [Wrap u16 i256] wrap = intrinsic)
+(impl [Wrap u32 i256] wrap = intrinsic)
+(impl [Wrap u64 i256] wrap = intrinsic)
+(impl [Wrap u128 i256] wrap = intrinsic)
+(impl [Wrap u256 i256] wrap = intrinsic)
+(impl [Wrap usize i256] wrap = intrinsic)
+(impl [Wrap i8 i256] wrap = intrinsic)
+(impl [Wrap i16 i256] wrap = intrinsic)
+(impl [Wrap i32 i256] wrap = intrinsic)
+(impl [Wrap i64 i256] wrap = intrinsic)
+(impl [Wrap i128 i256] wrap = intrinsic)
+(impl [Wrap i256 i256] wrap = intrinsic)
+(impl [Wrap isize i256] wrap = intrinsic)
+; from ibig
+(impl [Wrap u8 ibig] wrap = intrinsic)
+(impl [Wrap u16 ibig] wrap = intrinsic)
+(impl [Wrap u32 ibig] wrap = intrinsic)
+(impl [Wrap u64 ibig] wrap = intrinsic)
+(impl [Wrap u128 ibig] wrap = intrinsic)
+(impl [Wrap u256 ibig] wrap = intrinsic)
+(impl [Wrap usize ibig] wrap = intrinsic)
+(impl [Wrap i8 ibig] wrap = intrinsic)
+(impl [Wrap i16 ibig] wrap = intrinsic)
+(impl [Wrap i32 ibig] wrap = intrinsic)
+(impl [Wrap i64 ibig] wrap = intrinsic)
+(impl [Wrap i128 ibig] wrap = intrinsic)
+(impl [Wrap i256 ibig] wrap = intrinsic)
+(impl [Wrap isize ibig] wrap = intrinsic)
+; from isize
+(impl [Wrap u8 isize] wrap = intrinsic)
+(impl [Wrap u16 isize] wrap = intrinsic)
+(impl [Wrap u32 isize] wrap = intrinsic)
+(impl [Wrap u64 isize] wrap = intrinsic)
+(impl [Wrap u128 isize] wrap = intrinsic)
+(impl [Wrap u256 isize] wrap = intrinsic)
+(impl [Wrap usize isize] wrap = intrinsic)
+(impl [Wrap i8 isize] wrap = intrinsic)
+(impl [Wrap i16 isize] wrap = intrinsic)
+(impl [Wrap i32 isize] wrap = intrinsic)
+(impl [Wrap i64 isize] wrap = intrinsic)
+(impl [Wrap i128 isize] wrap = intrinsic)
+(impl [Wrap i256 isize] wrap = intrinsic)
+(impl [Wrap isize isize] wrap = intrinsic)
+
+;: Reads a value from text (#parse).
+;: type T: the type read
+(trait [Parse T]
+    ;: Reads a string as a value, in the syntax of a literal with no suffix.
+    ;: param 1: the text
+    ;: returns: Result.Ok with the value
+    ;: errors: a ParseError, when the text is empty, holds a character that
+    ;: cannot be read, or gives a value out of the type's range
+    parse : [string -> [Result T ParseError]])
+(impl [Parse u8] parse = intrinsic)
+(impl [Parse u16] parse = intrinsic)
+(impl [Parse u32] parse = intrinsic)
+(impl [Parse u64] parse = intrinsic)
+(impl [Parse u128] parse = intrinsic)
+(impl [Parse u256] parse = intrinsic)
+(impl [Parse ubig] parse = intrinsic)
+(impl [Parse usize] parse = intrinsic)
+(impl [Parse i8] parse = intrinsic)
+(impl [Parse i16] parse = intrinsic)
+(impl [Parse i32] parse = intrinsic)
+(impl [Parse i64] parse = intrinsic)
+(impl [Parse i128] parse = intrinsic)
+(impl [Parse i256] parse = intrinsic)
+(impl [Parse ibig] parse = intrinsic)
+(impl [Parse isize] parse = intrinsic)
+(impl [Parse f32] parse = intrinsic)
+(impl [Parse f64] parse = intrinsic)
+(impl [Parse f128] parse = intrinsic)
+(impl [Parse f256] parse = intrinsic)
+(impl [Parse bool] parse = intrinsic)
+(impl [Parse char] parse = intrinsic)
+
+; text (#to_string, #canonical_and_magic)
+
+;: Display text: the text a program shows its users.
+;: type T: the type shown
+(trait [ToString T]
+    ;: Returns a value's display text.
+    ;: param 1: the value
+    ;: returns: its text
+    to_string : [T -> string])
+(impl [ToString u8] to_string = intrinsic)
+(impl [ToString u16] to_string = intrinsic)
+(impl [ToString u32] to_string = intrinsic)
+(impl [ToString u64] to_string = intrinsic)
+(impl [ToString u128] to_string = intrinsic)
+(impl [ToString u256] to_string = intrinsic)
+(impl [ToString ubig] to_string = intrinsic)
+(impl [ToString usize] to_string = intrinsic)
+(impl [ToString i8] to_string = intrinsic)
+(impl [ToString i16] to_string = intrinsic)
+(impl [ToString i32] to_string = intrinsic)
+(impl [ToString i64] to_string = intrinsic)
+(impl [ToString i128] to_string = intrinsic)
+(impl [ToString i256] to_string = intrinsic)
+(impl [ToString ibig] to_string = intrinsic)
+(impl [ToString isize] to_string = intrinsic)
+(impl [ToString f32] to_string = intrinsic)
+(impl [ToString f64] to_string = intrinsic)
+(impl [ToString f128] to_string = intrinsic)
+(impl [ToString f256] to_string = intrinsic)
+(impl [ToString bool] to_string = intrinsic)
+(impl [ToString char] to_string = intrinsic)
+(impl [ToString string] to_string = intrinsic)
+(impl [ToString Unit] to_string = intrinsic)
+
+;: Canonical text: the text tests compare (#canonical_text).
+;: type T: the type written
+;: law: values equal by the type's Eq give the same text, and unequal values
+;: different text (#canonical_follows_equality)
+(trait [Canonical T]
+    ;: Returns a value's canonical text.
+    ;: param 1: the value
+    ;: returns: its text, which reads like the code that builds it
+    canonical : [T -> string])
+; function types have built-in impls, which no header can name
+; (#function_canonical_impl)
+(impl [Canonical u8] canonical = intrinsic)
+(impl [Canonical u16] canonical = intrinsic)
+(impl [Canonical u32] canonical = intrinsic)
+(impl [Canonical u64] canonical = intrinsic)
+(impl [Canonical u128] canonical = intrinsic)
+(impl [Canonical u256] canonical = intrinsic)
+(impl [Canonical ubig] canonical = intrinsic)
+(impl [Canonical usize] canonical = intrinsic)
+(impl [Canonical i8] canonical = intrinsic)
+(impl [Canonical i16] canonical = intrinsic)
+(impl [Canonical i32] canonical = intrinsic)
+(impl [Canonical i64] canonical = intrinsic)
+(impl [Canonical i128] canonical = intrinsic)
+(impl [Canonical i256] canonical = intrinsic)
+(impl [Canonical ibig] canonical = intrinsic)
+(impl [Canonical isize] canonical = intrinsic)
+(impl [Canonical f32] canonical = intrinsic)
+(impl [Canonical f64] canonical = intrinsic)
+(impl [Canonical f128] canonical = intrinsic)
+(impl [Canonical f256] canonical = intrinsic)
+(impl [Canonical bool] canonical = intrinsic)
+(impl [Canonical char] canonical = intrinsic)
+(impl [Canonical string] canonical = intrinsic)
+(impl [Canonical Unit] canonical = intrinsic)
+(impl [Canonical ParseError] canonical = intrinsic)
+(impl [forall T with [Canonical T]] [Canonical [List T]] canonical = intrinsic)
+(impl [forall T (N : usize) with [Canonical T]] [Canonical [Array T N]] canonical = intrinsic)
+(impl [forall T with [Canonical T]] [Canonical [Option T]] canonical = intrinsic)
+(impl [forall T E with [Canonical T] [Canonical E]] [Canonical [Result T E]] canonical = intrinsic)
+(impl [forall T with [Canonical T]] [Canonical [Box T]] canonical = intrinsic)
+
+; containers (#get_trait, #map_fold_zip_traits, #unbox)
+
+;: Reads an item at an index known at run time.
+;: type C: the container
+;: type T: the type of its items, decided by C
+(trait [Get C T] given C
+    ;: Returns the item at an index.
+    ;: param 1: the container
+    ;: param 2: the index, from 0
+    ;: returns: Option.Some with the item, or Option.None when the index is
+    ;: out of range
+    get : [C usize -> [Option T]])
+(impl [forall T] [Get [List T] T] get = intrinsic)
+(impl [forall T (N : usize)] [Get [Array T N] T] get = intrinsic)
+
+;: Calls a function on each item, keeping the container's shape.
+;: type C: the container
+;: type F: the function
+;: type Out: the container of results, decided by C and F
+(trait [MapItems C F Out] given C F
+    ;: Returns the results of a function on each item, in order.
+    ;: param 1: the container
+    ;: param 2: the function
+    ;: returns: the results, in a container of the same shape
+    map : [C F -> Out])
+(impl [forall T U (N : usize)] [MapItems [Array T N] [T -> U] [Array U N]] map = intrinsic)
+
+;: Combines the items of a container into one value.
+;: type C: the container
+;: type T: the type of its items, decided by C
+(trait [Fold C T] given C
+    ;: Calls a step on the value so far and each item, in order.
+    ;: type U: the type of the value
+    ;: param 1: the container
+    ;: param 2: the starting value
+    ;: param 3: the step
+    ;: returns: the last result, or the starting value when there are no
+    ;: items
+    fold : [[forall U] C U [U T -> U] -> U])
+(impl [forall T (N : usize)] [Fold [Array T N] T] fold = intrinsic)
+
+;: Calls a function on the items at each index of two containers.
+;: type A: the first container
+;: type B: the second container
+;: type F: the function
+;: type Out: the container of results, decided by A, B and F
+(trait [Zip A B F Out] given A B F
+    ;: Returns the results of a function on each pair of items, in order.
+    ;: param 1: the first container
+    ;: param 2: the second container
+    ;: param 3: the function
+    ;: returns: the results
+    zip : [A B F -> Out])
+(impl [forall A B C (N : usize)] [Zip [Array A N] [Array B N] [A B -> C] [Array C N]] zip = intrinsic)
+
+;: Takes the value out of a box, or out of any container of one value.
+;: type B: the container
+;: type T: the type of the value inside, decided by B
+(trait [Unbox B T] given B
+    ;: Returns the value inside.
+    ;: param 1: the container
+    ;: returns: its value; anything in it on the heap is shared, not copied
+    unbox : [B -> T])
+(impl [forall T] [Unbox [Box T] T] unbox = intrinsic)

@@ -9,6 +9,7 @@ programs and their doc examples, and a VS Code extension.
 | Path | What it is |
 | --- | --- |
 | `spec/` | The language specification, one `.tscd` file per area. The conventions, the lexical rules and the grammar (`#conventions`, `#lexical`, `#grammar`) say how the spec and the language are written down. The files after them specify the language. Each file ends with its open questions (`#open_questions`), which list what is still undecided in its area. |
+| `std/` | The standard library, written in TSC. For now only the prelude, `std/prelude.tsc` (`#prelude`): the built-in traits and their impls for the built-in types. |
 | `examples/` | Complete example programs, one project folder each, its entry module in `src/main.tsc`. |
 | `compiler/` | The Rust toolchain, a cargo workspace. For now it holds a provisional interpreter, the `tsym` command. See [compiler/README.md](compiler/README.md). |
 | `tools/vscode-tsc/` | VS Code extension: syntax highlighting for programs (`.tsc`) and spec files (`.tscd`), header folding, whitespace checks with quick fixes, lints, and navigation and checks for the spec's ids. See [tools/vscode-tsc/README.md](tools/vscode-tsc/README.md). |
