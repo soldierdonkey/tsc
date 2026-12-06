@@ -30,10 +30,11 @@ pub enum Keyword {
     For,
     Mod,
     Export,
+    Intrinsic,
 }
 
 impl Keyword {
-    pub const ALL: [Keyword; 22] = [
+    pub const ALL: [Keyword; 23] = [
         Keyword::Do,
         Keyword::Fn,
         Keyword::Forall,
@@ -56,6 +57,7 @@ impl Keyword {
         Keyword::For,
         Keyword::Mod,
         Keyword::Export,
+        Keyword::Intrinsic,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -82,6 +84,7 @@ impl Keyword {
             Keyword::For => "for",
             Keyword::Mod => "mod",
             Keyword::Export => "export",
+            Keyword::Intrinsic => "intrinsic",
         }
     }
 

@@ -1,7 +1,7 @@
 //! Proving goals (`#impl_lookup`): by a bound in scope
-//! (`#bounds_prove_in_body`), by a built-in impl (`crate::prelude`), or by
-//! a program's impl whose header matches the goal's inputs, after proving
-//! that impl's bounds (`#lookup_by_inputs`). A goal that repeats on the way
+//! (`#bounds_prove_in_body`), or by an impl whose header matches the goal's
+//! inputs, a program's or the prelude's (`#prelude`), after proving that
+//! impl's bounds (`#lookup_by_inputs`). A goal that repeats on the way
 //! is an error (`#goal_stack`). Lt and Le are decided from the facts in
 //! scope (`#bound_facts`).
 //!
@@ -15,23 +15,18 @@ use syntax::diag::category;
 
 use super::Checker;
 use super::items::{ImplInfo, TraitInfo};
-use crate::prelude::{self, BTrait};
 use crate::resolve::ItemId;
 use crate::ty::{self, GArg, Goal, ParamId, Subst, TraitRef, Ty, Val, ValOp};
 
 /// How a goal was proved.
 #[derive(Clone, Debug)]
 pub enum Proof {
-    Builtin(BTrait),
     /// A bound in scope.
     Scope,
     /// Lt or Le, from the facts in scope.
     Fact,
     /// A program's impl, by index, with its parameters filled in.
-    Impl {
-        index: usize,
-        subst: Subst,
-    },
+    Impl { index: usize, subst: Subst },
 }
 
 #[derive(Clone, Debug)]
@@ -59,7 +54,6 @@ pub struct Solver<'t> {
 pub fn inputs_of(traits: &HashMap<ItemId, TraitInfo>, tr: TraitRef) -> usize {
     match tr {
         TraitRef::Item(t) => traits.get(&t).map(|i| i.inputs).unwrap_or(0),
-        TraitRef::Builtin(b) => b.inputs(),
         TraitRef::Lt | TraitRef::Le => 2,
     }
 }
@@ -110,18 +104,6 @@ impl Solver<'_> {
             }
         }
         match g.tr {
-            TraitRef::Builtin(bt) => match prelude::lookup(bt, &g.args[..n]) {
-                prelude::Lookup::Found { outputs, needs } => {
-                    for need in &needs {
-                        self.find_in(need, stack)?;
-                    }
-                    Ok(Found {
-                        outputs,
-                        proof: Proof::Builtin(bt),
-                    })
-                }
-                prelude::Lookup::NotFound => Err(LookupErr::NoImpl(g.clone())),
-            },
             TraitRef::Item(_) => {
                 for (index, imp) in self.impls.iter().enumerate() {
                     if imp.header.tr != g.tr {
@@ -394,8 +376,9 @@ impl<'a> Checker<'a> {
         for a in &h.args {
             a.free_params(&mut free);
         }
-        if let (TraitRef::Builtin(BTrait::PartialEq), Some(GArg::Ty(Ty::Fn(_)))) =
-            (h.tr, h.args.first())
+        // #functions_not_comparable
+        if let (TraitRef::Item(t), Some(GArg::Ty(Ty::Fn(_)))) = (h.tr, h.args.first())
+            && Some(t) == self.res.prelude_item("PartialEq")
         {
             return "functions cannot be compared".into();
         }

@@ -15,12 +15,22 @@ fn examples_dir() -> PathBuf {
 
 /// Runs every doc example of a project; debug's output is dropped.
 fn test(project: &Project) -> TestReport {
-    eval::with_stack(|| eval::test_project(project, &mut std::io::sink()))
+    eval::with_stack(|| eval::test_project(project, false, &mut std::io::sink()))
 }
 
 /// Runs the doc examples of one module held in memory.
 fn test_text(text: &str) -> TestReport {
     test(&common::project(&[("main", text)]))
+}
+
+#[test]
+fn the_preludes_examples_pass() {
+    // #prelude_module: the prelude's own doc examples, of PartialEq's and
+    // PartialOrd's own bodies
+    let project = common::project(&[("main", "(define main = {fn |-> Unit| ()})\n")]);
+    let report = eval::with_stack(|| eval::test_project(&project, true, &mut std::io::sink()));
+    assert_eq!(report.failed(), 0, "{}", report.render());
+    assert_eq!(report.passed(), 7, "{}", report.render());
 }
 
 #[test]

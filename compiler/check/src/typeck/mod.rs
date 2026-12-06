@@ -51,7 +51,9 @@ pub struct Typed {
     /// Each auto-implemented method's body, by its method
     /// (`#auto_implemented_methods`).
     pub trait_bodies: HashMap<ItemId, ir::Expr>,
-    /// Each impl entry's value, by impl and entry (`#impl_entries`).
+    /// Each impl entry's value, by impl and entry (`#impl_entries`). An
+    /// intrinsic entry (`#intrinsic`) is its operation, as a built-in with
+    /// no type arguments; a call gets them from the impl's header.
     pub impl_entries: HashMap<(ItemId, usize), ir::Expr>,
     /// What each alias with no type parameters expands to
     /// (`#alias_is_expansion`).
@@ -1401,6 +1403,10 @@ fn collect_fns(e: &ast::Expr, out: &mut Vec<(Span, Option<String>)>) {
             each(body, out);
         }
         AstExpr::Let { value, .. } => each(value, out),
-        AstExpr::Literal(_) | AstExpr::Fancy(_) | AstExpr::Name { .. } | AstExpr::Error => {}
+        AstExpr::Literal(_)
+        | AstExpr::Fancy(_)
+        | AstExpr::Name { .. }
+        | AstExpr::Error
+        | AstExpr::Intrinsic => {}
     }
 }

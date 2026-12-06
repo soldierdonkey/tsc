@@ -29,7 +29,9 @@ fn examples_parse_with_no_diagnostics() {
             .map(|d| d.render(&project.sources))
             .collect();
         assert!(rendered.is_empty(), "{name}:\n{}", rendered.join("\n"));
-        assert_eq!(project.modules.len(), 1);
+        // the entry module, then the prelude (#prelude_module)
+        assert_eq!(project.modules.len(), 2);
+        assert!(syntax::prelude::is_prelude(&project.modules[1].path));
         let module = &project.modules[0];
         assert_eq!(module.path, vec!["main"]);
         assert_eq!(module.doc.len(), 1, "{name}: the module doc");
@@ -96,7 +98,8 @@ fn loads_the_modules_mod_forms_name() {
             "main",
             "geometry::shapes",
             "render::draw",
-            "geometry::internal::common"
+            "geometry::internal::common",
+            "std::prelude"
         ]
     );
     assert_eq!(

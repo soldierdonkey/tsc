@@ -513,7 +513,18 @@ impl<'t> Parser<'t, '_> {
         while self.pos < close {
             let name = self.ident("a method's name")?;
             self.expect_eq()?;
-            let value = self.value_in(close, "a method needs a value after =")?;
+            let value = if self.at(&TokenKind::Keyword(Keyword::Intrinsic)) {
+                // #intrinsic; whether this module may say it is name
+                // resolution's check
+                let span = self.bump().span;
+                Expr {
+                    kind: ExprKind::Intrinsic,
+                    bracket: None,
+                    span,
+                }
+            } else {
+                self.value_in(close, "a method needs a value after =")?
+            };
             let span = name.span.to(self.prev_span());
             entries.push(ImplEntry {
                 name,

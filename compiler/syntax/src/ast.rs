@@ -82,6 +82,9 @@ pub struct Expr {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ExprKind {
     Literal(Literal),
+    /// `intrinsic`, an impl entry's value in the prelude: a body only the
+    /// compiler gives (`#intrinsic`).
+    Intrinsic,
     /// A fancy string (`#fancy_strings`).
     Fancy(Vec<FancyPart>),
     /// A name and the type arguments written after it (`#type_arguments`).

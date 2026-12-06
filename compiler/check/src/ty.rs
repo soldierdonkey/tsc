@@ -191,10 +191,9 @@ pub struct Goal {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TraitRef {
-    /// A program's trait.
+    /// A trait declared in source: a program's, or the prelude's
+    /// (`#prelude`).
     Item(ItemId),
-    /// A trait of the built-ins, hard-coded for now (`#open_prelude_traits`).
-    Builtin(crate::prelude::BTrait),
     /// The built-in bounds (`#lt_and_le`).
     Lt,
     Le,
@@ -833,7 +832,6 @@ pub fn show_goal(g: &Goal, n: &dyn Namer) -> String {
 pub fn trait_name(t: TraitRef, n: &dyn Namer) -> String {
     match t {
         TraitRef::Item(id) => n.item_name(id),
-        TraitRef::Builtin(b) => b.name().to_string(),
         TraitRef::Lt => "Lt".into(),
         TraitRef::Le => "Le".into(),
     }

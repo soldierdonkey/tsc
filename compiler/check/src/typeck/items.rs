@@ -821,6 +821,28 @@ impl<'a> Checker<'a> {
         for (&mi, &ei) in &info.entries {
             let e = &entries[ei];
             let m = &tinfo.methods[mi];
+            if let AstExpr::Intrinsic = e.value.kind {
+                // #intrinsic: the compiler's operation for this method; name
+                // resolution allows it only in the prelude
+                let Some(op) = crate::builtins::intrinsic(&e.name.name) else {
+                    self.error(
+                        category::IMPL,
+                        e.value.span,
+                        format!("no intrinsic operation gives {}", e.name.name),
+                    );
+                    continue;
+                };
+                let ir = ir::Expr {
+                    kind: ir::ExprKind::Func(ir::FnRef::Builtin {
+                        id: op,
+                        targs: Vec::new(),
+                    }),
+                    ty: Ty::Error,
+                    span: e.value.span,
+                };
+                self.impl_entries.insert((id, ei), ir);
+                continue;
+            }
             let AstExpr::Fn(f) = &e.value.kind else {
                 self.error(
                     category::IMPL,

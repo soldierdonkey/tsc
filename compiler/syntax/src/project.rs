@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use crate::ast::{ItemKind, Module};
 use crate::diag::{Diagnostic, category};
 use crate::parse_module;
+use crate::prelude;
 use crate::source::{SourceMap, Span};
 
 /// The folder of a project's modules, under the project folder.
@@ -31,7 +32,7 @@ pub struct Project {
     pub dir: PathBuf,
     pub sources: SourceMap,
     /// In load order: the entry module, then each module in the order mod
-    /// forms first name it.
+    /// forms first name it, then the prelude (`crate::prelude`).
     pub modules: Vec<Module>,
     pub diagnostics: Vec<Diagnostic>,
     /// When the project is a doc example's program, the index of the
@@ -82,7 +83,9 @@ pub fn load_project(dir: &Path) -> Result<Project, LoadError> {
     let entry_path = vec![ENTRY_FILE.trim_end_matches(".tsc").to_string()];
     let module = parse_module(file, entry_path.clone(), text, &mut diagnostics);
     let mut modules = vec![module];
-    let mut seen: HashSet<Vec<String>> = HashSet::from([entry_path]);
+    // the prelude is never read from the project's folder
+    let prelude_path: Vec<String> = prelude::PATH.iter().map(|s| s.to_string()).collect();
+    let mut seen: HashSet<Vec<String>> = HashSet::from([entry_path, prelude_path]);
 
     let mut next = 0;
     while next < modules.len() {
@@ -141,6 +144,7 @@ pub fn load_project(dir: &Path) -> Result<Project, LoadError> {
             }
         }
     }
+    prelude::add_prelude(&mut sources, &mut modules, &mut diagnostics);
     Ok(Project {
         dir: dir.to_path_buf(),
         sources,

@@ -175,7 +175,7 @@ fn modules_are_taken_after_their_imports() {
         .iter()
         .map(|m| c.project.modules[m.0 as usize].path.join("::"))
         .collect();
-    assert_eq!(order, ["lib::core", "app::ui", "main"]);
+    assert_eq!(order, ["std::prelude", "lib::core", "app::ui", "main"]);
     assert_eq!(c.order(), ["k", "u", "m", "main"]);
 }
 
@@ -214,7 +214,7 @@ fn a_method_call_is_followed_only_once_the_type_pass_adds_it() {
     let shifted = c.res.define(ModuleId(0), "SHIFTED").unwrap();
     let imp = (0..c.res.items.len())
         .map(|i| ItemId(i as u32))
-        .find(|&i| c.res.item(i).kind == ItemKind::Impl)
+        .find(|&i| c.res.item(i).kind == ItemKind::Impl && c.res.item(i).module == ModuleId(0))
         .unwrap();
     c.deps
         .add_use(Owner::Item(shifted), Owner::ImplEntry(imp, 0));

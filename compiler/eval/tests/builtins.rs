@@ -162,16 +162,31 @@ fn clamp() {
 
 #[test]
 fn min_max_with_nan() {
-    // Temporary choice: min and max with a NaN give nan, as clamp does
-    // (#open_prelude_traits)
+    // #min_max_clamp: the float impls give nan for a NaN in either place
     assert_eq!(shown("", "(min 1.0 (/ 0.0 0.0))"), "nan");
+    assert_eq!(shown("", "(min (/ 0.0 0.0) 1.0)"), "nan");
     assert_eq!(shown("", "(max (/ 0.0 0.0) 1.0)"), "nan");
+    assert_eq!(shown("", "(max 1.0 (/ 0.0 0.0))"), "nan");
     assert_eq!(shown("", "(min 1.5 -2.5)"), "-2.5");
 }
 
 #[test]
+fn min_max_clamp_on_every_ordered_type() {
+    // #min_max_clamp: PartialOrd's own bodies, built from <
+    assert_eq!(shown("", "(min \"b\" \"a\")"), "a");
+    assert_eq!(shown("", "(max 'a' 'z')"), "z");
+    assert_eq!(shown("", "(min true false)"), "false");
+    assert_eq!(shown("", "(clamp \"m\" \"a\" \"f\")"), "f");
+    same("", "(max (list 1 2) (list 1 3))", "(list 1 3)");
+    assert_eq!(
+        panic_kind("", "(print (clamp \"a\" \"z\" \"b\"))"),
+        Some("bad_bounds")
+    );
+}
+
+#[test]
 fn comparison() {
-    // #comparison_operand_types, #equality, #ordering_numerical_only
+    // #comparison_operand_types, #equality, #ordered_types
     assert_eq!(shown("", "(== 2 2)"), "true");
     assert_eq!(shown("", "(== \"a\" \"b\")"), "false");
     same("", "(list 1 2)", "(list 1 2)");
@@ -181,6 +196,36 @@ fn comparison() {
     assert_eq!(shown("", "(>= 3 3)"), "true");
     assert_eq!(shown("", "(<= 4 3)"), "false");
     assert_eq!(shown("", "(> 2.5 2.4)"), "true");
+    // != from PartialEq's own body (#comparison_traits)
+    assert_eq!(shown("", "(!= 1 2)"), "true");
+    assert_eq!(shown("", "(!= \"a\" \"a\")"), "false");
+}
+
+#[test]
+fn ordered_types() {
+    // #ordered_types, #ordered_enums
+    assert_eq!(shown("", "(< \"a\" \"b\")"), "true");
+    assert_eq!(shown("", "(< \"Z\" \"a\")"), "true");
+    assert_eq!(shown("", "(< \"ab\" \"a\")"), "false");
+    assert_eq!(shown("", "(< 'a' 'b')"), "true");
+    assert_eq!(shown("", "(< false true)"), "true");
+    assert_eq!(shown("", "(< () ())"), "false");
+    assert_eq!(shown("", "(<= () ())"), "true");
+    assert_eq!(shown("", "(< (list 1 2) (list 1 2 0))"), "true");
+    assert_eq!(shown("", "(< (list 1 9) (list 2 0))"), "true");
+    assert_eq!(shown("", "(> (array 3 1) (array 2 9))"), "true");
+    assert_eq!(shown("", "(< (Pair 1 \"b\") (Pair 1 \"a\"))"), "false");
+    assert_eq!(shown("", "(< (box 1) (box 2))"), "true");
+    assert_eq!(
+        shown("", "(< (Option.None [i32]) (Option.Some value = 0))"),
+        "true"
+    );
+    assert_eq!(
+        shown("", "(< (Option.Some value = 2) (Option.Some value = 1))"),
+        "false"
+    );
+    // a NaN inside a list leaves the lists unordered (#nan_comparison)
+    assert_eq!(shown("", "(< (list (/ 0.0 0.0)) (list 1.0))"), "false");
 }
 
 #[test]
@@ -229,7 +274,7 @@ fn eager_logic() {
 
 #[test]
 fn bitwise() {
-    // #bitwise_stack_types, #shift_amount, #shl_drops_bits, #shr_sign
+    // #bitwise_types, #shift_amount, #shl_drops_bits, #shr_sign
     let b = |e: &str| {
         let r = run_main(
             "",
@@ -302,6 +347,22 @@ fn casts() {
         "(try_as [f32] 0.5)",
         "(Option.Some [f32] value = 0.5_f32)",
     );
+    // #try_as: Some only when the target holds the value exactly
+    same("", "(try_as [f64] 7)", "(Option.Some [f64] value = 7.0)");
+    same("", "(try_as [i32] 2.5)", "(Option.None [i32])");
+    same("", "(try_as [i32] 2.0)", "(Option.Some [i32] value = 2)");
+    same("", "(try_as [u8] -1.0)", "(Option.None [u8])");
+    same("", "(try_as [i64] (/ 0.0 0.0))", "(Option.None [i64])");
+    same(
+        "",
+        "(try_as [f64] 9007199254740993_i64)",
+        "(Option.None [f64])",
+    );
+    same("", "(try_as [f32] 0.1)", "(Option.None [f32])");
+    same("", "(try_as [f64] 2.5)", "(Option.Some [f64] value = 2.5)");
+    // #as_widens: wider is transitive, so char widens to i64 through u32
+    assert_eq!(shown("", "(as [i64] 'A')"), "65");
+    assert_eq!(shown("", "(as [i16] 200_u8)"), "200");
     let n = "(define n : u32 = 7)";
     assert_eq!(shown(n, "(as [i64] [u32] n)"), "7");
     assert_eq!(shown(n, "(as [u32] n)"), "7");
@@ -565,5 +626,52 @@ fn assert() {
         r.failure
             .unwrap()
             .ends_with("panic (assertion): math broke")
+    );
+}
+
+#[test]
+fn prelude_traits_in_programs() {
+    // #prelude_module, #operators_by_impl, #num_bundle, #scale
+    let items = "(struct Point |x : i32 y : i32|)\n\
+                 (impl [PartialEq Point]\n\
+                     == = {fn |a : Point b : Point -> bool| (and (== a.x b.x) (== a.y b.y))})\n\
+                 (impl [PartialOrd Point]\n\
+                     < = {fn |a : Point b : Point -> bool| (< a.x b.x)})\n\
+                 (struct Vec2 |x : f64 y : f64|)\n\
+                 (impl [Scale Vec2 f64 Vec2]\n\
+                     scale = {fn |v : Vec2 k : f64 -> Vec2| (Vec2 x = (* v.x k) y = (* v.y k))})\n\
+                 (define mean = {fn [forall T with [Num T]] |a : T b : T -> T|\n\
+                     (/ (+ a b) (+ (one [T]) (one [T])))})";
+    assert_eq!(
+        shown(items, "(!= (Point x = 1 y = 2) (Point x = 1 y = 3))"),
+        "true"
+    );
+    assert_eq!(
+        shown(items, "(> (Point x = 2 y = 0) (Point x = 1 y = 9))"),
+        "true"
+    );
+    same(
+        items,
+        "(max (Point x = 2 y = 0) (Point x = 1 y = 9))",
+        "(Point x = 2 y = 0)",
+    );
+    assert_eq!(shown(items, "(mean 3.0 4.0)"), "3.5");
+    assert_eq!(
+        shown(items, "(Vec2.y (scale (Vec2 x = 1.0 y = 2.0) 3.0))"),
+        "6.0"
+    );
+    // qualified, with no mod form
+    assert_eq!(shown(items, "(std::prelude::+ 2 3)"), "5");
+    // an intrinsic cannot call a program's own impl inside a container
+    let r = run_main(
+        items,
+        "(print (to_string (== (list (Point x = 1 y = 2)) (list (Point x = 1 y = 2)))))",
+    );
+    assert!(
+        r.failure.as_deref().is_some_and(|f| f.ends_with(
+            "not supported by the interpreter yet: comparing a container that holds a program's own type"
+        )),
+        "{:?}",
+        r.failure
     );
 }

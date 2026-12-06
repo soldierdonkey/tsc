@@ -43,8 +43,8 @@ impl From<Owner> for Node {
 #[derive(Debug)]
 pub struct Dependencies {
     /// The modules in the order they are taken (`#define_order_walk`):
-    /// each after the modules it imports, in the order of its mod forms,
-    /// starting from the entry module.
+    /// the prelude, then each module after the modules it imports, in the
+    /// order of its mod forms, starting from the entry module.
     pub module_order: Vec<ModuleId>,
     nodes: Vec<Node>,
     index: HashMap<Node, usize>,
@@ -380,7 +380,9 @@ fn module_order(project: &Project, res: &Resolution) -> Vec<ModuleId> {
     let n = project.modules.len();
     let mut state = vec![0u8; n];
     let mut order = Vec::new();
-    for start in 0..n {
+    // the prelude first, as if prepended to the program (#prelude_module)
+    let starts = res.prelude.map(|m| m.0 as usize).into_iter().chain(0..n);
+    for start in starts {
         if state[start] != 0 {
             continue;
         }

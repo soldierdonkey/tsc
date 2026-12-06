@@ -207,9 +207,11 @@ impl Mono<'_> {
         )
     }
 
-    /// The instance a method call runs: the entry of the impl lookup
-    /// finds, or the trait's own body (`#impl_completeness`).
-    fn method_instance(&mut self, method: ItemId, targs: Vec<GArg>, span: Span) -> Option<InstId> {
+    /// What a method call runs: the instance of the entry of the impl
+    /// lookup finds, or of the trait's own body (`#impl_completeness`), or
+    /// the operation of an intrinsic entry (`#intrinsic`), with the
+    /// method's type arguments.
+    fn method_instance(&mut self, method: ItemId, targs: Vec<GArg>, span: Span) -> Option<FnRef> {
         let ItemKind::Method { trait_item, .. } = self.res.item(method).kind else {
             return None;
         };
@@ -241,6 +243,9 @@ impl Mono<'_> {
         match imp.entries.get(&mi) {
             Some(&e) => {
                 let template = self.typed.impl_entries.get(&(imp.item, e))?;
+                if let E::Func(FnRef::Builtin { id, .. }) = &template.kind {
+                    return Some(FnRef::Builtin { id: *id, targs });
+                }
                 let E::Closure(def) = &template.kind else {
                     return None;
                 };
@@ -266,6 +271,7 @@ impl Mono<'_> {
                     s,
                     span,
                 )
+                .map(FnRef::Instance)
             }
             None => {
                 let template = self.typed.trait_bodies.get(&method)?;
@@ -290,6 +296,7 @@ impl Mono<'_> {
                     s,
                     span,
                 )
+                .map(FnRef::Instance)
             }
         }
     }
@@ -401,11 +408,12 @@ impl Mono<'_> {
             FnRef::Method { method, targs } => {
                 let targs = sub(targs);
                 match self.method_instance(*method, targs.clone(), span) {
-                    Some(id) => {
+                    Some(FnRef::Instance(id)) => {
                         let node = self.instances[id.0 as usize].node;
                         self.deps.add_use(from, node);
                         FnRef::Instance(id)
                     }
+                    Some(other) => other,
                     None => FnRef::Method {
                         method: *method,
                         targs,

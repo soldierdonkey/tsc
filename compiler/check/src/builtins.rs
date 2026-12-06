@@ -1,5 +1,11 @@
-//! The built-in names: the built-in types, functions and special forms
-//! (`#types`, `#builtins`), which every module sees without a mod form.
+//! The built-in names: the built-in types, the built-in functions that are
+//! not trait methods, and the special forms (`#types`, `#builtins`,
+//! `#prelude_contents`), which every module sees without a mod form. The
+//! trait methods are the prelude's (`#prelude`), in `std/prelude.tsc`.
+//!
+//! Also the intrinsic operations: what an impl entry `name = intrinsic`
+//! runs (`#intrinsic`). They are not names in scope; each is known by the
+//! method it gives, and the evaluator runs it.
 //!
 //! Name resolution needs only the names and what kind of thing each is.
 //! The signatures of the built-in functions are the type pass's table, in
@@ -31,6 +37,9 @@ pub enum BuiltinKind {
     SpecialForm,
     /// A built-in bound (`#lt_and_le`).
     Bound,
+    /// An intrinsic operation, the body of a prelude method's impl entry
+    /// (`#intrinsic`). Not a name in scope.
+    Intrinsic,
 }
 
 /// A built-in name.
@@ -58,11 +67,19 @@ impl BuiltinId {
     }
 }
 
-/// Finds a built-in by name.
+/// Finds a built-in name in scope.
 pub fn lookup(name: &str) -> Option<BuiltinId> {
     BUILTINS
         .iter()
-        .position(|b| b.name == name)
+        .position(|b| b.name == name && b.kind != BuiltinKind::Intrinsic)
+        .map(|i| BuiltinId(i as u16))
+}
+
+/// Finds the intrinsic operation of a prelude method, by the method's name.
+pub fn intrinsic(method: &str) -> Option<BuiltinId> {
+    BUILTINS
+        .iter()
+        .position(|b| b.name == method && b.kind == BuiltinKind::Intrinsic)
         .map(|i| BuiltinId(i as u16))
 }
 
@@ -77,6 +94,13 @@ const fn func(name: &'static str) -> Builtin {
     Builtin {
         name,
         kind: BuiltinKind::Function,
+    }
+}
+
+const fn intrinsic_op(name: &'static str) -> Builtin {
+    Builtin {
+        name,
+        kind: BuiltinKind::Intrinsic,
     }
 }
 
@@ -138,47 +162,11 @@ pub static BUILTINS: &[Builtin] = &[
         name: "Pair",
         kind: BuiltinKind::Struct(&["first", "second"]),
     },
-    // #arithmetic, #comparison: the operators
-    func("=="),
-    func("<="),
-    func(">="),
-    func("+"),
-    func("-"),
-    func("*"),
-    func("/"),
-    func("%"),
-    func("<"),
-    func(">"),
-    // #arithmetic, #comparison
-    func("pow"),
-    func("powf"),
-    func("abs"),
-    func("neg"),
-    func("zero"),
-    func("one"),
-    func("min"),
-    func("max"),
-    func("clamp"),
     // #boolean_logic
     func("not"),
     func("and"),
     func("or"),
     func("xor"),
-    // #bitwise
-    func("bit_not"),
-    func("bit_and"),
-    func("bit_or"),
-    func("bit_xor"),
-    func("shl"),
-    func("shr"),
-    // #casting, #to_string, #canonical
-    func("as"),
-    func("try_as"),
-    func("wrap"),
-    func("parse"),
-    func("to_string"),
-    func("bineq"),
-    func("canonical"),
     // #value_of
     func("value_of"),
     // #list_array_builtins, #box_builtins
@@ -190,9 +178,7 @@ pub static BUILTINS: &[Builtin] = &[
         name: "array",
         kind: BuiltinKind::Variadic,
     },
-    func("get"),
     func("box"),
-    func("unbox"),
     func("fill"),
     func("build"),
     func("to_list"),
@@ -206,9 +192,6 @@ pub static BUILTINS: &[Builtin] = &[
     func("at"),
     func("set"),
     func("set_at"),
-    func("map"),
-    func("fold"),
-    func("zip"),
     // #builtin_special_forms
     special("print"),
     special("panic"),
@@ -225,6 +208,41 @@ pub static BUILTINS: &[Builtin] = &[
         name: "Le",
         kind: BuiltinKind::Bound,
     },
+    // #intrinsic: what the prelude's intrinsic entries run, by method
+    intrinsic_op("+"),
+    intrinsic_op("-"),
+    intrinsic_op("*"),
+    intrinsic_op("/"),
+    intrinsic_op("%"),
+    intrinsic_op("pow"),
+    intrinsic_op("powf"),
+    intrinsic_op("abs"),
+    intrinsic_op("neg"),
+    intrinsic_op("zero"),
+    intrinsic_op("one"),
+    intrinsic_op("=="),
+    intrinsic_op("<"),
+    intrinsic_op("min"),
+    intrinsic_op("max"),
+    intrinsic_op("clamp"),
+    intrinsic_op("bineq"),
+    intrinsic_op("bit_not"),
+    intrinsic_op("bit_and"),
+    intrinsic_op("bit_or"),
+    intrinsic_op("bit_xor"),
+    intrinsic_op("shl"),
+    intrinsic_op("shr"),
+    intrinsic_op("as"),
+    intrinsic_op("try_as"),
+    intrinsic_op("wrap"),
+    intrinsic_op("parse"),
+    intrinsic_op("to_string"),
+    intrinsic_op("canonical"),
+    intrinsic_op("get"),
+    intrinsic_op("map"),
+    intrinsic_op("fold"),
+    intrinsic_op("zip"),
+    intrinsic_op("unbox"),
 ];
 
 #[cfg(test)]
@@ -249,5 +267,8 @@ mod tests {
             BuiltinKind::Enum(["Some", "None"])
         ));
         assert_eq!(lookup("nope"), None);
+        // a prelude method is not a built-in name; its operation is
+        assert_eq!(lookup("+"), None);
+        assert_eq!(intrinsic("+").unwrap().kind(), BuiltinKind::Intrinsic);
     }
 }

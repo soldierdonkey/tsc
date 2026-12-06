@@ -12,7 +12,6 @@ use syntax::diag::category;
 use super::expr::{a, builtin_adt};
 use super::{Checker, LocalTy, name_text};
 use crate::ir::{self, ExprKind as E, FnRef, ListPat, PatKind as P};
-use crate::prelude::BTrait;
 use crate::resolve::{ItemKind, LocalId, Res};
 use crate::ty::{self, Adt, GArg, Goal, Subst, TraitRef, Ty, Val};
 
@@ -179,18 +178,29 @@ impl<'a> Checker<'a> {
         if !self.coerce(&v, ty, "the pattern") {
             return P::Wild;
         }
+        // == is PartialEq's method, in the prelude (#comparison_traits)
+        let (Some(partial_eq), Some(eq)) = (
+            self.res.prelude_item("PartialEq"),
+            self.res.prelude_item("=="),
+        ) else {
+            self.error(
+                category::NAME,
+                span,
+                "== is not bound: the prelude is missing",
+            );
+            return P::Wild;
+        };
         let g = Goal {
-            tr: TraitRef::Builtin(BTrait::PartialEq),
+            tr: TraitRef::Item(partial_eq),
             args: vec![GArg::Ty(ty.clone())],
         };
         if !self.prove(&g, span) {
             return P::Wild;
         }
-        let eq = crate::builtins::lookup("==").expect("== is built in");
         P::Eq {
             value: v,
-            eq: FnRef::Builtin {
-                id: eq,
+            eq: FnRef::Method {
+                method: eq,
                 targs: vec![GArg::Ty(ty.clone())],
             },
         }

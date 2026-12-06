@@ -9,7 +9,7 @@ use check::{Dependencies, Resolution, resolve};
 use syntax::{Project, SourceMap, parse_module};
 
 /// A project from `(module path, text)` pairs, the entry module first, as
-/// project loading would give it.
+/// project loading would give it, the prelude last.
 pub fn project(files: &[(&str, &str)]) -> Project {
     let mut sources = SourceMap::new();
     let mut diagnostics = Vec::new();
@@ -24,6 +24,7 @@ pub fn project(files: &[(&str, &str)]) -> Project {
             &mut diagnostics,
         ));
     }
+    syntax::prelude::add_prelude(&mut sources, &mut modules, &mut diagnostics);
     Project {
         dir: PathBuf::new(),
         sources,

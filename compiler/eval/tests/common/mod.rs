@@ -50,6 +50,7 @@ pub fn project(files: &[(&str, &str)]) -> Project {
             &mut diagnostics,
         ));
     }
+    syntax::prelude::add_prelude(&mut sources, &mut modules, &mut diagnostics);
     Project {
         dir: PathBuf::new(),
         sources,

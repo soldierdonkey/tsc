@@ -1,0 +1,125 @@
+//! The prelude, `std::prelude` (`#prelude`): its names in every module,
+//! intrinsic entries, and the impls of its traits for the built-in types.
+//! Each test names the ids it checks.
+
+mod common;
+
+use common::{check_main, typed};
+
+/// The rendered reports of a program, which must be exactly these.
+#[track_caller]
+fn reports(text: &str, want: &[&str]) {
+    let t = typed(text);
+    assert_eq!(t.reports, want);
+}
+
+#[test]
+fn the_prelude_checks_with_no_diagnostic() {
+    // #prelude_module, #prelude_impls_written_out
+    reports("", &[]);
+}
+
+#[test]
+fn prelude_names_are_in_every_module() {
+    // #prelude_module: unqualified, or qualified with no mod form
+    reports(
+        "(define a = (+ 2 3))\n\
+         (define b = (std::prelude::+ 2 3))\n\
+         (define c = {fn [forall T with [std::prelude::Num T]] |x : T -> T| x})",
+        &[],
+    );
+}
+
+#[test]
+fn a_prelude_name_cannot_be_taken() {
+    // #unique_top_level_names, #method_not_builtin_name, #trait_names
+    let c = check_main(
+        "(define scale = 2.0)\n\
+         (struct Add |n : u8|)\n\
+         (trait [VecAdd T] + : [T T -> T])\n\
+         (define f = {fn |-> u8| (do (let Num = 1_u8) Num)})\n\
+         (define main = {fn |-> Unit| ()})\n",
+    );
+    assert_eq!(
+        c.reports,
+        [
+            "src/main.tsc:1: error (name): scale is already bound, as Scale's method in the prelude",
+            "src/main.tsc:2: error (name): Add is already bound, in the prelude",
+            "src/main.tsc:3: error (name): + is already bound, as Add's method in the prelude",
+            "src/main.tsc:4: error (name): Num is a trait, and a trait's name cannot be hidden",
+        ]
+    );
+}
+
+#[test]
+fn intrinsic_is_only_for_the_prelude() {
+    // #intrinsic
+    reports(
+        "(struct Meters |n : f64|)\n(impl [Add Meters]\n    + = intrinsic)",
+        &["src/main.tsc:3: error (impl): intrinsic is only allowed in the prelude"],
+    );
+    reports(
+        "(define x = intrinsic)",
+        &["src/main.tsc:1: error (syntax): intrinsic is a keyword, not a value"],
+    );
+}
+
+#[test]
+fn the_built_in_types_have_the_spec_impls() {
+    // #arithmetic_traits, #abs_unsigned, #num_bundle, #string_plus,
+    // #ordered_types, #comparison_traits, #bitwise_types,
+    // #no_widening_to_floats, #try_as, #wrap
+    reports(
+        "(define a = (abs 5_u32))\n\
+         (define b = (< \"a\" \"b\"))\n\
+         (define c = (< (Pair 1 'a') (Pair 1 'b')))\n\
+         (define d = (try_as [f64] 7))\n\
+         (define e = (as [i64] 'A'))\n\
+         (define f = (bit_and 6_usize 3_usize))\n\
+         (define g = (!= 1 2))",
+        &[],
+    );
+    reports(
+        "(define a = (neg 5_u32))\n\
+         (define b = (as [f64] 7))\n\
+         (define c = (wrap [u8] 2.5))\n\
+         (define d = (bit_and 1.0 3.0))\n\
+         (define e = (powf 2 3))\n\
+         (define f = (< (Result.Ok [i32] [string] value = 1) (Result.Ok [i32] [string] value = 2)))",
+        &[
+            "src/main.tsc:1: error (impl): u32 has no Neg impl",
+            "src/main.tsc:2: error (impl): no Widen impl takes f64 and i32",
+            "src/main.tsc:3: error (impl): no Wrap impl takes u8 and f64",
+            "src/main.tsc:4: error (impl): f64 has no BitAnd impl",
+            "src/main.tsc:5: error (impl): i32 has no PowFloat impl",
+            "src/main.tsc:6: error (impl): [Result i32 string] has no PartialOrd impl",
+        ],
+    );
+}
+
+#[test]
+fn bounds_on_the_bundles() {
+    // #num_bundle, #comparison_traits: floats are not Ord, strings not Num
+    reports(
+        "(define mean = {fn [forall T with [Num T]] |a : T b : T -> T|\n\
+             (/ (+ a b) (+ (one [T]) (one [T])))})\n\
+         (define sort_key = {fn [forall T with [Ord T]] |x : T -> T| x})\n\
+         (define a = (mean 3.0 4.0))\n\
+         (define b = (mean \"a\" \"b\"))\n\
+         (define c = (sort_key 2.5))\n\
+         (define d = (sort_key \"x\"))",
+        &[
+            "src/main.tsc:5: error (impl): string has no Num impl",
+            "src/main.tsc:6: error (impl): f64 has no Ord impl",
+        ],
+    );
+}
+
+#[test]
+fn functions_still_cannot_be_compared() {
+    // #functions_not_comparable
+    reports(
+        "(define f = {fn |-> u8| 1_u8})\n(define a = (== f f))",
+        &["src/main.tsc:2: error (impl): functions cannot be compared"],
+    );
+}

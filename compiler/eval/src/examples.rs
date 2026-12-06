@@ -79,10 +79,14 @@ impl TestReport {
 }
 
 /// Runs every doc example of a project, module by module in load order,
-/// each in source order. debug writes to `err`.
-pub fn test_project(project: &Project, err: &mut dyn Write) -> TestReport {
+/// each in source order. debug writes to `err`. The prelude's examples are
+/// not the project's, so they run only when `prelude` is true.
+pub fn test_project(project: &Project, prelude: bool, err: &mut dyn Write) -> TestReport {
     let mut report = TestReport::default();
     for (m, module) in project.modules.iter().enumerate() {
+        if syntax::prelude::is_prelude(&module.path) != prelude {
+            continue;
+        }
         let text = &project.sources.file(module.file).text;
         for ex in read_examples(module, text) {
             report.examples.push(test_example(project, m, &ex, err));

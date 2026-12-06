@@ -20,10 +20,10 @@ pub struct Lexed {
     pub comments: Vec<Comment>,
 }
 
-/// The symbols that are names (`TokenKind::Ident`): the operators, bound to
-/// built-in functions (`#arithmetic`). The other symbols are the punctuation
-/// (`Punct::ALL`).
-const OPERATORS: [&str; 10] = ["==", "<=", ">=", "+", "-", "*", "/", "%", "<", ">"];
+/// The symbols that are names (`TokenKind::Ident`): the operators, the
+/// methods of prelude traits (`#arithmetic`, `#comparison`). The other
+/// symbols are the punctuation (`Punct::ALL`).
+const OPERATORS: [&str; 11] = ["==", "!=", "<=", ">=", "+", "-", "*", "/", "%", "<", ">"];
 
 pub fn lex(file: FileId, text: &str, diags: &mut Vec<Diagnostic>) -> Lexed {
     let mut lexer = Lexer {

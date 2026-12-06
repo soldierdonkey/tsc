@@ -7,11 +7,12 @@
 //! (`#constructed_value_text`), so each place that makes text passes the
 //! type the typed IR gives it.
 //!
-//! No program can write a Canonical impl until the trait is declared
-//! (`#open_prelude_traits`), so a program's own types always use magic
-//! (`#magic`), and the built-in types their built-in impls
-//! (`#builtin_canonical_impls`), whose forms are magic's. So canonical and
-//! canonical_of give the same text, and the checks of
+//! Temporary choice (The prelude, in compiler/README.md):
+//! the text never calls a program's own Canonical impl, though a program
+//! can now write one (`#canonical_and_magic`). A program's own types use
+//! magic (`#magic`), and the built-in types their built-in impls
+//! (`#builtin_canonical_impls`), whose forms are magic's. So canonical_of
+//! gives the same text as canonical on a built-in type, and the checks of
 //! `#canonical_text_checks` have nothing to check yet.
 //!
 //! Text is built and laid out recursively, checking the stack at each

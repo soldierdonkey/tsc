@@ -9,7 +9,7 @@ How to run and test a project with it is in the
 
 | Crate | What it holds |
 | --- | --- |
-| `syntax/` | The lexer, the parser and project loading (`#lexical`, `#grammar`, `#file_is_module`), and reading doc examples (`#doc_examples`). |
+| `syntax/` | The lexer, the parser and project loading (`#lexical`, `#grammar`, `#file_is_module`), the embedded prelude (`#prelude_module`), and reading doc examples (`#doc_examples`). |
 | `check/` | Name resolution, the dependency pass (`#define_dependencies`), the type pass (`#settled_by_arguments`), monomorphization (`#monomorphization`) and the typed IR. `check::check` runs them all on a loaded project. `check::examples` checks each doc example as a program of its own (`#example_checking`). |
 | `eval/` | The evaluator, canonical text (`#canonical_text`), and running doc examples (`eval::test_project`). It reads only the typed IR from `check`. |
 | `tsym/` | The `tsym` binary: `tsym run <project>` and `tsym test <project> [<path>...]` (`#tsym_test`), and later `tsym build`. `tests/cli.rs` runs it on the example programs and on the small projects of `tests/projects/`. |
@@ -45,7 +45,7 @@ comments cite them by name, as in "Shortcuts, in compiler/README.md".
 | Behaviour | The interpreter follows the spec. A question it meets about what a program does goes in the spec's open questions, since it applies to the compiler too, never into the interpreter alone. Where the spec is open, the interpreter leaves the feature out or makes a temporary choice, listed below and marked in code. |
 | Language | Rust, the compiler's language too, so the passes are written once. Its fixed-width integers match `#integer_overflow` and `#shift_width`. |
 | Shared front end | The lexer, parser, dependency pass and type pass are the compiler's own front end, built to be kept: source spans, real diagnostics, and a typed IR codegen can use. The compiler needs the type pass and the dependency pass unchanged, and `#settled_by_arguments` keeps the type pass small. The evaluator is its own crate, so the interpreter is easy to retire. |
-| Shortcuts | Only the interpreter may hard-code the built-in traits on the built-in types (`#prelude`): `check/src/prelude.rs` and `eval/src/builtins.rs`. Neither is a rule of the language. |
+| Prelude | The built-in traits and their impls for the built-in types are the prelude's source, `std/prelude.tsc` (`#prelude`), which `syntax/src/prelude.rs` embeds and adds to every project. The type pass checks it like any module. Only the operations of its intrinsic entries (`#intrinsic`) are hard-coded: `check/src/builtins.rs` names them and `eval/src/builtins.rs` runs them. |
 | Types at run time | The evaluator runs on the typed IR, after the type pass, and holds no type in a value. The IR gives the type wherever one is needed. |
 | Size types | `usize` and `isize` are 64 bits (`#size_types`). |
 | Big and wide numbers | Left out: `u128` and wider, `ubig`, `ibig`, `f128`, `f256` (`#big_types`). The type pass accepts them; the evaluator stops with "not supported by the interpreter yet". Added when a program needs them. |
@@ -98,9 +98,6 @@ names.
 - Impl lookup searches every impl of the program, not only the module's
   search scope (`#impl_search_scope`). By the orphan rule the two agree for
   a program that compiles.
-- `==` on a program's own types and `to_string` on containers are type
-  errors (no impl), since automatic impls and container text are open
-  (`#open_automatic_impls`, `#open_to_string_text`).
 
 ### Checks left for later
 
@@ -133,30 +130,25 @@ checked.
   fails.
 - No signaling NaN can arise, since no operation makes one, so nothing
   checks for one (`#nan_comparison`).
-- No program can write a Canonical impl until the prelude is loaded (see
-  below), so canonical and canonical_of give the same text, and
-  `#canonical_text_checks` has nothing to check. A value too deep to write
-  as text panics with kind `stack_overflow`.
+- A value too deep to write as text panics with kind `stack_overflow`.
 
-### Until the prelude is loaded
+### The prelude
 
-The spec declares the prelude's traits (`#prelude`), but the interpreter
-does not load `std/prelude.tsc` yet: the todo
-[builtins-prelude-traits](../docs/todo/builtins-prelude-traits.md) does
-that. Until then the traits are hard-coded, and differ from the spec:
-
-- The traits keep their old working names, Powf, Unwrap and Bineq, and
-  bitwise is one trait, Bits. min, max and clamp are the methods of a
-  trait named MinMax, not of PartialOrd (`#min_max_clamp`). Eq, Ord, Num,
-  Scale and the six bitwise traits do not exist, and neither does `!=`.
-- `<` and the rest work on the numerical types only, not on string, char,
-  bool or the containers (`#ordered_types`).
-- The cast pairs follow the earlier rules: TryAs goes between any two
-  integers, between any two floats, and from an integer to char, but never
-  between integers and floats (`#try_as`). try_as from f64 to f32 rounds to
-  the nearest f32, and gives Option.None only outside f32's range. char
-  widens to u32, every wider unsigned type and ibig, but not to the signed
-  types `#as_widens` makes wider by transitivity.
+- The prelude is the last module of every project, and its module is taken
+  first when defines are ordered, as if prepended (`#prelude_module`,
+  `#define_order_walk`). Its own doc examples are not the project's:
+  `tsym test` leaves them out, and `cargo test` runs them.
+- An intrinsic `==`, `<` or `clamp` on a container that holds a program's
+  own struct or enum, such as a `[List Point]`, is not supported yet: the
+  intrinsic cannot call the item's own impl. It stops with "not supported
+  by the interpreter yet".
+- Canonical text never calls a program's own Canonical impl, though a
+  program can write one: its types use magic, as before. So
+  `#canonical_text_checks` has nothing to check yet.
+- PartialOrd's own `clamp` body, which only a program's own type runs,
+  panics with kind `explicit`, since source cannot give a kind
+  (`#open_prelude_panic_kinds`). Every built-in type's clamp is intrinsic
+  and panics with `bad_bounds`.
 
 ### Doc examples
 

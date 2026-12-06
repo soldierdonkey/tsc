@@ -158,7 +158,8 @@ impl<'a> Checker<'a> {
                 body,
             } => self.for_expr(params, cond, step, *step_span, body, span),
             AstExpr::Let { binder, ty, value } => self.let_expr(binder, ty.as_deref(), value, span),
-            AstExpr::Error => ir::Expr::error(span),
+            // only an impl entry's value, which the impl's check reads
+            AstExpr::Error | AstExpr::Intrinsic => ir::Expr::error(span),
         };
         if !matches!(e.kind, AstExpr::Literal(_)) {
             self.check_bracket(e, &out.ty);

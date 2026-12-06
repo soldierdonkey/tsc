@@ -1,9 +1,10 @@
-//! How each built-in runs, hard-coded on the built-in types (`#builtins`).
+//! How each built-in runs (`#builtins`): the built-in functions that are
+//! not trait methods, the special forms, and the intrinsic operations that
+//! the prelude's impl entries name (`#intrinsic`). An intrinsic gets the
+//! types of its impl's header as its type arguments.
 //!
-//! Provisional: this stands in for the prelude's impls, which are not
-//! designed yet (`#open_prelude_traits`). Only the interpreter may
-//! hard-code them (Shortcuts, in compiler/README.md).
-//! The signatures and impls the type pass uses are in `check::prelude`.
+//! The traits and impls themselves are the prelude's source,
+//! `std/prelude.tsc`, which the type pass checks like any module.
 
 use std::cmp::Ordering;
 use std::rc::Rc;
@@ -23,9 +24,6 @@ use crate::value::{Value, equal};
 pub(crate) enum Op {
     Eq,
     Lt,
-    Gt,
-    Le,
-    Ge,
     Add,
     Sub,
     Mul,
@@ -93,9 +91,6 @@ impl Op {
         match name {
             "==" => Op::Eq,
             "<" => Op::Lt,
-            ">" => Op::Gt,
-            "<=" => Op::Le,
-            ">=" => Op::Ge,
             "+" => Op::Add,
             "-" => Op::Sub,
             "*" => Op::Mul,
@@ -275,6 +270,82 @@ fn ordering(a: &Value, b: &Value) -> Option<Ordering> {
     }
 }
 
+fn item_ty(args: &[GArg], i: usize) -> &Ty {
+    match args.get(i) {
+        Some(GArg::Ty(t)) => t,
+        _ => bug("a container's type is missing an argument"),
+    }
+}
+
+/// How two values of type `t` are ordered (`#ordered_types`,
+/// `#ordered_enums`): None when they are not, as with a NaN
+/// (`#nan_comparison`). Sequences and pairs are lexicographic, a box goes
+/// by its contents, and Option.None comes before every Option.Some.
+fn compare(t: &Ty, a: &Value, b: &Value) -> Option<Ordering> {
+    use check::ty::Adt;
+    match (t, a, b) {
+        (Ty::Num(_), ..) => ordering(a, b),
+        (Ty::Bool, Value::Bool(x), Value::Bool(y)) => Some(x.cmp(y)),
+        (Ty::Char, Value::Char(x), Value::Char(y)) => Some(x.cmp(y)),
+        // UTF-8 bytes sort as their code points do
+        (Ty::Str, Value::Str(x), Value::Str(y)) => Some(x.as_bytes().cmp(y.as_bytes())),
+        (Ty::Unit, ..) => Some(Ordering::Equal),
+        (Ty::Adt(Adt::List | Adt::Array, args), Value::Items(x), Value::Items(y)) => {
+            let it = item_ty(args, 0);
+            for (p, q) in x.iter().zip(y.iter()) {
+                match compare(it, p, q) {
+                    Some(Ordering::Equal) => {}
+                    other => return other,
+                }
+            }
+            Some(x.len().cmp(&y.len()))
+        }
+        (Ty::Adt(Adt::Pair, args), Value::Data(x), Value::Data(y)) => {
+            match compare(item_ty(args, 0), &x.fields[0], &y.fields[0]) {
+                Some(Ordering::Equal) => compare(item_ty(args, 1), &x.fields[1], &y.fields[1]),
+                other => other,
+            }
+        }
+        (Ty::Adt(Adt::Box, args), Value::Box(x), Value::Box(y)) => compare(item_ty(args, 0), x, y),
+        // Option.Some is variant 0 and Option.None variant 1
+        (Ty::Adt(Adt::Option, args), Value::Data(x), Value::Data(y)) => {
+            match (x.variant, y.variant) {
+                (0, 0) => compare(item_ty(args, 0), &x.fields[0], &y.fields[0]),
+                (1, 1) => Some(Ordering::Equal),
+                (1, _) => Some(Ordering::Less),
+                _ => Some(Ordering::Greater),
+            }
+        }
+        _ => bug("an ordering of a type with no PartialOrd impl"),
+    }
+}
+
+/// Whether a type holds a program's own struct or enum. An intrinsic
+/// compares the built-in types only: it cannot call the program's own impl
+/// of an item inside a container.
+fn holds_program_type(t: &Ty) -> bool {
+    use check::ty::Adt;
+    match t {
+        Ty::Adt(Adt::Item(_), _) => true,
+        Ty::Adt(_, args) => args
+            .iter()
+            .any(|a| matches!(a, GArg::Ty(t) if holds_program_type(t))),
+        _ => false,
+    }
+}
+
+/// Temporary choice (The prelude, in compiler/README.md):
+/// a container of a program's own type is not compared.
+fn built_in_only(t: &Ty, span: Span) -> Result<(), Failure> {
+    if holds_program_type(t) {
+        return Err(Failure::unsupported(
+            span,
+            "comparing a container that holds a program's own type",
+        ));
+    }
+    Ok(())
+}
+
 /// `pow` by squaring, a few multiplications (`#pow`). An integer result
 /// that does not fit is None (`#integer_overflow`).
 fn int_pow(t: Num, mut base: i128, mut e: i128) -> Option<i128> {
@@ -312,10 +383,9 @@ macro_rules! float_pow {
     }};
 }
 
-/// min or max with a NaN gives nan.
-///
-/// Temporary choice: what min and max do with a NaN is open
-/// (`#open_prelude_traits`). nan matches what clamp gives (`#clamp`).
+/// min or max with a NaN gives nan, in either order (`#min_max_clamp`).
+/// The float impls run this; every other type runs PartialOrd's own
+/// bodies.
 macro_rules! float_min_max {
     ($x:expr, $y:expr, $min:expr) => {{
         let (x, y) = ($x, $y);
@@ -354,16 +424,16 @@ impl Interp<'_> {
         let x = || args.get(0);
         Ok(match op {
             // #comparison
-            Op::Eq => Value::Bool(equal(x(), args.get(1))),
-            Op::Lt | Op::Gt | Op::Le | Op::Ge => {
-                // #nan_comparison: every ordering with a NaN is false
-                let o = ordering(x(), args.get(1));
-                Value::Bool(match op {
-                    Op::Lt => o == Some(Ordering::Less),
-                    Op::Gt => o == Some(Ordering::Greater),
-                    Op::Le => matches!(o, Some(Ordering::Less | Ordering::Equal)),
-                    _ => matches!(o, Some(Ordering::Greater | Ordering::Equal)),
-                })
+            Op::Eq => {
+                built_in_only(arg_ty(targs, 0), span)?;
+                Value::Bool(equal(x(), args.get(1)))
+            }
+            Op::Lt => {
+                // #nan_comparison: every ordering with a NaN is false; >,
+                // <= and >= are PartialOrd's own bodies, from < and ==
+                let t = arg_ty(targs, 0);
+                built_in_only(t, span)?;
+                Value::Bool(compare(t, x(), args.get(1)) == Some(Ordering::Less))
             }
             Op::Bineq => Value::Bool(match (x(), args.get(1)) {
                 // #bineq: the binary representations
@@ -437,7 +507,11 @@ impl Interp<'_> {
                     _ => bug("min or max of values that are not numbers"),
                 }
             }
-            Op::Clamp => clamp(x(), args.get(1), args.get(2), span)?,
+            Op::Clamp => {
+                let t = arg_ty(targs, 0);
+                built_in_only(t, span)?;
+                clamp(t, x(), args.get(1), args.get(2), span)?
+            }
             // #boolean_logic: eager, so both operands are already values
             // (#eager_logic)
             Op::Not => Value::Bool(!bool_of(x())),
@@ -574,9 +648,10 @@ impl Interp<'_> {
                 }
                 Value::Unit
             }
-            // #canonical_and_magic, #canonical_of_magic: no program has a
-            // Canonical impl yet (#open_prelude_traits), so both give magic's
-            // form, which is also the built-in impls' form
+            // #canonical_and_magic, #canonical_of_magic: the built-in
+            // impls' form is magic's. Temporary choice (The prelude, in
+            // compiler/README.md): the parts of a value use
+            // magic too, never a program's own Canonical impl
             Op::Canonical => {
                 Value::str(text::canonical(self.program, x(), arg_ty(targs, 0), span)?)
             }
@@ -610,8 +685,8 @@ impl Interp<'_> {
 }
 
 /// `(clamp a b c)` (`#clamp`).
-fn clamp(a: &Value, b: &Value, c: &Value, span: Span) -> Result<Value, Failure> {
-    if ordering(b, c) == Some(Ordering::Greater) {
+fn clamp(t: &Ty, a: &Value, b: &Value, c: &Value, span: Span) -> Result<Value, Failure> {
+    if compare(t, b, c) == Some(Ordering::Greater) {
         let show = |v: &Value| text_of(v);
         return Err(Failure::panic(
             kind::BAD_BOUNDS,
@@ -632,9 +707,9 @@ fn clamp(a: &Value, b: &Value, c: &Value, span: Span) -> Result<Value, Failure> 
             _ => Value::F64(f64::NAN),
         });
     }
-    Ok(if ordering(a, b) == Some(Ordering::Less) {
+    Ok(if compare(t, a, b) == Some(Ordering::Less) {
         b.clone()
-    } else if ordering(a, c) == Some(Ordering::Greater) {
+    } else if compare(t, a, c) == Some(Ordering::Greater) {
         c.clone()
     } else {
         a.clone()
@@ -764,25 +839,50 @@ fn cast(op: Op, targs: &[GArg], x: &Value, span: Span) -> Result<Value, Failure>
             Value::F32(v) if t == Num::F64 => Value::F64(f64::from(*v)),
             _ => n,
         },
-        // #try_as
-        Op::TryAs => match &n {
-            Value::Int(v) => Value::option(t.fits(*v).then_some(Value::Int(*v))),
-            Value::F32(v) if t == Num::F64 => Value::some(Value::F64(f64::from(*v))),
-            Value::F64(v) if t == Num::F32 => {
-                // Temporary choice (#open_widen_pairs): an f64 rounds to
-                // the nearest f32, and only one outside f32's range does
-                // not fit
-                let r = *v as f32;
-                Value::option((r.is_finite() || !v.is_finite()).then_some(Value::F32(r)))
-            }
-            _ => Value::some(n),
-        },
+        // #try_as: Some only when the target holds the value exactly
+        Op::TryAs => Value::option(try_as(t, &n)),
         // #wrap
         _ => match &n {
             Value::Int(v) => Value::Int(t.wrap(*v)),
             _ => bug("wrap of a value that is not an integer"),
         },
     })
+}
+
+/// The value as a `t`, when `t` holds it exactly (`#try_as`): between
+/// integers when it fits, between an integer and a float when the float is
+/// whole and the integer fits, or the integer is one the float holds, and
+/// between floats when no rounding happens. A NaN stays a NaN between
+/// floats.
+fn try_as(t: Num, n: &Value) -> Option<Value> {
+    let float_to_int = |f: f64| {
+        if !f.is_finite() || f.trunc() != f {
+            return None;
+        }
+        // an f64 past i128's range saturates, past every type's range
+        let i = f as i128;
+        t.fits(i).then_some(Value::Int(i))
+    };
+    match (n, t) {
+        (Value::Int(v), Num::Int { .. }) => t.fits(*v).then_some(Value::Int(*v)),
+        (Value::Int(v), Num::F64) => {
+            let f = *v as f64;
+            (f as i128 == *v).then_some(Value::F64(f))
+        }
+        (Value::Int(v), Num::F32) => {
+            let f = *v as f32;
+            (f as i128 == *v).then_some(Value::F32(f))
+        }
+        (Value::F32(v), Num::Int { .. }) => float_to_int(f64::from(*v)),
+        (Value::F64(v), Num::Int { .. }) => float_to_int(*v),
+        (Value::F32(v), Num::F64) => Some(Value::F64(f64::from(*v))),
+        (Value::F64(v), Num::F32) => {
+            let r = *v as f32;
+            (f64::from(r) == *v || v.is_nan()).then_some(Value::F32(r))
+        }
+        (Value::F32(_), Num::F32) | (Value::F64(_), Num::F64) => Some(n.clone()),
+        _ => bug("try_as between types with no TryAs impl"),
+    }
 }
 
 /// `(parse [T] text)` (`#parse`, `#parse_error`).

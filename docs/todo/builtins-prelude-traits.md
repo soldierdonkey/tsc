@@ -11,7 +11,7 @@ hypothetical.
 
 - **Area:** `builtins`
 - **Added:** 2026-12-05
-- **Progress:** 3/7 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 4/7 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Decisions
 
@@ -69,7 +69,7 @@ Settled on 2026-12-05. Change them here if the plan changes.
 - [x] Write the prelude source, `std/prelude.tsc`: each trait, its methods
       and its impls, matching the spec. Map `std/` to `builtins` in
       `docs/area-map.md`.
-- [ ] Load the prelude in the interpreter as the module `std::prelude`,
+- [x] Load the prelude in the interpreter as the module `std::prelude`,
       its names in scope unqualified in every module, as if prepended to
       the program. Add the keyword `intrinsic` (`Keyword` in
       `compiler/syntax/src/token.rs`). Cut `compiler/check/src/builtins.rs`
@@ -456,3 +456,18 @@ None.
   current parser reads it with no diagnostic other than the missing
   `!=` token, now in the spec. Each trait and method has a doc, since
   `#missing_doc` applies to the prelude like any module.
+- 2026-12-05, loading the prelude: the syntax crate embeds
+  `std/prelude.tsc` and adds it as the last module of every project; name
+  resolution declares it first, so a module's clashing name is an error,
+  and the define order takes it first, as if prepended. An `intrinsic`
+  entry becomes, at monomorphization, a call of the evaluator's operation
+  for that method, with the impl header's types as type arguments: they
+  line up with the old built-in signatures, so the evaluator's operations
+  stayed. `>`, `<=`, `>=`, `!=`, and `min` and `max` on every type but the
+  floats now run the prelude's own bodies.
+- 2026-12-05, interpreter gaps left by loading the prelude, listed in
+  compiler/README.md: an intrinsic `==`, `<` or `clamp` on a container of a
+  program's own type stops as not supported, since it cannot call the
+  item's impl; canonical text still never calls a program's Canonical impl.
+  Considered writing the container impls in source, which would dispatch
+  to the item's impl, but that departs from "each body an intrinsic".

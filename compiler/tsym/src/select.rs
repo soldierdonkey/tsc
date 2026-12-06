@@ -17,10 +17,17 @@ use syntax::project::ROOT_DIR;
 /// they run: path by path, and within a path in source order. An example
 /// two paths name runs once, at the first.
 pub fn select(project: &Project, paths: &[String]) -> Result<Vec<(usize, Example)>, Vec<String>> {
+    // the prelude's examples are not the project's (#prelude_module)
     let examples: Vec<Vec<Example>> = project
         .modules
         .iter()
-        .map(|m| read_examples(m, &project.sources.file(m.file).text))
+        .map(|m| {
+            if syntax::prelude::is_prelude(&m.path) {
+                Vec::new()
+            } else {
+                read_examples(m, &project.sources.file(m.file).text)
+            }
+        })
         .collect();
     if paths.is_empty() {
         return Ok(all(&examples, 0..project.modules.len()));

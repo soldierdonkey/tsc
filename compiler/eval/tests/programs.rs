@@ -189,13 +189,13 @@ fn defaults() {
     // #parameter_default, #positional_parameters, #function_default,
     // #defaults_see_earlier_parameters, #default_evaluation
     let items = "(define make_adder = {fn |x : u32 -> [u32 -> u32]| {fn |y : u32 -> u32| (+ x y)}})\n\
-                 (define scale = {fn |x : u32 @ by : u32 = 2 -> u32| (* x by)})\n\
+                 (define stretch = {fn |x : u32 @ by : u32 = 2 -> u32| (* x by)})\n\
                  (define adder_default = {fn |x : u32 y : u32 = 5 -> u32| (+ x y)})\n\
                  (define apply_or_inc = {fn |x : u32  f : [u32 -> u32] = {fn |y : u32 -> u32| (+ y 1_u32)} -> u32| (f x)})\n\
                  (define span = {fn |start : u32 stop : u32 = (+ start 10_u32) -> u32| (- stop start)})\n\
                  (define noisy = {fn |n : u32 = (do (print \"default\") 1_u32) -> u32| n})";
-    assert_eq!(shown(items, "(scale 5)"), "10");
-    assert_eq!(shown(items, "(scale 5 by = 3)"), "15");
+    assert_eq!(shown(items, "(stretch 5)"), "10");
+    assert_eq!(shown(items, "(stretch 5 by = 3)"), "15");
     assert_eq!(shown(items, "(adder_default 2)"), "7");
     assert_eq!(shown(items, "(adder_default 2 3)"), "5");
     assert_eq!(shown(items, "(apply_or_inc 1)"), "2");

@@ -10,6 +10,7 @@ mod docs;
 pub mod examples;
 pub mod lexer;
 pub mod parser;
+pub mod prelude;
 pub mod project;
 pub mod source;
 pub mod token;

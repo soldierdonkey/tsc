@@ -56,6 +56,8 @@ fn generic_defines_get_one_instance_per_use() {
             "main::fold_list",
             "main::main",
             "main::make_adder",
+            // max on i32 runs PartialOrd's own body (#min_max_clamp)
+            "std::prelude::max",
         ]
     );
 }

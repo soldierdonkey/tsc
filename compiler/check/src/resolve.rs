@@ -170,6 +170,8 @@ pub struct Resolution {
     /// The item of each top-level form, by module and index. A trait's
     /// entry gives its trait.
     pub item_of: HashMap<(ModuleId, usize), ItemId>,
+    /// The prelude's module (`#prelude_module`), when the project has it.
+    pub prelude: Option<ModuleId>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -187,6 +189,13 @@ impl Resolution {
         self.names.get(&name.span).copied()
     }
 
+    /// A name the prelude exports (`#prelude_module`): a trait or a method.
+    pub fn prelude_item(&self, name: &str) -> Option<ItemId> {
+        let scope = &self.modules[self.prelude?.0 as usize];
+        let id = *scope.names.get(name)?;
+        scope.exports.contains(&id).then_some(id)
+    }
+
     /// The define of this name in a module, if there is one.
     pub fn define(&self, module: ModuleId, name: &str) -> Option<ItemId> {
         let id = *self.modules[module.0 as usize].names.get(name)?;
@@ -200,10 +209,16 @@ impl Resolution {
 
 /// Resolves every name of a loaded project.
 pub fn resolve(project: &Project) -> Resolution {
+    let prelude = project
+        .modules
+        .iter()
+        .position(|m| syntax::prelude::is_prelude(&m.path))
+        .map(|i| ModuleId(i as u32));
     let mut r = Resolver {
         project,
         out: Resolution {
             modules: vec![ModuleScope::default(); project.modules.len()],
+            prelude,
             ..Resolution::default()
         },
         module_ids: project
@@ -221,13 +236,28 @@ pub fn resolve(project: &Project) -> Resolution {
         r.bind_prefixes();
     }
     r.check_import_cycles();
-    for m in 0..project.modules.len() {
-        r.module = ModuleId(m as u32);
+    // the prelude first, so a module's name can clash with it
+    // (#unique_top_level_names)
+    let order: Vec<ModuleId> = prelude
+        .into_iter()
+        .chain((0..project.modules.len()).map(|m| ModuleId(m as u32)))
+        .filter({
+            let mut seen = HashSet::new();
+            move |m| seen.insert(*m)
+        })
+        .collect();
+    for &m in &order {
+        r.module = m;
         r.declare_items();
+        if Some(m) == prelude {
+            r.read_exports();
+        }
     }
-    for m in 0..project.modules.len() {
-        r.module = ModuleId(m as u32);
-        r.read_exports();
+    for &m in &order {
+        if Some(m) != prelude {
+            r.module = m;
+            r.read_exports();
+        }
     }
     r.check_main();
     for m in 0..project.modules.len() {
@@ -434,7 +464,22 @@ impl<'a> Resolver<'a> {
             // an item a doc example's program adds, which no name reaches
             return id;
         }
-        if let Some(b) = builtins::lookup(&name.name) {
+        let in_prelude = (self.out.prelude != Some(self.module))
+            .then(|| self.out.prelude_item(&name.name))
+            .flatten();
+        if let Some(p) = in_prelude {
+            // #unique_top_level_names, #method_not_builtin_name: the
+            // prelude's names are in every module
+            let message = match self.item(p).kind {
+                ItemKind::Method { trait_item, .. } => format!(
+                    "{} is already bound, as {}'s method in the prelude",
+                    name.name,
+                    self.item(trait_item).name
+                ),
+                _ => format!("{} is already bound, in the prelude", name.name),
+            };
+            self.error(category::NAME, name.span, message);
+        } else if let Some(b) = builtins::lookup(&name.name) {
             if b.kind() == BuiltinKind::SpecialForm {
                 // #reserved_names
                 self.error(
@@ -646,7 +691,8 @@ impl<'a> Resolver<'a> {
                 ),
             );
         }
-        if let Some(&id) = self.scope().names.get(&name.name)
+        let top = self.scope().names.get(&name.name).copied();
+        if let Some(id) = top.or_else(|| self.out.prelude_item(&name.name))
             && self.item(id).kind == ItemKind::Trait
         {
             self.error(
@@ -708,6 +754,9 @@ impl<'a> Resolver<'a> {
                 Res::Local(local)
             } else if let Some(&id) = self.scope().names.get(&first.name) {
                 Res::Item(id)
+            } else if let Some(id) = self.out.prelude_item(&first.name) {
+                // #prelude_module: in scope unqualified everywhere
+                Res::Item(id)
             } else if let Some(b) = builtins::lookup(&first.name) {
                 Res::Builtin(b)
             } else {
@@ -733,7 +782,12 @@ impl<'a> Resolver<'a> {
             let prefix_span = name.prefix[0]
                 .span
                 .to(name.prefix[name.prefix.len() - 1].span);
-            let Some(&m) = self.scope().prefixes.get(&key) else {
+            // #prelude_module: std::prelude::name, with no mod form
+            let bound = self.scope().prefixes.get(&key).copied();
+            let prelude = (key == syntax::prelude::PATH.join("::"))
+                .then_some(self.out.prelude)
+                .flatten();
+            let Some(m) = bound.or(prelude) else {
                 self.error(
                     category::NAME,
                     prefix_span,
@@ -974,6 +1028,17 @@ impl<'a> Resolver<'a> {
             }
         }
         self.owner = Some(Owner::ImplEntry(impl_id, entry));
+        if let ExprKind::Intrinsic = e.value.kind {
+            // #intrinsic
+            if self.out.prelude != Some(self.module) {
+                self.error(
+                    category::IMPL,
+                    e.value.span,
+                    "intrinsic is only allowed in the prelude",
+                );
+            }
+            return;
+        }
         self.expr(&e.value, false);
     }
 
@@ -1086,7 +1151,7 @@ impl<'a> Resolver<'a> {
 
     fn expr_inner(&mut self, e: &Expr, callee: bool) {
         match &e.kind {
-            ExprKind::Literal(_) | ExprKind::Fancy(_) | ExprKind::Error => {}
+            ExprKind::Literal(_) | ExprKind::Fancy(_) | ExprKind::Error | ExprKind::Intrinsic => {}
             ExprKind::Name { name, type_args } => {
                 if let Some(nr) = self.resolve_name(name, Ns::Value)
                     && !callee
@@ -1229,7 +1294,12 @@ impl<'a> Resolver<'a> {
                 if let Some(id) = name.as_ident() {
                     // #identifier_binds, #unpinned_name: a top-level or
                     // built-in name compares; anything else binds.
-                    let top = self.scope().names.get(&id.name).copied();
+                    let top = self
+                        .scope()
+                        .names
+                        .get(&id.name)
+                        .copied()
+                        .or_else(|| self.out.prelude_item(&id.name));
                     if let Some(item) = top {
                         let nr = NameRes {
                             res: Res::Item(item),
@@ -1302,5 +1372,6 @@ fn builtin_what(b: BuiltinId) -> &'static str {
         BuiltinKind::Function | BuiltinKind::Variadic => "a built-in function",
         BuiltinKind::SpecialForm => "a special form",
         BuiltinKind::Bound => "a built-in bound",
+        BuiltinKind::Intrinsic => "an intrinsic operation",
     }
 }
