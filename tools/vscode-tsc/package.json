@@ -1,7 +1,7 @@
 {
   "name": "typed-symbolic-code",
   "displayName": "Typed Symbolic Code",
-  "description": "Syntax highlighting, comment-header folding, whitespace warnings with quick fixes, lints, and checked rule ids for Typed Symbolic Code programs (.tsc) and spec documents (.tscd).",
+  "description": "Syntax highlighting, comment-header folding, whitespace warnings with quick fixes, lints, hovers and signature help for defines, and checked rule ids for Typed Symbolic Code programs (.tsc) and spec documents (.tscd).",
   "publisher": "local",
   "version": "0.2.0",
   "engines": { "vscode": "^1.80.0" },

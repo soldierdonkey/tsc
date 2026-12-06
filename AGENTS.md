@@ -36,8 +36,9 @@ the map and the [area index](docs/README.md#area-index) in the same commit.
    tests. The [area map](docs/area-map.md) lists which extension files
    depend on each area.
 4. **Check extension changes.** After touching `tools/vscode-tsc/`, run its
-   tests (`node test/whitespace.test.js`, `node test/lints.test.js` and
-   `node test/refs.test.js` from that folder) and reload the VS Code
+   tests (`node test/whitespace.test.js`, `node test/lints.test.js`,
+   `node test/refs.test.js` and `node test/defines.test.js` from that
+   folder) and reload the VS Code
    window. Say in the commit body which you did.
 5. **Check compiler changes.** After touching `compiler/`, run `cargo
    test` in that folder. Say in the commit body that you did.

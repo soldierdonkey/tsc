@@ -32,6 +32,14 @@ Named ids:
 - To rename ids outside VS Code, `node rename-ids.js old new` renames one, and `node rename-ids.js --map renames.txt` renames many at once (one `old new` per line; `//` starts a comment line). Swaps and chains work. `--dry-run` lists the changes without writing. Nothing is written if an old id is unknown or a new name is taken or not snake_case.
 - The parsing lives in `refs.js`, which has no VS Code dependency. Run the tests with `node test/refs.test.js`.
 
+Defines (spec `#define`, `#doc_comments`):
+
+- Hovering a define's name, in code or in a doc (`;:` lines: code spans and example code), shows the define as written, `(define head_or = {fn [forall T] |xs : [List T] fallback : T -> T| …})` for a function, then its doc: the summary, the `type`, `param`, `default`, `returns:`, `errors:` and `panics:` entries, and the examples.
+- In a call, **signature help** shows the function's signature with the argument under the cursor highlighted, and that parameter's `param` and `default` entries. Positional arguments take the parameters before `@` in order, a binding `name = value` takes its own, and type arguments (`[i32]`) right after the name are skipped. It opens on a space or `(` in a call, and with Cmd+Shift+Space.
+- A bare name is looked up in its own file (in a spec document, the define around the cursor or the closest one above it). `prefix::name` is looked up in the module the file's `mod` form binds to `prefix` (`#mod`), in the `.tsc` file of that path nearest the current file.
+- A define whose value is not a fn literal gets its parameters from a function type annotation (`(define sum_u32 : [u32 u32 -> u32] = + [u32])`), or else from its doc's `param 1:`, `param 2:` entries, with unknown types.
+- The parsing lives in `defines.js`, which has no VS Code dependency. Run the tests with `node test/defines.test.js`.
+
 What gets its own scope:
 
 - code: keywords, special forms (`print`, `panic`, `assert`, `assert_eq`, `debug`, `canonical_of`), built-ins and operators, types and type parameters (including `Box`), `[forall ... with [Bound] ...]`, signatures and field lists, struct/enum names and variants, traits (`(trait [Name T] with [Bound] ...)`, and `given L R` with its input names as type parameters), impls, trait names in bounds and impl headers, method entries (`area : [T -> f64]`, `area = {fn ...}`), `= _` in method types, module paths, `=`, `=>`, `->`, `@` (in a pattern, and as the separator in a bar list), `^` pins, `..`, `_`, field bindings (`name = value`), char/string/fancy-string literals and number suffixes

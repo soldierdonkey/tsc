@@ -2,6 +2,7 @@ const vscode = require("vscode");
 const { checkWhitespace, fixAll } = require("./whitespace");
 const { checkLints } = require("./lints");
 const { scan, fileKind, lineStarts, definitionText, checkRefs, isName } = require("./refs");
+const { scanDefines, mods, nameAt, callAt, pickDefine, signatureLabel, defineCode, paramDoc } = require("./defines");
 
 // Programs (.tsc) and spec documents (.tscd) get the same features, except
 // that grammar notation and stated outcomes are skipped in .tscd only.
@@ -338,6 +339,124 @@ function refProviders(index) {
   ];
 }
 
+// ---- defines (defines.js) --------------------------------------------------
+
+// The defines of a document, kept with its entry in the index.
+function definesOf(index, doc) {
+  const file = index.get(doc);
+  if (!file) return scanDefines(doc.getText());
+  if (!file.defines) file.defines = scanDefines(file.text);
+  return file.defines;
+}
+
+// The define a name at offset names: a bare name is one of its own file's
+// (#prefix_qualified_access brings nothing in bare), prefix::name one of the
+// module the file's mod form binds to prefix (#mod).
+function resolveDefine(index, doc, name, offset) {
+  const cut = name.lastIndexOf("::");
+  if (cut < 0) {
+    const def = pickDefine(definesOf(index, doc).filter((d) => d.name === name), offset);
+    return def ? { def, uri: doc.uri, text: doc.getText() } : null;
+  }
+  const prefix = name.slice(0, cut), bare = name.slice(cut + 2);
+  const mod = mods(doc.getText()).find((m) => m.prefix === prefix);
+  if (!mod) return null;
+  const tail = "/" + mod.path.replace(/::/g, "/") + ".tsc";
+  const shared = (a, b) => {
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    return i;
+  };
+  // The module's file: of those with its path, the one nearest this file.
+  const candidates = [...index.files.values()].filter((f) => f.kind === "tsc" && f.uri.path.endsWith(tail));
+  candidates.sort((a, b) => shared(b.uri.path, doc.uri.path) - shared(a.uri.path, doc.uri.path));
+  for (const file of candidates) {
+    if (!file.defines) file.defines = scanDefines(file.text);
+    const def = file.defines.find((d) => d.name === bare);
+    if (def) return { def, uri: file.uri, text: file.text };
+  }
+  return null;
+}
+
+// Doc text is plain text with `code spans` (#code_spans): escape the rest.
+const docText = (s) => s.split(/(`[^`]*`)/).map((part, i) => (i % 2 ? part : part.replace(/[\\*_{}[\]<>#|~!]/g, "\\$&"))).join("");
+
+function defineMarkdown(def, where) {
+  const md = new vscode.MarkdownString();
+  md.appendCodeblock(defineCode(def), "tsc");
+  const doc = def.doc;
+  if (doc) {
+    if (doc.summary) md.appendMarkdown(docText(doc.summary) + "\n\n");
+    const lines = [];
+    for (const e of doc.entries) {
+      if (e.word === "example") continue;
+      const names = e.names.map((n) => `\`${n}\``).join(" ");
+      lines.push(`*${e.word}*${names ? " " + names : ""} — ${docText(e.text)}`);
+    }
+    if (lines.length) md.appendMarkdown(lines.join("  \n") + "\n\n");
+    for (const e of doc.entries) {
+      if (e.word !== "example" || !e.text) continue;
+      md.appendMarkdown(`*example${e.names.length ? " " + e.names.join(" ") : ""}:*\n`);
+      md.appendCodeblock(e.text, "tsc");
+    }
+  }
+  if (where) md.appendMarkdown(`\n${where}`);
+  return md;
+}
+
+function defineProviders(index) {
+  const hover = {
+    provideHover(doc, pos) {
+      const text = doc.getText();
+      const at = nameAt(text, doc.offsetAt(pos));
+      if (!at) return null;
+      const found = resolveDefine(index, doc, at.name, at.start);
+      if (!found) return null;
+      const line = found.def.line + 1;
+      const where = found.uri.toString() === doc.uri.toString() ? `line ${line}` : `${vscode.workspace.asRelativePath(found.uri)}:${line}`;
+      return new vscode.Hover(defineMarkdown(found.def, where), toRange(doc, at.start, at.end));
+    },
+  };
+
+  const signatures = {
+    provideSignatureHelp(doc, pos) {
+      const offset = doc.offsetAt(pos);
+      const call = callAt(doc.getText(), offset);
+      if (!call) return null;
+      const found = resolveDefine(index, doc, call.head, call.headStart);
+      if (!found || !found.def.fn) return null;
+      const { def } = found;
+      const { label, ranges } = signatureLabel(def);
+      const info = new vscode.SignatureInformation(label);
+      if (def.doc && def.doc.summary) info.documentation = new vscode.MarkdownString(docText(def.doc.summary));
+      info.parameters = def.fn.params.map((p, i) => {
+        const entry = paramDoc(def, i);
+        const md = new vscode.MarkdownString();
+        if (entry && entry.param) md.appendMarkdown(docText(entry.param));
+        if (entry && entry.default) md.appendMarkdown(`${entry.param ? "  \n" : ""}*default* — ${docText(entry.default)}`);
+        else if (p.default !== null) md.appendMarkdown(`${entry && entry.param ? "  \n" : ""}*default* — \`${p.default}\``);
+        return new vscode.ParameterInformation(ranges[i], md);
+      });
+      // A positional argument takes the parameters before @ in order; a
+      // binding name = value takes its parameter (#named_arguments).
+      let active = -1;
+      if (call.named !== null) active = def.fn.params.findIndex((p) => p.name === call.named);
+      else if (call.positional < def.fn.params.length && !def.fn.params[call.positional].named) active = call.positional;
+      info.activeParameter = active;
+      const help = new vscode.SignatureHelp();
+      help.signatures = [info];
+      help.activeSignature = 0;
+      help.activeParameter = active;
+      return help;
+    },
+  };
+
+  return [
+    vscode.languages.registerHoverProvider(LANGUAGES, hover),
+    vscode.languages.registerSignatureHelpProvider(LANGUAGES, signatures, { triggerCharacters: [" ", "("], retriggerCharacters: [")", "="] }),
+  ];
+}
+
 function activateRefs(context) {
   const index = new RefIndex();
   const collection = vscode.languages.createDiagnosticCollection("tsc refs");
@@ -375,7 +494,8 @@ function activateRefs(context) {
     vscode.workspace.onDidCloseTextDocument((doc) => {
       if (fileKind(doc.uri.path)) reread(doc.uri);
     }),
-    ...refProviders(index)
+    ...refProviders(index),
+    ...defineProviders(index)
   );
   loadIndex(index).then(refresh);
 }
