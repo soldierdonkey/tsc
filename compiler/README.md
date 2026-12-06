@@ -12,7 +12,7 @@ How to run and test a project with it is in the
 | `syntax/` | The lexer, the parser and project loading (`#lexical`, `#grammar`, `#file_is_module`), and reading doc examples (`#doc_examples`). |
 | `check/` | Name resolution, the dependency pass (`#define_dependencies`), the type pass (`#settled_by_arguments`), monomorphization (`#monomorphization`) and the typed IR. `check::check` runs them all on a loaded project. `check::examples` checks each doc example as a program of its own (`#example_checking`). |
 | `eval/` | The evaluator, canonical text (`#canonical_text`), and running doc examples (`eval::test_project`). It reads only the typed IR from `check`. |
-| `tsc/` | The `tsc` binary: `tsc run <project>` and `tsc test <project> [<path>...]` (`#tsc_test`), and later `tsc build`. `tests/cli.rs` runs it on the example programs and on the small projects of `tests/projects/`. |
+| `tsym/` | The `tsym` binary: `tsym run <project>` and `tsym test <project> [<path>...]` (`#tsym_test`), and later `tsym build`. `tests/cli.rs` runs it on the example programs and on the small projects of `tests/projects/`. |
 
 `syntax` and `check` are the compiler's own front end and are kept. `eval`
 is provisional: it is deleted when the interpreter is retired, once the
@@ -27,8 +27,8 @@ Needs stable Rust (edition 2024). From this folder:
 ```sh
 cargo build
 cargo test
-cargo run -p tsc -- run ../examples/fizzbuzz
-cargo run -p tsc -- test ../examples/fizzbuzz
+cargo run -p tsym -- run ../examples/fizzbuzz
+cargo run -p tsym -- test ../examples/fizzbuzz
 ```
 
 Run `cargo test` after every change here, and say so in the commit body
@@ -61,7 +61,7 @@ names.
   `<project>/src/` (`#open_project_root`).
 - The project is the modules loaded from the entry module through mod
   forms. A file no mod form names is neither checked nor tested, and a
-  `tsc test` path to it is an error that says so. The spec does not say
+  `tsym test` path to it is an error that says so. The spec does not say
   whether such a file is part of the project (`#file_is_module`).
 - A report is laid out like the panic line of `#exit_codes`:
   `<file>:<line>: error (<category>): <message>`, with `<file>` the path
@@ -73,15 +73,15 @@ names.
   each other, at the last one evaluated in file order, naming the shortest
   cycle from it. Where its message starts is part of a report's wording.
 - The wording of a failed example's report (`#failed_example_report`) and
-  of a `tsc test` path error is chosen here.
+  of a `tsym test` path error is chosen here.
 
-### tsc
+### tsym
 
 - A program that does not compile exits with 1 (`#open_compile_exit_code`).
   So does a run that meets a feature the interpreter does not run yet,
   which is no panic of the program.
-- A command line tsc does not understand prints the usage and exits with 2.
-- `tsc test` writes its report to standard output, and `debug`'s output to
+- A command line tsym does not understand prints the usage and exits with 2.
+- `tsym test` writes its report to standard output, and `debug`'s output to
   standard error.
 
 ### The type pass

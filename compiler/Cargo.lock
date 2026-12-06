@@ -22,7 +22,7 @@ name = "syntax"
 version = "0.0.0"
 
 [[package]]
-name = "tsc"
+name = "tsym"
 version = "0.0.0"
 dependencies = [
  "check",

@@ -13,6 +13,6 @@ Run one, or check its doc examples, with the provisional interpreter
 ([Running TSC programs](../README.md#running-tsc-programs)):
 
 ```sh
-tsc run examples/fizzbuzz
-tsc test examples/fizzbuzz
+tsym run examples/fizzbuzz
+tsym test examples/fizzbuzz
 ```

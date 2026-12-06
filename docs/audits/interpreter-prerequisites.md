@@ -155,7 +155,7 @@ They do need:
 
 ## Where the interpreter stands
 
-Since 2026-12-05 the provisional interpreter (`compiler/`, the `tsc`
+Since 2026-12-05 the provisional interpreter (`compiler/`, the `tsym`
 command) runs the five example programs and passes all their doc examples.
 Of the points above:
 

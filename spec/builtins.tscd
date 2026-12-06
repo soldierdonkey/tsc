@@ -948,7 +948,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [#set_returns_ne
     ;        name = "core"
     ;   -    lead = (Hacker skill = "locks" salary = 1.0))
     ;   +    lead = (Hacker skill = "locks" salary = 2.0))
-; as a whole program, with tsc build --release:
+; as a whole program, with tsym build --release:
 (define main = {fn |-> Unit| (debug "left in by mistake")})
     ; error: release_only, debug is not allowed in a release build  [#debug_test_only, #release_only_error]
 

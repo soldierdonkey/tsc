@@ -1,4 +1,4 @@
-//! Which doc examples `tsc test` runs (`#tsc_test`): every example of the
+//! Which doc examples `tsym test` runs (`#tsc_test`): every example of the
 //! project, or those the paths name. A path names a directory, a module,
 //! or a module then a top-level name in it.
 //!
@@ -30,7 +30,7 @@ pub fn select(project: &Project, paths: &[String]) -> Result<Vec<(usize, Example
     for path in paths {
         match target(project, path) {
             Ok(t) => targets.push(t),
-            Err(e) => errors.push(format!("tsc test {path}: {e}")),
+            Err(e) => errors.push(format!("tsym test {path}: {e}")),
         }
     }
     if !errors.is_empty() {
@@ -193,14 +193,14 @@ mod tests {
 
     #[test]
     fn every_example_with_no_path() {
-        // #tsc_test: tsc test
+        // #tsc_test: tsym test
         let p = geometry();
         assert_eq!(chosen(&p, &[]).unwrap().len(), 7);
     }
 
     #[test]
     fn a_directory_names_every_module_under_it() {
-        // #tsc_test: tsc test geometry
+        // #tsc_test: tsym test geometry
         let p = geometry();
         assert_eq!(chosen(&p, &["geometry"]).unwrap().len(), 6);
         assert_eq!(chosen(&p, &["geometry::solids"]).unwrap().len(), 2);
@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn a_module_names_every_doc_in_it() {
-        // #tsc_test: tsc test geometry::shapes, its module doc included
+        // #tsc_test: tsym test geometry::shapes, its module doc included
         let p = geometry();
         let exs = chosen(&p, &["geometry::shapes"]).unwrap();
         assert_eq!(exs.len(), 4);
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn an_item_names_its_doc_and_the_in_place_docs_inside_it() {
-        // #tsc_test: tsc test geometry::shapes::area
+        // #tsc_test: tsym test geometry::shapes::area
         let p = geometry();
         assert_eq!(
             chosen(&p, &["geometry::shapes::area"]).unwrap(),

@@ -1,5 +1,5 @@
-//! The `tsc` command. `tsc run <project>` and `tsc test <project>` come
-//! with the interpreter; `tsc build` comes with the compiler.
+//! The `tsym` command. `tsym run <project>` and `tsym test <project>` come
+//! with the interpreter; `tsym build` comes with the compiler.
 
 mod select;
 
@@ -10,17 +10,17 @@ use std::process::ExitCode;
 use eval::{ExampleReport, Failure, TestReport};
 use syntax::{Project, load_project};
 
-const USAGE: &str = "usage: tsc run <project>\n       tsc test <project> [<path>...]";
+const USAGE: &str = "usage: tsym run <project>\n       tsym test <project> [<path>...]";
 
 /// The program ran, and main returned (`#exit_codes`).
 const OK: u8 = 0;
-/// The program does not compile, or `tsc test` found a failing example
+/// The program does not compile, or `tsym test` found a failing example
 /// (`#failed_example_report`).
 ///
 /// Provisional: the spec gives no exit code for a program that does not
 /// compile (`#open_compile_exit_code`).
 const FAILED: u8 = 1;
-/// The command line is not one tsc understands.
+/// The command line is not one tsym understands.
 ///
 /// Temporary choice: 2, as many commands do for a usage error.
 const MISUSE: u8 = 2;
@@ -45,10 +45,10 @@ fn main() -> ExitCode {
 }
 
 fn load(dir: &Path) -> Option<Project> {
-    load_project(dir).map_err(|e| eprintln!("tsc: {e}")).ok()
+    load_project(dir).map_err(|e| eprintln!("tsym: {e}")).ok()
 }
 
-/// `tsc run <project>`: checks the program, then runs it (`#main_type`).
+/// `tsym run <project>`: checks the program, then runs it (`#main_type`).
 /// Both run on the evaluator's thread, where the typed IR stays.
 fn run(dir: &Path) -> u8 {
     let Some(project) = load(dir) else {
@@ -81,7 +81,7 @@ fn run(dir: &Path) -> u8 {
     })
 }
 
-/// `tsc test <project> [<path>...]`: runs every doc example the paths name,
+/// `tsym test <project> [<path>...]`: runs every doc example the paths name,
 /// or every one in the project (`#tsc_test`). A panic stops only its own
 /// example. The report goes to standard output, and debug to standard
 /// error.
@@ -114,7 +114,7 @@ fn test(dir: &Path, paths: &[String]) -> u8 {
 mod tests {
     #[test]
     fn usage_names_both_commands() {
-        assert!(super::USAGE.contains("tsc run"));
-        assert!(super::USAGE.contains("tsc test"));
+        assert!(super::USAGE.contains("tsym run"));
+        assert!(super::USAGE.contains("tsym test"));
     }
 }

@@ -65,7 +65,7 @@
 ;   unequal values pass as equal
 ; - Canonical text is deterministic: it never depends on allocation,
 ;   hash-table order, addresses or the build.
-; - While examples run, tsc test checks every string that a Canonical impl
+; - While examples run, tsym test checks every string that a Canonical impl
 ;   returns (#canonical_text_checks). An impl that panics fails the example
 ;   with that panic, at the failing line. There is no fallback to magic.
 ; - A program changes the text of another module's type only through a

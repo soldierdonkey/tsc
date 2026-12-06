@@ -306,8 +306,8 @@
     ; built-in sugar for a loop (#for_expansion); prints: once  [#builtin_sugar]
 
 ;;; tests #tests
-; - #tsc_test tsc test runs every doc example in the project
-;   (#doc_examples). tsc test followed by one or more paths runs only the
+; - #tsym_test tsym test runs every doc example in the project
+;   (#doc_examples). tsym test followed by one or more paths runs only the
 ;   examples those paths name. Each path is written as in a mod form (#mod),
 ;   and names one of these:
 ;   - A directory: every module under it.
@@ -325,7 +325,7 @@
 ;   segment after a module is a top-level name, since a module is a file and
 ;   holds no modules.
 ; - A build compiles the examples and checks what compiling can, but never
-;   runs them (#example_checking). Only tsc test runs them.
+;   runs them (#example_checking). Only tsym test runs them.
 ; - Each example runs on its own, as a separate program. A panic stops only
 ;   the example it is in, and the run goes on with the next one.
 ; - #failed_example_report A failing example is reported at its failing
@@ -338,7 +338,7 @@
 ;     merged listing of assert_eq (#assert_eq), with the expected text as
 ;     left and the value's canonical text as right. The exact wording is
 ;     open (#open_error_categories).
-; - When any example fails, tsc test exits with code 1, and otherwise with
+; - When any example fails, tsym test exits with code 1, and otherwise with
 ;   code 0.
 ; - #canonical_text_checks While examples run, every string that a Canonical
 ;   impl returns (#canonical_and_magic) must lex by the lexical rules
@@ -352,16 +352,16 @@
 ;   relevant to a program, which only its programmer can decide
 
 ; with src/geometry/shapes.tsc and src/geometry/solids/cube.tsc:
-; tsc test                                 every example in the project   [#tsc_test]
-; tsc test geometry                        a directory: both modules      [#tsc_test]
-; tsc test geometry::shapes                every doc in shapes.tsc        [#tsc_test]
-; tsc test geometry::shapes::area          only area's doc                [#tsc_test]
-; tsc test geometry::shapes::area geometry::solids
-;                                          area's doc, then all of cube   [#tsc_test]
-; tsc test geometry::shapes::volume        error: shapes has no volume    [#tsc_test]
-; tsc test geometry::shapes::Square.side   error: a field has no path     [#tsc_test]
+; tsym test                                 every example in the project   [#tsym_test]
+; tsym test geometry                        a directory: both modules      [#tsym_test]
+; tsym test geometry::shapes                every doc in shapes.tsc        [#tsym_test]
+; tsym test geometry::shapes::area          only area's doc                [#tsym_test]
+; tsym test geometry::shapes::area geometry::solids
+;                                          area's doc, then all of cube   [#tsym_test]
+; tsym test geometry::shapes::volume        error: shapes has no volume    [#tsym_test]
+; tsym test geometry::shapes::Square.side   error: a field has no path     [#tsym_test]
 
-; tsc test on a project whose only doc is double's (#doc_examples):
+; tsym test on a project whose only doc is double's (#doc_examples):
 ;   src/numbers.tsc:5: returns:
 ;   --- left
 ;   +++ right
@@ -369,13 +369,13 @@
 ;   +8
 ;   0 passed, 1 failed
 ; the wording of a report is open (#open_error_categories)  [#failed_example_report]
-; with an impl of Canonical whose text is "(Couple 1 2", under tsc test:
+; with an impl of Canonical whose text is "(Couple 1 2", under tsym test:
 ;   the first example that produces the text fails: canonical_text, ( is
 ;   never closed  [#canonical_text_checks]
 
 ;;; builds #builds
-; - #dev_and_release tsc build compiles a program as a dev build. tsc build
-;   --release compiles it as a release build. tsc test (#tests) compiles as
+; - #dev_and_release tsym build compiles a program as a dev build. tsym build
+;   --release compiles it as a release build. tsym test (#tests) compiles as
 ;   a dev build does, and also runs the examples.
 ; - #test_only_uses The test-only uses are a call of debug, assert_eq or
 ;   canonical_of, and any use of canonical, such as a call or passing it as
@@ -458,6 +458,6 @@
 ; - Can a module re-export items from a module it imports?
 ; - #open_project_root How does the compiler find the entry module, and
 ;   where is the root of a project with no main (#module_path)?
-; - #open_compile_exit_code What exit code does tsc give for a program that
+; - #open_compile_exit_code What exit code does tsym give for a program that
 ;   does not compile (#exit_codes)? For now the interpreter exits with 1, as
-;   tsc test does when an example fails (#tests).
+;   tsym test does when an example fails (#tests).

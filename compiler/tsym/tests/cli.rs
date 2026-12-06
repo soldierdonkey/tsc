@@ -1,24 +1,24 @@
-//! The `tsc` command end to end: `tsc run` and `tsc test` on the six
+//! The `tsym` command end to end: `tsym run` and `tsym test` on the six
 //! example programs (`examples/`), and on the small projects under
 //! `tests/projects/`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// What one run of tsc did.
+/// What one run of tsym did.
 struct Out {
     code: i32,
     stdout: String,
     stderr: String,
 }
 
-fn tsc(args: &[&str]) -> Out {
-    let o = Command::new(env!("CARGO_BIN_EXE_tsc"))
+fn tsym(args: &[&str]) -> Out {
+    let o = Command::new(env!("CARGO_BIN_EXE_tsym"))
         .args(args)
         .output()
-        .expect("tsc runs");
+        .expect("tsym runs");
     Out {
-        code: o.status.code().expect("tsc exits with a code"),
+        code: o.status.code().expect("tsym exits with a code"),
         stdout: String::from_utf8(o.stdout).expect("utf-8 output"),
         stderr: String::from_utf8(o.stderr).expect("utf-8 output"),
     }
@@ -37,13 +37,13 @@ fn project(name: &str) -> PathBuf {
 }
 
 fn run(dir: &Path) -> Out {
-    tsc(&["run", dir.to_str().expect("a utf-8 path")])
+    tsym(&["run", dir.to_str().expect("a utf-8 path")])
 }
 
 fn test(dir: &Path, paths: &[&str]) -> Out {
     let mut args = vec!["test", dir.to_str().expect("a utf-8 path")];
     args.extend(paths);
-    tsc(&args)
+    tsym(&args)
 }
 
 /// Each example program's main prints what its doc example states, and
@@ -76,14 +76,14 @@ fn the_example_programs() {
         ),
     ] {
         let r = run(&example(name));
-        assert_eq!((r.code, r.stderr.as_str()), (0, ""), "tsc run {name}");
-        assert_eq!(r.stdout, prints, "tsc run {name}");
+        assert_eq!((r.code, r.stderr.as_str()), (0, ""), "tsym run {name}");
+        assert_eq!(r.stdout, prints, "tsym run {name}");
         let t = test(&example(name), &[]);
-        assert_eq!(t.code, 0, "tsc test {name}:\n{}{}", t.stdout, t.stderr);
+        assert_eq!(t.code, 0, "tsym test {name}:\n{}{}", t.stdout, t.stderr);
         assert_eq!(
             t.stdout,
             format!("{examples} passed, 0 failed\n"),
-            "tsc test {name}"
+            "tsym test {name}"
         );
     }
 }
@@ -183,7 +183,7 @@ fn paths_choose_the_examples() {
     assert_eq!(t.stdout, "");
     assert_eq!(
         t.stderr,
-        "tsc test geometry::shapes::volume: shapes has no volume\n"
+        "tsym test geometry::shapes::volume: shapes has no volume\n"
     );
     let t = test(&dir, &["geometry::shapes::Square.side"]);
     assert_eq!(t.code, 1);
@@ -193,11 +193,11 @@ fn paths_choose_the_examples() {
 #[test]
 fn usage() {
     for args in [&[][..], &["build"][..], &["run"][..]] {
-        let r = tsc(args);
+        let r = tsym(args);
         assert_eq!(r.code, 2, "{args:?}");
-        assert!(r.stderr.starts_with("usage: tsc run <project>"), "{args:?}");
+        assert!(r.stderr.starts_with("usage: tsym run <project>"), "{args:?}");
     }
-    let r = tsc(&["--help"]);
+    let r = tsym(&["--help"]);
     assert_eq!(r.code, 0);
     assert!(r.stdout.starts_with("usage: "));
 }

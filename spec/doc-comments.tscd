@@ -569,7 +569,7 @@
 ;   - Every build compiles each example with its module, and checks its
 ;     type:, name : T, warning: and error: outcomes. A wrong one is an
 ;     error.
-;   - tsc test (#tests) also runs the examples, and checks their returns:,
+;   - tsym test (#tests) also runs the examples, and checks their returns:,
 ;     prints: and panics: outcomes. A wrong one, or a panic that no
 ;     panics: states, fails the example.
 ;   - An example is test context (#test_context) in every build that
@@ -656,7 +656,7 @@
 ;: returns: n times 2
 ;: example main:
 ;:   (double 4)  ; returns: 9
-(define double = {fn |n : u32 -> u32| (* n 2_u32)})  ; builds, but fails under tsc test: the example returns 8, not 9  [#example_checking]
+(define double = {fn |n : u32 -> u32| (* n 2_u32)})  ; builds, but fails under tsym test: the example returns 8, not 9  [#example_checking]
 ;: Halves a number, rounding down.
 ;: param n: the number to halve
 ;: returns: n divided by 2

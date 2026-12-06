@@ -1,4 +1,4 @@
-;:: The layout of the paths under #tsc_test, with an example in each place
+;:: The layout of the paths under #tsym_test, with an example in each place
 ;:: a path can name.
 (mod geometry::shapes)
 (mod geometry::solids::cube)

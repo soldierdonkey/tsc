@@ -1,6 +1,6 @@
 [package]
-name = "tsc"
-description = "The tsc command: runs and tests TSC projects."
+name = "tsym"
+description = "The tsym command: runs and tests TSC projects."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
