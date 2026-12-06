@@ -11,7 +11,7 @@ hypothetical.
 
 - **Area:** `builtins`
 - **Added:** 2026-12-05
-- **Progress:** 5/7 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 6/7 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Decisions
 
@@ -82,7 +82,7 @@ Settled on 2026-12-05. Change them here if the plan changes.
 - [x] Update `tools/vscode-tsc/build-grammar.js` (the keyword `intrinsic`,
       `!=`, and every renamed or new built-in name and trait) and rerun
       `node build-grammar.js`. Run the extension tests.
-- [ ] Run `node tools/vscode-tsc/check-refs.js`; it must report nothing.
+- [x] Run `node tools/vscode-tsc/check-refs.js`; it must report nothing.
 - [ ] Move the reasoning into the spec as `why:` lines, update
       `docs/area-map.md`, and delete this todo with its `docs/TODO.md` row.
 
