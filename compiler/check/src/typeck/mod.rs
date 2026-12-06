@@ -209,6 +209,11 @@ struct Ctx {
     /// The locals each enclosing fn literal binds, innermost last, and the
     /// captures found so far (`#closures`).
     fn_scopes: Vec<FnScope>,
+    /// The type arguments of each generic on the path, outermost first: a
+    /// generic fn's forall list, or the trait's types around a method's
+    /// entry. A fn literal's text names them (`#function_text_form`,
+    /// `#example_fn_path`); monomorphization fills them in.
+    generics: Vec<Vec<GArg>>,
 }
 
 #[derive(Default)]

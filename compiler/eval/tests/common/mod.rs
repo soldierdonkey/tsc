@@ -12,6 +12,8 @@ use syntax::{Project, SourceMap, parse_module};
 pub struct Run {
     /// What print wrote.
     pub out: String,
+    /// What debug wrote.
+    pub err: String,
     /// The panic's kind, if the run panicked.
     pub kind: Option<&'static str>,
     /// The line a failure writes, if the run failed.
@@ -67,9 +69,11 @@ pub fn run_project(project: &Project) -> Run {
         .collect();
     assert!(errors.is_empty(), "{}", errors.join("\n"));
     let mut out = Vec::new();
-    let r = eval::run(&c, &mut out);
+    let mut err = Vec::new();
+    let r = eval::run(&c, &mut out, &mut err);
     Run {
         out: String::from_utf8(out).unwrap(),
+        err: String::from_utf8(err).unwrap(),
         kind: r.as_ref().err().and_then(eval::Failure::kind),
         failure: r.err().map(|f| f.render(&project.sources)),
     }

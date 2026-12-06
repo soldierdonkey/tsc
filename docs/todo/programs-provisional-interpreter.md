@@ -493,13 +493,22 @@ None.
   - parse to a float type reads a decimal integer such as 5 too
     (`#open_float_from_integer`). A string that ends too early, such as
     "5." or "-", is Invalid at its length.
-  - canonical, canonical_of, debug and assert_eq end the run as not
-    supported, until canonical text is built (the next step).
   - Only lists, arrays and strings panic with kind `out_of_memory` when
     they cannot grow. Every other allocation still stops the process when
     it fails.
   - No signaling NaN can arise, since no operation makes one, so nothing
     checks for one (`#nan_comparison`).
+- 2026-12-05, canonical text: it is `compiler/eval/src/text.rs`, built from
+  a value and the type the IR gives where text is made. No program can write
+  a Canonical impl until the trait is declared (`#open_prelude_traits`), so
+  canonical and canonical_of give the same text, and `#canonical_text_checks`
+  has nothing to check. A value too deep to write as text panics with kind
+  `stack_overflow`. assert_eq's listing pairs lines by their longest common
+  subsequence, and past 4 million line pairs counts every line between the
+  common start and end as changed. The type pass now records, for each fn
+  literal, the type arguments of the generics around it, which
+  monomorphization fills in, so a closure inside a generic fn is written with
+  them (`#function_text_form`).
 - 2026-12-05, front-end bugs found by the evaluator, fixed in `check`: a
   constructor's value arguments did not reach the type it builds, so
   `(Dial [10] reading = 3)` was a `[Dial Max]`; and a ditto arm's guard

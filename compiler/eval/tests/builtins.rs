@@ -567,15 +567,3 @@ fn assert() {
             .ends_with("panic (assertion): math broke")
     );
 }
-
-#[test]
-fn canonical_text_is_not_run_yet() {
-    // Provisional: canonical text comes with the next step of the todo
-    let r = run_main("", "(debug 5)");
-    assert_eq!(r.kind, None);
-    assert!(
-        r.failure
-            .unwrap()
-            .ends_with("not supported by the interpreter yet: canonical text")
-    );
-}

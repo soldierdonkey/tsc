@@ -15,6 +15,7 @@ use syntax::token::NumType;
 use crate::fail::{Failure, kind};
 use crate::interp::{Interp, R, bug};
 use crate::num::{self, Num, ParseFail};
+use crate::text;
 use crate::value::{Value, equal};
 
 /// A built-in, by what it does.
@@ -78,9 +79,11 @@ pub(crate) enum Op {
     Print,
     Panic,
     Assert,
-    /// canonical, canonical_of, debug and assert_eq, which need canonical
-    /// text (`#canonical_text`). Not run yet.
-    Text,
+    /// canonical and canonical_of (`#canonical_and_magic`,
+    /// `#canonical_of`).
+    Canonical,
+    Debug,
+    AssertEq,
     /// A type or bound, never called.
     None,
 }
@@ -146,7 +149,9 @@ impl Op {
             "print" => Op::Print,
             "panic" => Op::Panic,
             "assert" => Op::Assert,
-            "canonical" | "canonical_of" | "debug" | "assert_eq" => Op::Text,
+            "canonical" | "canonical_of" => Op::Canonical,
+            "debug" => Op::Debug,
+            "assert_eq" => Op::AssertEq,
             _ => Op::None,
         }
     }
@@ -569,9 +574,35 @@ impl Interp<'_> {
                 }
                 Value::Unit
             }
-            Op::Text => {
-                // Provisional: canonical text is not built yet
-                return Err(Failure::unsupported(span, "canonical text").into());
+            // #canonical_and_magic, #canonical_of_magic: no program has a
+            // Canonical impl yet (#open_prelude_traits), so both give magic's
+            // form, which is also the built-in impls' form
+            Op::Canonical => {
+                Value::str(text::canonical(self.program, x(), arg_ty(targs, 0), span)?)
+            }
+            Op::Debug => {
+                // #debug: the text, then a newline, to standard error.
+                // Output that cannot be written is lost, as for print.
+                let t = text::canonical(self.program, x(), arg_ty(targs, 0), span)?;
+                let _ = writeln!(self.err, "{t}");
+                Value::Unit
+            }
+            Op::AssertEq => {
+                // #assert_eq: by canonical text, not by ==
+                let t = arg_ty(targs, 0);
+                let left = text::canonical(self.program, x(), t, span)?;
+                let right = text::canonical(self.program, args.get(1), t, span)?;
+                if left != right {
+                    let mut message = String::from("assertion failed");
+                    if let Some(m) = args.opt(2) {
+                        message.push_str(": ");
+                        message.push_str(text(m));
+                    }
+                    message.push('\n');
+                    message.push_str(&text::listing(&left, &right));
+                    return Err(Failure::panic(kind::ASSERTION, span, message).into());
+                }
+                Value::Unit
             }
             Op::None => bug("a built-in that is not a function is called"),
         })

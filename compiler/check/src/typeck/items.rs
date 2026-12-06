@@ -20,6 +20,10 @@ use crate::ty::{self, Adt, FnTy, GArg, Goal, Kind, ParamId, TraitRef, Ty, Val};
 pub struct AdtInfo {
     pub adt: Adt,
     pub name: String,
+    /// Its name as canonical text writes it: the full path of its module,
+    /// then its name, as in `geometry::shapes::Circle`, and a built-in's
+    /// name alone (`#full_paths`).
+    pub path: String,
     /// The module that declares it; None for a built-in.
     pub module: Option<ModuleId>,
     pub params: Vec<ParamId>,
@@ -117,6 +121,7 @@ impl<'a> Checker<'a> {
             AdtInfo {
                 adt: Adt::Option,
                 name: "Option".into(),
+                path: "Option".into(),
                 module: None,
                 params: vec![t],
                 is_enum: true,
@@ -139,6 +144,7 @@ impl<'a> Checker<'a> {
             AdtInfo {
                 adt: Adt::Result,
                 name: "Result".into(),
+                path: "Result".into(),
                 module: None,
                 params: vec![t, e],
                 is_enum: true,
@@ -161,6 +167,7 @@ impl<'a> Checker<'a> {
             AdtInfo {
                 adt: Adt::Pair,
                 name: "Pair".into(),
+                path: "Pair".into(),
                 module: None,
                 params: vec![a, b],
                 is_enum: false,
@@ -178,6 +185,7 @@ impl<'a> Checker<'a> {
             AdtInfo {
                 adt: Adt::ParseError,
                 name: "ParseError".into(),
+                path: "ParseError".into(),
                 module: None,
                 params: vec![],
                 is_enum: true,
@@ -240,6 +248,9 @@ impl<'a> Checker<'a> {
             let params = self.adt_params(id);
             let module = self.res.item(id).module;
             let name = self.res.item(id).name.clone();
+            let mut path = self.module_path(module);
+            path.push(name.clone());
+            let path = path.join("::");
             let item = self.item_ast(id);
             let info = self.in_fresh_ctx(module, |c| {
                 for p in &params {
@@ -263,6 +274,7 @@ impl<'a> Checker<'a> {
                         AdtInfo {
                             adt: Adt::Item(id),
                             name: name.clone(),
+                            path,
                             module: Some(module),
                             params: params.clone(),
                             is_enum: false,
@@ -272,6 +284,7 @@ impl<'a> Checker<'a> {
                     AstItem::Enum { variants, .. } => AdtInfo {
                         adt: Adt::Item(id),
                         name,
+                        path,
                         module: Some(module),
                         params: params.clone(),
                         is_enum: true,
@@ -662,20 +675,15 @@ impl<'a> Checker<'a> {
             let method = ItemId(t.0 + 1 + i as u32);
             let own = Goal {
                 tr: TraitRef::Item(t),
-                args: info
-                    .params
-                    .iter()
-                    .map(|p| match self.params.get(*p).kind {
-                        Kind::Type => GArg::Ty(Ty::Param(*p)),
-                        _ => GArg::Val(Val::Param(*p)),
-                    })
-                    .collect(),
+                args: self.param_args(&info.params),
             };
             let ir = self.in_fresh_ctx(module, |c| {
                 for p in &info.params {
                     let n = c.params.get(*p).name.clone();
                     c.cx.param_names.push(n);
                 }
+                // #example_fn_path: the trait's types, as one group
+                c.cx.generics.push(own.args.clone());
                 c.push_bound(own);
                 c.cx.path.push(e.name.name.clone());
                 c.cx.segments.push(HashMap::new());
@@ -883,7 +891,9 @@ impl<'a> Checker<'a> {
                         );
                     }
                 }
-                // #example_fn_path: the method's path
+                // #example_fn_path: the method's path, and the trait's
+                // types as one group
+                c.cx.generics.push(info.header.args.clone());
                 c.cx.path = tpath.clone();
                 c.cx.path.push(e.name.name.clone());
                 c.cx.segments.push(HashMap::new());

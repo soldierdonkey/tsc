@@ -107,21 +107,27 @@ fn stack_overflow(span: Span) -> Flow {
     ))
 }
 
-/// The interpreter: a program, the values of its defines, and where print
-/// writes.
+/// The interpreter: a program, the values of its defines, where print
+/// writes (the console) and where debug writes (standard error, `#debug`).
 pub struct Interp<'a> {
     pub(crate) program: &'a Program,
     globals: HashMap<ItemId, Value>,
     pub(crate) out: &'a mut dyn Write,
+    pub(crate) err: &'a mut dyn Write,
     pub(crate) ops: Vec<Op>,
 }
 
 impl<'a> Interp<'a> {
-    pub fn new(program: &'a Program, out: &'a mut dyn Write) -> Interp<'a> {
+    pub fn new(
+        program: &'a Program,
+        out: &'a mut dyn Write,
+        err: &'a mut dyn Write,
+    ) -> Interp<'a> {
         Interp {
             program,
             globals: HashMap::new(),
             out,
+            err,
             ops: BUILTINS.iter().map(|b| Op::of(b.name)).collect(),
         }
     }

@@ -44,6 +44,13 @@ pub(super) fn join_path(path: &[String]) -> String {
 }
 
 impl<'a> Checker<'a> {
+    /// Parameters as the arguments that name them.
+    pub(super) fn param_args(&self, ps: &[ty::ParamId]) -> Vec<GArg> {
+        ps.iter()
+            .map(|p| param_arg(*p, self.params.get(*p).kind))
+            .collect()
+    }
+
     pub(super) fn src(&self, span: Span) -> String {
         self.project.sources.text(span).to_string()
     }
@@ -1027,6 +1034,13 @@ impl<'a> Checker<'a> {
             self.cx.path.push(seg);
         }
         let path = join_path(&self.cx.path);
+        // the generics around this fn; its own forall list is filled in for
+        // each instance by monomorphization
+        let type_args = self.cx.generics.clone();
+        if !sig.forall.is_empty() {
+            let own = self.param_args(&sig.forall);
+            self.cx.generics.push(own);
+        }
         let names_mark = self.cx.param_names.len();
         let bounds_mark = self.cx.bounds.len();
         for p in &sig.forall {
@@ -1099,6 +1113,9 @@ impl<'a> Checker<'a> {
         captures.sort_by(|x, y| x.name.cmp(&y.name));
         self.cx.param_names.truncate(names_mark);
         self.cx.bounds.truncate(bounds_mark);
+        if !sig.forall.is_empty() {
+            self.cx.generics.pop();
+        }
         if !top {
             self.cx.path.pop();
         }
@@ -1110,7 +1127,7 @@ impl<'a> Checker<'a> {
             body,
             captures,
             forall: sig.forall.clone(),
-            type_args: Vec::new(),
+            type_args,
             recur,
             span,
         }
