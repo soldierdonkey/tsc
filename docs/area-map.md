@@ -62,8 +62,4 @@ name in snake_case.
 ## Todos and audits
 
 Open todos are listed in [TODO.md](TODO.md), each in
-`docs/todo/<area>-<slug>.md`. Audits:
-
-| Area | Path | What it is |
-| --- | --- | --- |
-| programs | `docs/audits/interpreter-prerequisites.md` | What shapes an interpreter: a type pass before evaluation, a dependency pass at start-up, hard-coded built-in traits, unsettled automatic impls, runtime gaps (now open questions in the spec), what the example programs need, and which points the interpreter now covers. |
+`docs/todo/<area>-<slug>.md`. There are no audits at present.

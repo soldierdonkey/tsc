@@ -9,8 +9,7 @@ Docs for contributors and agents working on the spec and its tools. Rules:
 - **[TODO.md](TODO.md):** open multi-step work, with date added and
   progress. Each todo's plan, and any design notes, live in `todo/`;
   workflow and writing rules in [todo/README.md](todo/README.md).
-- **`audits/`:** research notes and analyses that are not a todo, such as
-  [audits/interpreter-prerequisites.md](audits/interpreter-prerequisites.md).
+- **`audits/`:** research notes and analyses that are not a todo.
 
 ## Area index
 
