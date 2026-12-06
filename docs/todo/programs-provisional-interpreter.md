@@ -503,6 +503,8 @@ None.
 - 2026-12-05, front-end bugs found by the evaluator, fixed in `check`: a
   constructor's value arguments did not reach the type it builds, so
   `(Dial [10] reading = 3)` was a `[Dial Max]`; and a ditto arm's guard
-  read the arm's own locals while its pattern bound the shared ones. Still
-  open: name resolution rejects a shared field's accessor, such as
-  `Shape.name` (`#shared_fields`), with "Shape has no variant name".
+  read the arm's own locals while its pattern bound the shared ones. Then
+  name resolution read every `Enum.X` as a variant, so a shared field's
+  accessor such as `Shape.name` (`#shared_fields`) was "Shape has no
+  variant name". A name that every variant has as a field is now left to
+  the type pass, which checks that its types agree.

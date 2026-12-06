@@ -612,6 +612,11 @@ fn structs_and_enums() {
     assert_eq!(shown(ring, "ring.name"), "ring");
     assert_eq!(shown(ring, "box_shape.name"), "box");
     let r = run_main(
+        ring,
+        "(do (let get_name = Shape.name) (print (get_name box_shape)) (print (get_name ring)))",
+    );
+    assert_eq!(r.ok(), "box\nring\n");
+    let r = run_main(
         range,
         "(do (let get_stop = Range.stop) (print (to_string (get_stop r))))",
     );

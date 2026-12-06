@@ -756,6 +756,18 @@ impl<'a> Resolver<'a> {
                     let AstItem::Enum { variants, .. } = &module.items[item.index].kind else {
                         unreachable!()
                     };
+                    // a field every variant has may be a shared field
+                    // (#shared_fields); whether its types agree is the type
+                    // pass's check
+                    let in_every = |name: &str| {
+                        variants.iter().all(|v| {
+                            v.fields.as_ref().is_some_and(|f| {
+                                f.params
+                                    .iter()
+                                    .any(|p| matches!(&p.name, Binder::Name(n) if n.name == name))
+                            })
+                        })
+                    };
                     match variants.iter().position(|v| v.name.name == second.name) {
                         Some(i) => {
                             nr = NameRes {
@@ -763,6 +775,7 @@ impl<'a> Resolver<'a> {
                                 parts: 2,
                             }
                         }
+                        None if in_every(&second.name) => {}
                         None => {
                             let e = item.name.clone();
                             self.error(
@@ -770,6 +783,8 @@ impl<'a> Resolver<'a> {
                                 second.span,
                                 format!("{e} has no variant {}", second.name),
                             );
+                            // unresolved, so no later pass reports it again
+                            return None;
                         }
                     }
                 }
@@ -782,11 +797,14 @@ impl<'a> Resolver<'a> {
                                     parts: 2,
                                 }
                             }
-                            None => self.error(
-                                category::NAME,
-                                second.span,
-                                format!("{} has no variant {}", b.name(), second.name),
-                            ),
+                            None => {
+                                self.error(
+                                    category::NAME,
+                                    second.span,
+                                    format!("{} has no variant {}", b.name(), second.name),
+                                );
+                                return None;
+                            }
                         }
                     }
                 }

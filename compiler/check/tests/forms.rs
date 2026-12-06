@@ -403,3 +403,27 @@ fn a_ditto_arm_and_its_guard_read_the_shared_locals() {
     assert_eq!(bound(&arms[0].pat), bound(&arms[1].pat));
     assert_eq!(*read, bound(&arms[1].pat));
 }
+
+#[test]
+fn a_shared_field_has_an_accessor() {
+    // #shared_fields, #unshared_fields: a field every variant has with one
+    // type gives the enum an accessor; one whose types differ does not,
+    // and a name that is neither a variant nor such a field is an error
+    let t = typed(
+        "(enum Shape
+            Circle |name : string radius : f64|
+            Square |name : string side : f64|)\n\
+         (enum Mixed A |x : i32| B |x : string|)\n\
+         (define a = Shape.name)\n\
+         (define b = Mixed.x)\n\
+         (define c = Shape.radius)\n\
+         (define d = Shape.Circel)",
+    );
+    // resolution reports first, then the type pass; each error once
+    assert_errors(&t, &["7 name", "8 name", "6 type"]);
+    assert_eq!(t.ty("a"), "[Shape -> string]");
+    assert_eq!(
+        t.reports[2],
+        "src/main.tsc:6: error (type): Mixed has no shared field x"
+    );
+}
