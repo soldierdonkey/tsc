@@ -262,7 +262,7 @@ impl<'a> Checker<'a> {
             .collect();
         Target::Fn {
             maker: FnMaker::Ctor(adt, variant),
-            sig: ctor_ty(&info, v),
+            sig: ctor_ty(&info, v, &self.params),
             params,
             names_known: true,
             struct_ctor: !info.is_enum,

@@ -277,3 +277,18 @@ fn patterns_take_no_type_arguments() {
     assert_errors(&t, &[]);
     assert_eq!(t.ty("a"), "i32");
 }
+
+#[test]
+fn a_constructor_takes_its_value_arguments() {
+    // #value_parameter_syntax, #value_of: a value argument on a
+    // constructor reaches the type it builds
+    let t = typed(
+        "(struct [Dial (Max : usize)] |reading : usize|)\n\
+         (define dial_max = {fn [forall (N : usize)] |_ : [Dial N] -> usize| (value_of [N])})\n\
+         (define d = (Dial [10] reading = 3))\n\
+         (define m = (dial_max d))",
+    );
+    assert_errors(&t, &[]);
+    assert_eq!(t.ty("d"), "[Dial 10]");
+    assert_eq!(t.ty("m"), "usize");
+}

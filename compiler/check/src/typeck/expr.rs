@@ -632,7 +632,7 @@ impl<'a> Checker<'a> {
                 );
                 return ir::Expr::error(span);
             }
-            let f = ctor_ty(&info, variant.unwrap_or(0));
+            let f = ctor_ty(&info, variant.unwrap_or(0), &self.params);
             return self.func_value(FnMaker::Ctor(adt, variant), &f, what, targs, span);
         }
         if let Some(v) = variant {
@@ -1449,12 +1449,17 @@ pub(crate) fn builtin_adt(name: &str) -> Adt {
 
 /// A constructor's type: the fields in declaration order, whatever `@`
 /// says (`#constructor_is_function`).
-pub(crate) fn ctor_ty(info: &super::AdtInfo, variant: usize) -> FnTy {
+/// A constructor's function type: its fields to its type, with the type's
+/// own parameters, value parameters as values (`#value_parameters`).
+pub(crate) fn ctor_ty(info: &super::AdtInfo, variant: usize, params: &ty::Params) -> FnTy {
     let output = Ty::Adt(
         info.adt,
         info.params
             .iter()
-            .map(|p| GArg::Ty(Ty::Param(*p)))
+            .map(|p| match params.get(*p).kind {
+                Kind::Type => GArg::Ty(Ty::Param(*p)),
+                Kind::Usize | Kind::Bool => GArg::Val(Val::Param(*p)),
+            })
             .collect(),
     );
     FnTy {
