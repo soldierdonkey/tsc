@@ -458,3 +458,6 @@
 ; - Can a module re-export items from a module it imports?
 ; - #open_project_root How does the compiler find the entry module, and
 ;   where is the root of a project with no main (#module_path)?
+; - #open_compile_exit_code What exit code does tsc give for a program that
+;   does not compile (#exit_codes)? For now the interpreter exits with 1, as
+;   tsc test does when an example fails (#tests).
