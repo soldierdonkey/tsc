@@ -1,0 +1,4 @@
+(define a : u32 = (do (print "a") (+ c b)))
+(define b : u32 = (do (print "b") 1_u32))
+(define c : u32 = (do (print "c") 2_u32))
+(define main = {fn |-> Unit| ()})

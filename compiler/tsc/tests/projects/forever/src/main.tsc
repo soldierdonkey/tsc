@@ -1,0 +1,2 @@
+(define forever = {fn |n : u32 -> u32| (+ (forever n) 1_u32)})
+(define main = {fn |-> Unit| (print (to_string (forever 0_u32)))})

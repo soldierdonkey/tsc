@@ -1,0 +1,4 @@
+;:: No mod form names this module, so it is not part of the program.
+;:: example main:
+;::   (never)  ; returns: 0
+(define never = {fn |-> i32| 0})

@@ -1,0 +1,197 @@
+//! The `tsc` command end to end: `tsc run` and `tsc test` on the five
+//! example programs (`examples/`), and on the small projects under
+//! `tests/projects/`.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// What one run of tsc did.
+struct Out {
+    code: i32,
+    stdout: String,
+    stderr: String,
+}
+
+fn tsc(args: &[&str]) -> Out {
+    let o = Command::new(env!("CARGO_BIN_EXE_tsc"))
+        .args(args)
+        .output()
+        .expect("tsc runs");
+    Out {
+        code: o.status.code().expect("tsc exits with a code"),
+        stdout: String::from_utf8(o.stdout).expect("utf-8 output"),
+        stderr: String::from_utf8(o.stderr).expect("utf-8 output"),
+    }
+}
+
+fn example(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples")
+        .join(name)
+}
+
+fn project(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/projects")
+        .join(name)
+}
+
+fn run(dir: &Path) -> Out {
+    tsc(&["run", dir.to_str().expect("a utf-8 path")])
+}
+
+fn test(dir: &Path, paths: &[&str]) -> Out {
+    let mut args = vec!["test", dir.to_str().expect("a utf-8 path")];
+    args.extend(paths);
+    tsc(&args)
+}
+
+/// Each example program's main prints what its doc example states, and
+/// every doc example passes.
+#[test]
+fn the_example_programs() {
+    for (name, prints, examples) in [
+        (
+            "fizzbuzz",
+            "1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n11\nFizz\n13\n14\nFizzBuzz\n",
+            3,
+        ),
+        ("summing_a_list", "12\n0\n", 2),
+        (
+            "shapes",
+            "rect with area 6\nsquare with area 16\ndot with area 0\n",
+            4,
+        ),
+        (
+            "parsing_with_result",
+            "age 42\nerror: too old\nerror: not a number: abc\n",
+            4,
+        ),
+        ("functions_as_values", "10\n24\n4\nabc\n12\n", 4),
+    ] {
+        let r = run(&example(name));
+        assert_eq!((r.code, r.stderr.as_str()), (0, ""), "tsc run {name}");
+        assert_eq!(r.stdout, prints, "tsc run {name}");
+        let t = test(&example(name), &[]);
+        assert_eq!(t.code, 0, "tsc test {name}:\n{}{}", t.stdout, t.stderr);
+        assert_eq!(
+            t.stdout,
+            format!("{examples} passed, 0 failed\n"),
+            "tsc test {name}"
+        );
+    }
+}
+
+#[test]
+fn a_panic_writes_its_line_and_exits_with_101() {
+    // #exit_codes
+    let r = run(&project("panic"));
+    assert_eq!(r.code, 101);
+    assert_eq!(r.stdout, "");
+    assert_eq!(r.stderr, "src/main.tsc:1: panic (explicit): out of fuel\n");
+}
+
+#[test]
+fn running_out_of_stack_is_a_panic() {
+    // #resource_panics: forever never stops calling itself
+    let r = run(&project("forever"));
+    assert_eq!(r.code, 101);
+    assert!(
+        r.stderr
+            .starts_with("src/main.tsc:1: panic (stack_overflow): "),
+        "{}",
+        r.stderr
+    );
+}
+
+#[test]
+fn defines_run_in_the_order_of_the_walk() {
+    // #define_order_walk
+    let r = run(&project("order_bac"));
+    assert_eq!((r.code, r.stdout.as_str()), (0, "b\na\nc\n"));
+    let r = run(&project("order_bca"));
+    assert_eq!((r.code, r.stdout.as_str()), (0, "b\nc\na\n"));
+}
+
+#[test]
+fn a_program_that_does_not_compile_exits_with_1() {
+    // #open_compile_exit_code: 1 for now
+    let r = run(&project("compile_error"));
+    assert_eq!(r.code, 1);
+    assert_eq!(r.stdout, "");
+    assert!(
+        r.stderr
+            .starts_with("src/main.tsc:1: error (type_mismatch): "),
+        "{}",
+        r.stderr
+    );
+    let r = run(&project("missing"));
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stderr.contains("cannot read the entry module"),
+        "{}",
+        r.stderr
+    );
+}
+
+#[test]
+fn a_failing_example_is_reported_and_exits_with_1() {
+    // #failed_example_report, as with double's doc under #example_checking.
+    // A panic stops only its own example, and the run goes on (#tsc_test).
+    let t = test(&project("failing_example"), &[]);
+    assert_eq!(t.code, 1);
+    assert_eq!(
+        t.stdout,
+        "src/main.tsc:5: returns:\n--- left\n+++ right\n-9\n+8\n\
+         src/main.tsc:11: the example stopped with a panic no panics: states\n\
+         src/main.tsc:11: panic (overflow): the result of - does not fit in a u32\n\
+         1 passed, 2 failed\n"
+    );
+    // the program itself still runs
+    let r = run(&project("failing_example"));
+    assert_eq!((r.code, r.stdout.as_str()), (0, "8\n"));
+}
+
+#[test]
+fn paths_choose_the_examples() {
+    // #tsc_test, with the layout of its examples
+    let dir = project("geometry");
+    for (paths, passed) in [
+        (&[][..], 7),
+        (&["geometry"][..], 6),
+        (&["geometry::shapes"][..], 4),
+        (&["geometry::shapes::area"][..], 1),
+        (&["geometry::shapes::area", "geometry::solids"][..], 3),
+        (&["main"][..], 1),
+    ] {
+        let t = test(&dir, paths);
+        assert_eq!(t.code, 0, "{paths:?}: {}{}", t.stdout, t.stderr);
+        assert_eq!(
+            t.stdout,
+            format!("{passed} passed, 0 failed\n"),
+            "{paths:?}"
+        );
+    }
+    let t = test(&dir, &["geometry::shapes::volume"]);
+    assert_eq!(t.code, 1);
+    assert_eq!(t.stdout, "");
+    assert_eq!(
+        t.stderr,
+        "tsc test geometry::shapes::volume: shapes has no volume\n"
+    );
+    let t = test(&dir, &["geometry::shapes::Square.side"]);
+    assert_eq!(t.code, 1);
+    assert!(t.stderr.contains("Square.side has no path"), "{}", t.stderr);
+}
+
+#[test]
+fn usage() {
+    for args in [&[][..], &["build"][..], &["run"][..]] {
+        let r = tsc(args);
+        assert_eq!(r.code, 2, "{args:?}");
+        assert!(r.stderr.starts_with("usage: tsc run <project>"), "{args:?}");
+    }
+    let r = tsc(&["--help"]);
+    assert_eq!(r.code, 0);
+    assert!(r.stdout.starts_with("usage: "));
+}

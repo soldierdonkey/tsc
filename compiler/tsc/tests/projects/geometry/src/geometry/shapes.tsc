@@ -1,0 +1,20 @@
+;:: Shapes and their areas.
+;:: example main:
+;::   (area (Square side = 2.0))  ; returns: 4.0
+(export Square area)
+;: A square, by the length of its side.
+;: example main:
+;:   (area (Square side = 1.0))  ; returns: 1.0
+(struct Square |
+    ;: The length of each side.
+    ;: example main:
+    ;:   (area (Square side = 0.5))  ; returns: 0.25
+    side : f64|)
+;: Returns the area of a square.
+;: param s: the square to measure
+;: returns: its side times itself
+;: example main:
+;:   (area (Square side = 3.0))  ; returns: 9.0
+(define area = {fn |s : Square -> f64|
+    (match s
+        (Square side = x) => (* x x))})

@@ -11,7 +11,7 @@ pass at start-up (`#define_dependencies`), hard-coded built-in traits
 
 - **Area:** `programs`
 - **Added:** 2026-12-04
-- **Progress:** 7/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 8/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Decisions
 
@@ -330,7 +330,7 @@ possible, then the rest of the spec.
         pass or fail as stated there.
       - Done when the tests pass and every doc example of the five
         example programs passes.
-- [ ] `tsc run` and `tsc test`, and an integration test that runs the
+- [x] `tsc run` and `tsc test`, and an integration test that runs the
       five example programs (`examples/`) and their doc examples.
       - `tsc run <project>`: load and check the project. On an error,
         print the diagnostics and exit with 1. The spec gives no exit
@@ -539,3 +539,22 @@ None.
   accessor such as `Shape.name` (`#shared_fields`) was "Shape has no
   variant name". A name that every variant has as a field is now left to
   the type pass, which checks that its types agree.
+- 2026-12-05, tsc: the command is `compiler/tsc/`. `tsc run` checks and runs
+  the program on the evaluator's thread, since the typed IR holds `Rc`s and
+  stays on one thread. `tsc test` writes its report to standard output and
+  debug's output to standard error. Its paths are read in
+  `compiler/tsc/src/select.rs`: an item's doc is every example whose entry
+  lies between the start of its doc and the end of the item, so the in-place
+  docs inside it come with it. The spec's own tsc_test examples are the
+  project `compiler/tsc/tests/projects/geometry`.
+- 2026-12-05, temporary choices of tsc, each marked in code:
+  - A program that does not compile exits with 1, an open question in the
+    spec (`#open_compile_exit_code`). So does a run that meets a feature the
+    interpreter does not run yet, which is no panic of the program.
+  - A command line tsc does not understand prints the usage and exits
+    with 2.
+  - The project is the modules loaded from the entry module through mod
+    forms. A file no mod form names is not tested, and a tsc test path to it
+    is an error that says so. The spec does not say whether such a file is
+    part of the project (`#file_is_module`).
+  - The wording of a path error is chosen here (`#open_error_categories`).

@@ -12,7 +12,7 @@ The plan is in
 | `syntax/` | The lexer, the parser and project loading (`#lexical`, `#grammar`, `#file_is_module`), and reading doc examples (`#doc_examples`). |
 | `check/` | Name resolution, the dependency pass (`#define_dependencies`), the type pass (`#settled_by_arguments`), monomorphization (`#monomorphization`) and the typed IR. `check::check` runs them all on a loaded project. `check::examples` checks each doc example as a program of its own (`#example_checking`). |
 | `eval/` | The evaluator, canonical text (`#canonical_text`), and running doc examples (`eval::test_project`). It reads only the typed IR from `check`. |
-| `tsc/` | The `tsc` binary: `tsc run <project>` and `tsc test <project>`, and later `tsc build`. |
+| `tsc/` | The `tsc` binary: `tsc run <project>` and `tsc test <project> [<path>...]` (`#tsc_test`), and later `tsc build`. `tests/cli.rs` runs it on the example programs and on the small projects of `tests/projects/`. |
 
 `syntax` and `check` are the compiler's own front end and are kept. `eval`
 is provisional: it is deleted when the interpreter is retired, once the
@@ -27,6 +27,8 @@ Needs stable Rust (edition 2024). From this folder:
 ```sh
 cargo build
 cargo test
+cargo run -p tsc -- run ../examples/fizzbuzz
+cargo run -p tsc -- test ../examples/fizzbuzz
 ```
 
 Run `cargo test` after every change here, and say so in the commit body

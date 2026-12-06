@@ -1,0 +1,1 @@
+(define main = {fn |-> Unit| (print 5)})

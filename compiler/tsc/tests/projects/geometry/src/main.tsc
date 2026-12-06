@@ -1,0 +1,12 @@
+;:: The layout of the paths under #tsc_test, with an example in each place
+;:: a path can name.
+(mod geometry::shapes)
+(mod geometry::solids::cube)
+;: Prints the area of a square and the volume of a cube.
+;: returns: ()
+;: example main:
+;:   (main)  ; prints: 4.0
+;:           ;       : 8.0
+(define main = {fn |-> Unit| (do
+    (print (to_string (shapes::area (shapes::Square side = 2.0))))
+    (print (to_string (cube::volume 2.0))))})

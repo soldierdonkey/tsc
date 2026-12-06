@@ -1,0 +1,10 @@
+;:: Cubes and their volumes.
+;:: example main:
+;::   (volume 3.0)  ; returns: 27.0
+(export volume)
+;: Returns the volume of a cube.
+;: param side: the length of each edge
+;: returns: side cubed
+;: example main:
+;:   (volume 2.0)  ; returns: 8.0
+(define volume = {fn |side : f64 -> f64| (* side (* side side))})

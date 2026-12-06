@@ -1,0 +1,17 @@
+;: Doubles a number.
+;: param n: the number to double
+;: returns: n times 2
+;: example main:
+;:   (double 4)  ; returns: 9
+(define double = {fn |n : u32 -> u32| (* n 2_u32)})
+;: Halves a number, rounding down.
+;: param n: the number to halve
+;: returns: n divided by 2
+;: example main:
+;:   (halve (- 0_u32 1_u32))  ; returns: 0
+(define halve = {fn |n : u32 -> u32| (/ n 2_u32)})
+;: Prints 8.
+;: returns: ()
+;: example main:
+;:   (main)  ; prints: 8
+(define main = {fn |-> Unit| (print (to_string (double 4)))})
