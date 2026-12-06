@@ -34,7 +34,7 @@ name in snake_case.
 | builtins | `#builtins`: functions and special forms, arithmetic, comparison, boolean logic, bitwise, casting, lists and arrays, boxes, output and failure | `#open_builtins` | `ext/build-grammar.js` (`SPECIAL_FORMS`, `BUILTINS`, `OPERATORS`, `ParseError`) |
 | canonical-text | `#canonical_text` | `#open_canonical_text` | `ext/build-grammar.js` (`canonical`, `canonical_of`) |
 | programs | `#programs`: main, memory, modules and files, mod, visibility, export, sugar, tests, builds | `#open_programs` | `ext/build-grammar.js` (mod form, module paths) |
-| macros | none yet (`#sugar` says macros are planned) | `docs/todo/macros-macro-tokens.md` (`#open_macros` points to it) | none |
+| macros | none yet (`#sugar` says macros are planned) | `docs/todo/macros-macro-tokens.md` (`#open_macros` points to it), `docs/todo/macros-definition-expansion.md` | none |
 | examples | `examples/<name>/src/main.tsc`: fizzbuzz, summing_a_list, shapes, parsing_with_result, functions_as_values, matrix_transforms (two modules: `examples/matrix_transforms/src/linalg/matrix.tsc`); `examples/README.md` | none | none (checked like any other code) |
 
 ## Tooling and repo files

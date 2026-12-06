@@ -9,6 +9,7 @@ Progress = done steps / total steps in the todo file (rough).
 | Todo | Added | Progress | File |
 | --- | --- | --- | --- |
 | Design the tokens a macro reads and returns | 2026-12-03 | 0/3 | [todo/macros-macro-tokens.md](todo/macros-macro-tokens.md) |
+| Design what a macro may run and when it runs | 2026-12-06 | 0/3 | [todo/macros-definition-expansion.md](todo/macros-definition-expansion.md) |
 
 <!--
 Row template (copy below the header row):
