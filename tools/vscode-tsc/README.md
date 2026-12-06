@@ -4,6 +4,7 @@ Syntax highlighting, folding, whitespace checks and checked rule ids for the dra
 
 - Edit `build-grammar.js` (keywords, special forms, built-ins, primitive and built-in types, grammar categories and lint levels are lists at the top), then run `node build-grammar.js` and reload the VS Code window. It writes `syntaxes/tsc.tmLanguage.json` (`source.tsc`) and `syntaxes/tscd.tmLanguage.json` (`source.tscd`) from one grammar; both use the same scope names.
 - `;;;;` (section), `;;;` (entry) and `;;` (sub-entry) header comments fold. A header with N semicolons runs until the next header with N or more, so sections contain their entries. `;;:` and `;;!` are ordinary comments, not headers. Multi-line `()`, `[]` and `{}` forms also fold.
+- Enter on a comment line continues the comment with the same kind on the new line, at the same indentation: `;`, `;;`, `;;;`, `;;;;`, `;:`, `;::`, `;!`, `;!!`, `;;:` and `;;!`. After a rule bullet (`; - `, `;   - `) or its continuation lines, the new line lines up with the bullet's text; after a doc example's code (`;:   `), it stays in the example. Trailing comments after code are not continued. The rules are the `onEnterRules` of `language-configuration.json`.
 
 Whitespace (spec `#tokens` and `#layout`):
 

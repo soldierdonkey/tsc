@@ -11,5 +11,24 @@
     { "open": "`", "close": "`", "notIn": ["string", "comment"] }
   ],
   "surroundingPairs": [["(", ")"], ["[", "]"], ["{", "}"], ["|", "|"], ["'", "'"], ["\"", "\""], ["`", "`"]],
-  "wordPattern": "[^\\s()\\[\\]{}|'\"`;:]+"
+  "wordPattern": "[^\\s()\\[\\]{}|'\"`;:]+",
+  "onEnterRules": [
+    { "beforeText": "^\\s*;     - ", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";       " } },
+    { "beforeText": "^\\s*;       (?! )", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";       " } },
+    { "beforeText": "^\\s*;   - ", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";     " } },
+    { "beforeText": "^\\s*;     (?! )", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";     " } },
+    { "beforeText": "^\\s*; - ", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";   " } },
+    { "beforeText": "^\\s*;   (?! )", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";   " } },
+    { "beforeText": "^\\s*;:   ", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";:   " } },
+    { "beforeText": "^\\s*;::", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";:: " } },
+    { "beforeText": "^\\s*;:", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";: " } },
+    { "beforeText": "^\\s*;!!", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";!! " } },
+    { "beforeText": "^\\s*;!", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";! " } },
+    { "beforeText": "^\\s*;;:", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";;: " } },
+    { "beforeText": "^\\s*;;!", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";;! " } },
+    { "beforeText": "^\\s*;;;;(?![;:!])", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";;;; " } },
+    { "beforeText": "^\\s*;;;(?![;:!])", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";;; " } },
+    { "beforeText": "^\\s*;;(?![;:!])", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": ";; " } },
+    { "beforeText": "^\\s*;(?![;:!])", "afterText": "^(?![;:!])", "action": { "indent": "none", "appendText": "; " } }
+  ]
 }
