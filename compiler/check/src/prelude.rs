@@ -3,8 +3,8 @@
 //!
 //! Provisional: the prelude's traits are not designed yet
 //! (`#open_prelude_traits`), so this hard-coded table stands in for them.
-//! Only the interpreter may hard-code them (Shortcuts, in the todo
-//! programs-provisional-interpreter). The trait names are the spec's
+//! Only the interpreter may hard-code them (Shortcuts, in
+//! compiler/README.md). The trait names are the spec's
 //! working names; how each built-in runs is in `eval`.
 
 use std::collections::HashMap;

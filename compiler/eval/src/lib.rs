@@ -1,7 +1,7 @@
 //! The provisional interpreter: runs a program from the typed IR of
 //! `check`, and reads nothing else. It looks up no type while running: the
-//! IR gives every type it needs (Types at run time, in the todo
-//! programs-provisional-interpreter).
+//! IR gives every type it needs (Types at run time, in
+//! compiler/README.md).
 //!
 //! Provisional: this crate is deleted when the compiler runs the example
 //! programs.

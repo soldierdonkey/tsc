@@ -1,8 +1,8 @@
 # Typed Symbolic Code
 
 Typed Symbolic Code (TSC) is a draft programming language. This repo holds
-its working-draft specification and a VS Code extension for it. Nothing runs
-TSC programs yet.
+its working-draft specification, a provisional interpreter that runs TSC
+programs and their doc examples, and a VS Code extension.
 
 ## Repository layout
 
@@ -10,7 +10,7 @@ TSC programs yet.
 | --- | --- |
 | `spec/` | The language specification, one `.tscd` file per area. The conventions, the lexical rules and the grammar (`#conventions`, `#lexical`, `#grammar`) say how the spec and the language are written down. The files after them specify the language. Each file ends with its open questions (`#open_questions`), which list what is still undecided in its area. |
 | `examples/` | Complete example programs, one project folder each, its entry module in `src/main.tsc`. |
-| `compiler/` | The Rust toolchain, a cargo workspace. It holds the start of a provisional interpreter, not yet able to run programs. See [compiler/README.md](compiler/README.md). |
+| `compiler/` | The Rust toolchain, a cargo workspace. For now it holds a provisional interpreter, the `tsc` command. See [compiler/README.md](compiler/README.md). |
 | `tools/vscode-tsc/` | VS Code extension: syntax highlighting for programs (`.tsc`) and spec files (`.tscd`), header folding, whitespace checks with quick fixes, lints, and navigation and checks for the spec's ids. See [tools/vscode-tsc/README.md](tools/vscode-tsc/README.md). |
 | `docs/` | Contributor docs: the area map, open todos, design notes and audits. See [docs/README.md](docs/README.md). |
 | `.vscode/settings.json` | Token colours for the extension's type scopes in this workspace. |
@@ -26,6 +26,79 @@ state their outcomes (`; returns: 3`), and the `why:` lines that give the
 reasons for rules. Then read the other spec files in the order of the
 [area index](docs/README.md#area-index), one file per area, and then the
 example programs in `examples/`.
+
+## Running TSC programs
+
+TSC is a compiled language, but no compiler exists yet. Until one does, the
+`tsc` command runs programs with a provisional interpreter, which follows
+the spec and is retired once the compiler runs the example programs. Build
+it with stable Rust, from the repo root:
+
+```sh
+cargo build --release --manifest-path compiler/Cargo.toml
+```
+
+The command is then `compiler/target/release/tsc`. Running
+`cargo install --path compiler/tsc` instead puts `tsc` on your `PATH`.
+
+```sh
+tsc run examples/fizzbuzz           # check the program, then run its main
+tsc test examples/fizzbuzz          # run every doc example in the project
+tsc test examples/shapes main::area # run only the doc examples of area
+```
+
+### How a project is laid out
+
+A project is a folder. For now its source sits in `src/`, and the entry
+module, the one that defines `main`, is `src/main.tsc`. How the compiler
+will find these is still open (`#open_project_root`). Each `.tsc` file is
+one module, and its path is its file path from `src/`, without `.tsc` and
+with `/` written as `::` (`#module_path`). A directory is only a namespace
+(`#directory_namespace`).
+
+```text
+my_project/                  <project>: what tsc run and tsc test are given
+└── src/                     the project root: every path starts here
+    ├── main.tsc             main                    the entry module, defines main
+    ├── util.tsc             util                    loaded by (mod util)
+    └── geometry/            geometry                a directory: a namespace, not a module
+        ├── shapes.tsc       geometry::shapes        loaded by (mod geometry::shapes)
+        └── solids/          geometry::solids        a directory inside a directory
+            └── cube.tsc     geometry::solids::cube  loaded by (mod geometry::solids::cube)
+```
+
+`tsc` reads `src/main.tsc`, then each module its mod forms name, then each
+module theirs name, and so on. A file that no mod form names is not part of
+the program, so it is neither checked nor tested. Having both
+`geometry.tsc` and `geometry/` is an error.
+
+`tsc test` paths are written as in a mod form, and name a part of this
+tree (`#tsc_test`):
+
+```text
+tsc test my_project                          every doc example in the project
+tsc test my_project geometry                 every module under geometry/: shapes and cube
+tsc test my_project geometry::shapes         every doc in shapes.tsc, its module doc included
+tsc test my_project geometry::shapes::area   only area's doc
+tsc test my_project main::area util          area's doc, then every doc in util.tsc
+```
+
+### What it prints, and its exit codes
+
+`tsc run` writes what `print` writes to standard output, and `debug` and
+any error to standard error. `tsc test` writes its report to standard
+output: each failing example at its line, then the numbers passed and
+failed (`#failed_example_report`).
+
+| Code | `tsc run` | `tsc test` |
+| --- | --- | --- |
+| 0 | `main` returned | every example passed |
+| 1 | the program does not compile (an open question, `#open_compile_exit_code`) | an example failed, or a path names nothing |
+| 2 | the command line is not one `tsc` understands | the same |
+| 101 | a panic ended the program, after writing `<file>:<line>: panic (<kind>): <message>` (`#exit_codes`) | |
+
+What the interpreter leaves out or chooses for now, where the spec is still
+open, is listed in [compiler/README.md](compiler/README.md#temporary-choices).
 
 ## The VS Code extension
 

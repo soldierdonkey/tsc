@@ -5,9 +5,10 @@ TSC is a compiled language. The interpreter is provisional: it runs
 programs until the compiler can, and it decides nothing the compiler does
 not also follow. So a gap below that is about what a program does is a
 question for the spec, and applies to both. Only the hard-coded built-in
-traits and carrying types at run time are interpreter shortcuts. The work
-is planned in the todo
-[programs-provisional-interpreter](../todo/programs-provisional-interpreter.md).
+traits and carrying types at run time are interpreter shortcuts. The
+interpreter was built on this audit, in `compiler/`
+([compiler/README.md](../../compiler/README.md)): see
+[Where the interpreter stands](#where-the-interpreter-stands).
 
 The
 lexer and grammar are settled (`#open_lexical`, `#open_grammar`), so a
@@ -151,3 +152,36 @@ They do need:
   `get` and `parse` on `i32`, `u32`, `usize` and `string`;
 - canonical text with type arguments, for their doc examples: the
   `returns:` of `parse_age` is `(Result.Ok [u32] [string] value = 42)`.
+
+## Where the interpreter stands
+
+Since 2026-12-05 the provisional interpreter (`compiler/`, the `tsc`
+command) runs the five example programs and passes all their doc examples.
+Of the points above:
+
+- **Covered.** The type pass runs before evaluation and produces a typed
+  IR, so the evaluator carries no types at run time, and that shortcut went
+  unused. Monomorphization instantiates each generic function for the types
+  it is used at (`#monomorphization`). The dependency pass orders the
+  defines at start-up and reports cycles (`#define_dependencies`,
+  `#define_order_walk`), following a method call only into the impl lookup
+  finds (`#method_dependencies`, settled while building it). The built-in
+  traits are hard-coded on the built-in types. Canonical text is built from
+  each value and the type the IR gives, so `debug`, `assert_eq` and
+  `returns:` work on every type. Every runtime gap settled on 2026-12-04 is
+  implemented: shifts, `stack_overflow`, and `out_of_memory` for lists,
+  arrays and strings.
+- **Still open in the spec**, each with a temporary choice listed in
+  [compiler/README.md](../../compiler/README.md#temporary-choices):
+  `to_string` on containers (`#open_to_string_text`) and `==` on a
+  program's own types (`#open_automatic_impls`) are type errors; `min` and
+  `max` with a NaN give nan (`#open_prelude_traits`); `usize` and `isize`
+  are 64 bits (`#size_types`). The work raised new questions too: the exit
+  code of a program that does not compile (`#open_compile_exit_code`),
+  whether a field may take a keyword's name (`#open_keyword_fields`), and
+  how a project's root is found (`#open_project_root`), for which the
+  interpreter takes `<project>/src/main.tsc`.
+- **Not done yet.** The big and wide number types (`#big_types`) type-check
+  but do not run. A program's own traits and impls run, but checks that
+  only reject programs, such as coherence (`#coherence`), are left for
+  later.

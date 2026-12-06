@@ -8,3 +8,11 @@ Each program has a folder of its own because each defines main and is the
 entry module of its project (`#main`). The `src/` folder matches the
 paths of the spec's own examples, and leaves room for a manifest once the
 spec settles how a project's root is found (`#open_project_root`).
+
+Run one, or check its doc examples, with the provisional interpreter
+([Running TSC programs](../README.md#running-tsc-programs)):
+
+```sh
+tsc run examples/fizzbuzz
+tsc test examples/fizzbuzz
+```

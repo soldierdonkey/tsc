@@ -43,9 +43,8 @@ pub struct Panic {
 pub enum Failure {
     Panic(Panic),
     /// A feature the interpreter does not run yet, such as the big and wide
-    /// number types (Big and wide numbers, in the todo
-    /// programs-provisional-interpreter). Not a panic of the program, so no
-    /// `panics:` outcome can state it.
+    /// number types (Big and wide numbers, in compiler/README.md). Not a
+    /// panic of the program, so no `panics:` outcome can state it.
     Unsupported {
         what: String,
         span: Span,

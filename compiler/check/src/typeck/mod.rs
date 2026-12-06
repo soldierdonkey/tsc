@@ -11,7 +11,7 @@
 //!
 //! Left for later: the checks that only reject programs and change no
 //! program's meaning, beyond those the type pass needs on its way. They
-//! are listed in the todo programs-provisional-interpreter, under Notes.
+//! are listed in compiler/README.md, under Checks left for later.
 
 mod call;
 mod expr;

@@ -2,7 +2,7 @@
 //!
 //! Provisional: this stands in for the prelude's impls, which are not
 //! designed yet (`#open_prelude_traits`). Only the interpreter may
-//! hard-code them (Shortcuts, in the todo programs-provisional-interpreter).
+//! hard-code them (Shortcuts, in compiler/README.md).
 //! The signatures and impls the type pass uses are in `check::prelude`.
 
 use std::cmp::Ordering;

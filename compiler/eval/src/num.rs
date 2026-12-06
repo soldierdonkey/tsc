@@ -18,10 +18,10 @@ pub enum Num {
 impl Num {
     /// The interpreter's form of a type, or None for a big or wide type it
     /// does not run yet: u128 and wider, ubig, ibig, f128 and f256 (Big and
-    /// wide numbers, in the todo programs-provisional-interpreter).
+    /// wide numbers, in compiler/README.md).
     ///
     /// Temporary choice: usize and isize are 64 bits (`#size_types`; Size
-    /// types, in the todo).
+    /// types, in compiler/README.md).
     pub fn of(t: NumType) -> Option<Num> {
         use NumType::*;
         let int = |bits, signed| Some(Num::Int { bits, signed });

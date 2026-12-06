@@ -3,7 +3,7 @@
 //! Values are shared with `Rc`: they are acyclic, so reference counting
 //! never leaks, and sharing cannot be observed (`#acyclic_values`). A
 //! value holds no type: the typed IR gives the type wherever one is needed
-//! (Types at run time, in the todo programs-provisional-interpreter).
+//! (Types at run time, in compiler/README.md).
 //!
 //! Freeing a value never recurses (`#resource_panics`): [`Value`]'s `Drop`
 //! moves the parts that only it holds onto a work list, so a long chain of
@@ -20,7 +20,7 @@ pub enum Value {
     Bool(bool),
     Char(char),
     /// An integer of any type up to 64 bits wide, `usize` and `isize`
-    /// included (Size types, in the todo programs-provisional-interpreter).
+    /// included (Size types, in compiler/README.md).
     /// i128 holds every such value, so a result is computed exactly and
     /// then checked against its type's range (`#integer_overflow`).
     Int(i128),

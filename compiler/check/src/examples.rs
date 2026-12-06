@@ -16,7 +16,7 @@
 //! one, after the defines it uses (`#example_define_order`).
 //!
 //! The interpreter runs no lints, so `warning:` outcomes are left
-//! unchecked (Notes, in the todo programs-provisional-interpreter).
+//! unchecked (Temporary choices, in compiler/README.md).
 
 use syntax::ast::{Expr as AstExpr, ExprKind as AstExprKind, Ident, Item, ItemKind, TypeHeader};
 use syntax::diag::category;
@@ -48,7 +48,7 @@ pub struct ExampleProgram {
     /// outcome that did not happen, or an outcome where it may not go.
     pub failures: Vec<Diagnostic>,
     /// The outcomes left unchecked: each `warning:`, since the interpreter
-    /// runs no lints. Temporary choice, in the todo's Notes.
+    /// runs no lints. A temporary choice, in compiler/README.md.
     pub unchecked: Vec<Span>,
 }
 
