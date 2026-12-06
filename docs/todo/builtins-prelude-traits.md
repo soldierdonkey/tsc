@@ -11,7 +11,7 @@ hypothetical.
 
 - **Area:** `builtins`
 - **Added:** 2026-12-05
-- **Progress:** 4/7 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 5/7 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Decisions
 
@@ -79,7 +79,7 @@ Settled on 2026-12-05. Change them here if the plan changes.
       (`open_prelude_traits`, `open_widen_pairs`, `bitwise_stack_types`,
       now `#bitwise_types`) and the interim list in `compiler/README.md`
       ("Until the prelude is loaded"). Run `cargo test` in `compiler/`.
-- [ ] Update `tools/vscode-tsc/build-grammar.js` (the keyword `intrinsic`,
+- [x] Update `tools/vscode-tsc/build-grammar.js` (the keyword `intrinsic`,
       `!=`, and every renamed or new built-in name and trait) and rerun
       `node build-grammar.js`. Run the extension tests.
 - [ ] Run `node tools/vscode-tsc/check-refs.js`; it must report nothing.

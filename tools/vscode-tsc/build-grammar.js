@@ -22,7 +22,7 @@ const alt = (words) => [...words].sort((a, b) => b.length - a.length).map(esc).j
 // #keywords
 const KEYWORDS = [
   "do", "fn", "forall", "with", "given", "define", "let", "if", "when", "unless",
-  "struct", "enum", "type", "trait", "impl", "match", "ditto", "loop", "recur", "for",
+  "struct", "enum", "type", "trait", "impl", "intrinsic", "match", "ditto", "loop", "recur", "for",
   "mod", "export",
 ];
 // #builtin_special_forms: called like functions, but never values
@@ -35,10 +35,10 @@ const BUILTINS = [
   "as", "try_as", "wrap", "parse", "to_string", "bineq", "canonical",
   "list", "get", "box", "unbox",
   "array", "fill", "build", "to_list", "to_array", "head", "rest", "append",
-  "take", "drop", "split", "at", "set", "set_at", "map", "fold", "zip",
+  "take", "drop", "split", "at", "set", "set_at", "map", "fold", "zip", "scale",
 ];
 // #arithmetic, #comparison: built-in operators
-const OPERATORS = ["==", "<=", ">=", "+", "-", "*", "/", "%", "<", ">"];
+const OPERATORS = ["==", "!=", "<=", ">=", "+", "-", "*", "/", "%", "<", ">"];
 // #primitive_types
 const PRIMITIVES = [
   "u8", "u16", "u32", "u64", "u128", "u256", "ubig", "usize",
