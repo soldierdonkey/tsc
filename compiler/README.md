@@ -145,10 +145,6 @@ checked.
 - Canonical text never calls a program's own Canonical impl, though a
   program can write one: its types use magic, as before. So
   `#canonical_text_checks` has nothing to check yet.
-- PartialOrd's own `clamp` body, which only a program's own type runs,
-  panics with kind `explicit`, since source cannot give a kind
-  (`#open_prelude_panic_kinds`). Every built-in type's clamp is intrinsic
-  and panics with `bad_bounds`.
 
 ### Doc examples
 

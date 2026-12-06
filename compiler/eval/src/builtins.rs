@@ -76,6 +76,7 @@ pub(crate) enum Op {
     Zip,
     Print,
     Panic,
+    PanicKind,
     Assert,
     /// canonical and canonical_of (`#canonical_and_magic`,
     /// `#canonical_of`).
@@ -143,6 +144,7 @@ impl Op {
             "zip" => Op::Zip,
             "print" => Op::Print,
             "panic" => Op::Panic,
+            "panic_kind" => Op::PanicKind,
             "assert" => Op::Assert,
             "canonical" | "canonical_of" => Op::Canonical,
             "debug" => Op::Debug,
@@ -639,6 +641,17 @@ impl Interp<'_> {
                 // #panic
                 let message = args.opt(0).map_or("panic", text);
                 return Err(Failure::panic(kind::EXPLICIT, span, message).into());
+            }
+            Op::PanicKind => {
+                // #panic_kind: the kind comes as the second argument
+                let message = args.opt(0).map_or("panic", text);
+                let named = args.opt(1).map_or("explicit", text);
+                let kind = kind::ALL
+                    .iter()
+                    .copied()
+                    .find(|k| *k == named)
+                    .unwrap_or(kind::EXPLICIT);
+                return Err(Failure::panic(kind, span, message).into());
             }
             Op::Assert => {
                 // #assert

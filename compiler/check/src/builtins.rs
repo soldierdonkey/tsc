@@ -75,6 +75,19 @@ pub fn lookup(name: &str) -> Option<BuiltinId> {
         .map(|i| BuiltinId(i as u16))
 }
 
+/// The panic kinds the prelude may give panic (`#panic_kind`). Provisional,
+/// as the kinds are (`#open_error_categories`).
+pub const PANIC_KINDS: &[&str] = &[
+    "explicit",
+    "assertion",
+    "index",
+    "overflow",
+    "division_by_zero",
+    "bad_bounds",
+    "stack_overflow",
+    "out_of_memory",
+];
+
 /// Finds the intrinsic operation of a prelude method, by the method's name.
 pub fn intrinsic(method: &str) -> Option<BuiltinId> {
     BUILTINS
@@ -225,6 +238,8 @@ pub static BUILTINS: &[Builtin] = &[
     intrinsic_op("min"),
     intrinsic_op("max"),
     intrinsic_op("clamp"),
+    // #panic_kind: panic with kind = ..., which only the prelude may write
+    intrinsic_op("panic_kind"),
     intrinsic_op("bineq"),
     intrinsic_op("bit_not"),
     intrinsic_op("bit_and"),

@@ -1109,6 +1109,17 @@ rgb                    ; returns: (array 255 128 0); unchanged  [#set_returns_ne
 ;   takes a string; convert other values with to_string (#casting).
 ; - #panic panic stops the program with its message, which defaults to
 ;   "panic". It never returns.
+; - #panic_kind In the prelude, panic takes kind = name last, where name is
+;   one of the panic kinds, such as bad_bounds, and the panic has that kind
+;   in place of explicit: (panic "low is greater than high" kind =
+;   bad_bounds). The name is not a value and is not looked up, so it can
+;   be written only as the name of a kind. Outside the prelude it is an
+;   error: the kinds are provisional (#open_error_categories), and a
+;   program's own panic is explicit.
+;   why: panic is a special form (#builtin_special_forms), so it can take
+;   a name where a function could only take a value, and the prelude's own
+;   source, such as the body of clamp's default, can then panic with the
+;   kind the spec gives it
 ; - #assert assert does nothing when its condition is true. When it is
 ;   false, it panics with its message, which defaults to "assertion failed".
 ; - #debug debug writes a value of any type to standard error: its canonical
@@ -1162,6 +1173,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [#set_returns_ne
 (print (to_string 42))          ; prints: 42                            [#print]
 (panic)                         ; panics: panic                         [#panic]
 (panic "out of fuel")           ; panics: out of fuel                   [#panic]
+(panic "x" kind = bad_bounds)   ; error: panic's kind is only allowed in the prelude  [#panic_kind]
 (assert (== 1 1))               ; returns: ()                           [#assert]
 (assert (== 1 2))               ; panics: assertion failed              [#assert]
 (assert (== 1 2) "math broke")  ; panics: math broke                    [#assert]
@@ -1212,10 +1224,6 @@ rgb                    ; returns: (array 255 128 0); unchanged  [#set_returns_ne
 ;   sorted (#comparison_traits)? A function such as total_cmp, or a wrapper
 ;   type, would come with a design for sorting. Adding either later breaks
 ;   nothing.
-; - #open_prelude_panic_kinds How does prelude source panic with a kind
-;   other than explicit? clamp's auto-implemented body must panic with kind
-;   bad_bounds (#clamp, #comparison_traits), and only intrinsic code can
-;   today (#intrinsic). Panics will get types (#open_error_categories).
 ; - #open_type_constants How does a program name a type's limits, such as
 ;   the largest u8? Traits hold no constants (#trait_body).
 ; - #open_panicking_read Should lists and arrays have a read beside get

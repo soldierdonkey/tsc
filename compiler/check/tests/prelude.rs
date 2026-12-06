@@ -65,6 +65,15 @@ fn intrinsic_is_only_for_the_prelude() {
 }
 
 #[test]
+fn panic_kind_is_only_for_the_prelude() {
+    // #panic_kind
+    reports(
+        "(define main = {fn |-> Unit| (panic \"x\" kind = bad_bounds)})",
+        &["src/main.tsc:1: error (name): panic's kind is only allowed in the prelude"],
+    );
+}
+
+#[test]
 fn the_built_in_types_have_the_spec_impls() {
     // #arithmetic_traits, #abs_unsigned, #num_bundle, #string_plus,
     // #ordered_types, #comparison_traits, #bitwise_types,

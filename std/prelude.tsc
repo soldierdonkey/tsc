@@ -500,72 +500,50 @@
     ;:   (clamp 15 0 10)  ; returns: 10
     clamp = {fn |a : T low : T high : T -> T|
         (if (< high low)
-            (panic "bad_bounds")  ; the kind should be bad_bounds (#open_prelude_panic_kinds)
+            (panic "low is greater than high" kind = bad_bounds)  ; (#panic_kind)
             (if (< a low) low (if (< high a) high a)))})
-; clamp is intrinsic in every built-in impl, so it panics with kind bad_bounds
 (impl [PartialOrd u8]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd u16]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd u32]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd u64]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd u128]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd u256]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd ubig]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd usize]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd i8]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd i16]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd i32]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd i64]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd i128]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd i256]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd ibig]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd isize]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd bool]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd char]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd string]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd Unit]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 (impl [PartialOrd Never]
-    < = intrinsic
-    clamp = intrinsic)
+    < = intrinsic)
 ; a NaN in any argument of min, max or clamp gives nan (#min_max_clamp)
 (impl [PartialOrd f32]
     < = intrinsic

@@ -630,6 +630,29 @@ fn assert() {
 }
 
 #[test]
+fn clamp_default_panics_with_bad_bounds() {
+    // #clamp, #panic_kind: a program's own ordered type meets the prelude's
+    // default body, which gives the kind in source
+    let items = "(struct Point |x : i32|)\n\
+                 (impl [PartialOrd Point]\n\
+                     < = {fn |a : Point b : Point -> bool| (< a.x b.x)})";
+    assert_eq!(
+        panic_kind(
+            items,
+            "(print (to_string (Point.x (clamp (Point x = 5) (Point x = 9) (Point x = 1)))))"
+        ),
+        Some("bad_bounds")
+    );
+    assert_eq!(
+        shown(
+            items,
+            "(Point.x (clamp (Point x = 15) (Point x = 0) (Point x = 10)))"
+        ),
+        "10"
+    );
+}
+
+#[test]
 fn prelude_traits_in_programs() {
     // #prelude_module, #operators_by_impl, #num_bundle, #scale
     let items = "(struct Point |x : i32 y : i32|)\n\

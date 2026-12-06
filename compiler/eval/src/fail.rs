@@ -28,6 +28,17 @@ pub mod kind {
     pub const STACK_OVERFLOW: &str = "stack_overflow";
     /// The program ran out of memory (`#resource_panics`).
     pub const OUT_OF_MEMORY: &str = "out_of_memory";
+    /// Every kind, for the prelude's panic with a kind (`#panic_kind`).
+    pub const ALL: [&str; 8] = [
+        EXPLICIT,
+        ASSERTION,
+        INDEX,
+        OVERFLOW,
+        DIVISION_BY_ZERO,
+        BAD_BOUNDS,
+        STACK_OVERFLOW,
+        OUT_OF_MEMORY,
+    ];
 }
 
 /// A panic: its kind, its message, and the form that panicked.

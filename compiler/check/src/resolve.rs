@@ -1164,7 +1164,11 @@ impl<'a> Resolver<'a> {
             }
             ExprKind::Call { callee: f, args } => {
                 self.expr(f, true);
-                self.args(args);
+                if self.is_panic(f) {
+                    self.panic_args(args);
+                } else {
+                    self.args(args);
+                }
             }
             ExprKind::Do(items) => {
                 self.push();
@@ -1269,6 +1273,38 @@ impl<'a> Resolver<'a> {
                 ),
                 _ => {}
             }
+        }
+    }
+
+    /// Whether a callee is the special form panic.
+    fn is_panic(&self, callee: &Expr) -> bool {
+        let ExprKind::Name { name, .. } = &callee.kind else {
+            return false;
+        };
+        matches!(
+            self.out.name(name),
+            Some(NameRes { res: Res::Builtin(b), .. }) if b.name() == "panic"
+        )
+    }
+
+    /// The arguments of a call to panic. `kind = name` names a panic kind,
+    /// not a value, so it is not resolved, and only the prelude may write it
+    /// (`#panic_kind`).
+    fn panic_args(&mut self, args: &[Arg]) {
+        for a in args {
+            if let Arg::Named(id, _) = a
+                && id.name == "kind"
+            {
+                if self.out.prelude != Some(self.module) {
+                    self.error(
+                        category::NAME,
+                        id.span,
+                        "panic's kind is only allowed in the prelude",
+                    );
+                }
+                continue;
+            }
+            self.args(std::slice::from_ref(a));
         }
     }
 

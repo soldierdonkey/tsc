@@ -107,8 +107,66 @@ impl<'a> Checker<'a> {
                 }
                 self.value_of(targs, span, true)
             }
-            t => self.apply(t, &text, targs, args, span),
+            t => {
+                if let (
+                    Target::Fn {
+                        maker: FnMaker::Builtin(b),
+                        ..
+                    },
+                    Some(Arg::Named(id, kind)),
+                ) = (&t, args.last())
+                    && b.name() == "panic"
+                    && id.name == "kind"
+                {
+                    return self.panic_kind(t, &text, targs, &args[..args.len() - 1], kind, span);
+                }
+                self.apply(t, &text, targs, args, span)
+            }
         }
+    }
+
+    /// `(panic message kind = name)` (`#panic_kind`): the call becomes the
+    /// prelude's panic_kind operation, with the kind as a second argument.
+    /// Name resolution has already refused it outside the prelude.
+    fn panic_kind(
+        &mut self,
+        t: Target,
+        text: &str,
+        targs: &'a [ast::Type],
+        rest: &'a [Arg],
+        kind: &'a ast::Expr,
+        span: Span,
+    ) -> ir::Expr {
+        let mut e = self.apply(t, text, targs, rest, span);
+        let named = match &kind.kind {
+            AstExpr::Name { name, type_args } if type_args.is_empty() => name.as_ident(),
+            _ => None,
+        };
+        let Some(named) = named.filter(|i| crate::builtins::PANIC_KINDS.contains(&i.name.as_str()))
+        else {
+            self.error(
+                category::NAME,
+                kind.span,
+                "panic's kind is the name of a panic kind, such as bad_bounds",
+            );
+            return e;
+        };
+        if let E::Call(c) = &mut e.kind
+            && let Callee::Fn(FnRef::Builtin { id, .. }) = &mut c.callee
+            && let Some(op) = crate::builtins::intrinsic("panic_kind")
+        {
+            *id = op;
+            c.arity = 2;
+            c.args.push((
+                1,
+                ir::Expr {
+                    kind: E::Lit(ir::Lit::Str(named.name.clone())),
+                    ty: Ty::Str,
+                    span: kind.span,
+                },
+            ));
+        }
+        e
     }
 
     /// Checks the arguments of a call whose callee had an error.
