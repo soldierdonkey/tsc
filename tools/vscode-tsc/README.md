@@ -32,12 +32,17 @@ Named ids:
 - To rename ids outside VS Code, `node rename-ids.js old new` renames one, and `node rename-ids.js --map renames.txt` renames many at once (one `old new` per line; `//` starts a comment line). Swaps and chains work. `--dry-run` lists the changes without writing. Nothing is written if an old id is unknown or a new name is taken or not snake_case.
 - The parsing lives in `refs.js`, which has no VS Code dependency. Run the tests with `node test/refs.test.js`.
 
-Defines (spec `#define`, `#doc_comments`):
+Defines, trait methods and built-ins (spec `#define`, `#traits`, `#builtins`, `#doc_comments`):
 
-- Hovering a define's name, in code or in a doc (`;:` lines: code spans and example code), shows the define as written, `(define head_or = {fn [forall T] |xs : [List T] fallback : T -> T| …})` for a function, then its doc: the summary, the `type`, `param`, `default`, `returns:`, `errors:` and `panics:` entries, and the examples.
-- In a call, **signature help** shows the function's signature with the argument under the cursor highlighted, and that parameter's `param` and `default` entries. Positional arguments take the parameters before `@` in order, a binding `name = value` takes its own, and type arguments (`[i32]`) right after the name are skipped. It opens on a space or `(` in a call, and with Cmd+Shift+Space.
-- A bare name is looked up in its own file (in a spec document, the define around the cursor or the closest one above it). `prefix::name` is looked up in the module the file's `mod` form binds to `prefix` (`#mod`), in the `.tsc` file of that path nearest the current file.
-- A define whose value is not a fn literal gets its parameters from a function type annotation (`(define sum_u32 : [u32 u32 -> u32] = + [u32])`), or else from its doc's `param 1:`, `param 2:` entries, with unknown types.
+- Hovering a name, in code or in a doc (`;:` lines: code spans and example code), shows what it names:
+  - a define, as written (`(define head_or = {fn [forall T] |xs : [List T] fallback : T -> T| …})` for a function), then its doc: the summary, the `type`, `param`, `default`, `returns:`, `errors:` and `panics:` entries, and the examples;
+  - a trait method, such as `min`, `+` or one of your own traits' methods: the trait's header and the method's entry (`min = {fn |a : T b : T -> T| …}`, `+ : [T T -> T]`), the method's doc, and the trait's summary;
+  - a built-in that is not a trait method (`print`, `list`, `fill`, `not`, ...): its notation lines from the spec, such as `(fill [N] <Value T>) -> [Array T N]`, and the spec's rules that start with its name, with a link to the spec entry.
+- Operators (`+`, `<=`, `==`, ...) count as names when they stand alone, as the head of a call or as an argument.
+- In a call, **signature help** shows the signature with the argument under the cursor highlighted, and that parameter's `param` and `default` entries. Positional arguments take the parameters before `@` in order, a binding `name = value` takes its own, and type arguments (`[i32]`) right after the name are skipped. A built-in gets one signature per notation line, and a variadic last piece (`<Value T>...`) takes every argument from there on. It opens on a space or `(` in a call, and with Cmd+Shift+Space.
+- A bare name is looked up in its own file, first among its defines (in a spec document, the define around the cursor or the closest one above it), then among its traits' methods; then among the prelude's methods (`std/prelude.tsc`, `#prelude`); then among the built-ins of `spec/builtins.tscd` and `spec/canonical-text.tscd`. `prefix::name` is looked up in the module the file's `mod` form binds to `prefix` (`#mod`), in the `.tsc` file of that path nearest the current file; `std::prelude::name` in the prelude.
+- The prelude and the spec are read from the repo the extension folder sits in, so hovers work in any workspace. When they are open in the editor, their unsaved text is used.
+- A define or method whose value is not a fn literal gets its parameters from its function type (`(define sum_u32 : [u32 u32 -> u32] = + [u32])`, `fold : [[forall U] C U [U T -> U] -> U]`), or else from its doc's `param 1:`, `param 2:` entries, with unknown types.
 - The parsing lives in `defines.js`, which has no VS Code dependency. Run the tests with `node test/defines.test.js`.
 
 What gets its own scope:

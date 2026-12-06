@@ -1,7 +1,7 @@
 // Run: node test/defines.test.js
 "use strict";
 const assert = require("assert");
-const { scanDefines, mods, nameAt, callAt, pickDefine, signatureLabel, defineCode, paramDoc } = require("../defines");
+const { scanDefines, scanTraits, scanSpecBuiltins, mods, nameAt, callAt, pickDefine, signatureLabel, defineCode, paramDoc } = require("../defines");
 
 let failed = 0;
 function test(name, fn) {
@@ -160,6 +160,94 @@ test("pickDefine: the one around, else the closest above, else the first", () =>
   assert.strictEqual(pick(text.indexOf(";: Two.") + 1), "2");
   assert.strictEqual(pick(text.lastIndexOf("(f a)")), "2");
   assert.strictEqual(pickDefine(scanDefines("\n\n(define a = 3)"), 0).value, "3");
+});
+
+const TRAIT = `;: Ordering.
+;: type T: the type compared
+(trait [Ord T] with [Eq T]
+    ;: Returns whether one value is less than another.
+    ;: param 1: the first value
+    ;: param 2: the second value
+    ;: returns: true if the first is less
+    < : [T T -> bool]
+
+    ;: Returns the smaller of two values.
+    ;: param a: the first value
+    ;: param b: the second value
+    ;: returns: the smaller
+    min = {fn |a : T b : T -> T| (if (< b a) b a)})
+;: Shifts.
+(trait [Shl T] given T
+    shl : [T u32 = _ -> T]
+    fold : [[forall U] T U -> U])
+(impl [Ord u8] < = intrinsic)`;
+
+test("trait methods: required and provided, with in-place docs", () => {
+  const ms = scanTraits(TRAIT);
+  assert.deepStrictEqual(ms.map((m) => [m.trait.name, m.name]), [["Ord", "<"], ["Ord", "min"], ["Shl", "shl"], ["Shl", "fold"]]);
+  const [lt, min, shl, fold] = ms;
+  assert.strictEqual(lt.trait.head, "trait [Ord T] with [Eq T]");
+  assert.strictEqual(lt.trait.doc.summary, "Ordering.");
+  assert.strictEqual(lt.doc.summary, "Returns whether one value is less than another.");
+  assert.strictEqual(signatureLabel(lt).label, "< [T T -> bool]");
+  assert.deepStrictEqual(paramDoc(lt, 1), { param: "the second value", default: null });
+  assert.strictEqual(defineCode(lt), "(trait [Ord T] with [Eq T] …\n    < : [T T -> bool])");
+  assert.strictEqual(min.doc.summary, "Returns the smaller of two values.");
+  assert.strictEqual(signatureLabel(min).label, "min |a : T b : T -> T|");
+  assert.strictEqual(defineCode(min), "(trait [Ord T] with [Eq T] …\n    min = {fn |a : T b : T -> T| …})");
+  assert.strictEqual(shl.trait.head, "trait [Shl T] given T");
+  assert.strictEqual(shl.doc, null);
+  assert.strictEqual(signatureLabel(shl).label, "shl [T u32 = _ -> T]");
+  assert.strictEqual(signatureLabel(fold).label, "fold [[forall U] T U -> U]");
+});
+
+const SPEC = `;;; boolean logic #boolean_logic
+(not a)    ; logical not
+(and a b)  ; logical and
+; - #eager_logic and, or and xor are eager.
+(not true)  ; returns: false  [#boolean_operands]
+
+;; fill #fill_entry
+(fill [N] <Value T>) -> [Array T N]
+(list [T] <Value T>...) -> [List T]
+; - #fill fill returns an array of N copies
+;   of its value.
+;   why: a reason
+; - #other The list is long.
+(mean (Money cents = 1) (Money cents = 2))
+(split [2] [3] five)
+(build [N] <Value [usize -> T]>) -> [Array T N]`;
+
+test("spec built-ins: notation lines and the rules that start with the name", () => {
+  const b = scanSpecBuiltins(SPEC);
+  assert.deepStrictEqual([...b.keys()], ["not", "and", "fill", "list", "build"]);
+  const not = b.get("not");
+  assert.deepStrictEqual(not.notations.map((n) => [n.code, n.comment]), [["(not a)", "logical not"]]);
+  assert.strictEqual(not.section, "boolean_logic");
+  assert.deepStrictEqual(b.get("and").rules, [{ id: "eager_logic", text: "and, or and xor are eager." }]);
+  const fill = b.get("fill");
+  assert.deepStrictEqual(fill.rules, [{ id: "fill", text: "fill returns an array of N copies of its value." }]);
+  assert.deepStrictEqual(fill.notations[0].ranges.map(([a, z]) => fill.notations[0].code.slice(a, z)), ["<Value T>"]);
+  const build = b.get("build").notations[0];
+  assert.deepStrictEqual(build.ranges.map(([a, z]) => build.code.slice(a, z)), ["<Value [usize -> T]>"]);
+  assert.strictEqual(b.get("list").line, 8);
+});
+
+test("operators are names", () => {
+  const name = (marked) => {
+    const { text, offset } = at(marked);
+    const r = nameAt(text, offset);
+    return r && r.name;
+  };
+  assert.strictEqual(name("(+| 1 2)"), "+");
+  assert.strictEqual(name("(|<= a b)"), "<=");
+  assert.strictEqual(name("(fold xs 0 +|)"), "+");
+  assert.strictEqual(name(";:   (>| 3 2)"), ">");
+  assert.strictEqual(name("(f -|5)"), null);
+  assert.strictEqual(name("[u32 -|> u32]"), null);
+  assert.strictEqual(name("(f 1)  ; a +| b"), null);
+  const call = callAt("(+ 1 ", 5);
+  assert.deepStrictEqual([call.head, call.positional], ["+", 1]);
 });
 
 if (failed) {

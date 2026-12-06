@@ -1,8 +1,10 @@
 const vscode = require("vscode");
+const fs = require("fs");
+const path = require("path");
 const { checkWhitespace, fixAll } = require("./whitespace");
 const { checkLints } = require("./lints");
 const { scan, fileKind, lineStarts, definitionText, checkRefs, isName } = require("./refs");
-const { scanDefines, mods, nameAt, callAt, pickDefine, signatureLabel, defineCode, paramDoc } = require("./defines");
+const { scanDefines, scanTraits, scanSpecBuiltins, mods, nameAt, callAt, pickDefine, signatureLabel, defineCode, paramDoc } = require("./defines");
 
 // Programs (.tsc) and spec documents (.tscd) get the same features, except
 // that grammar notation and stated outcomes are skipped in .tscd only.
@@ -339,28 +341,75 @@ function refProviders(index) {
   ];
 }
 
-// ---- defines (defines.js) --------------------------------------------------
+// ---- defines, trait methods and built-ins (defines.js) ---------------------
 
-// The defines of a document, kept with its entry in the index.
-function definesOf(index, doc) {
-  const file = index.get(doc);
-  if (!file) return scanDefines(doc.getText());
-  if (!file.defines) file.defines = scanDefines(file.text);
-  return file.defines;
+// The repo the extension lives in (the extension folder is linked into
+// ~/.vscode/extensions), for the prelude and the spec's built-ins.
+const REPO = path.join(fs.realpathSync(__dirname), "..", "..");
+const PRELUDE = path.join(REPO, "std", "prelude.tsc");
+const BUILTIN_SPECS = ["builtins.tscd", "canonical-text.tscd"].map((f) => path.join(REPO, "spec", f));
+
+// The defines and trait methods of a file in the index, kept with its entry.
+function itemsOf(file) {
+  if (!file.items) file.items = { defines: scanDefines(file.text), methods: scanTraits(file.text) };
+  return file.items;
 }
 
-// The define a name at offset names: a bare name is one of its own file's
-// (#prefix_qualified_access brings nothing in bare), prefix::name one of the
-// module the file's mod form binds to prefix (#mod).
-function resolveDefine(index, doc, name, offset) {
-  const cut = name.lastIndexOf("::");
-  if (cut < 0) {
-    const def = pickDefine(definesOf(index, doc).filter((d) => d.name === name), offset);
-    return def ? { def, uri: doc.uri, text: doc.getText() } : null;
+// A repo file: from the index when it is there (an open document wins over
+// the disk), else read once from the disk.
+const diskFiles = new Map();
+function repoFile(index, p) {
+  for (const f of index.files.values()) if (f.uri.fsPath === p) return f;
+  if (!diskFiles.has(p)) {
+    let text = null;
+    try {
+      text = fs.readFileSync(p, "utf8");
+    } catch {}
+    diskFiles.set(p, text === null ? null : { uri: vscode.Uri.file(p), text });
   }
-  const prefix = name.slice(0, cut), bare = name.slice(cut + 2);
-  const mod = mods(doc.getText()).find((m) => m.prefix === prefix);
+  return diskFiles.get(p);
+}
+
+// The built-ins of the spec that are not prelude methods, by name.
+function specBuiltin(index, name) {
+  for (const p of BUILTIN_SPECS) {
+    const f = repoFile(index, p);
+    if (!f) continue;
+    if (!f.builtins) f.builtins = scanSpecBuiltins(f.text);
+    const item = f.builtins.get(name);
+    if (item) return { def: item, uri: f.uri };
+  }
+  return null;
+}
+
+// What a name at offset names, as { def, uri }:
+//   - a bare name: a define of its own file, then a method of one of its
+//     own traits (#prefix_qualified_access brings nothing in bare), then a
+//     prelude method (#prelude), then a built-in of the spec (#builtins);
+//   - prefix::name: a define or method of the module the file's mod form
+//     binds to prefix (#mod), or of the prelude for std::prelude.
+function resolveItem(index, doc, name, offset) {
+  const file = index.get(doc) || { uri: doc.uri, text: doc.getText() };
+  const cut = name.lastIndexOf("::");
+  const bare = cut < 0 ? name : name.slice(cut + 2);
+  const prelude = () => {
+    const f = repoFile(index, PRELUDE);
+    const def = f && itemsOf(f).methods.find((m) => m.name === bare);
+    return def ? { def, uri: f.uri } : null;
+  };
+  if (cut < 0) {
+    const { defines, methods } = itemsOf(file);
+    const def = pickDefine(defines.filter((d) => d.name === name), offset) || methods.find((m) => m.name === name);
+    if (def) return { def, uri: file.uri };
+    const found = prelude();
+    if (found) return found;
+    return specBuiltin(index, name);
+  }
+  const prefix = name.slice(0, cut);
+  if (prefix === "std::prelude") return prelude();
+  const mod = mods(file.text).find((m) => m.prefix === prefix);
   if (!mod) return null;
+  if (mod.path === "std::prelude") return prelude();
   const tail = "/" + mod.path.replace(/::/g, "/") + ".tsc";
   const shared = (a, b) => {
     let i = 0;
@@ -370,10 +419,10 @@ function resolveDefine(index, doc, name, offset) {
   // The module's file: of those with its path, the one nearest this file.
   const candidates = [...index.files.values()].filter((f) => f.kind === "tsc" && f.uri.path.endsWith(tail));
   candidates.sort((a, b) => shared(b.uri.path, doc.uri.path) - shared(a.uri.path, doc.uri.path));
-  for (const file of candidates) {
-    if (!file.defines) file.defines = scanDefines(file.text);
-    const def = file.defines.find((d) => d.name === bare);
-    if (def) return { def, uri: file.uri, text: file.text };
+  for (const f of candidates) {
+    const { defines, methods } = itemsOf(f);
+    const def = defines.find((d) => d.name === bare) || methods.find((m) => m.name === bare);
+    if (def) return { def, uri: f.uri };
   }
   return null;
 }
@@ -381,71 +430,109 @@ function resolveDefine(index, doc, name, offset) {
 // Doc text is plain text with `code spans` (#code_spans): escape the rest.
 const docText = (s) => s.split(/(`[^`]*`)/).map((part, i) => (i % 2 ? part : part.replace(/[\\*_{}[\]<>#|~!]/g, "\\$&"))).join("");
 
-function defineMarkdown(def, where) {
+function docMarkdown(md, doc) {
+  if (doc.summary) md.appendMarkdown(docText(doc.summary) + "\n\n");
+  const lines = [];
+  for (const e of doc.entries) {
+    if (e.word === "example") continue;
+    const names = e.names.map((n) => `\`${n}\``).join(" ");
+    lines.push(`*${e.word}*${names ? " " + names : ""} — ${docText(e.text)}`);
+  }
+  if (lines.length) md.appendMarkdown(lines.join("  \n") + "\n\n");
+  for (const e of doc.entries) {
+    if (e.word !== "example" || !e.text) continue;
+    md.appendMarkdown(`*example${e.names.length ? " " + e.names.join(" ") : ""}:*\n`);
+    md.appendCodeblock(e.text, "tsc");
+  }
+}
+
+function itemMarkdown(def, where) {
   const md = new vscode.MarkdownString();
-  md.appendCodeblock(defineCode(def), "tsc");
-  const doc = def.doc;
-  if (doc) {
-    if (doc.summary) md.appendMarkdown(docText(doc.summary) + "\n\n");
-    const lines = [];
-    for (const e of doc.entries) {
-      if (e.word === "example") continue;
-      const names = e.names.map((n) => `\`${n}\``).join(" ");
-      lines.push(`*${e.word}*${names ? " " + names : ""} — ${docText(e.text)}`);
-    }
-    if (lines.length) md.appendMarkdown(lines.join("  \n") + "\n\n");
-    for (const e of doc.entries) {
-      if (e.word !== "example" || !e.text) continue;
-      md.appendMarkdown(`*example${e.names.length ? " " + e.names.join(" ") : ""}:*\n`);
-      md.appendCodeblock(e.text, "tsc");
+  if (def.kind === "builtin") {
+    md.appendCodeblock(def.notations.map((n) => n.code).join("\n"), "tscd");
+    const comments = def.notations.map((n) => n.comment).filter(Boolean);
+    if (comments.length) md.appendMarkdown(docText(comments.join("; ")) + "\n\n");
+    for (const r of def.rules) md.appendMarkdown(`${docText(r.text)} *(#${r.id})*\n\n`);
+  } else {
+    md.appendCodeblock(defineCode(def), "tsc");
+    if (def.doc) docMarkdown(md, def.doc);
+    if (def.kind === "method" && def.trait.doc && def.trait.doc.summary) {
+      md.appendMarkdown(`*trait* \`${def.trait.name}\` — ${docText(def.trait.doc.summary)}\n\n`);
     }
   }
   if (where) md.appendMarkdown(`\n${where}`);
   return md;
 }
 
+// The place of an item, as "line 12" in the same file, else a link.
+function whereOf(found, doc) {
+  const line = found.def.line + 1;
+  if (found.uri.toString() === doc.uri.toString()) return `line ${line}`;
+  const rel = found.uri.fsPath.startsWith(REPO + path.sep) ? path.relative(REPO, found.uri.fsPath) : vscode.workspace.asRelativePath(found.uri);
+  const section = found.def.kind === "builtin" && found.def.section ? `#${found.def.section}, ` : "";
+  return `${section}[${rel}:${line}](${found.uri.with({ fragment: `L${line}` }).toString()})`;
+}
+
+// Signature help for a define or method: one signature from its parameters.
+function fnSignature(def) {
+  const { label, ranges } = signatureLabel(def);
+  const info = new vscode.SignatureInformation(label);
+  if (def.doc && def.doc.summary) info.documentation = new vscode.MarkdownString(docText(def.doc.summary));
+  info.parameters = def.fn.params.map((p, i) => {
+    const entry = paramDoc(def, i);
+    const md = new vscode.MarkdownString();
+    if (entry && entry.param) md.appendMarkdown(docText(entry.param));
+    if (entry && entry.default) md.appendMarkdown(`${entry.param ? "  \n" : ""}*default* — ${docText(entry.default)}`);
+    else if (p.default !== null) md.appendMarkdown(`${entry && entry.param ? "  \n" : ""}*default* — \`${p.default}\``);
+    return new vscode.ParameterInformation(ranges[i], md);
+  });
+  return info;
+}
+
 function defineProviders(index) {
   const hover = {
     provideHover(doc, pos) {
-      const text = doc.getText();
-      const at = nameAt(text, doc.offsetAt(pos));
+      const at = nameAt(doc.getText(), doc.offsetAt(pos));
       if (!at) return null;
-      const found = resolveDefine(index, doc, at.name, at.start);
+      const found = resolveItem(index, doc, at.name, at.start);
       if (!found) return null;
-      const line = found.def.line + 1;
-      const where = found.uri.toString() === doc.uri.toString() ? `line ${line}` : `${vscode.workspace.asRelativePath(found.uri)}:${line}`;
-      return new vscode.Hover(defineMarkdown(found.def, where), toRange(doc, at.start, at.end));
+      return new vscode.Hover(itemMarkdown(found.def, whereOf(found, doc)), toRange(doc, at.start, at.end));
     },
   };
 
   const signatures = {
     provideSignatureHelp(doc, pos) {
-      const offset = doc.offsetAt(pos);
-      const call = callAt(doc.getText(), offset);
+      const call = callAt(doc.getText(), doc.offsetAt(pos));
       if (!call) return null;
-      const found = resolveDefine(index, doc, call.head, call.headStart);
-      if (!found || !found.def.fn) return null;
+      const found = resolveItem(index, doc, call.head, call.headStart);
+      if (!found) return null;
       const { def } = found;
-      const { label, ranges } = signatureLabel(def);
-      const info = new vscode.SignatureInformation(label);
-      if (def.doc && def.doc.summary) info.documentation = new vscode.MarkdownString(docText(def.doc.summary));
-      info.parameters = def.fn.params.map((p, i) => {
-        const entry = paramDoc(def, i);
-        const md = new vscode.MarkdownString();
-        if (entry && entry.param) md.appendMarkdown(docText(entry.param));
-        if (entry && entry.default) md.appendMarkdown(`${entry.param ? "  \n" : ""}*default* — ${docText(entry.default)}`);
-        else if (p.default !== null) md.appendMarkdown(`${entry && entry.param ? "  \n" : ""}*default* — \`${p.default}\``);
-        return new vscode.ParameterInformation(ranges[i], md);
-      });
+      const help = new vscode.SignatureHelp();
+      help.activeSignature = 0;
+      if (def.kind === "builtin") {
+        // One signature per notation line; a variadic or optional last
+        // piece takes every argument from there on.
+        help.signatures = def.notations.map((n) => {
+          const info = new vscode.SignatureInformation(n.code, n.comment ? new vscode.MarkdownString(docText(n.comment)) : undefined);
+          info.parameters = n.ranges.map((r) => new vscode.ParameterInformation(r));
+          const last = n.ranges.length - 1;
+          const variadic = last >= 0 && n.code.slice(...n.ranges[last]).endsWith("...");
+          const i = call.positional === null ? -1 : variadic ? Math.min(call.positional, last) : call.positional;
+          info.activeParameter = i <= last ? i : -1;
+          return info;
+        });
+        help.activeParameter = help.signatures[0].activeParameter;
+        return help;
+      }
+      if (!def.fn) return null;
+      const info = fnSignature(def);
       // A positional argument takes the parameters before @ in order; a
       // binding name = value takes its parameter (#named_arguments).
       let active = -1;
       if (call.named !== null) active = def.fn.params.findIndex((p) => p.name === call.named);
       else if (call.positional < def.fn.params.length && !def.fn.params[call.positional].named) active = call.positional;
       info.activeParameter = active;
-      const help = new vscode.SignatureHelp();
       help.signatures = [info];
-      help.activeSignature = 0;
       help.activeParameter = active;
       return help;
     },

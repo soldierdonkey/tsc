@@ -22,12 +22,21 @@
 //   name = value, whose name is then in named.
 // pickDefine(defs, offset) picks, among defines of one name in one file, the
 //   one offset is in (doc included), else the closest above, else the first.
+// scanTraits(text) returns the methods of each top-level trait (#traits), in
+//   the shape of a define, with kind: "method", annotation the method's
+//   type, value its default body, and trait: { name, head, doc, line }.
+// scanSpecBuiltins(text) reads the built-ins a spec document presents
+//   (spec/builtins.tscd): a Map of name -> { kind: "builtin", name,
+//   notations: [{ code, comment, line, ranges }], rules: [{ id, text }],
+//   section, line }.
 
 const { lex, annotate, lineStartsOf, lineOf } = require("./whitespace");
 
 const ENTRY = /^(type|law|param|default|field|variant|returns|errors|panics|example)((?:\s+[^\s:]+)*)\s*:\s?(.*)$/;
 const NAME_PART = "[\\p{L}_][\\p{L}\\p{N}_]*";
 const PATH = new RegExp(`${NAME_PART}(?:::${NAME_PART})*`, "gu");
+// An operator standing alone, as the head of a call or an argument (#arithmetic, #comparison).
+const OPERATOR = /(?<=^|[\s(\[{|])(==|!=|<=|>=|\+|-|\*|\/|%|<|>)(?=[\s)\]}|]|$)/g;
 const MOD = new RegExp(`\\(mod\\s+(?:(${NAME_PART}(?:::${NAME_PART})*)\\s*=\\s*)?(${NAME_PART}(?:::${NAME_PART})*)\\s*\\)`, "gu");
 
 const squash = (s) => s.replace(/\s+/g, " ").trim();
@@ -93,21 +102,50 @@ function parseSignature(text, tokens, from, to) {
   return { params, output };
 }
 
-// The inputs and output of a function type [A B -> C], or null.
+// The inputs and output of a function type [A B -> C], or null. It may
+// start with a forall list, [[forall U] ...], and an input a trait marks
+// optional is written = _ (#optional_parameters).
 function parseFunctionType(text, tokens, from, to) {
   if (to - from < 2 || tokens[from].text !== "[") return null;
   const close = closerOf(tokens, from);
   if (close !== to - 1) return null;
   const params = [];
-  let k = from + 1;
-  while (k < close) {
-    if (tokens[k].text === "->") return { forall: null, params, output: slice(text, tokens, k + 1, close) };
-    if (tokens[k].text === "forall") return null;
-    const e = formEnd(tokens, k);
-    params.push({ name: null, type: slice(text, tokens, k, e), default: null, named: false });
+  let k = from + 1, forall = null;
+  if (tokens[k].text === "[" && tokens[k + 1] && tokens[k + 1].text === "forall") {
+    const e = closerOf(tokens, k) + 1;
+    forall = slice(text, tokens, k, e);
     k = e;
   }
+  while (k < close) {
+    if (tokens[k].kind === "comment") { k++; continue; }
+    if (tokens[k].text === "->") return { forall, params, output: slice(text, tokens, k + 1, close) };
+    const e = formEnd(tokens, k);
+    const p = { name: null, type: slice(text, tokens, k, e), default: null, named: false };
+    k = e;
+    if (tokens[k] && tokens[k].text === "=") {
+      const d = formEnd(tokens, k + 1);
+      p.default = slice(text, tokens, k + 1, d);
+      k = d;
+    }
+    params.push(p);
+  }
   return null;
+}
+
+// The function a fn literal {fn name? [forall ...]? |...| body} at token v
+// is, or null.
+function parseFnLiteral(text, tokens, v) {
+  if (!tokens[v] || tokens[v].text !== "{" || !tokens[v + 1] || tokens[v + 1].text !== "fn") return null;
+  let s = v + 2;
+  if (tokens[s] && tokens[s].sub === "ident" && tokens[s].text !== "forall") s++; // a named fn (#named_functions)
+  let forall = null;
+  if (tokens[s] && tokens[s].text === "[" && tokens[s + 1] && tokens[s + 1].text === "forall") {
+    const e = closerOf(tokens, s) + 1;
+    forall = slice(text, tokens, s, e);
+    s = e;
+  }
+  if (!tokens[s] || tokens[s].text !== "|") return null;
+  return { forall, ...parseSignature(text, tokens, s + 1, closerOf(tokens, s)) };
 }
 
 // The doc lines directly above line (#doc_above_declaration), skipping the
@@ -169,21 +207,7 @@ function scanDefines(text) {
     let value = "", fn = null;
     if (tokens[j] && tokens[j].text === "=") {
       value = slice(text, tokens, j + 1, close);
-      const v = j + 1;
-      if (tokens[v] && tokens[v].text === "{" && tokens[v + 1] && tokens[v + 1].text === "fn") {
-        let s = v + 2;
-        if (tokens[s] && tokens[s].sub === "ident" && tokens[s].text !== "forall") s++; // a named fn (#named_functions)
-        let forall = null;
-        if (tokens[s] && tokens[s].text === "[" && tokens[s + 1] && tokens[s + 1].text === "forall") {
-          const e = closerOf(tokens, s) + 1;
-          forall = slice(text, tokens, s, e);
-          s = e;
-        }
-        if (tokens[s] && tokens[s].text === "|") {
-          const e = closerOf(tokens, s);
-          fn = { forall, ...parseSignature(text, tokens, s + 1, e) };
-        }
-      }
+      fn = parseFnLiteral(text, tokens, j + 1);
     }
     if (!fn && annotation) fn = parseFunctionType(text, tokens, annFrom, annTo);
     const above = docAbove(text, starts, t.line);
@@ -194,6 +218,7 @@ function scanDefines(text) {
       fn = { forall: null, params: Array.from({ length: count }, () => ({ name: null, type: "_", default: null, named: false })), output: "_" };
     }
     out.push({
+      kind: "define",
       name: name.text,
       start: name.start,
       end: name.end,
@@ -207,6 +232,142 @@ function scanDefines(text) {
       doc: above ? above.doc : null,
     });
     k = close;
+  }
+  return out;
+}
+
+// A word that can name a method: an identifier or an operator.
+const isMethodName = (t) => t && (t.sub === "ident" || t.sub === "operator");
+
+function scanTraits(text) {
+  const { tokens, starts } = tokensOf(text);
+  const out = [];
+  for (let k = 0; k < tokens.length; k++) {
+    const t = tokens[k];
+    if (t.text !== "(" || t.stackAtStart.length || t.role !== "open") continue;
+    if (!tokens[k + 1] || tokens[k + 1].text !== "trait" || !tokens[k + 2] || tokens[k + 2].text !== "[") continue;
+    const close = closerOf(tokens, k);
+    const headerEnd = closerOf(tokens, k + 2) + 1;
+    const nameTok = tokens[k + 3];
+    // given and with run up to the first entry: a name followed by : or =.
+    let j = headerEnd;
+    const isEntry = (i) => isMethodName(tokens[i]) && tokens[i + 1] && (tokens[i + 1].text === ":" || tokens[i + 1].text === "=");
+    while (j < close && !isEntry(j)) j = tokens[j].role === "open" ? closerOf(tokens, j) + 1 : j + 1;
+    const above = docAbove(text, starts, t.line);
+    let headEnd = j;
+    while (headEnd > k + 1 && tokens[headEnd - 1].kind === "comment") headEnd--;
+    const trait = {
+      name: nameTok ? nameTok.text : "",
+      head: slice(text, tokens, k + 1, headEnd),
+      doc: above ? above.doc : null,
+      line: t.line,
+    };
+    while (j < close) {
+      if (!isEntry(j)) { j++; continue; }
+      const name = tokens[j];
+      let e = j + 1, annotation = null, annFrom = 0, annTo = 0, value = "", fn = null;
+      if (tokens[e].text === ":") {
+        annFrom = e + 1;
+        annTo = formEnd(tokens, annFrom);
+        annotation = slice(text, tokens, annFrom, annTo);
+        e = annTo;
+      }
+      if (tokens[e] && tokens[e].text === "=") {
+        const v = formEnd(tokens, e + 1);
+        value = slice(text, tokens, e + 1, v);
+        fn = parseFnLiteral(text, tokens, e + 1);
+        e = v;
+      }
+      if (!fn && annotation) fn = parseFunctionType(text, tokens, annFrom, annTo);
+      const entryDoc = docAbove(text, starts, name.line);
+      out.push({
+        kind: "method",
+        name: name.text,
+        start: name.start,
+        end: name.end,
+        line: name.line,
+        formStart: name.start,
+        formEnd: tokens[Math.max(e - 1, j)].end,
+        docStart: entryDoc ? entryDoc.docStart : name.start,
+        annotation,
+        value,
+        fn,
+        doc: entryDoc ? entryDoc.doc : null,
+        trait,
+      });
+      j = e;
+    }
+    k = close;
+  }
+  return out;
+}
+
+// The pieces of a notation line's arguments, as (fill [N] <Value T>) ->
+// [Array T N] or (not a), from after the name to its ). Each piece is a type
+// argument [...], a value <Value T> (perhaps with ... or ?), or a one-letter
+// placeholder. Returns null when the line is not notation.
+function notationPieces(line, from) {
+  const pieces = [];
+  let depth = 0, start = -1, i = from;
+  for (; i < line.length; i++) {
+    const c = line[i];
+    if (c === "-" && line[i + 1] === ">") { i++; continue; }
+    if (depth === 0 && (c === " " || c === ")")) {
+      if (start >= 0) pieces.push([start, i]);
+      start = -1;
+      if (c === ")") break;
+      continue;
+    }
+    if (start < 0) start = i;
+    if ("[(<".includes(c)) depth++;
+    else if ("])>".includes(c)) depth--;
+  }
+  if (i >= line.length) return null;
+  const ok = pieces.every(([a, b]) => {
+    const p = line.slice(a, b);
+    return /^\[[A-Z<(][^\]]*\]$/.test(p) || /^<[A-Z].*>(\.\.\.|\?)?$/.test(p) || /^[a-z]$/.test(p);
+  });
+  return ok ? { pieces, close: i } : null;
+}
+
+function scanSpecBuiltins(text) {
+  const lines = text.split("\n").map((l) => l.replace(/\r$/, ""));
+  const out = new Map();
+  let section = null;
+  const NOTATION_HEAD = /^\((\S+?)[ )]/;
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n];
+    const header = /^;{2,}(?![:!;]).*#([a-z][a-z0-9_]*)\s*$/.exec(line);
+    if (header) { section = header[1]; continue; }
+    const m = NOTATION_HEAD.exec(line);
+    if (!m || /\[#/.test(line) || /;.*\b(returns|error|type|prints|panics|warning):/.test(line)) continue;
+    const name = m[1];
+    const parsed = notationPieces(line, 1 + name.length);
+    if (!parsed) continue;
+    const semi = line.indexOf(";", parsed.close);
+    const code = (semi < 0 ? line : line.slice(0, semi)).trimEnd();
+    const comment = semi < 0 ? "" : line.slice(semi + 1).trim();
+    if (!out.has(name)) out.set(name, { kind: "builtin", name, notations: [], rules: [], section, line: n });
+    const item = out.get(name);
+    if (item.section !== section) continue; // one entry per name: the first
+    item.notations.push({
+      code,
+      comment,
+      line: n,
+      ranges: parsed.pieces.filter(([a]) => line[a] !== "[").map(([a, b]) => [a, b]),
+    });
+  }
+  // Rule bullets whose text starts with the name: "#fill fill returns ...".
+  for (let n = 0; n < lines.length; n++) {
+    const m = /^; - #([a-z][a-z0-9_]*) (\S+?)(?=[ ',.]|$)(.*)$/.exec(lines[n]);
+    if (!m || !out.has(m[2])) continue;
+    const parts = [m[2] + m[3]];
+    for (let j = n + 1; j < lines.length; j++) {
+      const c = /^;   (?!- |why\??:)(.*)$/.exec(lines[j]);
+      if (!c || /^\s*-\s/.test(c[1]) || /^\s*why\??:/.test(c[1])) break;
+      parts.push(c[1]);
+    }
+    out.get(m[2]).rules.push({ id: m[1], text: squash(parts.join(" ")) });
   }
   return out;
 }
@@ -245,6 +406,12 @@ function nameAt(text, offset) {
   if (comment < 0 || at <= comment) {
     if (strings.some(([a, b]) => a < at && at < b)) return null;
   }
+  for (const m of line.matchAll(OPERATOR)) {
+    const a = m.index, b = a + m[0].length;
+    if (a <= at && at <= b && !(comment >= 0 && a > comment && !/^;:/.test(line.slice(comment)))) {
+      return { name: m[0], start: lineStart + a, end: lineStart + b };
+    }
+  }
   for (const m of line.matchAll(PATH)) {
     const a = m.index, b = a + m[0].length;
     if (a <= at && at <= b) {
@@ -267,10 +434,10 @@ function callAt(text, offset) {
   if (!top || (top.kind !== "(" && top.kind !== "{")) return null;
   const open = top.opener;
   const headTok = tokens[open + 1];
-  if (!headTok || headTok.sub !== "ident" || headTok.text === "fn") return null;
+  if (!isMethodName(headTok) || headTok.text === "fn") return null;
   const headEnd = formEnd(tokens, open + 1);
   const head = text.slice(headTok.start, tokens[headEnd - 1].end);
-  if (!/^[\p{L}_][\p{L}\p{N}_]*(::[\p{L}_][\p{L}\p{N}_]*)*$/u.test(head)) return null;
+  if (!/^([\p{L}_][\p{L}\p{N}_]*::)*([\p{L}_][\p{L}\p{N}_]*|==|!=|<=|>=|[-+*\/%<>])$/u.test(head)) return null;
   if (offset <= tokens[headEnd - 1].end) return null; // still on the head
   let positional = 0, named = null, k = headEnd, seenArg = false, current = null;
   while (k < tokens.length) {
@@ -328,15 +495,15 @@ function pickDefine(defs, offset) {
 function signatureLabel(def) {
   const fn = def.fn;
   let label = def.name + " ";
-  if (fn.forall) label += fn.forall + " ";
   const ranges = [];
   const anonymous = !def.value.startsWith("{fn");
-  label += anonymous ? "[" : "|";
+  if (anonymous) label += "[" + (fn.forall ? fn.forall + " " : "");
+  else label += (fn.forall ? fn.forall + " " : "") + "|";
   let wasNamed = false;
   fn.params.forEach((p, i) => {
     if (i) label += " ";
     if (p.named && !wasNamed) { label += "@ "; wasNamed = true; }
-    const text = p.name === null ? p.type : `${p.name}${p.type ? " : " + p.type : ""}${p.default !== null ? " = " + p.default : ""}`;
+    const text = p.name === null ? `${p.type}${p.default !== null ? " = " + p.default : ""}` : `${p.name}${p.type ? " : " + p.type : ""}${p.default !== null ? " = " + p.default : ""}`;
     ranges.push([label.length, label.length + text.length]);
     label += text;
   });
@@ -347,6 +514,13 @@ function signatureLabel(def) {
 // The define as code: (define name = {fn ... |...| …}), or the value in full
 // when it is short.
 function defineCode(def) {
+  if (def.kind === "method") {
+    const type = def.annotation ? ` : ${def.annotation}` : "";
+    let value = "";
+    if (def.fn && def.value.startsWith("{fn")) value = ` = {fn ${signatureLabel(def).label.slice(def.name.length + 1)} …}`;
+    else if (def.value) value = ` = ${def.value.length > 40 ? "…" : def.value}`;
+    return `(${def.trait.head} …\n    ${def.name}${type}${value})`;
+  }
   if (def.fn && def.value.startsWith("{fn")) {
     const { label } = signatureLabel(def);
     const sig = label.slice(def.name.length + 1);
@@ -369,4 +543,4 @@ function paramDoc(def, i) {
   return { param: param ? param.text : null, default: dflt ? dflt.text : null };
 }
 
-module.exports = { scanDefines, mods, nameAt, callAt, pickDefine, signatureLabel, defineCode, paramDoc, parseDoc };
+module.exports = { scanDefines, scanTraits, scanSpecBuiltins, mods, nameAt, callAt, pickDefine, signatureLabel, defineCode, paramDoc, parseDoc };
