@@ -1384,6 +1384,10 @@ impl<'a> Checker<'a> {
             let map: HashMap<LocalId, LocalId> =
                 mine.iter().map(|(k, (l, _))| (*l, theirs[k].0)).collect();
             rebind(&mut out[i].pat, &map);
+            // and so does its guard, which reads what the pattern binds
+            if let Some(g) = &mut out[i].guard {
+                rename_locals(g, &map);
+            }
         }
         // a pattern with an error says nothing about what it covers
         if !bad_pattern {
@@ -1529,6 +1533,60 @@ fn rebind(p: &mut ir::Pat, map: &HashMap<LocalId, LocalId>) {
         }
         P::Box(inner) => rebind(inner, map),
         P::Wild | P::Lit(_) | P::Eq { .. } => {}
+    }
+}
+
+/// Renames the locals an expression reads, in fns and patterns inside it
+/// too.
+fn rename_locals(e: &mut ir::Expr, map: &HashMap<LocalId, LocalId>) {
+    let rename = |l: &mut LocalId| {
+        if let Some(&m) = map.get(l) {
+            *l = m;
+        }
+    };
+    match &mut e.kind {
+        E::Local(l) => rename(l),
+        E::Closure(d) => {
+            for c in &mut Rc::make_mut(d).captures {
+                rename(&mut c.local);
+            }
+        }
+        E::GenericClosure { template, .. } => {
+            let d = Rc::make_mut(template);
+            for c in &mut d.captures {
+                rename(&mut c.local);
+            }
+            rename_locals(&mut d.body, map);
+        }
+        E::Match { arms, .. } => {
+            for a in arms {
+                rename_pat_values(&mut a.pat, map);
+            }
+        }
+        _ => {}
+    }
+    ir::walk_mut(e, &mut |x| rename_locals(x, map));
+}
+
+/// Renames the locals that a pattern's pins read.
+fn rename_pat_values(p: &mut ir::Pat, map: &HashMap<LocalId, LocalId>) {
+    use ir::PatKind as P;
+    match &mut p.kind {
+        P::Eq { value, .. } => rename_locals(value, map),
+        P::At(_, inner) | P::Box(inner) => rename_pat_values(inner, map),
+        P::Ctor { fields, .. } => {
+            for (_, f) in fields {
+                rename_pat_values(f, map);
+            }
+        }
+        P::List(items) | P::Array(items) => {
+            for i in items {
+                if let ir::ListPat::Pat(q) = i {
+                    rename_pat_values(q, map);
+                }
+            }
+        }
+        P::Wild | P::Bind(_) | P::Lit(_) => {}
     }
 }
 

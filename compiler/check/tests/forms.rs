@@ -361,3 +361,45 @@ fn a_let_bound_generic_fn_is_instantiated_where_it_is_used() {
     };
     assert_eq!(instances.len(), 2);
 }
+
+#[test]
+fn a_ditto_arm_and_its_guard_read_the_shared_locals() {
+    // #ditto_shares_value, #ditto_same_bindings: the shared value reads the
+    // target arm's locals, so the ditto arm's pattern binds them, and its
+    // guard reads them too
+    use check::ir::{ExprKind as E, PatKind as P};
+    let t = typed(
+        "(enum Weapon Bow |damage : f64| Fist)\n\
+         (define f = {fn |w : Weapon -> f64| (match w
+            (Weapon.Bow damage = d) if (> d 10.0) => ditto
+            (Weapon.Bow damage = d)               => (* d 2.0)
+            _                                     => 0.0)})",
+    );
+    assert_errors(&t, &[]);
+    let p = t.c.program.as_ref().unwrap();
+    let inst = p
+        .instances
+        .iter()
+        .find(|i| i.def.path == "main::f")
+        .unwrap();
+    let E::Match { arms, .. } = &inst.def.body.kind else {
+        panic!()
+    };
+    let bound = |pat: &check::ir::Pat| {
+        let P::Ctor { fields, .. } = &pat.kind else {
+            panic!()
+        };
+        let P::Bind(l) = &fields[0].1.kind else {
+            panic!()
+        };
+        *l
+    };
+    let E::Call(c) = &arms[0].guard.as_ref().unwrap().kind else {
+        panic!()
+    };
+    let E::Local(read) = &c.args[0].1.kind else {
+        panic!()
+    };
+    assert_eq!(bound(&arms[0].pat), bound(&arms[1].pat));
+    assert_eq!(*read, bound(&arms[1].pat));
+}

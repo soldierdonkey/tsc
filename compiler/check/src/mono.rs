@@ -16,7 +16,7 @@ use syntax::diag::category;
 use syntax::{Diagnostic, Span};
 
 use crate::deps::{Dependencies, Node};
-use crate::ir::{self, Callee, Expr, ExprKind as E, FnDef, FnRef, InstId, PatKind as P};
+use crate::ir::{self, Callee, Expr, ExprKind as E, FnDef, FnRef, InstId, PatKind as P, walk_mut};
 use crate::resolve::{ItemId, ItemKind, LocalId, Owner, Resolution};
 use crate::ty::{GArg, Subst, Ty};
 use crate::typeck::lookup::{Proof, Solver};
@@ -644,68 +644,5 @@ fn ty_depth(t: &Ty) -> usize {
                 .unwrap_or(0)
         }
         _ => 1,
-    }
-}
-
-/// Calls `f` on each expression directly inside `e`.
-fn walk_mut(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
-    match &mut e.kind {
-        E::Call(c) => {
-            if let Callee::Value(v) = &mut c.callee {
-                f(v);
-            }
-            for (_, a) in &mut c.args {
-                f(a);
-            }
-            if let Some(x) = &mut c.copy {
-                f(x);
-            }
-            for (_, d) in &mut c.defaults {
-                f(d);
-            }
-        }
-        E::Do(items) => items.iter_mut().for_each(f),
-        E::Let { value, .. } => f(value),
-        E::If { cond, then, els } => {
-            f(cond);
-            f(then);
-            f(els);
-        }
-        E::Match { subject, arms } => {
-            f(subject);
-            for a in arms {
-                if let Some(g) = &mut a.guard {
-                    f(g);
-                }
-                if let ir::ArmBody::Value(v) = &mut a.body {
-                    f(v);
-                }
-            }
-        }
-        E::Loop(l) => {
-            for p in &mut l.params {
-                if let Some(d) = &mut p.default {
-                    f(d);
-                }
-            }
-            f(&mut l.body);
-        }
-        E::Recur { args, .. } => {
-            for (_, a) in args {
-                f(a);
-            }
-        }
-        E::Closure(d) => {
-            let d = Rc::make_mut(d);
-            for p in &mut d.params {
-                if let Some(x) = &mut p.default {
-                    f(x);
-                }
-            }
-            f(&mut d.body);
-        }
-        E::Instantiate { value, .. } => f(value),
-        E::Field { value, .. } => f(value),
-        _ => {}
     }
 }
