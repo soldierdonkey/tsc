@@ -40,7 +40,9 @@ cargo build --release --manifest-path compiler/Cargo.toml
 ```
 
 The command is then `compiler/target/release/tsym`. Running
-`cargo install --path compiler/tsym` instead puts `tsym` on your `PATH`.
+`./install-tsym.sh` instead rebuilds it and puts `tsym` on your `PATH`
+(through `cargo install`, adding cargo's bin folder to your shell's startup
+file if it is not on the `PATH` yet). Rerun it after changing the compiler.
 
 ```sh
 tsym run examples/fizzbuzz           # check the program, then run its main
