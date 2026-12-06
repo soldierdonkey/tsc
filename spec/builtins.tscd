@@ -87,6 +87,13 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   the Canonical impls of function types (#function_canonical_impl), which
 ;   no impl header can name, are built into the compiler. A primitive type
 ;   is always in scope, and no program can shadow it.
+;   why: the prelude settles traits, names, methods and impls only, so a
+;   later design that adds a trait or an impl is an edit to a file, and
+;   automatic impls (#open_automatic_impls), list operations
+;   (#open_list_operations), container text (#open_to_string_text) and the
+;   timing of a signaling NaN stay with their own open items
+;   - Cost: some impls are provisional. A struct's == stays hand-written
+;     until automatic impls exist, and containers get ToString later.
 ; - #prelude_impls_written_out Each impl for a built-in type is written
 ;   out, one for each type and trait. No family trait, such as Integer,
 ;   and no blanket impl covers the built-in types.
