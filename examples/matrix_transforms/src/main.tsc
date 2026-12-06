@@ -1,5 +1,5 @@
 ;:: Transforms a 2-vector, a 3-vector and a 5-vector with one matrix library.
-(mod linalg::matrix)  ; binds the prefix matrix; its exports are reached as matrix::name  [#default_prefix]
+(mod linalg::matrix)                     ; binds the prefix matrix; its exports are reached as matrix::name  [#default_prefix]
 (type Plane = [matrix::Matrix i32 2 2])  ; an alias of a library alias, written with the module prefix  [#alias_expansion]
 ;: Returns the matrix that turns a plane vector a quarter turn to the left.
 ;: returns: the matrix of rows (0 -1) and (1 0)

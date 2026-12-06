@@ -106,7 +106,7 @@
     |a : [Matrix T R K] b : [Matrix T K C] -> [Matrix T R C]|
     (map a {fn |row : [Vector T K] -> [Vector T C]|
         (fold (zip row b {fn |s : T r : [Vector T C] -> [Vector T C]|
-                (map r {fn |x : T -> T| (times s x)})})  ; each row of b, scaled by the matching item of row
+            (map r {fn |x : T -> T| (times s x)})})  ; each row of b, scaled by the matching item of row
             (fill [C] (zero_value [T]))
             {fn |acc : [Vector T C] r : [Vector T C] -> [Vector T C]|
                 (zip acc r plus [T])})})})
