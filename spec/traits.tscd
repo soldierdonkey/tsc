@@ -160,7 +160,7 @@
 ;   any top-level name (#shadowing; lint shadowing). Outside its
 ;   module, a method is reached like any exported item, as
 ;   prefix::method (#prefix_qualified_access). The prelude's methods
-;   are unqualified (#open_standard_library).
+;   are unqualified (#prelude_module).
 ;   why: methods are ordinary lowercase words. If hiding one were an
 ;   error, adding a method to a trait would break every caller's local of
 ;   that name
@@ -217,7 +217,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ; - #impl_entries Each entry is name = {fn ...}, and gives one of the
 ;   trait's methods for those types. The name is written bare, never
 ;   qualified, even when the trait comes from another module: the header
-;   already names the trait.
+;   already names the trait. In the prelude, an entry may be name =
+;   intrinsic instead (#intrinsic).
 ; - #impl_completeness Every required method must have an entry. An
 ;   auto-implemented method may have one, which then replaces the trait's
 ;   body for those types: the trait's body cannot be called from the impl,
@@ -466,7 +467,6 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
     ; proved by the outer bound  [#bound_names, #bounds_prove_in_body]
 {fn [forall T with [Shape T] [Shape T]] |x : T -> f64| (area x)}  ; a duplicate bound is fine  [#duplicate_bounds]
 (struct [Sheet T with [Shape T]] |items : [List T]|)  ; error: a type header takes no bounds  [#only_functions_take_bounds]
-; hypothetical: Add is a prelude trait (#arithmetic)
 {fn [forall T with [Add T]] |a : T b : T -> T| (+ a b)}  ; + is covered by [Add T]  [#bounds_permit_calls]
 {fn [forall T] |a : T b : T -> T| (+ a b)}               ; error: no [Add T] bound  [#bounds_permit_calls]
 ; with Mix (#trait_declarations)

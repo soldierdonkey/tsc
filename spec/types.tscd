@@ -462,8 +462,8 @@ none.0  ; error: 0 is not less than 0; none is empty    [#array_index_bound]
 ;   indirection, so a type that contains itself through one needs a Box
 ;   (#enums_inline).
 ; - #pair_equality A pair has == when both of its types do
-;   (#equality). Whether pairs, like the other containers, can be
-;   ordered is open (#open_prelude_traits). Its canonical text is a
+;   (#equality), and is ordered, first then second, when both are
+;   (#ordered_types). Its canonical text is a
 ;   struct's (#constructed_value_text), with no path, since Pair is
 ;   built in (#full_paths).
 
@@ -486,13 +486,12 @@ p.first                             ; returns: 1                                
 (struct Pair |x : i32 y : i32|)     ; error: Pair is a built-in name (#pair)              [#unique_top_level_names]
 
 ;;; open questions #open_types
-; - #open_char_ordering Can chars be compared with <? (char is not
-;   numerical: #char_not_numerical.)
 ; - #open_map How is a [Map K V] built, read and matched? (todo) Its
 ;   canonical text is settled with it, listing entries by their keys'
 ;   text (#pending_type_text).
 ;   So is whether an entry is a [Pair K V] (#pair), or a struct of its own
-;   with key and value fields.
+;   with key and value fields, and the bound on its keys: Eq, Ord or a hash
+;   trait (#equality).
 ; - Size types (#size_types_checked_at_32):
 ;   - Should a size type literal be checked against the target's width
 ;     instead of 32 bits, so 5000000000_usize compiles for 64-bit targets?

@@ -12,9 +12,9 @@
 // fixAll(text, { spec }) applies every fix, repeating until nothing changes.
 
 // #maximal_munch: the fixed set of symbol tokens, longest first for maximal munch.
-const SYMBOLS = ["->", "=>", "==", "<=", ">=", "::", "..", ".", ":", "=", "@", "^", "+", "-", "*", "/", "%", "<", ">"];
+const SYMBOLS = ["->", "=>", "==", "!=", "<=", ">=", "::", "..", ".", ":", "=", "@", "^", "+", "-", "*", "/", "%", "<", ">"];
 // #spacing_categories: spacing categories of the symbol tokens.
-const OPERATORS = new Set(["+", "-", "*", "/", "%", "==", "<", ">", "<=", ">="]);
+const OPERATORS = new Set(["+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=", ">="]);
 const SEPARATORS = new Set(["->", "=", "=>", "@", ":"]);
 const CLOSER_OF = { "(": ")", "[": "]", "{": "}" };
 const OPENER_OF = { ")": "(", "]": "[", "}": "{" };

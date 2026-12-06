@@ -216,7 +216,6 @@
 (define pick = {fn |b : bool -> u32| (if b PICKED 0_u32)})
 (define PICKED : u32 = (pick false))
     ; error: cycle PICKED -> pick -> PICKED, though the branch that reads it never runs  [#define_dependencies]
-; hypothetical: Add is a prelude trait (#arithmetic_traits)
 (struct Vec2 |x : f64 y : f64|)
 (define ORIGIN : Vec2 = (Vec2 x = (+ 0.0 0.0) y = 0.0))
 (define SHIFTED : Vec2 = (+ ORIGIN ORIGIN))

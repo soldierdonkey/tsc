@@ -6,10 +6,10 @@
 ;;; Canonical and magic #canonical_and_magic
 (canonical <Value T>) -> string
 ; - A type chooses its canonical text by implementing the prelude trait
-;   Canonical, whose method is canonical : [T -> string]. Each impl
-;   returns its finished text, and the compiler lays it out again from its
-;   tokens (#canonical_layout). The trait's declaration is
-;   open (#open_prelude_traits).
+;   Canonical (#prelude), declared as:
+;     (trait [Canonical T] canonical : [T -> string])
+;   Each impl returns its finished text, and the compiler lays it out again
+;   from its tokens (#canonical_layout).
 ;   why: no new types, and the easiest to write by hand. The copying it
 ;   costs matters little where the main users are tests
 ; - #magic A type with no Canonical impl gets magic stringification, or
@@ -84,7 +84,6 @@
 (define show_all = {fn [forall T] |xs : [List T] -> Unit| (debug xs)})
     ; warning: magic_string may be used here; T has no [Canonical T] bound  [#generic_canonical_text]
 (show_all (list (Size wide = 1)))  ; writes (list (Size wide = 1)), the same text as anywhere  [#generic_canonical_text]
-; hypothetical: Canonical is a prelude trait (#canonical_and_magic)
 (define show_some = {fn [forall T with [Canonical T]] |xs : [List T] -> Unit| (debug xs)})
     ; no magic_string warning: the bound removes it  [#generic_canonical_text]
 
@@ -344,7 +343,6 @@ Option.Some [u8]
 ;   (#test_only_uses). Inside a Canonical impl, where it belongs, it never
 ;   warns (#test_context).
 
-; hypothetical: Canonical is a prelude trait (#canonical_and_magic)
 (struct Ratio |num : i32 den : i32|)  ; 1/2 and 2/4 are the same ratio
 (define gcd = {fn |a : i32 b : i32 -> i32| (if (== b 0) a (gcd b (% a b)))})
 (impl [Canonical Ratio]

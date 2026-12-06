@@ -17,12 +17,14 @@
 ;   function value.
 ; - #operators_are_methods A built-in function that works on several types,
 ;   such as +, is the method of a trait (#methods), and each type it works
-;   on has an impl (#impls). The built-in traits will be defined in the
-;   prelude (#open_standard_library), and are not designed yet (todo,
-;   #open_prelude_traits). Until then, each entry of this section names its
-;   traits by their working names, such as Add for +, and lists the types
-;   that implement them. Passing such a function as a value needs type
-;   arguments, because it is generic (#unsettled_type_parameter): + [u32].
+;   on has an impl (#impls). The built-in traits and their impls for the
+;   built-in types are declared in the prelude (#prelude). Each entry of
+;   this section declares its traits, such as Add for +, and lists the
+;   types that implement them. Passing such a function as a value needs
+;   type arguments, because it is generic (#unsettled_type_parameter):
+;   + [u32].
+;   why: a program gives its own type an operator by implementing the
+;   trait, and generic code can bound on it (#operators_by_impl)
 ; - #list_array_not_values list and array take any number of arguments, so
 ;   neither has a single function type, and neither can be passed as a
 ;   value. Wrap one in a fn instead. They are special built-ins, not trait
@@ -59,7 +61,6 @@
 (define shout = {fn |s : string -> Unit| (print s)})  ; a fn that calls print is fine         [#builtin_special_forms]
 (as [i64] 5)                                          ; the target type is a type argument    [#cast_target_argument]
 (struct Vec2 |x : f64 y : f64|)
-; hypothetical: Add is a prelude trait (#arithmetic)
 (impl [Add Vec2]
     + = {fn |a : Vec2 b : Vec2 -> Vec2| (Vec2 x = (+ a.x b.x) y = (+ a.y b.y))})
 (+ (Vec2 x = 1.0 y = 2.0) (Vec2 x = 3.0 y = 4.0))  ; returns: (Vec2 x = 4.0 y = 6.0)       [#operators_by_impl]
@@ -70,6 +71,49 @@
 value_of [4]                        ; type: [-> usize]; given, not called        [#value_of]
 (value_of [u8])                     ; error: u8 is a type, not a value argument  [#value_of]
 
+;;; the prelude #prelude
+; - #prelude_module The prelude is the module std::prelude, written in tsc
+;   source in std/prelude.tsc and loaded before the program. Its names are
+;   in scope unqualified in every module, with no mod, and can also be
+;   written qualified, as std::prelude::Add (#open_standard_library).
+;   why: the prelude is then tested and iterated on like any other code,
+;   and the spec and the compiler declare its traits once, in the same words
+;   why not a table in the compiler: the declarations would live in the
+;   spec and in the compiler, and drift apart
+; - #prelude_contents The prelude declares the built-in traits, their
+;   methods, and their impls for the built-in types. The built-in types
+;   themselves (#types), the special forms (#builtin_special_forms), the
+;   built-ins that are not trait methods, such as not, box and fill, and
+;   the Canonical impls of function types (#function_canonical_impl), which
+;   no impl header can name, are built into the compiler. A primitive type
+;   is always in scope, and no program can shadow it.
+; - #prelude_impls_written_out Each impl for a built-in type is written
+;   out, one for each type and trait. No family trait, such as Integer,
+;   and no blanket impl covers the built-in types.
+;   why: every impl is explicit and can be found by searching, and no
+;   family trait becomes public API before closed traits are designed
+;   - Cost: some twenty numerical types, each with many traits, make many
+;     short impls, and changing a trait touches every type. Macros
+;     (#open_macros) can shrink them later without changing what they mean.
+; - #intrinsic A method body that only the compiler can give is the keyword
+;   intrinsic, written in an impl entry in place of the fn: + = intrinsic.
+;   The impl's header names the types, and the entry the method, so the
+;   compiler knows which operation is meant. Its type is the trait's
+;   (#impl_method_types), and a parameter the trait marks optional takes
+;   the default this section gives it (#shift_amount). intrinsic is an
+;   error outside the prelude.
+;   why: the prelude can then declare every impl in source, and only the
+;   operations themselves stay in the compiler
+
+(impl [Add i32]
+    + = intrinsic)              ; in the prelude: the compiler adds two i32s  [#intrinsic]
+; in a program's own module:
+(struct Meters |n : f64|)
+(impl [Add Meters]
+    + = intrinsic)              ; error: intrinsic is only allowed in the prelude  [#intrinsic]
+(std::prelude::+ 2 3)           ; returns: 5; the same + as an unqualified +       [#prelude_module]
+(struct i32 |n : u32|)          ; error: i32 is a built-in type                    [#prelude_contents]
+
 ;;; arithmetic #arithmetic
 (+ a b)        ; addition; numerical types and string
 (- a b)        ; subtraction; numerical types
@@ -79,9 +123,6 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (pow a n)      ; a to the power n, a u32; numerical types
 (powf a b)     ; a to the power b; float types
 (abs a)        ; absolute value; numerical types
-(min a b)      ; the smaller of a and b; numerical types
-(max a b)      ; the larger of a and b; numerical types
-(clamp a b c)  ; a, kept between b and c; numerical types
 (neg a)        ; negation; signed integer types and float types
 (zero [T])     ; the T that is 0; numerical types
 (one [T])      ; the T that is 1; numerical types
@@ -95,8 +136,15 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   why: - is then an ordinary method of two parameters, with no default
 ;   that fills a first parameter, and negating an unsigned value is a
 ;   compile error instead of an overflow
-; - #string_plus + on two strings joins them. Whether that stays, or joining
-;   gets a name of its own, is open (#open_prelude_traits).
+; - #string_plus + on two strings joins them: string implements Add
+;   (#arithmetic_traits). It does not implement Num (#num_bundle), so code
+;   bounded on Num never takes strings, and code bounded on a bare [Add T]
+;   cannot assume that + is commutative.
+;   why: + is short and familiar. Num is opted into, so only code bounded on
+;   a bare [Add T] sees strings
+;   why not a name of its own for joining, such as ++: it adds a name and
+;   breaks today's code, and belongs with the list operations
+;   (#open_list_operations), which can still add it
 ; - #integer_division / on integers gives an integer
 ;   (#arithmetic_operand_types), rounded toward zero:
 ;   (/ -7 2) is -3. % gives the remainder, with the sign of a, so a is
@@ -109,32 +157,67 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   - Cost: % is negative for a negative a, so wrapping an index around
 ;     a ring needs a modulo. Floor and Euclidean division and modulo will
 ;     come later as named functions. (todo)
-; - #clamp (clamp a b c) returns b if a < b, c if a > c, and a otherwise.
-;   When b > c, it panics with kind bad_bounds. When any of a, b and c is a
-;   NaN, it returns nan, since every ordering with a NaN is false
-;   (#nan_comparison) and the check against b > c does not see it.
-;   why: b > c is a bug in the caller, and no answer would mean anything
 ; - #zero_and_one zero and one take no arguments, so their T is always
 ;   given (#unsettled_type_parameter).
 ;   They are how a generic body writes 0 and 1, since a literal is never
 ;   a value of a type parameter (#literals_not_generic).
 ; - #arithmetic_traits All of these are methods of prelude traits
-;   (#operators_are_methods, todo), one trait for each operation: Add for +,
-;   Subtract, Multiply, Divide, Remainder, Pow, Powf, Abs, Neg, Zero and
-;   One. Powf is a working name (#open_prelude_traits).
-;   Whether min, max and clamp move to Ord (#comparison_traits) is open
-;   (#open_prelude_traits). Every impl on an integer type follows the
-;   integer rules on division and overflow (#integer_division,
-;   #integer_overflow), and each trait's doc says so.
+;   (#operators_are_methods), one trait for each operation, declared as:
+;     (trait [Add T] + : [T T -> T])
+;     (trait [Subtract T] - : [T T -> T])
+;     (trait [Multiply T] * : [T T -> T])
+;     (trait [Divide T] / : [T T -> T])
+;     (trait [Remainder T] % : [T T -> T])
+;     (trait [Pow T] pow : [T u32 -> T])
+;     (trait [PowFloat T] powf : [T T -> T])
+;     (trait [Abs T] abs : [T -> T])
+;     (trait [Neg T] neg : [T -> T])
+;     (trait [Zero T] zero : [-> T])
+;     (trait [One T] one : [-> T])
+;   Every numerical type implements Add, Subtract, Multiply, Divide,
+;   Remainder, Pow, Abs, Zero and One. The float types implement PowFloat
+;   (#pow), and the signed integer and float types Neg (#minus_and_neg).
+;   string implements Add (#string_plus). No other built-in type implements
+;   any of them. Every impl on an integer type follows the integer rules on
+;   division and overflow (#integer_division, #integer_overflow), and each
+;   trait's doc says so.
 ;   Each operator's trait has one parameter: + is [T T -> T], with both
 ;   operands and the result one type. Arithmetic over mixed types, such
-;   as a vector times a number, uses prelude traits with given
-;   (#trait_inputs), each under its own name, such as scale. Which ones
-;   exist is open (#open_prelude_traits).
+;   as a vector times a number, uses traits with given (#trait_inputs),
+;   each under its own name (#scale).
 ;   why: (+ [u32] x 1), + [u32] as a value, the literal rule
 ;   (#literal_argument_types) and the mismatch errors stay as they are, and
 ;   libraries still share one name for each common mixed operation
 ;   - Cost: (* v 2.0) is never possible, and the prelude grows.
+; - #abs_unsigned On an unsigned type, abs is the identity: (abs 5_u32)
+;   is 5.
+; - #num_bundle The prelude also declares Num, a trait with no methods
+;   that bundles the arithmetic traits for bounds (#trait_aliases):
+;     (trait [Num T] with [Add T] [Subtract T] [Multiply T] [Divide T]
+;         [Remainder T] [Zero T] [One T])
+;   Each numerical type opts in with an impl of its own, (impl [Num i32]),
+;   and a program's type opts in the same way. No blanket impl gives Num to
+;   every type with the operators. Neg, Abs and Pow are not among its
+;   supertraits.
+;   why: generic numeric code writes one bound. A name the prelude adds
+;   later is an error in every program that already took it
+;   (#unique_top_level_names), so Num is taken now. Opting in matches the
+;   impls written out for the built-in types (#prelude_impls_written_out)
+;   why not a blanket impl: it would be the prelude's only one, and a
+;   program could no longer write its own Num impl
+;   - Cost: a type with every operator is still not Num until it says so.
+; - #scale The prelude holds one trait for arithmetic over mixed types:
+;     (trait [Scale V S Out] given V S
+;         scale : [V S -> Out])
+;   as in (scale v 2.0) with [Scale Vec2 f64 Vec2]. No built-in type
+;   implements it. Mixed operations more specific to a domain, such as a
+;   dot product, belong in modules under std:: (#open_standard_library).
+;   why: a vector or a matrix times a scalar is the most common mixed
+;   operation, and a shared name lets libraries agree. A name the prelude
+;   adds later breaks the programs that took it, so the common one is
+;   taken now
+;   - Cost: the declaration is fixed before any library has used it, and
+;     no program can take the top-level name scale.
 ; - #integer_overflow On the integer types, a result that does not fit
 ;   the type panics with kind overflow, in every build, a release build
 ;   included. This covers +, - and *, and also neg and abs of the most
@@ -192,45 +275,58 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (pow 2.0 0.5)    ; error: 0.5 is not a u32; use powf                    [#pow]
 (powf 2.0 0.5)   ; returns: 1.4142135623730951                          [#pow]
 (powf 2.0 -1.0)  ; returns: 0.5                                         [#pow]
-(powf 2 3)       ; error: i32 has no Powf impl; powf is for floats      [#pow]
+(powf 2 3)       ; error: i32 has no PowFloat impl; powf is for floats  [#pow]
 (+ 255_u8 1_u8)  ; panics: overflow; warning: constant_overflow         [#integer_overflow]
 (neg -128_i8)    ; panics: overflow; warning: constant_overflow         [#integer_overflow]
 (wrap [u8] (+ 255 1))  ; returns: 0; the sum is an i32, then wrapped    [#integer_overflow]
 ; with n : u8 holding 200
 (* n 2_u8)       ; panics: overflow                                     [#integer_overflow]
 (abs -4)         ; returns: 4                                           [#arithmetic_operand_types]
-(min 3 8)        ; returns: 3                                           [#arithmetic_operand_types]
-(max 3 8)        ; returns: 8                                           [#arithmetic_operand_types]
-(clamp 15 0 10)  ; returns: 10                                          [#clamp]
-(clamp -5 0 10)  ; returns: 0                                           [#clamp]
-(clamp 5 0 10)   ; returns: 5                                           [#clamp]
-(clamp 5 10 0)   ; panics: bad_bounds, 10 > 0                           [#clamp]
-(clamp 5.0 (/ 0.0 0.0) 10.0)  ; returns: nan                            [#clamp]
-; hypothetical: Add and Zero are prelude traits (#arithmetic_traits)
+(abs 5_u32)      ; returns: 5                                           [#abs_unsigned]
 (define sum_of = {fn [forall T with [Add T] [Zero T]] |xs : [List T] -> T|
     (loop |i : usize = 0 total : T = (zero [T]) -> T|
         (match (get xs i)
             (Option.Some value = x) => (recur i = (+ i 1_usize) total = (+ total x))
             (Option.None)           => total))})  ; the body's 0 is (zero [T])  [#zero_and_one]
 (sum_of (list 1.5 2.5))  ; returns: 4.0; T is f64                       [#zero_and_one]
-; hypothetical: Add is a prelude trait (#arithmetic_traits)
 {fn [forall T with [Add T]] |x : T -> T| (+ x 1)}
     ; error: T is T from x but i32 from 1; a literal is never a T (#literals_not_generic)  [#zero_and_one]
+(define mean = {fn [forall T with [Num T]] |a : T b : T -> T|
+    (/ (+ a b) (+ (one [T]) (one [T])))})  ; [Num T] implies Add, Divide and One  [#num_bundle]
+(mean 3.0 4.0)           ; returns: 3.5                                 [#num_bundle]
+(mean "a" "b")           ; error: string has no Num impl                [#string_plus, #num_bundle]
+(struct Money |cents : i64|)
+(impl [Add Money] + = {fn |a : Money b : Money -> Money| (Money cents = (+ a.cents b.cents))})
+(mean (Money cents = 1) (Money cents = 2))
+    ; error: Money has no Num impl; an Add impl alone is not one  [#num_bundle]
+(struct Vec2 |x : f64 y : f64|)
+(impl [Scale Vec2 f64 Vec2]
+    scale = {fn |v : Vec2 k : f64 -> Vec2| (Vec2 x = (* v.x k) y = (* v.y k))})
+(scale (Vec2 x = 1.0 y = 2.0) 3.0)  ; returns: (Vec2 x = 3.0 y = 6.0); Out is Vec2, from the impl  [#scale]
+(define scale = 2.0)     ; error: scale is already bound, as Scale's method  [#scale]
 
 ;;; comparison #comparison
 (== a b)  ; equal
+(!= a b)  ; not equal
 (< a b)   ; a < b
 (> a b)   ; a > b
 (<= a b)  ; a <= b
 (>= a b)  ; a >= b
+(min a b)      ; the smaller of a and b
+(max a b)      ; the larger of a and b
+(clamp a b c)  ; a, kept between b and c
 (bineq a b)  ; the same binary representation
 ; - #comparison_operand_types Both operands have the same type, and the
-;   result is a bool.
+;   result is a bool, except for min, max and clamp, whose result has the
+;   operands' type.
 ; - #equality == is the method of PartialEq (#comparison_traits), and works
-;   on the types that implement it. The built-in types do, with [List T],
-;   [Array T N], [Option T], [Result T E], [Pair A B] and [Box T] bounded on
-;   their type arguments, as in [forall T with [PartialEq T]] [PartialEq
-;   [List T]].
+;   on the types that implement it. != is the opposite of ==. The
+;   primitive types, Unit, Never and ParseError (#parse_error) do, and so do
+;   [List T], [Array T N], [Option T], [Result T E], [Pair A B], [Box T] and
+;   [Map K V], bounded on their type arguments, as in [forall T with
+;   [PartialEq T]] [PartialEq [List T]]. Every one of them but the float
+;   types also implements Eq, bounded on Eq in the same way. The bound on a
+;   map's keys is settled with maps (#open_map).
 ;   A pair's impl bounds both of its types:
 ;   [forall A B with [PartialEq A] [PartialEq B]] [PartialEq [Pair A B]]
 ;   (#pair_equality). An array's impl covers every length:
@@ -248,36 +344,88 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   comparison, bineq, a cast, to_string, or turning it into canonical
 ;   text (#canonical_text). It never propagates, so only quiet NaNs reach
 ;   a comparison.
-;   When the check runs is open (#open_prelude_traits).
+;   When the check runs is open (#open_signaling_nan).
 ;   why: this follows IEEE 754 floating point
-; - #ordering_numerical_only <, >, <= and >= work on numerical types
-;   only. Whether string, char and bool get them is open
-;   (#open_char_ordering, #open_prelude_traits).
-; - #comparison_traits These are methods of prelude traits
-;   (#operators_are_methods, todo). The working design is four traits,
-;   linked by supertraits (#supertraits): == is the method of PartialEq,
-;   and < of PartialOrd, whose >, <= and >= are auto-implemented from <.
-;   Eq, over PartialEq, and Ord, over Eq and PartialOrd, add no operators,
-;   only promises: that == is reflexive, and that every pair is ordered.
-;   The float types implement only PartialEq and PartialOrd, since NaN
-;   breaks both promises. Every other type with == implements Eq too, and
-;   every other ordered type Ord. No function type implements any of them
-;   (#functions_not_comparable). The names and the split are to be
-;   confirmed (#open_prelude_traits).
+; - #ordered_types <, >, <= and >= work on the types that
+;   implement PartialOrd (#comparison_traits): the primitive types, Unit
+;   and Never, and [List T], [Array T N], [Pair A B], [Box T] and
+;   [Option T], bounded on their type arguments. Every one of them but the
+;   float types also implements Ord, bounded on Ord.
+;   - A char is ordered by its code point, and a string lexicographically
+;     by code point. false < true.
+;   - Lists and arrays are ordered lexicographically: the first index where
+;     their items differ decides, and a list that ends first is the
+;     smaller. A pair compares first, then second. A box compares by its
+;     contents. Unit has one value, and Never none.
+;   why: lexicographic order on sequences and pairs is the order anyone
+;   expects, and sorting lists of pairs or of lists is common
+; - #ordered_enums An enum is ordered only where its meaning gives an
+;   intuitive order, never by the order its variants are declared in.
+;   Option.None is less than every Option.Some, and two Somes compare by
+;   their values. [Result T E] has no order: an Ok and an Error have none
+;   that makes sense. Neither has [Map K V].
+;   why: the author finds Some > None intuitive, and "while this sounds like
+;   a one-off exception, the rule will apply for future enums". An order by
+;   declaration would lock in an arbitrary one
+;   - Cost: whether an enum is ordered is a judgement for each enum, and
+;     needs a why: line where it is given.
+; - #comparison_traits These are the methods of four prelude traits, linked
+;   by supertraits (#supertraits), declared as:
+;     (trait [PartialEq T]
+;         == : [T T -> bool]
+;         != = {fn |a : T b : T -> bool| (not (== a b))})
+;     (trait [Eq T] with [PartialEq T])
+;     (trait [PartialOrd T] with [PartialEq T]
+;         < : [T T -> bool]
+;         > = {fn |a : T b : T -> bool| (< b a)}
+;         <= = {fn |a : T b : T -> bool| (or (< a b) (== a b))}
+;         >= = {fn |a : T b : T -> bool| (or (< b a) (== a b))}
+;         min = {fn |a : T b : T -> T| (if (< b a) b a)}
+;         max = {fn |a : T b : T -> T| (if (< b a) a b)}
+;         clamp = {fn |a : T low : T high : T -> T| ...})
+;     (trait [Ord T] with [Eq T] [PartialOrd T])
+;   Eq and Ord add no methods, only promises: that == is reflexive, and
+;   that every pair is ordered. The float types implement only PartialEq
+;   and PartialOrd, since NaN breaks both promises. No function type
+;   implements any of them (#functions_not_comparable). An impl may replace
+;   != and the other auto-implemented methods (#impl_completeness).
+;   why: NaN breaks reflexive equality and a total order, so the promises
+;   keep floats out of map keys and sorting. The names are the ones most
+;   readers know. != is common, and (not (== a b)) is noisy in prefix code
+;   - Cost: four names, and a choice between PartialOrd and Ord in every
+;     bound.
 ;   - Map keys, sets and sorting will require Eq or Ord, so floats cannot
-;     be used there without a wrapper type.
+;     be used there without a wrapper type. Whether floats get a total
+;     order is open (#open_float_total_order).
+; - #min_max_clamp min, max and clamp are auto-implemented methods of
+;   PartialOrd, built from <. The float types replace all three: a NaN in
+;   any argument gives nan, whatever its position, as the minimum and
+;   maximum of IEEE 754-2019 do.
+;   why: one name for every ordered type, floats included, and generic
+;   code bounded on PartialOrd gets them with no other bound. One NaN rule
+;   then covers all three
+;   why not Ord: floats do not implement it, and a name belongs to one
+;   trait's method, so floats would need names of their own
+;   - Cost: on a partial order the bodies built from < are lopsided:
+;     (min nan 1.0) and (min 1.0 nan) would differ. Floats replace them,
+;     and a program's own partial order must too.
+; - #clamp (clamp a b c) returns b if a < b, c if a > c, and a otherwise.
+;   When b > c, it panics with kind bad_bounds. When any of a, b and c is a
+;   NaN, it returns nan, since every ordering with a NaN is false
+;   (#nan_comparison) and the check against b > c does not see it.
+;   why: b > c is a bug in the caller, and no answer would mean anything
 ; - #bineq bineq compares the binary representations of two values: the
 ;   integers, the floats, bool and char. (bineq 0.0 -0.0) is false and
 ;   (bineq nan nan) is true, where == gives true and false. ubig and ibig
 ;   compare by value, never by their buffers. string has no bineq: ==
 ;   already compares strings exactly.
-;   - bineq is the method of a prelude trait that these types implement.
-;     Like +, it is generic, so passing it as a value needs a type
-;     argument: bineq [f64] (#operators_are_methods). The trait's name and
-;     design are open (#open_prelude_traits).
-;   - The trait should become closed, so that programs may not implement
-;     it, once closed traits are designed. Until then a program can
-;     implement it for its own types.
+;   - bineq is the method of the prelude trait BinEq, declared as:
+;       (trait [BinEq T] bineq : [T T -> bool])
+;     These types implement it. Like +, it is generic, so passing it as a
+;     value needs a type argument: bineq [f64] (#operators_are_methods).
+;   - BinEq should become closed, so that programs may not implement it,
+;     once closed traits are designed. Until then a program can implement
+;     it for its own types.
 ;   why: binary representation is then exact, with no layout to define,
 ;   and widening it later breaks no program
 
@@ -286,12 +434,12 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (== "a" "b")                        ; returns: false                       [#equality]
 (== {make_adder 1} {make_adder 1})  ; error: functions cannot be compared  [#equality]
 ; Point has an impl, and Size has none
-; hypothetical: PartialEq is a prelude trait (#comparison_traits)
 (struct Point |x : i32 y : i32|)
 (struct Size |wide : i32|)
 (impl [PartialEq Point]
     == = {fn |a : Point b : Point -> bool| (and (== a.x b.x) (== a.y b.y))})
 (== (Point x = 1 y = 2) (Point x = 1 y = 2))  ; returns: true                          [#equality]
+(!= (Point x = 1 y = 2) (Point x = 1 y = 3))  ; returns: true; != comes from PartialEq  [#equality, #comparison_traits]
 (== (list 1 2) (list 1 2))                    ; returns: true                          [#equality]
 (== (array 1 2) (array 1 2))                  ; returns: true                          [#equality]
 (== (array 1 2) (array 1 2 3))                ; error: an [Array i32 2] and an [Array i32 3]  [#comparison_operand_types]
@@ -307,13 +455,35 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (bineq "a" "a")           ; error: string has no bineq; use ==        [#bineq]
 (let same = bineq)        ; error: nothing settles T; write bineq [T]  [#bineq]
 (let same = bineq [f64])  ; same : [f64 f64 -> bool]                   [#bineq]
-(< 2 3)       ; returns: true                      [#ordering_numerical_only]
-(>= 3 3)      ; returns: true                      [#ordering_numerical_only]
-(<= 4 3)      ; returns: false                     [#ordering_numerical_only]
-(> 2.5 2.4)   ; returns: true                      [#ordering_numerical_only]
-(< "a" "b")   ; error: < needs numerical operands  [#ordering_numerical_only]
+(< 2 3)       ; returns: true                      [#ordered_types]
+(>= 3 3)      ; returns: true                      [#ordered_types]
+(<= 4 3)      ; returns: false                     [#ordered_types]
+(> 2.5 2.4)   ; returns: true                      [#ordered_types]
+(< "a" "b")   ; returns: true                      [#ordered_types]
+(< "Z" "a")   ; returns: true; by code point, so capitals come first  [#ordered_types]
+(< 'a' 'b')   ; returns: true                      [#ordered_types]
+(< false true)                     ; returns: true                          [#ordered_types]
+(< (list 1 2) (list 1 2 0))        ; returns: true; the shorter list ends first  [#ordered_types]
+(< (list 1 9) (list 2 0))          ; returns: true; the first items decide  [#ordered_types]
+(< (Pair 1 "b") (Pair 1 "a"))      ; returns: false; first ties, so second decides  [#ordered_types]
+(< (Option.None [i32]) (Option.Some value = 0))  ; returns: true            [#ordered_enums]
+(< (Result.Ok [i32] [string] value = 1) (Result.Ok [i32] [string] value = 2))
+    ; error: [Result i32 string] has no PartialOrd impl  [#ordered_enums]
 (< nan 1.0)   ; returns: false                     [#nan_comparison]
 (>= nan nan)  ; returns: false                     [#nan_comparison]
+(<= nan nan)  ; returns: false                     [#nan_comparison, #comparison_traits]
+(define sort_key = {fn [forall T with [Ord T]] |x : T -> T| x})
+(sort_key 2.5)  ; error: f64 has no Ord impl; NaN breaks its order  [#comparison_traits]
+(min 3 8)        ; returns: 3                      [#min_max_clamp]
+(max 3 8)        ; returns: 8                      [#min_max_clamp]
+(min "b" "a")    ; returns: "a"                    [#min_max_clamp]
+(min nan 1.0)    ; returns: nan                    [#min_max_clamp]
+(max 1.0 nan)    ; returns: nan                    [#min_max_clamp]
+(clamp 15 0 10)  ; returns: 10                     [#clamp]
+(clamp -5 0 10)  ; returns: 0                      [#clamp]
+(clamp 5 0 10)   ; returns: 5                      [#clamp]
+(clamp 5 10 0)   ; panics: bad_bounds, 10 > 0      [#clamp]
+(clamp 5.0 (/ 0.0 0.0) 10.0)  ; returns: nan       [#clamp]
 
 ;;; boolean logic #boolean_logic
 (not a)    ; logical not
@@ -345,18 +515,36 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (bit_xor a b)  ; bitwise exclusive or
 (shl a n)      ; shift a left by n bits
 (shr a n)      ; shift a right by n bits
-; - #bitwise_stack_types These work on all stack types, which include the
-;   fixed-size integer types (#fixed_size_integers) and the size types
-;   (#size_types). What else counts as a stack type, including whether ubig
-;   and ibig do, is open (#open_bits_types).
+; - #bitwise_types These work on the fixed-size integer types
+;   (#fixed_size_integers), the size types (#size_types) and ibig, which
+;   implement all six. ubig implements all but bit_not. The float types,
+;   bool and char implement none.
+;   - An ibig acts as infinite two's complement, so (bit_not 0_ibig) is
+;     -1. (bit_not 0_ubig) would have infinitely many 1 bits.
+;   - ubig and ibig have no width (#big_types): shl drops no bits on them,
+;     and no shift is too wide (#shl_drops_bits, #shift_width).
 ; - #shift_amount n defaults to 1 in shl and shr. n is written as a
 ;   u32 in their signatures, so an unsuffixed literal there is a
 ;   u32 (#literal_takes_written_type).
-; - #bits_trait These are methods of a prelude trait
-;   (#operators_are_methods, todo), with the working name Bits. The trait
-;   marks n optional, and each impl gives the default 1
-;   (#optional_parameters). Which types implement it is open
-;   (#bitwise_stack_types, #open_bits_types).
+; - #bits_trait These are methods of prelude traits
+;   (#operators_are_methods), one trait for each operation, declared as:
+;     (trait [BitNot T] bit_not : [T -> T])
+;     (trait [BitAnd T] bit_and : [T T -> T])
+;     (trait [BitOr T] bit_or : [T T -> T])
+;     (trait [BitXor T] bit_xor : [T T -> T])
+;     (trait [Shl T] shl : [T u32 = _ -> T])
+;     (trait [Shr T] shr : [T u32 = _ -> T])
+;   Shl and Shr mark n optional, and each impl gives the default 1
+;   (#optional_parameters). Bits bundles all six for bounds, as Num does
+;   the arithmetic traits (#num_bundle):
+;     (trait [Bits T] with [BitNot T] [BitAnd T] [BitOr T] [BitXor T]
+;         [Shl T] [Shr T])
+;   The fixed-size integer types, the size types and ibig opt into it.
+;   why: the arithmetic traits already have one trait for each operation
+;   (#arithmetic_traits), and each type then takes exactly what it
+;   supports: ubig all but bit_not, and a program's bit set the logic
+;   without the shifts
+;   - Cost: six names, and a seventh for the bundle.
 ; - #shl_drops_bits shl drops the bits it shifts out of the type, so
 ;   (shl 200_u8) is 144. On a signed type, a 1 shifted into the sign bit
 ;   makes the result negative: (shl 64_i8) is -128. The dropped bits never
@@ -390,22 +578,28 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   kept. A shift that fills with 0s is rare on signed values, and wrap
 ;   writes it without another built-in
 
-(let b : u8 = 12)  ; binary 00001100                [#bitwise_stack_types]
-(bit_and b 10_u8)  ; returns: 8, binary 00001000    [#bitwise_stack_types]
-(bit_or b 10_u8)   ; returns: 14, binary 00001110   [#bitwise_stack_types]
-(bit_xor b 10_u8)  ; returns: 6, binary 00000110    [#bitwise_stack_types]
-(bit_not b)        ; returns: 243, binary 11110011  [#bitwise_stack_types]
+(let b : u8 = 12)  ; binary 00001100                [#bitwise_types]
+(bit_and b 10_u8)  ; returns: 8, binary 00001000    [#bitwise_types]
+(bit_or b 10_u8)   ; returns: 14, binary 00001110   [#bitwise_types]
+(bit_xor b 10_u8)  ; returns: 6, binary 00000110    [#bitwise_types]
+(bit_not b)        ; returns: 243, binary 11110011  [#bitwise_types]
 (shl b 2)          ; returns: 48; the 2 is a u32    [#shift_amount]
-(shr b 2)          ; returns: 3                     [#bitwise_stack_types]
+(shr b 2)          ; returns: 3                     [#bitwise_types]
 (shl b)            ; returns: 24                    [#shift_amount]
 (shl 200_u8)       ; returns: 144; the top bit is dropped  [#shl_drops_bits]
 (shl 64_i8)        ; returns: -128                  [#shl_drops_bits]
 (shl b 8)          ; panics: overflow; warning: constant_overflow  [#shift_width]
 (shr -7_i8)        ; returns: -4; rounded down      [#shr_sign]
 (shr 249_u8)       ; returns: 124                   [#shr_sign]
+(bit_not 0_ibig)   ; returns: -1                    [#bitwise_types]
+(bit_not 0_ubig)   ; error: ubig has no BitNot impl  [#bitwise_types]
+(shl 1_ubig 300)   ; returns: 2^300; nothing is dropped  [#bitwise_types]
+(bit_and 1.0 3.0)  ; error: f64 has no BitAnd impl  [#bitwise_types]
 (wrap [i8] (shr (wrap [u8] -8_i8)))  ; returns: 124; the freed top bit is 0  [#shr_sign]
 ; with k : u32 holding 8
 (shr b k)          ; panics: overflow               [#shift_width]
+(define low_bit = {fn [forall T with [Bits T] [One T]] |x : T -> T| (bit_and x (one [T]))})
+(low_bit 7_u8)     ; returns: 1                     [#bits_trait]
 
 ;;; casting and conversion #casting
 (as [<Type>] a)      ; widening
@@ -420,6 +614,8 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   argument settles the target, so a call gives it as its first type
 ;   argument (#unsettled_type_parameter), and the source type comes
 ;   from the argument.
+;   A program may implement Widen for its own types too, within the orphan
+;   rule (#orphan_rule), so as is not limited to the primitive types.
 ; - #as_widens as only compiles when the target type is wider than the
 ;   value's type, so it never fails. u32 is wider than char: (as [u32]
 ;   c) gives the code point of c (#char_not_numerical). Within each
@@ -427,21 +623,42 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   then ibig, and f32 to f256. usize sits between u32 and u64, and
 ;   isize between i32 and i64, since a size type is 32 bits on some
 ;   targets and 64 on others (#size_types_checked_at_32). ibig is also
-;   wider than every u type and ubig. Which other conversions count as
-;   wider is open (#open_widen_pairs).
+;   wider than every u type and ubig, and an unsigned type widens to every
+;   signed type wider than it on every target: u8 to i16, u32 to i64, u16
+;   to isize, usize to i128. Wider is transitive, so u64 is wider than
+;   char too.
+;   - #no_widening_to_floats No integer type widens to a float type:
+;     (as [f64] 7) is an error. try_as crosses instead (#try_as), or a
+;     named function added later.
+;     why: the fewest impls, and one plain rule for as
+;     why not where the float holds every value exactly, as f64 holds
+;     every i32: a rule with exceptions
+;     why not every pair, rounding to nearest: as would lose precision,
+;     and fail its rule that it never fails
+;     - Cost: converting an integer to a float is common, and
+;       (try_as [f64] n) gives an Option even for an i32, which always
+;       fits.
 ; - #try_as try_as returns Option.None when the value does not fit the
-;   target type.
+;   target type. It succeeds only when the target represents the value
+;   exactly: (try_as [i32] 2.5) is Option.None, and so is an i64 above
+;   2^53 that f64 cannot hold. Every ordered pair of numerical types has
+;   try_as, integers and floats both ways, and so has u32 to char.
+;   Rounding comes later, as named functions.
 ; - #wrap wrap wraps around on overflow. It is native for numerical types.
 ;   Its target may not be ubig or ibig: a big type has no size to wrap at. A
 ;   size type wraps at the target's width (#size_types_checked_at_32).
+;   Every pair of integer types whose target is not a big type has wrap.
+;   Floats have none.
 ;   - Plain +, - and * never wrap: they panic on
 ;     overflow (#integer_overflow).
 ;     Wrapping and saturating versions of them will come as separate
 ;     functions. (todo)
 ; - #parse parse reads a string as a value of the target type. It returns
 ;   Result.Error, holding a ParseError (#parse_error), when the string is
-;   not a valid value of that type. The numerical types, bool and char
-;   implement it.
+;   not a valid value of that type. It is the method of the prelude trait
+;   Parse, declared as:
+;     (trait [Parse T] parse : [string -> [Result T ParseError]])
+;   The numerical types, bool and char implement it.
 ;   - A number is read in the literal syntax (#number_literals), without a
 ;     type suffix: a leading -, _ between digits, 0x, 0o and 0b, and for a
 ;     float a . and an exponent. A float also reads inf, -inf and nan.
@@ -455,7 +672,9 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   position in it is the same in bytes and in chars (#open_list_operations)
 ; - #to_string to_string turns a value into display text, the text a program
 ;   shows its users. It is the method of the prelude trait ToString,
-;   to_string : [T -> string], and works on the types that implement it.
+;   declared as:
+;     (trait [ToString T] to_string : [T -> string])
+;   It works on the types that implement it.
 ;   The primitive types and Unit do: a number gives its canonical text
 ;   (#number_text, #float_text), a bool gives true or false, a string or
 ;   char gives its raw contents, and Unit gives (). Which other built-in
@@ -472,11 +691,15 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   10_u8) with [Widen T u8]. The identity impls let T be u8 itself there.
 ;   The source type limits which types the generic accepts: u8 does not
 ;   widen to i8.
-; - #cast_traits The traits are prelude traits (#operators_are_methods,
-;   todo). Widen and ToString (#to_string) are decided. The working names
-;   for the others are TryAs and Wrap, shaped like Widen, and Parse for
-;   parse. Which pairs each has, and whether a program may add Widen impls
-;   for its own types, is open (#open_widen_pairs, #open_prelude_traits).
+; - #cast_traits The casts are the methods of prelude traits
+;   (#operators_are_methods), declared as:
+;     (trait [Widen To From] as : [From -> To])
+;     (trait [TryAs To From] try_as : [From -> [Option To]])
+;     (trait [Wrap To From] wrap : [From -> To])
+;   Each pair has its own impl, written out (#prelude_impls_written_out).
+;   The pairs are those that as calls wider (#widen_impls), and those that
+;   try_as and wrap take (#try_as, #wrap). parse and to_string have traits
+;   of their own (#parse, #to_string).
 ; - #parse_error ParseError is a built-in enum, defined as if by:
 ;     (enum ParseError Empty Invalid |at : usize| OutOfRange)
 ;   - Empty: the string is empty.
@@ -509,7 +732,16 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (as [usize] 7_u32)                ; returns: 7 as a usize; a usize has at least 32 bits          [#as_widens]
 (as [u64] 7_usize)                ; returns: 7 as a u64; a usize has at most 64 bits             [#as_widens]
 (as [usize] 7_u64)                ; error: a usize may have only 32 bits; use try_as             [#as_widens]
-(as [isize] 7_usize)              ; error: isize is not in the u family; use try_as (#open_widen_pairs)     [#as_widens]
+(as [isize] 7_usize)              ; error: isize is not wider than usize on every target; use try_as  [#as_widens]
+(as [i64] 7_u32)                  ; returns: 7 as an i64; i64 holds every u32                    [#as_widens]
+(as [i64] 7_usize)                ; error: a usize may have 64 bits; use try_as                  [#as_widens]
+(as [ubig] 'A')                   ; returns: 65; wider than u32, so wider than char              [#as_widens]
+(as [f64] 7)                      ; error: no integer widens to a float; use try_as              [#no_widening_to_floats]
+(try_as [f64] 7)                  ; returns: (Option.Some [f64] value = 7.0)                     [#try_as]
+(try_as [i32] 2.5)                ; returns: (Option.None [i32]): 2.5 is not an i32              [#try_as]
+(try_as [i32] 2.0)                ; returns: (Option.Some [i32] value = 2)                       [#try_as]
+(try_as [f64] 9007199254740993_i64)  ; returns: (Option.None [f64]): 2^53 + 1 is not an f64      [#try_as]
+(wrap [u8] 2.5)                   ; error: f64 has no wrap; floats do not wrap                   [#wrap]
 (try_as [u64] (pow [ubig] 2 64))  ; returns: (Option.None [u64]): 2^64 does not fit         [#try_as]
 (try_as [usize] 5000000000_u64)   ; returns: (Option.None [usize]) on a 32-bit target only  [#try_as]
 (wrap [u8] 300)                   ; returns: 44, which is 300 - 256                              [#wrap]
@@ -541,12 +773,14 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (as [i64] [u32] n)                ; returns: 7 as an i64; both type arguments given              [#casts_are_methods]
 (as n)                            ; error: nothing settles To                                    [#casts_are_methods]
 (as [u32] n)                      ; returns: 7; the identity impl [Widen u32 u32]                [#widen_impls]
-; hypothetical: Multiply and Widen are prelude traits
-; (#arithmetic_traits, #cast_traits)
 (define tenfold = {fn [forall T with [Multiply T] [Widen T u8]] |x : T -> T|
     (* x (as [T] 10_u8))})        ; a constant in a generic body                                 [#widen_impls]
 (tenfold 7_u8)                    ; returns: 70; T is u8, through the identity impl              [#widen_impls]
 (tenfold 7_i8)                    ; error: i8 has no [Widen i8 u8] impl                          [#widen_impls]
+(struct Cents |n : i64|)
+(impl [Widen Cents i32]
+    as = {fn |n : i32 -> Cents| (Cents n = (as [i64] n))})
+(as [Cents] 5)                    ; returns: (Cents n = 5); a program's own Widen impl           [#casts_are_methods]
 
 ;;; lists and arrays #list_array_builtins
 
@@ -581,18 +815,17 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   (compare #list_literal_indexing and #array_literal_indexing). It is
 ;   written as usize in get's type, so an unsuffixed literal index is a
 ;   usize (#literal_takes_written_type).
-; - #get_trait get is the method of the prelude trait Get, declared as
-;   if by:
+; - #get_trait get is the method of the prelude trait Get, declared,
+;   with its impls, as:
 ;     (trait [Get C T] given C
 ;         get : [C usize -> [Option T]])
 ;     (impl [forall T] [Get [List T] T] ...)
 ;     (impl [forall T (N : usize)] [Get [Array T N] T] ...)
 ;   So for a list, get is a [[List T] usize -> [Option T]]. T is Get's
-;   output (#trait_inputs), settled by the container's type. Get is a
-;   working name (#open_prelude_traits).
+;   output (#trait_inputs), settled by the container's type.
 ;   why: lists and arrays share one name, generic code can read either,
 ;   and a program's own containers can implement Get too, as they can
-;   Unwrap (#unbox)
+;   Unbox (#unbox)
 ; - #get_only_runtime_read get is the only read that takes an index known
 ;   only at run time.
 ;   Whether lists and arrays should also have a read that panics, or one
@@ -783,8 +1016,8 @@ rgb                    ; returns: (array 255 128 0); unchanged  [#set_returns_ne
 ;   constructor (#pair), with its type arguments, as f gives pairs.
 ;   why: an f covers pairs and every other way to combine two items, so
 ;   zip needs no second form
-; - #map_fold_zip_traits They are the methods of prelude traits, declared as
-;   if by:
+; - #map_fold_zip_traits They are the methods of prelude traits, declared,
+;   with their impls, as:
 ;     (trait [MapItems C F Out] given C F
 ;         map : [C F -> Out])
 ;     (trait [Fold C T] given C
@@ -796,8 +1029,7 @@ rgb                    ; returns: (array 255 128 0); unchanged  [#set_returns_ne
 ;     (impl [forall T (N : usize)] [Fold [Array T N] T] ...)
 ;     (impl [forall A B C (N : usize)] [Zip [Array A N] [Array B N] [A B ->
 ;     C] [Array C N]] ...)
-;   MapItems, Fold and Zip are working names (#open_prelude_traits). map's
-;   trait cannot be named Map, the name of a type (#map). Lists get impls
+;   map's trait cannot be named Map, the name of a type (#map). Lists get impls
 ;   when the list operations are designed (#open_list_operations).
 ;   why: one name for each operation on every container, as get has
 ;   (#get_trait)
@@ -818,14 +1050,14 @@ rgb                    ; returns: (array 255 128 0); unchanged  [#set_returns_ne
 ;   [Box T]].
 ; - #unbox unbox returns the value inside a box. Anything in the value that
 ;   is on the heap, such as a list or another box, is shared, not copied.
-;   unbox is the method of the prelude trait Unwrap, declared as if by:
-;     (trait [Unwrap B T] given B
+;   unbox is the method of the prelude trait Unbox, declared, with its
+;   impl, as:
+;     (trait [Unbox B T] given B
 ;         unbox : [B -> T])
-;     (impl [forall T] [Unwrap [Box T] T] ...)
-;   So for a box, unbox is a [[Box T] -> T]. T is Unwrap's output
-;   (#trait_inputs), settled by the box's type. Unwrap is a working name
-;   (#open_prelude_traits).
-;   why: any container a program defines can implement Unwrap and share
+;     (impl [forall T] [Unbox [Box T] T] ...)
+;   So for a box, unbox is a [[Box T] -> T]. T is Unbox's output
+;   (#trait_inputs), settled by the box's type.
+;   why: any container a program defines can implement Unbox and share
 ;   the box's method
 ; - #box_plain_generic box is a plain generic function, not a trait method,
 ;   so its type argument may be left out when the argument settles T
@@ -854,9 +1086,8 @@ rgb                    ; returns: (array 255 128 0); unchanged  [#set_returns_ne
 (let c = b)                  ; c and b share one allocation, unobservably       [#box_copy_shares]
 (== b (box 5_u8))            ; returns: true: the contents are equal            [#box_identity_hidden]
 (let leaf = (box (Tree.Leaf [u8])))  ; with Tree (#box), leaf : [Box [Tree u8]]  [#box_function]
-; hypothetical: Unwrap is a prelude trait (#unbox)
 (struct [Jar T] |item : T|)
-(impl [forall T] [Unwrap [Jar T] T]
+(impl [forall T] [Unbox [Jar T] T]
     unbox = {fn |j : [Jar T] -> T| j.item})
 (unbox (Jar [u8] item = 3))  ; returns: 3; T is u8, settled from [Jar u8]       [#unbox]
 
@@ -953,17 +1184,6 @@ rgb                    ; returns: (array 255 128 0); unchanged  [#set_returns_ne
     ; error: release_only, debug is not allowed in a release build  [#debug_test_only, #release_only_error]
 
 ;;; open questions #open_builtins
-; - #open_bits_types Which types implement the bitwise trait, Bits
-;   (#bits_trait)? Today the rule says "stack types" (#bitwise_stack_types).
-;   Do floats, bool and char count? Do ubig and ibig? The list of impls
-;   settles it. If they do, an ibig could act as infinite two's complement,
-;   so (bit_not 0_ibig) is -1, but (bit_not 0_ubig) would have infinitely
-;   many 1 bits.
-; - #open_widen_pairs Which pairs have a Widen impl (#widen_impls)? Is i32
-;   to f64 wider? i64 to f64? u32 to i64? What does try_as do with a float
-;   that has a fraction, and how are floats turned into integers? Facts for
-;   the rest: f64 holds every i32 exactly, f128 every i64 and u64, and f256
-;   every i128 and u128, but not every i256.
 ; - #open_to_string_text What text does to_string produce for containers, a
 ;   box and a pair included, and for structs and enums (#to_string)? In
 ;   terms of impls: which ToString impls the built-in containers have, and
@@ -975,60 +1195,22 @@ rgb                    ; returns: (array 255 128 0); unchanged  [#set_returns_ne
 ;   of different lengths. Does an array get len, as prelude code over
 ;   value_of (#value_of)? Does get work on strings or maps? On a string, do
 ;   len and get count UTF-8 bytes or chars (#utf8_strings)? Counting chars
-;   makes both take time proportional to the string's length.
-; - #open_prelude_traits The prelude's traits. (todo) The traits entry
-;   defines how traits work (#traits). The built-in traits themselves, and
-;   their impls for the built-in types, are not designed yet
-;   (#operators_are_methods). Open:
-;   - Arithmetic (#arithmetic_traits): Powf, the trait of powf (#pow), is a
-;     working name. Should a Num trait also exist, as a trait with
-;     supertraits and no methods (#trait_aliases) that bundles the
-;     arithmetic traits for bounds?
-;     If so, do types opt in, or does one blanket impl cover every type
-;     with the operators?
-;   - + on strings (#string_plus): string implements Add, so generic numeric
-;     code accepts strings and + is not commutative; or joining gets a name
-;     of its own.
-;   - Do min, max and clamp move to Ord, as auto-implementations? They
-;     work on anything ordered. clamp gives nan for a NaN (#clamp), but
-;     what min and max do with a NaN is open.
-;   - zero and one live in their own traits, Zero and One. Do types other
-;     than the numerical ones implement them?
-;   - Is abs implemented for unsigned types, as the identity?
-;   - Comparison (#comparison_traits): confirm the four traits, their names,
-;     and which methods sit where. Does != exist, as an auto-implementation?
-;     Do string, char and bool get Ord (#open_char_ordering)? Should floats
-;     get a total-order comparison, as a function or a wrapper type, so they
-;     can be sorted? When is a signaling NaN detected: in every build, and
-;     on loading one or only on using it?
-;   - Bitwise (#bits_trait): one Bits trait, or one for the logic operations
-;     and one for the shifts? Which types implement it (#open_bits_types)?
-;   - Casts (#cast_traits): are the Widen pairs written out or generated by
-;     a rule? Which pairs do TryAs and Wrap have? May a program add Widen
-;     impls for its own types, or does as stay limited to primitive types
-;     (#no_implicit_conversions)? The orphan rule (#orphan_rule) already
-;     limits them to its own types.
-;   - Lists and arrays (#list_array_builtins): get, map, fold and zip are
-;     methods of the prelude traits Get, MapItems, Fold and Zip (#get_trait,
-;     #map_fold_zip_traits), with working names. Do len and the other list
-;     operations (#open_list_operations) become methods of shared traits
-;     too? contains and the like would need a bound.
-;   - Which traits do Unit, Never, bool, char, string, [List T],
-;     [Option T], [Result T E], [Pair A B] and [Map K V] implement? Does a
-;     Map's key need Eq, or a hash trait? Do the containers and pairs get
-;     <, as a lexicographic order, when their items have it
-;     (#ordering_numerical_only, #pair_equality)?
-;   - Mixed-type traits with given (#arithmetic_traits): which does the
-;     prelude hold, and under what names? The seed is [Scale V S Out]
-;     given V S, with the method scale, as in (scale v 2.0) with [Scale
-;     Vec2 f64 Vec2].
-;     Unwrap (#unbox) is a working name.
-;   - Named so far, with their declarations todo: Canonical, whose method
-;     is canonical (#canonical_and_magic), ToString, whose method is
-;     to_string (#to_string), PartialEq (#comparison_traits), and bineq's
-;     trait (#bineq). bineq's trait has no name yet, perhaps AsBits or Bits,
-;     and should become closed, so that programs may not implement it, once
-;     closed traits are designed.
+;   makes both take time proportional to the string's length. Do len and
+;   the other list operations become methods of shared traits, as get, map,
+;   fold and zip are (#get_trait, #map_fold_zip_traits)? contains and the
+;   like would need a bound.
+; - #open_signaling_nan When is a signaling NaN detected (#nan_comparison):
+;   in every build, and on loading one or only on using it?
+; - #open_float_total_order Should floats get a total order, so they can be
+;   sorted (#comparison_traits)? A function such as total_cmp, or a wrapper
+;   type, would come with a design for sorting. Adding either later breaks
+;   nothing.
+; - #open_prelude_panic_kinds How does prelude source panic with a kind
+;   other than explicit? clamp's auto-implemented body must panic with kind
+;   bad_bounds (#clamp, #comparison_traits), and only intrinsic code can
+;   today (#intrinsic). Panics will get types (#open_error_categories).
+; - #open_type_constants How does a program name a type's limits, such as
+;   the largest u8? Traits hold no constants (#trait_body).
 ; - #open_panicking_read Should lists and arrays have a read beside get
 ;   (#get_only_runtime_read) that panics when the index is out of
 ;   range, or one that takes a default, such as (get_or xs i d)? get

@@ -3,7 +3,7 @@
 Design the prelude's traits and their impls for the built-in types. The
 built-ins are methods of traits (`#operators_are_methods`), but the traits
 are only working names, and `compiler/check/src/prelude.rs` hard-codes them
-for the provisional interpreter (`#open_prelude_traits`). This todo settles
+for the provisional interpreter (`open_prelude_traits`). This todo settles
 what the prelude is made of, which traits it holds and which types
 implement each. It also settles what stays in the compiler. The prelude's
 place in the standard library is `#open_standard_library`. Syntax is
@@ -11,7 +11,7 @@ hypothetical.
 
 - **Area:** `builtins`
 - **Added:** 2026-12-05
-- **Progress:** 1/7 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 2/7 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## Decisions
 
@@ -54,12 +54,17 @@ Settled on 2026-12-05. Change them here if the plan changes.
 | Widen in programs | A program may implement `Widen` for its own types, within the orphan rule (`#orphan_rule`). |
 | Parse | A prelude trait, `(trait [Parse T] parse : [string -> [Result T ParseError]])`, implemented by the numerical types, bool and char (`#parse`). |
 | Text traits | `(trait [Canonical T] canonical : [T -> string])` and `(trait [ToString T] to_string : [T -> string])`, with the impls `#builtin_canonical_impls` and `#to_string` already list. |
+| `!=` as a token | `!=` joins the fixed set of symbol tokens (`#maximal_munch`) and is a word for spacing (`#spacing_categories`), like `==`. |
+| Wider is transitive | `#as_widens` closes its pairs under transitivity: `u64` and every type wider than `u32` is wider than char. 119 Widen impls, identities included. |
+| TryAs identities | "Every ordered pair" includes a type with itself, as Widen's identity impls do: `[TryAs u8 u8]`. |
+| Shifts on big types | ubig and ibig have no width: `shl` drops no bits on them, and no shift is too wide. |
+| clamp's panic kind | Prelude source cannot panic with a kind (`#open_prelude_panic_kinds`), so `PartialOrd`'s `clamp` body calls `(panic "bad_bounds")` for now. Every built-in `PartialOrd` impl gives `clamp = intrinsic`, so only a program's own ordered type meets the default. |
 
 ## Steps
 
 - [x] Settle the [open questions](#open-questions), most consequential
       first (`/resolve`).
-- [ ] Make the edits in [Spec changes](#spec-changes): declare each trait,
+- [x] Make the edits in [Spec changes](#spec-changes): declare each trait,
       its methods and its impls, and drop the working names.
 - [ ] Write the prelude source, `std/prelude.tsc`: each trait, its methods
       and its impls, matching the spec. Map `std/` to `builtins` in
@@ -69,7 +74,11 @@ Settled on 2026-12-05. Change them here if the plan changes.
       the program. Add the keyword `intrinsic` (`Keyword` in
       `compiler/syntax/src/token.rs`). Cut `compiler/check/src/builtins.rs`
       and `prelude.rs` down to what the source cannot express (`BTrait`,
-      signatures, impl table). Run `cargo test` in `compiler/`.
+      signatures, impl table). Lex `!=` (`#maximal_munch`). Replace the
+      Rust comments' citations of deleted or renamed ids
+      (`open_prelude_traits`, `open_widen_pairs`, `bitwise_stack_types`,
+      now `#bitwise_types`) and the interim list in `compiler/README.md`
+      ("Until the prelude is loaded"). Run `cargo test` in `compiler/`.
 - [ ] Update `tools/vscode-tsc/build-grammar.js` (the keyword `intrinsic`,
       `!=`, and every renamed or new built-in name and trait) and rerun
       `node build-grammar.js`. Run the extension tests.
@@ -79,12 +88,12 @@ Settled on 2026-12-05. Change them here if the plan changes.
 
 ## Files
 
-- `spec/builtins.tscd` (`#open_prelude_traits`, `#arithmetic_traits`,
-  `#comparison_traits`, `#equality`, `#ordering_numerical_only`,
+- `spec/builtins.tscd` (`open_prelude_traits`, `#arithmetic_traits`,
+  `#comparison_traits`, `#equality`, `#ordered_types`,
   `#bineq`, `#bits_trait`, `#cast_traits`, `#parse`, `#to_string`,
   `#get_trait`, `#map_fold_zip_traits`, `#unbox`)
 - `spec/programs.tscd` (`#open_standard_library`)
-- `spec/types.tscd` (`#open_char_ordering`, `#open_map`)
+- `spec/types.tscd` (`open_char_ordering`, `#open_map`)
 - `spec/traits.tscd`, `spec/canonical-text.tscd`, where they name a
   prelude trait
 - `std/prelude.tsc`, new
@@ -332,7 +341,9 @@ The traits, with their settled names, are in
 
 ## Spec changes
 
-- `#open_prelude_traits` closes: each of its entries is settled in
+Made on 2026-12-05. The ids these edits deleted are written without `#`.
+
+- `open_prelude_traits` closes: each of its entries is settled in
   [Decisions](#decisions) or handed off (below). Each "working name" in
   `#arithmetic_traits`, `#comparison_traits`, `#bits_trait`,
   `#cast_traits`, `#get_trait`, `#map_fold_zip_traits` and `#unbox`
@@ -341,14 +352,14 @@ The traits, with their settled names, are in
   traits by their working names" is dropped once the traits are declared.
 - `#open_standard_library` closes the question on whether the prelude is a
   real module: it is `std::prelude`, and can also be written qualified.
-- `#open_char_ordering` closes: chars are ordered by code point.
-- `#open_prelude_traits` hands off what this todo leaves open
+- `open_char_ordering` closes: chars are ordered by code point.
+- `open_prelude_traits` hands off what this todo leaves open
   ([why](#the-todo-settles-the-prelude-traits-only)): the question on
   when a signaling NaN is detected becomes an open item of its own in
   `#open_builtins`, cited from `#nan_comparison`, so does the question of a
   total order for floats, and the question on list
   operations as trait methods moves into `#open_list_operations`.
-- `#ordering_numerical_only` widens to string, char, bool, Unit, Never
+- `#ordered_types` widens to string, char, bool, Unit, Never
   and the ordered containers, and `#equality` adds `Eq` beside `PartialEq`
   ([why](#containers-compare-where-the-order-is-intuitive)). `#open_map`
   gains the question of a Map's key bound: `Eq`, `Ord` or a hash trait.
@@ -363,9 +374,9 @@ The traits, with their settled names, are in
 - `#comparison_traits` confirms the four traits and adds `!=`
   ([why](#four-comparison-traits-and-not-equal)).
 - `#bits_trait` names the six traits and the bundle `Bits`, and
-  `#bitwise_stack_types` and `#open_bits_types` give way to the list of
+  `#bitwise_types` and `open_bits_types` give way to the list of
   impls ([why](#one-bitwise-trait-per-operation)).
-- `#open_widen_pairs` closes: no integer widens to a float
+- `open_widen_pairs` closes: no integer widens to a float
   ([why](#as-never-crosses-into-floats)), an unsigned type widens to every
   wider signed type, and `try_as` succeeds only when the value is exact.
   `#as_widens`, `#try_as` and `#wrap` list the pairs, and
@@ -375,7 +386,7 @@ The traits, with their settled names, are in
   its trait `BinEq`, and `#parse` names its trait `Parse`.
 - `#canonical_and_magic` and `#to_string` declare `Canonical` and
   `ToString`.
-- `#prelude_trait_examples` is revisited once the traits are declared, since
+- `prelude_trait_examples` is revisited once the traits are declared, since
   it marks examples that use a prelude trait.
 
 ## Open questions
@@ -434,3 +445,9 @@ None.
 - 2026-12-05, mixed-type traits: considered none for now, `Scale` only,
   and `Scale` with an inverse and `Dot`. Chose `Scale` only: the common
   case gets one shared name, and the rest can live under `std::`.
+- 2026-12-05, spec edits: `!=` was not a symbol token, so the parser
+  rejected the prelude. Added it to `#maximal_munch` and
+  `#spacing_categories`, and to `whitespace.js`, rather than spell the
+  method another way. The `PartialOrd` defaults for `<=` and `>=` use
+  `(or (< a b) (== a b))`, not `(not (< b a))`, which would make
+  `(<= nan 1.0)` true.

@@ -103,12 +103,6 @@
 ; - A comment starting with hypothetical: marks an example that relies on
 ;   something the spec does not define yet. The comment states what the
 ;   example assumes.
-; - #prelude_trait_examples The operators and the other built-in
-;   functions (#builtins) are methods of traits (#traits) that will be
-;   defined in the prelude (#operators_are_methods,
-;   #open_standard_library). An example that only calls them is not marked.
-;   An example that names a prelude trait, such as Add in a bound or an
-;   impl, is marked hypothetical.
 ; - In an example, ... inside an impl or a fn stands for entries or a body
 ;   that the example leaves out, where only the header or the signature
 ;   matters.

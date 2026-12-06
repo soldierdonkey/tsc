@@ -13,6 +13,7 @@ const FIXES = [
   ["no space around .", "(print jane . dept)", "(print jane.dept)"],
   ["no space after ^", "(match x ^ y => 1 _ => 2)", "(match x ^y => 1 _ => 2)"],
   ["no space around ::", "circle :: Shape", "circle::Shape"],
+  ["!= is one word", "(!=  a b )", "(!= a b)"],
   ["prefix .. hugs its name", '(Employee .. jane name = "b")', '(Employee ..jane name = "b")'],
   ["pattern .. is spaced", "(match xs (list 1..3) => 1 _ => 0)", "(match xs (list 1 .. 3) => 1 _ => 0)"],
   ["pattern .. before a name in a list", "(match xs (list a ..b) => b _ => 0)", "(match xs (list a .. b) => b _ => 0)"],
@@ -86,6 +87,7 @@ const FIXES = [
 const CLEAN = [
   "(+ x y)",
   "(let add = +)",
+  "(!= a b)",
   '(print "a  ( b ]")',
   "(list 1 .. 3)",
   "(print grid.0.1)",

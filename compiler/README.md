@@ -45,7 +45,7 @@ comments cite them by name, as in "Shortcuts, in compiler/README.md".
 | Behaviour | The interpreter follows the spec. A question it meets about what a program does goes in the spec's open questions, since it applies to the compiler too, never into the interpreter alone. Where the spec is open, the interpreter leaves the feature out or makes a temporary choice, listed below and marked in code. |
 | Language | Rust, the compiler's language too, so the passes are written once. Its fixed-width integers match `#integer_overflow` and `#shift_width`. |
 | Shared front end | The lexer, parser, dependency pass and type pass are the compiler's own front end, built to be kept: source spans, real diagnostics, and a typed IR codegen can use. The compiler needs the type pass and the dependency pass unchanged, and `#settled_by_arguments` keeps the type pass small. The evaluator is its own crate, so the interpreter is easy to retire. |
-| Shortcuts | Only the interpreter may hard-code the built-in traits on the built-in types (`#open_prelude_traits`): `check/src/prelude.rs` and `eval/src/builtins.rs`. Neither is a rule of the language. |
+| Shortcuts | Only the interpreter may hard-code the built-in traits on the built-in types (`#prelude`): `check/src/prelude.rs` and `eval/src/builtins.rs`. Neither is a rule of the language. |
 | Types at run time | The evaluator runs on the typed IR, after the type pass, and holds no type in a value. The IR gives the type wherever one is needed. |
 | Size types | `usize` and `isize` are 64 bits (`#size_types`). |
 | Big and wide numbers | Left out: `u128` and wider, `ubig`, `ibig`, `f128`, `f256` (`#big_types`). The type pass accepts them; the evaluator stops with "not supported by the interpreter yet". Added when a program needs them. |
@@ -88,14 +88,6 @@ names.
 
 - An unsuffixed integer literal does not take a float type from where it
   stands (`#open_float_from_integer`).
-- The cast pairs (`#open_widen_pairs`): Widen follows `#as_widens`, takes an
-  unsigned type to a signed type wider than it on every target (u32 to i64,
-  not usize to isize), and char to u32 and every wider unsigned type and
-  ibig. TryAs goes between any two integers, between any two floats, and
-  from an integer to char. Wrap goes from any integer to any integer but
-  the big types.
-- min, max and clamp are the methods of a trait named MinMax
-  (`#open_prelude_traits`).
 - A generic function named bare, as in `first_or`, has its generic type
   (`#forall_in_type`). Binding it, passing it or giving it as a define's
   value without its type arguments is the error of
@@ -133,9 +125,6 @@ checked.
 - `eval::with_stack` runs a program on a thread with a 256 MiB stack, and
   turns its last 4 MiB into a `stack_overflow` panic (`#resource_panics`).
   The type pass runs on that thread too, since the typed IR holds `Rc`s.
-- min and max with a NaN give nan, as clamp does (`#open_prelude_traits`).
-- try_as from f64 to f32 rounds to the nearest f32, and gives Option.None
-  only outside f32's range (`#open_widen_pairs`).
 - parse to a float type reads a decimal integer such as 5 too
   (`#open_float_from_integer`). A string that ends too early, such as "5."
   or "-", is Invalid at its length.
@@ -144,10 +133,30 @@ checked.
   fails.
 - No signaling NaN can arise, since no operation makes one, so nothing
   checks for one (`#nan_comparison`).
-- No program can write a Canonical impl until the trait is declared
-  (`#open_prelude_traits`), so canonical and canonical_of give the same
-  text, and `#canonical_text_checks` has nothing to check. A value too deep
-  to write as text panics with kind `stack_overflow`.
+- No program can write a Canonical impl until the prelude is loaded (see
+  below), so canonical and canonical_of give the same text, and
+  `#canonical_text_checks` has nothing to check. A value too deep to write
+  as text panics with kind `stack_overflow`.
+
+### Until the prelude is loaded
+
+The spec declares the prelude's traits (`#prelude`), but the interpreter
+does not load `std/prelude.tsc` yet: the todo
+[builtins-prelude-traits](../docs/todo/builtins-prelude-traits.md) does
+that. Until then the traits are hard-coded, and differ from the spec:
+
+- The traits keep their old working names, Powf, Unwrap and Bineq, and
+  bitwise is one trait, Bits. min, max and clamp are the methods of a
+  trait named MinMax, not of PartialOrd (`#min_max_clamp`). Eq, Ord, Num,
+  Scale and the six bitwise traits do not exist, and neither does `!=`.
+- `<` and the rest work on the numerical types only, not on string, char,
+  bool or the containers (`#ordered_types`).
+- The cast pairs follow the earlier rules: TryAs goes between any two
+  integers, between any two floats, and from an integer to char, but never
+  between integers and floats (`#try_as`). try_as from f64 to f32 rounds to
+  the nearest f32, and gives Option.None only outside f32's range. char
+  widens to u32, every wider unsigned type and ibig, but not to the signed
+  types `#as_widens` makes wider by transitivity.
 
 ### Doc examples
 

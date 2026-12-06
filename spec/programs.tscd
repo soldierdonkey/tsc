@@ -415,7 +415,6 @@
     (debug 5)  ; dev build: warning: debug_use; release build: error: release_only  [#release_only_error]
     (print (to_string 5)))})  ; fine in both  [#release_only_error]
 ; in a release build:
-; hypothetical: Canonical is a prelude trait (#canonical_and_magic)
 (define check = {fn [forall T with [Canonical T]] |x : T -> T| x})  ; allowed: a bound only  [#test_only_uses]
 (define label = {fn |n : u32 -> string| (canonical n)})  ; error: release_only, canonical in release code  [#release_only_error]
 
@@ -438,8 +437,8 @@
 ;     qualified:    (mod std::collections::hash_map), then
 ;                   hash_map::HashMap; likewise rb_tree, deque, sets,
 ;                   and I/O beyond print (#open_input_output)
-;   The built-in traits live in the prelude (#operators_are_methods). Their
-;   design comes later (#open_prelude_traits). A top-level name the prelude
+;   The built-in traits live in the prelude, the module std::prelude
+;   (#operators_are_methods, #prelude). A top-level name the prelude
 ;   already has is an error, and a local one warns
 ;   (#unique_top_level_names, #shadowing).
 ;   why: common code stays short, specialized structures are visible at
@@ -453,8 +452,6 @@
 ;   - Is std a reserved first segment, so a project cannot have a std/
 ;     directory? Do the sibling and internal rules (#module_visibility)
 ;     apply inside std?
-;   - Is the prelude a real module, std::prelude, that can also be written
-;     qualified?
 ; - Can a module re-export items from a module it imports?
 ; - #open_project_root How does the compiler find the entry module, and
 ;   where is the root of a project with no main (#module_path)?

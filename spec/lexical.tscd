@@ -49,7 +49,7 @@
 ;   why: x-1 then has one reading, x followed by the literal -1
 ; - #maximal_munch The lexer always takes the longest token it can (maximal
 ;   munch). The symbol tokens are a fixed set:
-;     ->  =>  ==  <=  >=  ::  ..  .  :  =  @  ^  _  +  -  *  /  %  <  >
+;     ->  =>  ==  !=  <=  >=  ::  ..  .  :  =  @  ^  _  +  -  *  /  %  <  >
 ;   together with the delimiters (#delimiters). Any other run of symbols is
 ;   read as several of these tokens, or is an error. A . belongs to a number
 ;   only with a digit after it (#float_literal), so 1..3 is 1, .. and 3.
@@ -63,7 +63,7 @@
 ;   categories. These are separate from the token classes (#token_classes).
 ;     brackets    ( ) [ ] { } | |
 ;     words       keywords, special forms, identifiers, literals, _, and
-;                 the operators + - * / % == < > <= >=
+;                 the operators + - * / % == != < > <= >=
 ;     separators  -> = => @ :, and .. in a pattern (#list_and_array_patterns)
 ;     joiners     . :: ^, and .. before a name (#copying_fields)
 ;   Layout (#layout) sets the spacing between the categories.
@@ -233,7 +233,7 @@ true  ; type: bool  [#bool_literals]
 ; - #char_not_numerical char is not a numerical type (#numerical_types). (as
 ;   [u32] c) gives the code point of c, and (try_as [char] n) turns a u32
 ;   back into a char (#casting).
-;   Whether chars can be compared with < is open (#open_char_ordering).
+;   Chars are ordered by their code points (#ordered_types).
 
 'c'          ; type: char                                     [#char_literal_syntax]
 'hello'      ; error: ' delimits a single char                [#single_quotes]
