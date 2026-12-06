@@ -1,0 +1,51 @@
+;:: Transforms a 2-vector, a 3-vector and a 5-vector with one matrix library.
+(mod linalg::matrix)  ; binds the prefix matrix; its exports are reached as matrix::name  [#default_prefix]
+(type Plane = [matrix::Matrix i32 2 2])  ; an alias of a library alias, written with the module prefix  [#alias_expansion]
+;: Returns the matrix that turns a plane vector a quarter turn to the left.
+;: returns: the matrix of rows (0 -1) and (1 0)
+;: example main:
+;:   (matrix::apply (quarter_turn) (array 1 0))  ; returns: (array 0 1)
+(define quarter_turn = {fn |-> Plane|
+    (array (array 0 -1) (array 1 0))})
+;: Returns the matrix that scales each axis of a 3-vector by its own factor.
+;: returns: the diagonal matrix of 2.0, 3.0 and 0.5
+;: example main:
+;:   (matrix::apply (stretch) (array 1.0 1.0 1.0))  ; returns: (array 2.0 3.0 0.5)
+(define stretch = {fn |-> [matrix::Matrix f64 3 3]|
+    (array (array 2.0 0.0 0.0)
+           (array 0.0 3.0 0.0)
+           (array 0.0 0.0 0.5))})
+;: Returns the matrix that drops the third item of a 3-vector.
+;: returns: a matrix of 2 rows and 3 columns
+;: example main:
+;:   (matrix::apply (flatten) (array 1.0 2.0 3.0))  ; returns: (array 1.0 2.0)
+(define flatten = {fn |-> [matrix::Matrix f64 2 3]|
+    (array (array 1.0 0.0 0.0)
+           (array 0.0 1.0 0.0))})
+;: Returns the matrix that moves each item of a 5-vector one place up, and the first to the end.
+;: returns: a matrix with a one at column (i + 1) mod 5 of each row i
+;: example main:
+;:   (matrix::apply (rotate_up) (array 1 2 3 4 5))  ; returns: (array 2 3 4 5 1)
+(define rotate_up = {fn |-> [matrix::Matrix i32 5 5]|
+    (build [5] {fn |i : usize -> [matrix::Vector i32 5]|
+        (build [5] {fn |j : usize -> i32|
+            (if (== j (% (+ i 1_usize) 5_usize)) 1 0)})})})
+;: Prints the three vectors before and after their transforms.
+;: returns: ()
+;: example main:
+;:   (main)  ; prints: 3 4 -> -4 3
+;:           ;       : 1.0 2.0 4.0 -> 2.0 6.0 2.0
+;:           ;       : 1.0 2.0 4.0 -> 1.0 2.0
+;:           ;       : 1 2 3 4 5 -> 3 4 5 1 2
+;:           ;       : 1 2 3 4 5 -> 2 3 4 5 1
+(define main = {fn |-> Unit| (do
+    (let plane : [matrix::Vector i32 2] = (array 3 4))
+    (print (`${a} -> ${b}` (matrix::vector_text plane) (matrix::vector_text (matrix::apply (quarter_turn) plane))))
+    (let space : [matrix::Vector f64 3] = (array 1.0 2.0 4.0))
+    (print (`${a} -> ${b}` (matrix::vector_text space) (matrix::vector_text (matrix::apply (stretch) space))))
+    (print (`${a} -> ${b}` (matrix::vector_text space) (matrix::vector_text (matrix::apply (flatten) space))))
+    (let five : [matrix::Vector i32 5] = (array 1 2 3 4 5))
+    (let twice = (matrix::multiply (rotate_up) (rotate_up)))  ; 5 by 5 times 5 by 5  [#omitted_type_arguments]
+    (print (`${a} -> ${b}` (matrix::vector_text five) (matrix::vector_text (matrix::apply twice five))))
+    (let back = (matrix::multiply (rotate_up) (matrix::identity [i32] [5])))  ; times the identity changes nothing, so this is rotate_up again
+    (print (`${a} -> ${b}` (matrix::vector_text five) (matrix::vector_text (matrix::apply back five)))))})

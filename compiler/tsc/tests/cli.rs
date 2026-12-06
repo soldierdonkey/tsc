@@ -1,4 +1,4 @@
-//! The `tsc` command end to end: `tsc run` and `tsc test` on the five
+//! The `tsc` command end to end: `tsc run` and `tsc test` on the six
 //! example programs (`examples/`), and on the small projects under
 //! `tests/projects/`.
 
@@ -68,6 +68,12 @@ fn the_example_programs() {
             4,
         ),
         ("functions_as_values", "10\n24\n4\nabc\n12\n", 4),
+        (
+            "matrix_transforms",
+            "3 4 -> -4 3\n1.0 2.0 4.0 -> 2.0 6.0 2.0\n1.0 2.0 4.0 -> 1.0 2.0\n\
+             1 2 3 4 5 -> 3 4 5 1 2\n1 2 3 4 5 -> 2 3 4 5 1\n",
+            15,
+        ),
     ] {
         let r = run(&example(name));
         assert_eq!((r.code, r.stderr.as_str()), (0, ""), "tsc run {name}");

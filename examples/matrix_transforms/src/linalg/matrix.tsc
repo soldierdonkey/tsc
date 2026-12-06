@@ -1,0 +1,122 @@
+;:: A small matrix library: matrices and vectors whose sizes are in their types.
+(export Number Matrix Vector dot identity apply multiply vector_text)  ; everything main needs  [#export_anywhere]
+;: The numbers a matrix can hold: the operations its products need.
+;: type T: the type of the numbers
+(trait [Number T]
+    ;: Returns the sum of two numbers.
+    ;: param 1: the first number
+    ;: param 2: the second number
+    ;: returns: their sum
+    plus : [T T -> T]
+    ;: Returns the product of two numbers.
+    ;: param 1: the first number
+    ;: param 2: the second number
+    ;: returns: their product
+    times : [T T -> T]
+    ;: Returns the number that adds nothing.
+    ;: returns: zero
+    zero_value : [-> T]  ; T is in no parameter, so a call gives it, as (zero_value [i32])  [#unmentioned_trait_parameters]
+    ;: Returns the number that multiplies as itself.
+    ;: returns: one
+    one_value : [-> T]
+    ;: Returns a number as text.
+    ;: param 1: the number to show
+    ;: returns: the number's text
+    show : [T -> string])
+;: i32 as a matrix number. Overflow panics, as + and * do.
+;: example main:
+;:   (plus 2 3)  ; returns: 5
+(impl [Number i32]
+    plus = {fn |a : i32 b : i32 -> i32| (+ a b)}
+    times = {fn |a : i32 b : i32 -> i32| (* a b)}
+    zero_value = {fn |-> i32| 0}
+    one_value = {fn |-> i32| 1}
+    show = {fn |a : i32 -> string| (to_string a)})
+;: f64 as a matrix number.
+;: example main:
+;:   (times 1.5 2.0)  ; returns: 3.0
+(impl [Number f64]
+    plus = {fn |a : f64 b : f64 -> f64| (+ a b)}
+    times = {fn |a : f64 b : f64 -> f64| (* a b)}
+    zero_value = {fn |-> f64| 0.0}
+    one_value = {fn |-> f64| 1.0}
+    show = {fn |a : f64 -> string| (to_string a)})
+;: A matrix of R rows and C columns, as an array of rows.
+;: type T: the type of the numbers
+;: type R: the number of rows
+;: type C: the number of columns
+;: example main:
+;:   (let m : [Matrix i32 2 2] = (array (array 1 2) (array 3 4)))
+;:   (apply m (array 1 1))  ; returns: (array 3 7)
+(type [Matrix T (R : usize) (C : usize)] = [Array [Array T C] R])  ; an alias is its expansion, so m is also an [Array [Array i32 2] 2]  [#alias_is_expansion]
+;: A column of N numbers.
+;: type T: the type of the numbers
+;: type N: the number of items
+;: example main:
+;:   (let v : [Vector i32 3] = (array 1 2 3))
+;:   (dot v v)  ; returns: 14
+(type [Vector T (N : usize)] = [Array T N])
+;: Returns the dot product of two vectors of one length.
+;: type T: the type of the numbers
+;: type N: the length of both vectors
+;: param a: the first vector
+;: param b: the second vector
+;: returns: the sum of the products of the items at each index, and zero for
+;: two empty vectors
+;: example main:
+;:   (dot (array 1 2 3) (array 4 5 6))  ; returns: 32
+;: example main:
+;:   (dot (array 0.5 2.0) (array 4.0 0.25))  ; returns: 2.5
+(define dot = {fn [forall T (N : usize) with [Number T]]
+    |a : [Vector T N] b : [Vector T N] -> T|
+    (fold (zip a b times [T]) (zero_value [T]) plus [T])})  ; zip needs one N for both, so a length mismatch is a compile error  [#zip]
+;: Returns the identity matrix of size N.
+;: type T: the type of the numbers
+;: type N: the number of rows and of columns
+;: returns: a matrix with one on the diagonal and zero elsewhere
+;: example main:
+;:   (identity [i32] [3])  ; returns: (array (array 1 0 0) (array 0 1 0) (array 0 0 1))
+(define identity = {fn [forall T (N : usize) with [Number T]] |-> [Matrix T N N]|
+    (build [N] {fn |i : usize -> [Vector T N]|
+        (build [N] {fn |j : usize -> T|
+            (if (== i j) (one_value [T]) (zero_value [T]))})})})  ; the size N is a value argument  [#built_array_length]
+;: Multiplies a matrix by a vector.
+;: type T: the type of the numbers
+;: type R: the number of rows of the matrix, and the length of the result
+;: type C: the number of columns of the matrix, and the length of the vector
+;: param m: the matrix
+;: param v: the vector to transform
+;: returns: the vector whose item at each row is that row's dot product with v
+;: example main:
+;:   (apply (array (array 0 -1) (array 1 0)) (array 3 4))  ; returns: (array -4 3)
+(define apply = {fn [forall T (R : usize) (C : usize) with [Number T]]
+    |m : [Matrix T R C] v : [Vector T C] -> [Vector T R]|
+    (map m {fn |row : [Vector T C] -> T| (dot row v)})})
+;: Multiplies two matrices.
+;: type T: the type of the numbers
+;: type R: the number of rows of a, and of the result
+;: type K: the number of columns of a, and of rows of b
+;: type C: the number of columns of b, and of the result
+;: param a: the left matrix
+;: param b: the right matrix
+;: returns: the matrix that transforms as b does, then as a does
+;: example main:
+;:   (multiply (array (array 1 2)) (array (array 3) (array 4)))  ; returns: (array (array 11))
+(define multiply = {fn [forall T (R : usize) (K : usize) (C : usize) with [Number T]]
+    |a : [Matrix T R K] b : [Matrix T K C] -> [Matrix T R C]|
+    (map a {fn |row : [Vector T K] -> [Vector T C]|
+        (fold (zip row b {fn |s : T r : [Vector T C] -> [Vector T C]|
+                (map r {fn |x : T -> T| (times s x)})})  ; each row of b, scaled by the matching item of row
+            (fill [C] (zero_value [T]))
+            {fn |acc : [Vector T C] r : [Vector T C] -> [Vector T C]|
+                (zip acc r plus [T])})})})
+;: Returns a vector as text, its items in order and separated by spaces.
+;: type T: the type of the numbers
+;: type N: the length of the vector
+;: param v: the vector to show
+;: returns: the items as text, such as "1 2 3"; "" for an empty vector
+;: example main:
+;:   (vector_text (array 1 2 3))  ; returns: "1 2 3"
+(define vector_text = {fn [forall T (N : usize) with [Number T]] |v : [Vector T N] -> string|
+    (fold (map v show [T]) "" {fn |acc : string s : string -> string|
+        (if (== acc "") s (+ acc (+ " " s)))})})
