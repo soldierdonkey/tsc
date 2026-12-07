@@ -12,7 +12,7 @@ How to run and test a project with it is in the
 | `syntax/` | The lexer, the parser and project loading (`#lexical`, `#grammar`, `#file_is_module`), the embedded prelude (`#prelude_module`), and reading doc examples (`#doc_examples`). |
 | `check/` | Name resolution, the dependency pass (`#define_dependencies`), the type pass (`#settled_by_arguments`), monomorphization (`#monomorphization`) and the typed IR. `check::check` runs them all on a loaded project. `check::examples` checks each doc example as a program of its own (`#example_checking`). |
 | `eval/` | The evaluator, canonical text (`#canonical_text`), and running doc examples (`eval::test_project`). It reads only the typed IR from `check`. |
-| `tsym/` | The `tsym` binary: `tsym run <project>` and `tsym test <project> [<path>...]` (`#tsym_test`), and later `tsym build`. `tests/cli.rs` runs it on the example programs and on the small projects of `tests/projects/`. |
+| `tsym/` | The `tsym` binary: `tsym run <project>`, `tsym test <project> [<path>...]` (`#tsym_test`) and `tsym --version`, and later `tsym build`. `tests/cli.rs` runs it on the example programs and on the small projects of `tests/projects/`. |
 
 `syntax` and `check` are the compiler's own front end and are kept. `eval`
 is provisional: it is deleted when the interpreter is retired, once the

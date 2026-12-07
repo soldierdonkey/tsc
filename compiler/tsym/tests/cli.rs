@@ -201,3 +201,12 @@ fn usage() {
     assert_eq!(r.code, 0);
     assert!(r.stdout.starts_with("usage: "));
 }
+
+#[test]
+fn version() {
+    for flag in ["--version", "-V", "version"] {
+        let r = tsym(&[flag]);
+        assert_eq!(r.code, 0, "{flag}");
+        assert_eq!(r.stdout, format!("tsym {}\n", env!("CARGO_PKG_VERSION")), "{flag}");
+    }
+}

@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use eval::{ExampleReport, Failure, TestReport};
 use syntax::{Project, load_project};
 
-const USAGE: &str = "usage: tsym run <project>\n       tsym test <project> [<path>...]";
+const USAGE: &str = "usage: tsym run <project>\n       tsym test <project> [<path>...]\n       tsym --version";
 
 /// The program ran, and main returned (`#exit_codes`).
 const OK: u8 = 0;
@@ -34,6 +34,11 @@ fn main() -> ExitCode {
         [cmd, project, paths @ ..] if cmd == "test" => test(Path::new(project), paths),
         [flag] if matches!(flag.as_str(), "help" | "-h" | "--help") => {
             println!("{USAGE}");
+            OK
+        }
+        // The version of the compiler workspace, which release.sh sets.
+        [flag] if matches!(flag.as_str(), "version" | "-V" | "--version") => {
+            println!("tsym {}", env!("CARGO_PKG_VERSION"));
             OK
         }
         _ => {
