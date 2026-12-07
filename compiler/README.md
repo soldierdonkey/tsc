@@ -34,6 +34,39 @@ cargo run -p tsym -- test ../examples/fizzbuzz
 Run `cargo test` after every change here, and say so in the commit body
 ([AGENTS.md](../AGENTS.md)).
 
+## Releases
+
+Users install a release of `tsym` with [install.sh](../install.sh)
+([README](../README.md#running-tsc-programs)). A release is a GitHub
+Release with one prebuilt `tsym` for each platform below. Each is
+`tsym-<target>.tar.gz`, holding only the binary (the prelude is compiled
+into it), with its checksum in `tsym-<target>.tar.gz.sha256`.
+
+| Target | Built on |
+| --- | --- |
+| `aarch64-apple-darwin` | macOS, arm64 |
+| `x86_64-apple-darwin` | macOS, arm64, cross-compiled |
+| `x86_64-unknown-linux-musl` | Linux, x86_64 (static, so any distribution runs it) |
+| `aarch64-unknown-linux-musl` | Linux, arm64 (static) |
+
+The version is the workspace's, `version` in `Cargo.toml`, which
+`tsym --version` prints. It stays at 0.0.0 until the first release. Change
+it only by releasing, from the repo root, on an up-to-date `main` with a
+clean working tree:
+
+```sh
+./release.sh 0.1.0
+```
+
+[release.sh](../release.sh) sets the version in `Cargo.toml` and
+`Cargo.lock`, runs `cargo test`, commits `compiler: release v0.1.0` and
+tags it `v0.1.0`. Then it asks before pushing `main` and the tag. Pushing
+the tag starts [.github/workflows/release.yml](../.github/workflows/release.yml),
+which checks the tag against `tsym --version`, runs `cargo test`, builds
+each target and publishes the release with generated notes. Its progress
+is on the repo's Actions page. If you answer no, the script prints the
+commands to push later or to undo the commit and tag.
+
 ## Decisions
 
 Settled on 2026-12-04 and 2026-12-05, when the interpreter was built. Code

@@ -32,8 +32,28 @@ example programs in `examples/`.
 
 TSC is a compiled language, but no compiler exists yet. Until one does, the
 `tsym` command runs programs with a provisional interpreter, which follows
-the spec and is retired once the compiler runs the example programs. Build
-it with stable Rust, from the repo root:
+the spec and is retired once the compiler runs the example programs.
+
+On macOS or Linux (x86_64 or arm64), install the latest release with one
+line, in zsh or bash:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/soldierdonkey/tsc/main/install.sh | sh
+```
+
+The script, [install.sh](install.sh), downloads the prebuilt `tsym` from the
+[GitHub releases](https://github.com/soldierdonkey/tsc/releases), checks
+its SHA-256 checksum and puts it in `~/.local/bin`, adding that folder to
+the `PATH` in your shell's startup file if it is not there yet. Rerun it to
+update. To pin a version, set `TSYM_VERSION`; to install elsewhere, set
+`TSYM_INSTALL_DIR`; to leave your startup file alone, set
+`TSYM_NO_MODIFY_PATH=1`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/soldierdonkey/tsc/main/install.sh | TSYM_VERSION=0.1.0 sh
+```
+
+To build it from a checkout instead, with stable Rust, from the repo root:
 
 ```sh
 cargo build --release --manifest-path compiler/Cargo.toml
@@ -43,8 +63,11 @@ The command is then `compiler/target/release/tsym`. Running
 `./install-tsym.sh` instead rebuilds it and puts `tsym` on your `PATH`
 (through `cargo install`, adding cargo's bin folder to your shell's startup
 file if it is not on the `PATH` yet). Rerun it after changing the compiler.
+How releases are made is in
+[compiler/README.md](compiler/README.md#releases).
 
 ```sh
+tsym --version                       # the version, as tsym 0.1.0
 tsym run examples/fizzbuzz           # check the program, then run its main
 tsym test examples/fizzbuzz          # run every doc example in the project
 tsym test examples/shapes main::area # run only the doc examples of area

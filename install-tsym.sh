@@ -1,5 +1,6 @@
 #!/bin/sh
 # Rebuild the provisional interpreter, tsym, and install it on your PATH.
+# For contributors, from a checkout; users install a release with install.sh.
 #
 # Runs `cargo install` on compiler/tsym, which builds it in release mode
 # and puts the binary in cargo's bin folder (~/.cargo/bin by default).
