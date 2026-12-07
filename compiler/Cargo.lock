@@ -4,14 +4,14 @@ version = 4
 
 [[package]]
 name = "check"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "syntax",
 ]
 
 [[package]]
 name = "eval"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "check",
  "syntax",
@@ -19,11 +19,11 @@ dependencies = [
 
 [[package]]
 name = "syntax"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "tsym"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "check",
  "eval",
