@@ -62,6 +62,7 @@ name in snake_case.
 | repo | `README.md`, `AGENTS.md`, `CLAUDE.md` | Overview, contributor rules, and the Claude Code pointer to AGENTS.md. |
 | repo | `docs/README.md`, `docs/area-map.md` | The docs index with the area index, and this map. |
 | repo | `docs/TODO.md`, `docs/todo/README.md`, `docs/todo/_template.md` | The todo index, workflow and template. |
+| repo | `docs/roadmap.md` | The planned order of work: milestones from the prelude to packages, each with what it needs, settles, builds, and when it is done. |
 | repo | `.gitignore`, `.claude/settings.json` | Ignored files; Claude Code permissions. |
 
 ## Todos and audits
