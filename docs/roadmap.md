@@ -76,7 +76,9 @@ Now in progress.
 - **Builds:** the built-in traits and their impls for the built-in types,
   in `std/prelude.tsc` (`#prelude`).
 - **Done when:** the prelude declares every built-in trait and impl the
-  spec describes, and `cargo test` passes in `compiler/`.
+  spec describes, and `cargo test` passes in `compiler/`. That holds as of
+  2026-12-11. What is left, and the milestone each part belongs to, is in
+  [builtins-prelude-gaps](todo/builtins-prelude-gaps.md).
 
 ## 2. Basic I/O
 
