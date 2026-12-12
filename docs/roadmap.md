@@ -15,17 +15,17 @@ Change it when the plan changes, and say why in the
 | # | Milestone | Needs | Done when |
 | --- | --- | --- | --- |
 | 1 | [Prelude](#1-prelude) | | The prelude matches the spec's built-in traits |
-| 2 | [Macros](#2-macros) | 1 | An example program defines and uses a macro |
-| 3 | [Prelude, part 2](#3-prelude-part-2) | 2 | The prelude derives what it used to write by hand |
-| 4 | [Basic I/O](#4-basic-io) | 1 | An example program reads a file and its arguments |
-| 5 | [Compiler](#5-compiler) | 3, 4 | Compiled and interpreted runs agree on every example |
-| 6 | [C interop](#6-c-interop) | 5 | `std::io` runs on libc through the C interop |
-| 7 | [Standard library](#7-standard-library) | 3, 6 | The `std::` modules of `#open_standard_library` exist |
-| 8 | [Macros, part 2: inputs](#8-macros-part-2-inputs) | 2, 4 | A macro generates code from a data file |
+| 2 | [Basic I/O](#2-basic-io) | 1 | An example program reads a file and its arguments |
+| 3 | [Compiler](#3-compiler) | 2 | The JIT runs every example as the evaluator did, and the evaluator is deleted |
+| 4 | [Macros](#4-macros) | 3 | An example program defines and uses a macro |
+| 5 | [Prelude, part 2](#5-prelude-part-2) | 4 | The prelude derives what it used to write by hand |
+| 6 | [C interop](#6-c-interop) | 3 | `std::io` runs on libc through the C interop |
+| 7 | [Standard library](#7-standard-library) | 5, 6 | The `std::` modules of `#open_standard_library` exist |
+| 8 | [Macros, part 2: inputs](#8-macros-part-2-inputs) | 4 | A macro generates code from a data file |
 | 9 | [Packages](#9-packages) | 7 | A project depends on another by version |
 | 10 | [Spec freeze and self-hosting](#10-spec-freeze-and-self-hosting) | 9 | The TSC compiler compiles itself (optional) |
 
-Milestone 4 needs only the prelude, so it can run beside 2 and 3.
+Milestone 6 needs only the compiler, so it can run beside 4 and 5.
 
 ## Settled already
 
@@ -43,24 +43,31 @@ The compiler milestone might seem to need these decided first. They are:
 - **Panics.** A panic ends the program with exit code 101 (`#exit_codes`).
   Nothing catches one, so the compiler needs no unwinding.
 
-## The evaluator stays
+## One implementation, through LLVM
 
-The provisional interpreter, `compiler/eval`, was to be deleted once the
-compiler runs the example programs. It stays, for two jobs:
+TSC has one implementation of what a program does: the compiler's code
+generator. LLVM is linked into `tsym` as a library, and runs that code in
+three ways:
 
-- **It runs macros.** Macros run while the program compiles. The decisions
-  in [macros-definition-expansion](todo/macros-definition-expansion.md)
-  call for an interpreter: an exact step budget, expansion in small rounds
-  as calls become ready, and pure macros. Compiled macros would make the
-  budget depend on the optimizer, and need a build and a link for each
-  round.
-- **It is the reference for the compiler.** Every example program and doc
-  example runs under both, and the outputs must match.
+| Command | How it runs |
+| --- | --- |
+| `tsym test`, `tsym run` | Program mode, in LLVM's JIT (ORC), inside `tsym`. No linker. |
+| Macro expansion | Macro mode, in the same JIT, while the program compiles ([milestone 4](#4-macros)). |
+| `tsym build` | Program mode, for the target: optimized, written as an object file, then linked. |
 
-It already runs from the typed IR of `check`, the IR that the compiler's
-code generation will read. Milestone 2 drops the word provisional from
-`compiler/eval`, `compiler/README.md`, the [area map](area-map.md) and the
-[README](../README.md).
+- **Why a JIT, and not an interpreter.** Macros need code run while the
+  program compiles. With an interpreter beside the compiler, the language
+  would have two implementations that must agree. An interpreter of LLVM IR
+  would avoid that, but it runs far slower than JIT code, and LLVM's own is
+  no longer maintained. The JIT, at `-O0` and compiling each function when
+  it is first called, starts in milliseconds.
+- **The evaluator is temporary.** `compiler/eval` stays while the compiler
+  is built, as the reference that compiled runs are compared against. It is
+  deleted at the end of [milestone 3](#3-compiler), as its docs already
+  say.
+- **The cost is the build.** LLVM is a pinned major version, linked
+  statically into every release of `tsym`. Contributors install that
+  version. Upgrading it is a change of its own.
 
 ## 1. Prelude
 
@@ -71,54 +78,12 @@ Now in progress.
 - **Done when:** the prelude declares every built-in trait and impl the
   spec describes, and `cargo test` passes in `compiler/`.
 
-## 2. Macros
+## 2. Basic I/O
+
+Before the compiler, since it is cheap in the evaluator and lets the
+compiler be tested on larger programs.
 
 - **Needs:** 1.
-- **Settles:**
-  - [macros-macro-tokens](todo/macros-macro-tokens.md): what a macro reads
-    and returns.
-  - [macros-definition-expansion](todo/macros-definition-expansion.md):
-    what a macro may run and when it runs. Its question on what pure
-    excludes also covers `print`, `debug` and, once milestone 6 adds it,
-    calling C.
-  - How a macro is defined and called, the template (quote) syntax, and
-    whether `!` marks a call. These are left out of both todos, so they
-    need a todo of their own.
-  - Whether a derive can be written as a macro (`#open_automatic_impls`).
-- **Builds:**
-  - `spec/macros.tscd`, with `macros` in the
-    [area index](README.md#area-index).
-  - Expansion in `check`: pending names, ready calls, and the error for
-    calls that can never be ready.
-  - In `eval`: a step count, conversion between the compiler's tokens and
-    `TokenTree` values, and running a program that is only partly
-    expanded.
-  - The extension: macro syntax in `build-grammar.js` (AGENTS.md, rule 3).
-- **Done when:** both macro todos are closed, and an example program
-  defines a macro, calls it, and passes `tsym test`.
-
-## 3. Prelude, part 2
-
-The prelude rewritten with the macros of milestone 2, and the open
-questions that shape every library API settled before the library grows.
-
-- **Needs:** 2.
-- **Settles:**
-  - Automatic impls, as derive macros (`#open_automatic_impls`).
-  - Passing a `Result.Error` along without a match at every step, which
-    `#open_programs` lists. Leaning: a prelude macro, so it needs no new
-    special form.
-  - Which list operations exist (`#open_list_operations`), the text of
-    `to_string` (`#open_to_string_text`), whether `Map` stays in the
-    prelude (`#open_map`), and a panicking read (`#open_panicking_read`).
-- **Builds:** derives in `std/prelude.tsc` in place of impls written by
-  hand, where the derived impl is the same.
-- **Done when:** the prelude derives every impl it can, and
-  `examples/parsing_with_result` passes errors along with the new macro.
-
-## 4. Basic I/O
-
-- **Needs:** 1. Not the macros, so it can run beside 2 and 3.
 - **Settles:**
   - What I/O there is (`#open_input_output`): reading standard input,
     writing standard output and standard error, and reading and writing a
@@ -138,13 +103,11 @@ questions that shape every library API settled before the library grows.
   named by its argument and exits with its own code, and its doc examples
   pass `tsym test`.
 
-## 5. Compiler
+## 3. Compiler
 
-Native code through LLVM.
+Native code through LLVM, linked into `tsym`.
 
-- **Needs:** 3 and 4. The compiler does not depend on macro design, since
-  it reads the IR after expansion, but it should not start while the
-  prelude is still changing shape.
+- **Needs:** 2.
 - **Settles first,** in a short spec pass:
   - When a signaling NaN is detected (`#open_signaling_nan`).
   - Which big and wide number types the first compiler supports
@@ -154,24 +117,115 @@ Native code through LLVM.
     (`#open_compile_exit_code`), and enough of `#open_error_categories`
     for panic reports.
 - **Builds:**
-  - A crate `compiler/codegen`: the typed IR, after monomorphization, to
-    textual LLVM IR (`.ll`), compiled and linked by `clang`. Writing text
-    keeps LLVM out of the cargo build, and its version churn with it.
-  - A small runtime: counted allocation, freeing without recursion,
-    panics, the stack check, and the I/O operations of milestone 4. It is
-    written in C at first, so `clang` builds and links it with no cargo
-    step.
-  - `tsym build`. `tsym run` and `tsym test` keep using the evaluator until
-    the compiled runs agree, then `tsym run` compiles. `tsym test --native`
-    runs the doc examples compiled.
-  - A test that runs every example program and doc example both ways and
-    compares their output and exit code.
-- **Done when:** that test passes on every release target (macOS and
-  Linux, x86_64 and arm64), and a release ships `tsym build`.
+  - A crate `compiler/codegen`, on `inkwell`: the typed IR, after
+    monomorphization, to LLVM IR, in program mode.
+  - The runtime, emitted by `codegen` as LLVM IR: counted allocation,
+    freeing without recursion, panics, the stack check, the I/O operations
+    of milestone 2, and canonical text for every type
+    (`#canonical_of_magic`), which `debug` writes and doc examples compare.
+    It calls the system's C library for memory and output. Parts of it can
+    move into the prelude later.
+  - The JIT, for `tsym test` and `tsym run`.
+  - `tsym build`: optimized for the target, an object file written by
+    LLVM, linked by the system's `cc` with the C library. On macOS that is
+    `clang` from the command-line tools, which every macOS program links
+    through; on Linux, any `cc`.
+  - A test that runs every example program and doc example under the JIT,
+    the built binary and the evaluator, and compares their output and exit
+    code.
+  - LLVM in the release workflow, on every target.
+- **Then:** once that test passes on every release target (macOS and
+  Linux, x86_64 and arm64), `tsym test` and `tsym run` use the JIT, and
+  `compiler/eval` is deleted, with its rows in the
+  [area map](area-map.md).
+- **Done when:** the evaluator is deleted and a release ships
+  `tsym build`.
+
+## 4. Macros
+
+- **Needs:** 3.
+- **Settles:**
+  - [macros-macro-tokens](todo/macros-macro-tokens.md): what a macro reads
+    and returns.
+  - [macros-definition-expansion](todo/macros-definition-expansion.md):
+    what a macro may run and when it runs. Its question on what pure
+    excludes also covers `print`, `debug` and calling C
+    ([milestone 6](#6-c-interop)).
+  - How a macro is defined and called, the template (quote) syntax, and
+    whether `!` marks a call. These are left out of both todos, so they
+    need a todo of their own.
+  - Whether a derive can be written as a macro (`#open_automatic_impls`).
+- **Builds:**
+  - `spec/macros.tscd`, with `macros` in the
+    [area index](README.md#area-index).
+  - Expansion in `check`. Today `check` runs each pass once over the whole
+    project. Expansion runs them again as the program grows: resolve what
+    can be resolved, with pending names; find the ready calls; type-check,
+    monomorphize and check the purity of each call's reach; run it; splice
+    in its output; repeat. An error names the calls that can never be
+    ready.
+  - Macro mode in `codegen`, described below.
+  - The extension: macro syntax in `build-grammar.js` (AGENTS.md, rule 3).
+- **Done when:** both macro todos are closed, and an example program
+  defines a macro, calls it, and passes `tsym test`.
+
+### Macro mode
+
+A macro's reach is the macro and everything its body uses. It is compiled
+in groups: the items that use each other, which must be compiled together
+(`#global_scope`), and are most often one define. Expansion is monotone
+(`#unique_top_level_names`, `#no_overlap`), so a compiled group never needs
+compiling again as the program grows. Each group is its own LLVM module in
+the JIT, so the prelude's groups are compiled once and shared by every
+macro.
+
+Macro mode differs from program mode only in this:
+
+- **A step count.** Each call and each `recur` adds one, and running out of
+  the budget is a panic. The count is in the generated code, so it is the
+  same whatever the optimizer does.
+- **An arena for each call.** A macro's memory is freed when its call
+  returns, after its output is copied out. A panic leaks nothing, and a
+  memory limit can be added later, like the step budget.
+- **Panics return to the compiler.** A trampoline, emitted as IR, calls
+  `setjmp` and then the macro, and a panic jumps back to it. Only JIT frames
+  are skipped, never Rust frames. Nothing needs unwinding, since nothing
+  catches a panic. The compiler reports it at the call.
+- **Its own thread,** with a stack of fixed size, so the stack check of
+  `#resource_panics` makes running out of stack a panic, not a crash of
+  `tsym`.
+- **Fixed semantics.** What depends on the target, such as the size types
+  (`#size_types`), has one meaning in a macro, so a compiler that cross
+  compiles cannot let the machine it runs on change a macro's output.
+
+The compiler builds the call's tokens as `TokenTree` values in the arena,
+laid out as `codegen` lays out that enum, calls the macro, and reads back
+the `TokenStream` it returns. An expansion is cached by the hash of its
+groups and of its tokens, so an unchanged call does not run again on the
+next build.
+
+## 5. Prelude, part 2
+
+The prelude rewritten with the macros of milestone 4, and the open
+questions that shape every library API settled before the library grows.
+
+- **Needs:** 4.
+- **Settles:**
+  - Automatic impls, as derive macros (`#open_automatic_impls`).
+  - Passing a `Result.Error` along without a match at every step, which
+    `#open_programs` lists. Leaning: a prelude macro, so it needs no new
+    special form.
+  - Which list operations exist (`#open_list_operations`), the text of
+    `to_string` (`#open_to_string_text`), whether `Map` stays in the
+    prelude (`#open_map`), and a panicking read (`#open_panicking_read`).
+- **Builds:** derives in `std/prelude.tsc` in place of impls written by
+  hand, where the derived impl is the same.
+- **Done when:** the prelude derives every impl it can, and
+  `examples/parsing_with_result` passes errors along with the new macro.
 
 ## 6. C interop
 
-- **Needs:** 5.
+- **Needs:** 3.
 - **Settles:** a new spec entry, with a todo for its design:
   - How a module declares a C function, and how the TSC types map to C
     types.
@@ -179,11 +233,10 @@ Native code through LLVM.
     called when its count reaches zero (`#reference_counting`). TSC has no
     pointer type, so C memory stays behind the handle.
   - Strings across the boundary (`#utf8_strings`).
-  - A C call can do anything, so a macro may not reach one (milestone 2).
-  - How the evaluator calls C, through `libffi`, or whether code that
-    reaches C runs only compiled.
-- **Builds:** C declarations in `check`, calls in `codegen`, and the
-  evaluator's side of the last question.
+  - A C call can do anything, so a macro may not reach one.
+- **Builds:** C declarations in `check`, and calls in `codegen`. The JIT
+  finds C functions in the libraries loaded into `tsym`, so `tsym test` can
+  run code that calls C.
 - **Done when:** `std::io` calls libc through the C interop, in place of
   runtime operations, and an example program uses a small C library.
 
@@ -191,14 +244,14 @@ Native code through LLVM.
 
 One pass, on top of the C interop, so no part is written twice.
 
-- **Needs:** 3 and 6.
+- **Needs:** 5 and 6.
 - **Settles:** the rest of `#open_standard_library`.
 - **Builds:** the `std::` modules: `std::collections` (`hash_map`,
   `rb_tree`, `deque`, sets), strings and formatting, math, processes and
   the environment, and time. The collections are persistent (see
   [Settled already](#settled-already)).
 - **Done when:** each module is documented, every doc example passes
-  compiled and interpreted, and an example program uses `hash_map`.
+  under the JIT and built, and an example program uses `hash_map`.
 
 ## 8. Macros, part 2: inputs
 
@@ -251,10 +304,10 @@ file.
   at the form. Binary files wait for a byte type.
 - **Nothing else can be read.** Not the environment, the clock, the
   network, a directory listing or another program. Nothing is written.
-- **Expansions can be cached.** An expansion depends only on the macro and
-  the tokens it is given, and the file's text is in the tokens. A build
-  expands again only the calls whose files changed. `tsym` can list every
-  file a build read.
+- **Expansions can be cached.** The file's text is in the tokens a macro
+  is given, so the cache of [macro mode](#macro-mode) needs nothing new. A
+  build expands again only the calls whose files changed. `tsym` can list
+  every file a build read.
 - **Its name is not `input`.** A special form's name cannot be bound
   (`#builtin_special_forms`), and `input` is a common name for a binding.
 
@@ -268,8 +321,9 @@ file.
   when a program needs it.
 - **c. Facts about the build.** May a macro see the target, such as its
   size types (`#size_types`), or whether this is a release build? Leaning:
-  the target only, through a form of its own, since a compiler that cross
-  compiles must not let the machine it runs on leak in.
+  the target only, through a form of its own. Macro mode fixes the
+  semantics a macro runs with, but a macro may still need to generate
+  different code for different targets.
 - **d. Size limit.** Does a lint limit the size of a file, as one sets the
   step budget?
 - **e. Root.** Relative to the project root, or to the module's own file?
@@ -277,9 +331,9 @@ file.
 
 ### Plan
 
-- **Needs:** 2 and 4.
-- **Builds:** the rules in `spec/macros.tscd`, the form in `check` and in
-  the extension's word lists (AGENTS.md, rule 3), and the expansion cache.
+- **Needs:** 4.
+- **Builds:** the rules in `spec/macros.tscd`, and the form in `check` and
+  in the extension's word lists (AGENTS.md, rule 3).
 - **Done when:** an example program generates code from a data file, and a
   test shows that changing the file expands only the calls that read it.
 
@@ -310,16 +364,17 @@ file.
 - **Self-hosting is optional.** It needs the language to be good at
   writing compilers. And until the freeze, every language change would be
   made in two compilers. Decide after the freeze whether it is worth it.
-- **If done:** `syntax`, `check`, `eval` and `codegen` are rewritten in TSC
-  and built with the Rust compiler, which is kept to bootstrap. **Done
-  when** the TSC compiler, built by itself, gives the same output as when
-  built by the Rust compiler.
+- **If done:** `syntax`, `check` and `codegen` are rewritten in TSC,
+  calling LLVM's C API through the C interop, and built with the Rust
+  compiler, which is kept to bootstrap. **Done when** the TSC compiler,
+  built by itself, gives the same output as when built by the Rust
+  compiler.
 
 ## Beside the milestones
 
-- **A language server** on top of `check`, after milestone 2, so the
+- **A language server** on top of `check`, after milestone 4, so the
   extension stops repeating the compiler's checks in `lints.js` and
-  `whitespace.js`.
+  `whitespace.js`. It links LLVM too, to expand macros.
 - **Open questions off the path** above, which can be settled whenever
   they come up (`#open_questions`).
 
@@ -337,4 +392,9 @@ file.
     pure, in place of macros that do I/O.
   - Packages come before self-hosting, which waits for a spec freeze and
     may be skipped.
-  - The evaluator stays, to run macros and to check the compiler.
+- 2026-12-11, one implementation: LLVM is linked into `tsym`, and its JIT
+  runs macros, `tsym test` and `tsym run`. So the compiler comes before
+  macros, and the evaluator is deleted once the JIT runs every example as
+  it did. Considered first: keeping the evaluator to run macros, which
+  leaves two implementations to keep in agreement; and an interpreter of
+  LLVM IR, which is far slower than the JIT.
