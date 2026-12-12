@@ -25,6 +25,7 @@ Settled on 2026-12-06. Change them here if the plan changes.
 | Monotone expansion | An expansion only adds code. Nothing it adds may change what code already resolved means; at most it makes that code an error ([constraints, 1](#constraints)). |
 | Order of expansion | The program grows as calls expand, and a call expands once everything its macro reaches is resolved ([the model](#the-model)). |
 | Place of generated items | Generated items stand where the macro call stood, so `#define_order_walk` takes them at the call's place in file order. |
+| How macros run | The compiler's own code generator compiles a macro's reach, and LLVM's JIT (ORC, linked into `tsym`) runs it, in macro mode: a step count, an arena for each call, and panics returned to the compiler. There is no interpreter ([docs/roadmap.md](../roadmap.md), milestone 4). |
 
 ## Steps
 
@@ -88,7 +89,9 @@ would be to change later.
 
 ### Limits
 
-- [ ] **a. Steps.** What counts as a step?
+- [ ] **a. Steps.** What counts as a step? Leaning: each call and each
+  `recur`, counted by the generated code, so the count does not depend on
+  how it is optimized.
 - [ ] **b. The lint.** How does a lint set the budget, and what is the
   default?
 - [ ] **c. Depth.** What is the depth limit on macros writing macros, and
@@ -112,3 +115,7 @@ would be to change later.
 - 2026-12-06, expansion: added monotone expansion, the depth limit on
   macros writing macros, how the program grows during expansion, and the
   place of generated items. Generated `mod` forms left open.
+- 2026-12-11, how macros run: compiled and run in LLVM's JIT, not in an
+  interpreter, so the language has one implementation. An interpreter of
+  LLVM IR was considered and turned down: it is far slower, and LLVM's own
+  is no longer maintained.
