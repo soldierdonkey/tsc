@@ -14,7 +14,7 @@ Change it when the plan changes, and say why in the
 
 | # | Milestone | Needs | Done when |
 | --- | --- | --- | --- |
-| 1 | [Prelude](#1-prelude) | | The prelude matches the spec's built-in traits |
+| 1 | [Prelude](#1-prelude) | | The prelude matches the spec, and the evaluator runs all of it but the widest numbers |
 | 2 | [Basic I/O](#2-basic-io) | 1 | An example program reads a file and its arguments |
 | 3 | [Compiler](#3-compiler) | 2 | The JIT runs every example as the evaluator did, and the evaluator is deleted |
 | 4 | [Macros](#4-macros) | 3 | An example program defines and uses a macro |
@@ -73,12 +73,19 @@ three ways:
 
 Now in progress.
 
-- **Builds:** the built-in traits and their impls for the built-in types,
-  in `std/prelude.tsc` (`#prelude`).
-- **Done when:** the prelude declares every built-in trait and impl the
-  spec describes, and `cargo test` passes in `compiler/`. That holds as of
-  2026-12-11. What is left, and the milestone each part belongs to, is in
-  [builtins-prelude-gaps](todo/builtins-prelude-gaps.md).
+- **Builds:**
+  - The built-in traits and their impls for the built-in types, in
+    `std/prelude.tsc` (`#prelude`). Done as of 2026-12-11.
+  - The gaps of [builtins-prelude-gaps](todo/builtins-prelude-gaps.md),
+    so the evaluator can be the compiler's reference in milestone 3:
+    comparing containers of a program's own types, a program's own
+    `Canonical` impls, the integer types of 128 and 256 bits, doc examples
+    for every trait, and a provisional set of list operations.
+- **Leaves for later:** `f128`, `f256`, `ubig` and `ibig`
+  ([milestone 6](#6-c-interop)), and the parts of the prelude the spec
+  defers ([milestone 5](#5-prelude-part-2)).
+- **Done when:** that todo is closed, and `cargo test` passes in
+  `compiler/`.
 
 ## 2. Basic I/O
 
@@ -112,8 +119,10 @@ Native code through LLVM, linked into `tsym`.
 - **Needs:** 2.
 - **Settles first,** in a short spec pass:
   - When a signaling NaN is detected (`#open_signaling_nan`).
-  - Which big and wide number types the first compiler supports
-    (`#big_types`), and the size types on each target (`#size_types`).
+  - The size types on each target (`#size_types`). The compiler supports
+    the integer types up to 256 bits, as the evaluator does from
+    milestone 1. `f128`, `f256`, `ubig` and `ibig` wait for
+    [milestone 6](#6-c-interop) (`#big_types`).
   - How the stack check of `#resource_panics` is made.
   - The exit code for a program that does not compile
     (`#open_compile_exit_code`), and enough of `#open_error_categories`
@@ -217,11 +226,23 @@ questions that shape every library API settled before the library grows.
   - Passing a `Result.Error` along without a match at every step, which
     `#open_programs` lists. Leaning: a prelude macro, so it needs no new
     special form.
-  - Which list operations exist (`#open_list_operations`), the text of
-    `to_string` (`#open_to_string_text`), whether `Map` stays in the
-    prelude (`#open_map`), and a panicking read (`#open_panicking_read`).
-- **Builds:** derives in `std/prelude.tsc` in place of impls written by
-  hand, where the derived impl is the same.
+  - The parts of the prelude that the spec defers, taken out of
+    [builtins-prelude-gaps](todo/builtins-prelude-gaps.md):
+    - The list operations for good (`#open_list_operations`), in place of
+      the provisional set of milestone 1.
+    - The text of `to_string` for the containers (`#open_to_string_text`).
+    - The bound on a map's keys, and whether `Map` stays in the prelude
+      (`#open_map`). Until then, a `Map` whose keys or values are a
+      program's own types cannot be compared, since the prelude cannot
+      yet go through a map's entries in TSC.
+  - A panicking read (`#open_panicking_read`).
+- **Builds:**
+  - Derives in `std/prelude.tsc` in place of impls written by hand, where
+    the derived impl is the same.
+  - Possibly `list` and `array` as prelude macros. They are special
+    built-ins only because they take any number of arguments
+    (`#list_special_builtin`, `#open_variadic_functions`), which a macro
+    can.
 - **Done when:** the prelude derives every impl it can, and
   `examples/parsing_with_result` passes errors along with the new macro.
 
@@ -236,11 +257,16 @@ questions that shape every library API settled before the library grows.
     pointer type, so C memory stays behind the handle.
   - Strings across the boundary (`#utf8_strings`).
   - A C call can do anything, so a macro may not reach one.
+  - How `f128`, `f256`, `ubig` and `ibig` are built (`#big_types`): on a
+    C library, in TSC on top of the integer types, or, for `f128`, on
+    LLVM's own `fp128` where the target has it.
 - **Builds:** C declarations in `check`, and calls in `codegen`. The JIT
   finds C functions in the libraries loaded into `tsym`, so `tsym test` can
-  run code that calls C.
+  run code that calls C. The four number types above, with their prelude
+  impls running.
 - **Done when:** `std::io` calls libc through the C interop, in place of
-  runtime operations, and an example program uses a small C library.
+  runtime operations, an example program uses a small C library, and
+  every numerical type of the spec runs.
 
 ## 7. Standard library
 
@@ -400,3 +426,10 @@ file.
   it did. Considered first: keeping the evaluator to run macros, which
   leaves two implementations to keep in agreement; and an interpreter of
   LLVM IR, which is far slower than the JIT.
+- 2026-12-13, the prelude's gaps: milestone 1 takes the container
+  comparison, a program's `Canonical` impls, the integers of 128 and 256
+  bits, the doc examples, and provisional list operations, so the
+  evaluator can check the compiler on all of them. `f128`, `f256`, `ubig`
+  and `ibig` move to milestone 6, where a C library or the C interop can
+  carry them. The parts the spec defers are recorded in milestone 5, not
+  in the todo.
