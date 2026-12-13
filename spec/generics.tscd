@@ -319,10 +319,10 @@ Option.Some [i32]            ; type: [i32 -> [Option i32]]                      
 (parse "42")                 ; error: nothing settles T                                    [#unsettled_type_parameter]
 
 ;;; open questions #open_generics
-; - May a generic function be passed without its type arguments, so that
-;   the function receiving it gives them? Its parameter would need a type
-;   such as [[forall T] T -> T]. Today every use needs
-;   them (#unsettled_type_parameter).
+; - #open_generic_function_values May a generic function be passed
+;   without its type arguments, so that the function receiving it gives
+;   them? Its parameter would need a type such as [[forall T] T -> T].
+;   Today every use needs them (#unsettled_type_parameter).
 ; - #open_variadic_functions Are variadic functions allowed? Will the useer
 ;   be allowed to define their own?
 ;   Built-in product types longer than Pair wait on

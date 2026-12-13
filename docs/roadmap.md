@@ -126,7 +126,8 @@ Native code through LLVM, linked into `tsym`.
 - **Needs:** 2.
 - **Settles first,** in a short spec pass:
   - When a signaling NaN is detected (`#open_signaling_nan`).
-  - The size types on each target (`#size_types`). The compiler supports
+  - The size types on each target (`#size_types`,
+    `#open_size_type_widths`). The compiler supports
     the integer types up to 256 bits, as the evaluator does from
     milestone 1. `f128`, `f256`, `ubig` and `ibig` wait for
     [milestone 6](#6-c-interop) (`#big_types`).
@@ -187,7 +188,10 @@ Native code through LLVM, linked into `tsym`.
     (`#open_empty_struct`), which macros that make marker types need, and
     fields with a keyword's name (`#open_keyword_fields`), which the
     token design already touches, since `Ident.new` fails on a keyword.
-    Each is cheap now and breaks programs after 1.0.
+    Also where `..source` goes in a copy (`#open_copy_source_form`), and
+    whether a pattern's named fields may come in any order
+    (`#open_pattern_field_order`), since macros generate copies and
+    patterns. Each is cheap now and breaks programs after 1.0.
 - **Builds:**
   - `spec/macros.tscd`, with `macros` in the
     [area index](README.md#area-index).
@@ -256,8 +260,8 @@ questions that shape every library API settled before the library grows.
   - The numeric API the standard library builds on: a total order on
     floats (`#open_float_total_order`), and a type's limits
     (`#open_type_constants`).
-  - Passing a `Result.Error` along without a match at every step, which
-    `#open_programs` lists. Leaning: a prelude macro, so it needs no new
+  - Passing a `Result.Error` along without a match at every step
+    (`#open_error_passing`). Leaning: a prelude macro, so it needs no new
     special form.
   - The parts of the prelude that the spec defers, taken out of
     [builtins-prelude-gaps](todo/builtins-prelude-gaps.md):
@@ -405,7 +409,7 @@ file.
   - Where a project's root is (`#open_project_root`), and the module
     structure restrictions of
     [programs-module-structure](todo/programs-module-structure.md).
-  - Whether a module can re-export what it imports (`#open_programs`).
+  - Whether a module can re-export what it imports (`#open_reexports`).
   - The manifest: a project's name, version and dependencies, and a lock
     file. Leaning: written in canonical text (`#canonical_text`), so
     `tsym` reads it with the parser it already has.
@@ -427,7 +431,9 @@ file.
   freeze: the lint `long_identifier`, whose name and limit are provisional
   (`#open_long_identifier`), and whether a function value keeps its
   defaults (`#open_function_defaults`), which changes which function types
-  are equal, so it cannot wait past 1.0. Deferred past 1.0 by name: the
+  are equal, so it cannot wait past 1.0, and whether an arm that can never
+  apply warns (`#open_unreachable_arm`), since lint names are public once
+  released. Deferred past 1.0 by name: the
   questions whose answers only let more programs compile
   ([open questions](#open-questions)).
 - **Self-hosting is optional.** It needs the language to be good at
@@ -457,9 +463,6 @@ breaks none, is deferred past 1.0, since it can come after the freeze
 without an edition. A question that could break programs is settled by
 the freeze at the latest.
 
-Open questions of the spec without an id are not listed yet. Each gets an
-id (AGENTS.md, rule 7), then a row.
-
 | Milestone | Open question | What it settles |
 | --- | --- | --- |
 | [1](#1-prelude) | [builtins-prelude-gaps](todo/builtins-prelude-gaps.md) | What the evaluator cannot run yet, and provisional list operations |
@@ -472,11 +475,15 @@ id (AGENTS.md, rule 7), then a row.
 | [3](#3-compiler) | `#open_error_categories` | Error names, panic kinds, and the wording of reports |
 | [3](#3-compiler) | `#open_float_from_integer` | Whether an integer literal can take a float type |
 | [3](#3-compiler) | `#open_number_literals` | How far a written type reaches, and literals too large for an i64 |
+| [3](#3-compiler) | `#open_size_type_widths` | Size type literals and the target's width, 16-bit targets, the width in code |
 | [3](#3-compiler) | [lints-memory-lints](todo/lints-memory-lints.md) | When a value is used again, writing in place, and the memory lints |
 | [4](#4-macros) | `#open_macros`, [macros-macro-tokens](todo/macros-macro-tokens.md), [macros-definition-expansion](todo/macros-definition-expansion.md) | Macros: their tokens, what they run, and when |
 | [4](#4-macros) | `#open_empty_struct` | Structs with no fields |
 | [4](#4-macros) | `#open_keyword_fields` | Fields with a keyword's name |
+| [4](#4-macros) | `#open_copy_source_form` | Where `..source` goes in a copy, and what the source may be |
+| [4](#4-macros) | `#open_pattern_field_order` | Named fields of a constructor pattern in any order |
 | [5](#5-prelude-part-2) | `#open_automatic_impls` | Derives |
+| [5](#5-prelude-part-2) | `#open_error_passing` | Passing a `Result.Error` along without a match at every step |
 | [5](#5-prelude-part-2) | `#open_structural_equality` | A structural `==` for a program's types |
 | [5](#5-prelude-part-2) | `#open_indirection_rule` | A general rule for the indirection types |
 | [5](#5-prelude-part-2) | `#open_variadic_functions` | Variadic functions |
@@ -489,16 +496,19 @@ id (AGENTS.md, rule 7), then a row.
 | [5](#5-prelude-part-2) | `#open_type_constants` | How a program names a type's limits |
 | [7](#7-standard-library) | `#open_standard_library` | The rest of the standard library |
 | [9](#9-packages) | `#open_project_root` | Where a project's root is |
+| [9](#9-packages) | `#open_reexports` | Re-exporting what a module imports |
 | [9](#9-packages) | [programs-module-structure](todo/programs-module-structure.md) | The module structure restrictions |
 | [9](#9-packages) | `#open_linting`, in part | Lints set for a whole project |
 | [10](#10-spec-freeze-and-self-hosting) | `#open_long_identifier` | The name and limit of `long_identifier` |
 | [10](#10-spec-freeze-and-self-hosting) | `#open_function_defaults` | Whether a function value keeps its defaults |
+| [10](#10-spec-freeze-and-self-hosting) | `#open_unreachable_arm` | Whether an arm that can never apply warns |
 | [Beside](#beside-the-milestones) | `#open_diagnostic_wording` | The wording of errors and warnings |
 | [Beside](#beside-the-milestones) | `#open_linting`, in part | Each lint's message, and compiler or linter |
 | Past 1.0 | `#open_inference_sugar` | Sugar that lets the arguments settle less |
 | Past 1.0 | `#open_structural_cycles` | Repeated goals that follow a type's structure |
 | Past 1.0 | `#open_value_kinds` | More kinds of value parameter |
 | Past 1.0 | `#open_bound_branches` | Branches chosen by whether a bound holds |
+| Past 1.0 | `#open_generic_function_values` | Passing a generic function without its type arguments |
 
 ## Notes
 
@@ -532,3 +542,6 @@ id (AGENTS.md, rule 7), then a row.
   [open questions](#open-questions). Questions that could break programs
   are settled by the freeze at the latest; those that only let more
   programs compile are deferred past 1.0.
+- 2026-12-13, ids: the seven spec questions that had none got ids and
+  rows. The old todo "Literal handling and arithmetic in general" was
+  deleted, as `#open_number_literals` covers it.

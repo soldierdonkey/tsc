@@ -492,7 +492,7 @@ p.first                             ; returns: 1                                
 ;   So is whether an entry is a [Pair K V] (#pair), or a struct of its own
 ;   with key and value fields, and the bound on its keys: Eq, Ord or a hash
 ;   trait (#equality).
-; - Size types (#size_types_checked_at_32):
+; - #open_size_type_widths Size types (#size_types_checked_at_32):
 ;   - Should a size type literal be checked against the target's width
 ;     instead of 32 bits, so 5000000000_usize compiles for 64-bit targets?
 ;   - Are 16-bit targets supported? That would lower the floor to 16 bits.
