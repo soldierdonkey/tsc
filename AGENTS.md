@@ -62,11 +62,13 @@ the map and the [area index](docs/README.md#area-index) in the same commit.
    user confirms it), commit it without waiting to be asked, following
    rule 2. Don't push unless asked.
 10. **Assign open questions to the roadmap.** Every open question, in the
-    spec (`#open_questions`) or in a todo, has a row in the open questions
-    table of [docs/roadmap.md](docs/roadmap.md) naming the milestone that
-    settles it, or saying it is deferred past 1.0. When you add an open
-    question, add its row in the same commit, citing it by id (rule 7).
-    When one is settled or removed, remove its row.
+    spec (`#open_questions`) or in a todo, has a row in the
+    [open questions table](docs/roadmap.md#open-questions) of the roadmap
+    naming the milestone that settles it, or saying it is deferred past
+    1.0. A todo has one row, which covers its own open questions. When you
+    add an open question or a todo, add its row in the same commit, citing
+    the question by id (rule 7). When one is settled or removed, remove
+    its row.
 
 ## Checklist before committing
 

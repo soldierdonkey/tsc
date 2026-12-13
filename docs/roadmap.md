@@ -8,7 +8,9 @@ ends, once everything it needs is done.
 Design work inside a milestone that takes several steps still becomes a
 todo ([todo/README.md](todo/README.md)). This file only orders the work.
 Change it when the plan changes, and say why in the
-[notes](#notes).
+[notes](#notes). Every open question of the spec and of the todos is
+assigned to a milestone in [open questions](#open-questions) (AGENTS.md,
+rule 10).
 
 ## At a glance
 
@@ -81,6 +83,11 @@ Now in progress.
     comparing containers of a program's own types, a program's own
     `Canonical` impls, the integer types of 128 and 256 bits, doc examples
     for every trait, and a provisional set of list operations.
+- **Optional:** the script of
+  [builtins-prelude-generator](todo/builtins-prelude-generator.md), which
+  generates the prelude's long lists of impls. It only makes the prelude
+  easier to change, so it may come whenever adding a type or a trait gets
+  costly.
 - **Leaves for later:** `f128`, `f256`, `ubig` and `ibig`
   ([milestone 6](#6-c-interop)), and the parts of the prelude the spec
   defers ([milestone 5](#5-prelude-part-2)).
@@ -125,8 +132,18 @@ Native code through LLVM, linked into `tsym`.
     [milestone 6](#6-c-interop) (`#big_types`).
   - How the stack check of `#resource_panics` is made.
   - The exit code for a program that does not compile
-    (`#open_compile_exit_code`), and enough of `#open_error_categories`
-    for panic reports.
+    (`#open_compile_exit_code`), and the categories of errors and panics
+    with the wording of their reports (`#open_error_categories`). Built
+    programs write the panic line, so it is fixed before a release ships
+    `tsym build`.
+  - The literal rules (`#open_float_from_integer`,
+    `#open_number_literals`). They decide which programs type-check, so a
+    change after 1.0 breaks programs, and they meet the compiler where
+    literal types meet the target's widths.
+  - When a value is used again, and so when a copy or a `set` writes in
+    place and whether a call passes ownership of its argument
+    ([lints-memory-lints](todo/lints-memory-lints.md)). `codegen` and its
+    calling convention are built on it.
 - **Builds:**
   - A crate `compiler/codegen`, on `inkwell`: the typed IR, after
     monomorphization, to LLVM IR, in program mode.
@@ -166,6 +183,11 @@ Native code through LLVM, linked into `tsym`.
     whether `!` marks a call. These are left out of both todos, so they
     need a todo of their own.
   - Whether a derive can be written as a macro (`#open_automatic_impls`).
+  - Small questions of syntax that macros touch: structs with no fields
+    (`#open_empty_struct`), which macros that make marker types need, and
+    fields with a keyword's name (`#open_keyword_fields`), which the
+    token design already touches, since `Ident.new` fails on a keyword.
+    Each is cheap now and breaks programs after 1.0.
 - **Builds:**
   - `spec/macros.tscd`, with `macros` in the
     [area index](README.md#area-index).
@@ -222,7 +244,18 @@ questions that shape every library API settled before the library grows.
 
 - **Needs:** 4.
 - **Settles:**
-  - Automatic impls, as derive macros (`#open_automatic_impls`).
+  - Automatic impls, as derive macros (`#open_automatic_impls`), with a
+    structural `==` for a program's types (`#open_structural_equality`),
+    and a general rule for the indirection types
+    (`#open_indirection_rule`), so derives work on a program's own
+    containers.
+  - Variadic functions (`#open_variadic_functions`), and with them impls
+    over every function type (`#open_function_impls`). Settled beside
+    `list` and `array` as macros: if macros cover the variadic cases,
+    the answer may be no variadic functions.
+  - The numeric API the standard library builds on: a total order on
+    floats (`#open_float_total_order`), and a type's limits
+    (`#open_type_constants`).
   - Passing a `Result.Error` along without a match at every step, which
     `#open_programs` lists. Leaning: a prelude macro, so it needs no new
     special form.
@@ -378,6 +411,8 @@ file.
     `tsym` reads it with the parser it already has.
   - Versions, how they are resolved, and where packages come from: a
     registry, or git repositories at first.
+  - Whether a lint can be set for a whole project, which is a question of
+    the manifest (`#open_linting`).
 - **Builds:** `tsym add`, fetching and building dependencies, and the
   first canonical packages, moved out of `std::` or new.
 - **Done when:** an example project depends on a canonical package by
@@ -388,7 +423,13 @@ file.
 - **Needs:** 9.
 - **Freeze:** every open question in the spec (`#open_questions`) is
   settled or deferred by name, and the language is released as 1.0. After
-  it, a change that breaks programs needs a new edition.
+  it, a change that breaks programs needs a new edition. Settled at the
+  freeze: the lint `long_identifier`, whose name and limit are provisional
+  (`#open_long_identifier`), and whether a function value keeps its
+  defaults (`#open_function_defaults`), which changes which function types
+  are equal, so it cannot wait past 1.0. Deferred past 1.0 by name: the
+  questions whose answers only let more programs compile
+  ([open questions](#open-questions)).
 - **Self-hosting is optional.** It needs the language to be good at
   writing compilers. And until the freeze, every language change would be
   made in two compilers. Decide after the freeze whether it is worth it.
@@ -402,9 +443,62 @@ file.
 
 - **A language server** on top of `check`, after milestone 4, so the
   extension stops repeating the compiler's checks in `lints.js` and
-  `whitespace.js`. It links LLVM too, to expand macros.
-- **Open questions off the path** above, which can be settled whenever
-  they come up (`#open_questions`).
+  `whitespace.js`. It links LLVM too, to expand macros. The wording of
+  diagnostics is settled with it (`#open_diagnostic_wording`), and so is
+  each lint's message and which warnings belong to the compiler rather
+  than a separate linter (`#open_linting`).
+
+## Open questions
+
+Each open question of the spec, and each todo, with the milestone that
+settles it (AGENTS.md, rule 10). A todo has one row, which covers its own
+open questions. A question that only lets more programs compile, and
+breaks none, is deferred past 1.0, since it can come after the freeze
+without an edition. A question that could break programs is settled by
+the freeze at the latest.
+
+Open questions of the spec without an id are not listed yet. Each gets an
+id (AGENTS.md, rule 7), then a row.
+
+| Milestone | Open question | What it settles |
+| --- | --- | --- |
+| [1](#1-prelude) | [builtins-prelude-gaps](todo/builtins-prelude-gaps.md) | What the evaluator cannot run yet, and provisional list operations |
+| [1](#1-prelude), optional | [builtins-prelude-generator](todo/builtins-prelude-generator.md) | A script for the prelude's long lists of impls |
+| [2](#2-basic-io) | `#open_input_output` | Input and output beyond `print` |
+| [2](#2-basic-io) | `#open_arguments_exit_codes` | Command-line arguments, and a program's own exit code |
+| [2](#2-basic-io) | `#open_standard_library`, in part | Whether `std` is a reserved first segment |
+| [3](#3-compiler) | `#open_signaling_nan` | When a signaling NaN is detected |
+| [3](#3-compiler) | `#open_compile_exit_code` | The exit code for a program that does not compile |
+| [3](#3-compiler) | `#open_error_categories` | Error names, panic kinds, and the wording of reports |
+| [3](#3-compiler) | `#open_float_from_integer` | Whether an integer literal can take a float type |
+| [3](#3-compiler) | `#open_number_literals` | How far a written type reaches, and literals too large for an i64 |
+| [3](#3-compiler) | [lints-memory-lints](todo/lints-memory-lints.md) | When a value is used again, writing in place, and the memory lints |
+| [4](#4-macros) | `#open_macros`, [macros-macro-tokens](todo/macros-macro-tokens.md), [macros-definition-expansion](todo/macros-definition-expansion.md) | Macros: their tokens, what they run, and when |
+| [4](#4-macros) | `#open_empty_struct` | Structs with no fields |
+| [4](#4-macros) | `#open_keyword_fields` | Fields with a keyword's name |
+| [5](#5-prelude-part-2) | `#open_automatic_impls` | Derives |
+| [5](#5-prelude-part-2) | `#open_structural_equality` | A structural `==` for a program's types |
+| [5](#5-prelude-part-2) | `#open_indirection_rule` | A general rule for the indirection types |
+| [5](#5-prelude-part-2) | `#open_variadic_functions` | Variadic functions |
+| [5](#5-prelude-part-2) | `#open_function_impls` | Impls over every function type |
+| [5](#5-prelude-part-2) | `#open_list_operations` | The list operations for good |
+| [5](#5-prelude-part-2) | `#open_to_string_text` | The text of `to_string` for containers |
+| [5](#5-prelude-part-2) | `#open_map` | How a map is built, read and matched, and its keys' bound |
+| [5](#5-prelude-part-2) | `#open_panicking_read` | A read that panics, beside `get` |
+| [5](#5-prelude-part-2) | `#open_float_total_order` | A total order on floats |
+| [5](#5-prelude-part-2) | `#open_type_constants` | How a program names a type's limits |
+| [7](#7-standard-library) | `#open_standard_library` | The rest of the standard library |
+| [9](#9-packages) | `#open_project_root` | Where a project's root is |
+| [9](#9-packages) | [programs-module-structure](todo/programs-module-structure.md) | The module structure restrictions |
+| [9](#9-packages) | `#open_linting`, in part | Lints set for a whole project |
+| [10](#10-spec-freeze-and-self-hosting) | `#open_long_identifier` | The name and limit of `long_identifier` |
+| [10](#10-spec-freeze-and-self-hosting) | `#open_function_defaults` | Whether a function value keeps its defaults |
+| [Beside](#beside-the-milestones) | `#open_diagnostic_wording` | The wording of errors and warnings |
+| [Beside](#beside-the-milestones) | `#open_linting`, in part | Each lint's message, and compiler or linter |
+| Past 1.0 | `#open_inference_sugar` | Sugar that lets the arguments settle less |
+| Past 1.0 | `#open_structural_cycles` | Repeated goals that follow a type's structure |
+| Past 1.0 | `#open_value_kinds` | More kinds of value parameter |
+| Past 1.0 | `#open_bound_branches` | Branches chosen by whether a bound holds |
 
 ## Notes
 
@@ -433,3 +527,8 @@ file.
   and `ibig` move to milestone 6, where a C library or the C interop can
   carry them. The parts the spec defers are recorded in milestone 5, not
   in the todo.
+- 2026-12-13, open questions: every open question of the spec with an id,
+  and every todo, assigned to a milestone in
+  [open questions](#open-questions). Questions that could break programs
+  are settled by the freeze at the latest; those that only let more
+  programs compile are deferred past 1.0.
