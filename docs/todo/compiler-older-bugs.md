@@ -8,12 +8,13 @@ evaluator.
 
 - **Area:** `compiler`
 - **Added:** 2026-12-21
-- **Progress:** 9/10 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 9/11 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs
 
-Each was reproduced on 2026-12-21, at 79b4e90. Each program is a whole
-`src/main.tsc`. The first four matter most.
+Each was reproduced on 2026-12-21, at 79b4e90, but for the two on a generic fn
+that calls itself, which were on 2026-12-22, at 17e7545. Each program is a
+whole `src/main.tsc`. The first four matter most.
 
 | Bug | What happens | Where |
 | --- | --- | --- |
@@ -24,6 +25,8 @@ Each was reproduced on 2026-12-21, at 79b4e90. Each program is a whole
 | [Variants that can have no value](#variants-that-can-have-no-value) | Fixed: an exhaustive match was refused | `compiler/check/src/typeck/pat.rs` |
 | [Lists of Never](#lists-of-never) | Fixed: `==` on a `[List Never]` was refused | `compiler/check/src/typeck/lookup.rs`, `compiler/check/src/ty.rs` |
 | [Two unclear messages](#two-unclear-messages) | Fixed: one had no name in it, one gave advice that cannot work | `compiler/check/src/typeck/lookup.rs`, `compiler/check/src/typeck/call.rs`, `compiler/check/src/typeck/expr.rs` |
+| [A generic fn that calls itself at other types](#a-generic-fn-that-calls-itself-at-other-types) | The wrong copy runs, and the interpreter crashes | `compiler/check/src/typeck/expr.rs`, `fn_def`; `compiler/check/src/mono.rs`; `compiler/eval/src/interp.rs` |
+| [A generic fn that calls itself with its own output](#a-generic-fn-that-calls-itself-with-its-own-output) | A valid call is refused | `compiler/check/src/typeck/lookup.rs`, `settle_outputs` |
 | [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own) | Fixed: `tsym test` ignored them and said nothing | `compiler/syntax/src/examples.rs` |
 
 ### A list pattern that is no catch-all
@@ -151,7 +154,7 @@ stayed open. The same skip had more effects:
   where count takes a `[List T]`, was refused with "nothing settles T".
 
 Now only an argument that is itself a Never settles nothing
-([open](#a-type-parameter-that-only-a-never-could-settle)).
+(`#settled_by_arguments`).
 
 ### Two unclear messages
 
@@ -187,6 +190,56 @@ It said "nothing settles U; write id [U]", which would fill T. With an `Open`
 impl for u8 this is valid (`#unsettled_type_parameter`), and it compiles now.
 Without one, the message names the missing impl.
 
+### A generic fn that calls itself at other types
+
+```
+(define f = {fn go [forall A B] |a : A b : B n : u32 -> Unit|
+    (if (== n 0_u32) (debug a) (go b a (- n 1_u32)))})
+(define main = {fn |-> Unit| (f [u8] [string] 1 "x" 1_u32)})
+```
+
+It stops with "tsc interpreter bug: a value does not have the type its text is
+made from". It should print "x" in quotes, as it does when the body calls `f`
+in place of `go`. Inside a generic fn, its own name is the generic fn, and each
+call fills its type parameters (`#fn_name_per_call`,
+`#type_parameters_per_call`). The compiler runs the copy it is in instead, so
+`a` has the wrong type at the second call. Compiled code would read a value of
+one type as another.
+
+It also refuses `(go [B] [A] b a (- n 1_u32))`, "go takes no type arguments",
+though `#type_argument_order` allows it. A let-bound generic fn has both faults
+too.
+
+The checker binds the name as a local that is not generic (`fn_def` in
+`compiler/check/src/typeck/expr.rs`), so a call of it keeps no type arguments,
+and the interpreter gives it the running copy. Likely fix: each call by the
+fn's own name makes an instance, as a call of a generic let does. The growth
+check settles the type arguments of such a call again, since the IR lacks them
+(`own_name` in `compiler/check/src/growth.rs`), and can read them then.
+
+### A generic fn that calls itself with its own output
+
+```
+(struct [W T] |inner : T|)
+(trait [Open T Out] given T open : [T -> Out])
+(impl [forall T] [Open [W T] T] open = {fn |w : [W T] -> T| w.inner})
+(define g = {fn [forall T U with [Open T U]] |x : T n : i32 -> Unit|
+    (if (== n 0) (debug x) (g (W inner = (open x)) (- n 1)))})
+(define main = {fn |-> Unit| (g (W inner = 1_u8) 3)})
+```
+
+It is refused, "nothing settles U; write g [W U] [U]". The argument settles T
+as `[W U]`, with the caller's U, and the bound then settles the callee's U
+(`#settled_by_arguments`, `#lookup_by_inputs`). With both type arguments
+written, it compiles and prints `(main::W [u8] inner = 1)`, and so does a call
+of another generic fn with the same signature.
+
+The two U are one parameter to the compiler, since a call of a fn inside itself
+does not rename the callee's parameters apart. So `settle_outputs` in
+`compiler/check/src/typeck/lookup.rs` takes the U in `[Open [W U] U]` for one
+that is still open, and does not look the goal up. A call by the fn's own name,
+as in the bug above, will have the same fault once it settles type arguments.
+
 ### Outcomes on a line of their own
 
 ```
@@ -209,6 +262,13 @@ Settled on 2026-12-21 and 2026-12-22. Change them here if the plan changes.
 |-------|----------|
 | Outcomes on a line of their own | In a doc example, a comment on a line of its own that starts with an outcome word is an error, which says to put it at the end of the item's line. `#outcome_words` says so. The lines that continue a `prints:` stay as they are. |
 | A repeated goal when another impl could hold | A goal that repeats fails only the impl that needs it, and the other impls whose headers match are still tried. It is an error only when none of them proves the goal. `#goal_stack` and `#several_headers_match` say so. A failed goal can be cached unless a repeat of a goal still being proved made it fail. |
+| An argument of type Never | It settles no type parameter, so T must be given in `(id (panic))` and `(list (panic))`, as the compiler does now. `#settled_by_arguments` says so. |
+| Latent overlap when outputs keep two impls apart | Such impls never warn, beside the exception for Lt and Le in `#latent_overlap_warning`: a bound names another output than the one its inputs give, or two bounds name different outputs for the same inputs. |
+| Latent overlap when only a repeat keeps two impls apart | Such impls do warn. The chain in the warning may end at a goal that repeats, and the warning says that this goal depends on itself (`#latent_overlap_message`). |
+| The cost of a repeat that succeeds | `#open_structural_cycles` says that impls kept apart only by a repeat could overlap once such a repeat succeeds. Its other sentences stay. |
+| The type of a match with no arms | Never. `#arm_types` says so. |
+| Bugs found during this todo | The two on a generic fn that calls itself are fixed here, in a step before the last. The others get a todo of their own, crashes and wrong text first. |
+| Slow lookups | They get a todo of their own. |
 
 ## Steps
 
@@ -227,6 +287,9 @@ One commit or a few for each bug, with a test that fails before the fix.
       as [Decisions](#decisions) has it, with the spec.
 - [x] A repeated goal fails only the impl that needs it, as
       [Decisions](#decisions) has it, with the spec.
+- [ ] A generic fn that calls itself, [at other
+      types](#a-generic-fn-that-calls-itself-at-other-types) and [with its own
+      output](#a-generic-fn-that-calls-itself-with-its-own-output).
 - [ ] Delete this todo with its `docs/TODO.md` row and its row in the
       roadmap.
 
@@ -236,7 +299,8 @@ One commit or a few for each bug, with a test that fails before the fix.
   `compiler/check/src/typeck/call.rs`, `compiler/check/src/typeck/expr.rs`,
   `compiler/check/src/mono.rs`, `compiler/check/src/growth.rs`,
   `compiler/check/src/ty.rs`
-- `compiler/eval/src/text.rs`, `compiler/syntax/src/examples.rs`
+- `compiler/eval/src/text.rs`, `compiler/eval/src/interp.rs`,
+  `compiler/syntax/src/examples.rs`
 - Tests in `compiler/check/tests/`, `compiler/eval/tests/` and
   `compiler/syntax/tests/`
 - `compiler/README.md`
@@ -248,88 +312,18 @@ One commit or a few for each bug, with a test that fails before the fix.
 
 None of them blocks a step above.
 
-### A generic fn that calls itself at other types
+### When a repeat that succeeds is settled
 
-Inside a generic fn, its own name is the generic fn, and each call fills
-its type parameters (`#fn_name_per_call`, `#type_parameters_per_call`). The
-compiler runs the copy it is in instead, so here `a` has the wrong type at
-the second call, and the interpreter stops:
+`#open_structural_cycles` now says that letting a repeated goal succeed could
+make a valid program an error. The [roadmap](../roadmap.md#open-questions) has
+it as deferred past 1.0, but defers only a question that breaks no program. One
+that could is settled by the freeze at the latest.
 
-```
-(define f = {fn go [forall A B] |a : A b : B n : u32 -> Unit|
-    (if (== n 0_u32) (debug a) (go b a (- n 1_u32)))})
-(define main = {fn |-> Unit| (f [u8] [string] 1 "x" 1_u32)})
-```
-
-It also refuses `(go [B] [A] b a (- n 1_u32))`, "go takes no type
-arguments", though `#type_argument_order` allows it. The spec is clear, so
-only the place of the fix is open.
-
-- [ ] Where is it fixed: (a) as a bug of this todo, with a step of its own
-  before the last one; (b) in a todo of its own; or (c) not now? Leaning:
-  (a), since the compiler keeps `compiler/check`, and compiled code would
-  read a value of one type as another.
-
-### Latent overlap when a bound fails by its output
-
-Two impls that only a missing impl keeps apart warn, since adding it would
-make them overlap (`#latent_overlap_warning`). A bound can also fail by its
-output (`#several_headers_match`), and then no impl is missing:
-
-```
-(struct [W T] |inner : T|)
-(trait [Open T Out] given T open : [T -> Out])
-(trait [Both T Out] given T both : [T -> Out])
-(impl [Open u8 string] ...)
-(impl [forall T with [Open T i32]] [Both [W T] bool] ...)
-(impl [Both [W u8] string] ...)
-```
-
-`[Open u8 i32]` keeps the last two apart. It has no type parameter, so by the
-rule they warn with `latent_overlap`. But no impl can make it hold, since `u8`
-has its one `Open` impl (`#one_impl_per_inputs`). In the same way, an impl
-bounded by `[Open T i32]` and one bounded by `[Open T string]` never overlap,
-whatever T is, yet they would warn with `latent_overlap_generic`. Nor does the
-chain in the message end "at a goal with no impl at all"
-(`#latent_overlap_message`). The lint is not built yet, so no program is
-affected.
-
-- [ ] Do two impls that outputs keep apart warn? Options: (a) never, as with
-  Lt and Le (`#bounds_separate_impls`): when a bound names another output than
-  the one its inputs give, or two bounds name different outputs for the same
-  inputs; or (b) as for any other bound that fails, as the rule reads now. (a)
-  adds these cases to the exception for Lt and Le in `#latent_overlap_warning`.
-  (b) needs another end for the chain in `#latent_overlap_message`, and another
-  reason than a missing impl: they overlap only if someone changes the output
-  of an impl that exists. Leaning: (a), since the warning is about an impl that
-  may be added, and here none can.
-
-A repeated goal can keep two impls apart as well (`#goal_stack`). Then every
-goal on the chain has an impl, so this chain does not end at a goal with no
-impl either.
-
-- [ ] What does the warning say of two impls that only a repeated goal keeps
-  apart? Options: (a) the chain ends at the goal that repeats, and the message
-  says so; or (b) such impls do not warn. Leaning: (a), since one more impl for
-  a goal on the cycle would make them overlap.
-
-### What a repeat that succeeds would change
-
-`#open_structural_cycles` asks whether a repeated goal may succeed when the
-cycle follows the structure of a type. It says that this "only turns errors
-into valid programs", and `#goal_stack` that it "would only accept more
-programs". But now an impl that needs a repeated goal is passed over, and
-another one is used. If the repeat succeeded, both would hold and overlap
-(`#no_overlap`), so a valid program would become an error. For a trait with one
-input this cannot happen while `#bounds_must_not_grow` stands: such a cycle
-goes through an indirection, where the goal shrinks, and nothing may grow it
-back. It could if that rule is relaxed, which `#open_structural_cycles`
-considers.
-
-- [ ] Does the spec say so? Options: (a) no, both entries stay as they are; or
-  (b) `#open_structural_cycles` adds that such a change could make impls overlap
-  that only a repeat keeps apart. Leaning: (b), so that whoever settles that
-  question knows the cost.
+- [ ] Does its row move? Options: (a) it goes under
+  [milestone 10](../roadmap.md#10-spec-freeze-and-self-hosting), and the freeze
+  settles whether a repeat may ever succeed; or (b) it stays past 1.0, and a
+  later change that breaks such a program needs a new edition. Leaning: (a), by
+  the roadmap's own rule.
 
 ### Lookups that take too long
 
@@ -373,20 +367,6 @@ help both.
   since no program gives a wrong result, and it is about speed, not one of
   the bugs here. What a cache may keep is in the
   [decision](#decisions) on repeated goals.
-
-### A type parameter that only a Never could settle
-
-In `(id (panic))` and `(list (panic))`, the only argument that could settle T
-is a Never. It fits every type (`#never_fits_anywhere`), and
-`#settled_by_arguments` does not say whether it settles one. The compiler says
-"nothing settles T; write id [T]".
-
-- [ ] Does an argument of type Never settle a type parameter that nothing else
-  settles? Options: (a) no, so T must be given, as now, and the spec says that
-  such an argument settles nothing; or (b) yes, T is Never then, so
-  `(id (panic))` is a Never. Leaning: (a), since a call that always panics
-  there is rarely meant, and going to (b) later refuses no program that
-  compiles.
 
 ## Notes
 
@@ -580,3 +560,32 @@ is a Never. It fits every type (`#never_fits_anywhere`), and
 - 2026-12-22: the owner confirmed the rules and reasons added to
   `#generic_fn_text`, `#no_growing_recursion`, `#several_headers_match` and
   `#exhaustive_match`.
+- 2026-12-22, an argument of type Never: considered T settled as Never, so
+  `(id (panic))` is a Never, and nothing settled. The owner chose nothing: a
+  call that always panics there is rarely meant, and the error is reported
+  where the problem is.
+- 2026-12-22, impls that only outputs keep apart: considered a warning, as for
+  any other bound that fails, and none. The owner chose none: the warning is
+  about an impl that may be added, and here none can be
+  (`#one_impl_per_inputs`). Where a missing impl keeps such a pair apart as
+  well, Inferred: they do not warn either, since adding it would not make them
+  overlap (mirrors the exception for Lt and Le in `#latent_overlap_warning`).
+- 2026-12-22, impls that only a repeat keeps apart: considered no warning, and
+  one whose chain ends at the repeat. The owner chose the second. The reason
+  put forward was that one more impl for a goal on the cycle would make them
+  overlap. That is so, but such an impl always overlaps the one on the cycle
+  too, whose bounds then hold. So the spec states the rule without a reason.
+- 2026-12-22, where a missing impl could be written: Inferred: the warning says
+  it only for a goal with no impl, not for one that repeats (mirrors
+  `#latent_overlap_message`, "where that impl could be written").
+- 2026-12-22, what a repeat that succeeds would change: considered leaving the
+  spec as it is, and stating the cost. The owner chose to state it, so that
+  whoever settles `#open_structural_cycles` knows it. For a trait with one
+  input it cannot happen while `#bounds_must_not_grow` stands: such a cycle
+  goes through an indirection, where the goal shrinks, and nothing may grow it
+  back. It could if that rule is relaxed, which the entry considers.
+- 2026-12-22, a match with no arms: the owner confirmed that its type is Never.
+  It never produces a value, and Never fits every type.
+- 2026-12-22, older bugs found on the way: considered steps of this todo, a
+  todo of their own, and leaving them. The owner chose to fix here the two on
+  a generic fn that calls itself, and to write the others into a new todo.
