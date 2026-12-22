@@ -774,18 +774,18 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ;   why two lints: the generic case fires on nearly every pair of blanket
 ;   impls with different bounds. A module can silence it alone, and keep
 ;   the concrete case
-;   Lt and Le never keep impls apart this way: no impl can make them hold
-;   (#bounds_separate_impls).
-;   An output named in a bound of one of the two impls never does either,
-;   so impls that only such outputs keep apart do not warn. That is when a
-;   bound of one of the two names another output than the one its inputs
-;   give (#several_headers_match), or two of their bounds name different
-;   outputs for the same inputs.
+;   Impls never warn when bounds of the two impls themselves keep them
+;   apart in one of these ways:
+;   - An Lt or Le does not hold, or their Lt and Le bounds cannot all
+;     hold (#bounds_separate_impls).
+;   - A bound names another output than the one its inputs give
+;     (#several_headers_match), or two bounds name different outputs for
+;     the same inputs.
 ;   why: the warning is about an impl that may be added, and here none can
-;   be (#one_impl_per_inputs)
-;   An output that differs further down a chain (#latent_overlap_message)
-;   does keep impls apart this way, so impls that only such an output keeps
-;   apart warn.
+;   be (#lt_le_built_in, #one_impl_per_inputs)
+;   When such a bound fails further down a chain (#latent_overlap_message),
+;   it does keep impls apart this way, so impls that only it keeps apart
+;   warn.
 ;   why: an impl may be added for a goal in between, and can then make the
 ;   two impls overlap
 ;   A goal that repeats (#goal_stack) does keep impls apart this way, so
@@ -793,17 +793,20 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ; - #latent_overlap_message The warning names both impls, the types where
 ;   their headers meet, and every chain that keeps them apart, in full. A
 ;   chain starts at a bound of one of the impls that fails at the meeting
-;   types, and follows each failing bound down to a goal with no impl at
-;   all, to a goal that repeats (#goal_stack), or to a bound that names
-;   another output than the one its inputs give (#several_headers_match).
-;   Each step names the impl whose bound led to it. For each goal with no
-;   impl, the warning says where that impl could be written: by the orphan
-;   rule (#orphan_rule), the trait's module or the module of a type in the
-;   goal's inputs. For a goal that repeats, it says that this goal depends
-;   on itself. For an output that differs, it says which output the bound
-;   names and which one its inputs give. For latent_overlap_generic, the
-;   warning lists the goals that would all have to hold for one type, and
-;   the chain under each where one exists.
+;   types, and follows each failing bound down to the end of the chain. Each
+;   step names the impl whose bound led to it. A chain ends at one of these:
+;   - A goal with no impl at all. The warning says where that impl could be
+;     written: by the orphan rule (#orphan_rule), the trait's module or the
+;     module of a type in the goal's inputs.
+;   - A goal that repeats (#goal_stack). The warning says that this goal
+;     depends on itself.
+;   - A bound that names another output than the one its inputs give
+;     (#several_headers_match). The warning says which output the bound
+;     names and which one its inputs give.
+;   - An Lt or Le that does not hold (#lt_le_meaning). The warning says that
+;     this bound does not hold.
+;   For latent_overlap_generic, the warning lists the goals that would all
+;   have to hold for one type, and the chain under each where one exists.
 ;   The wording is open (#open_diagnostic_wording).
 ; - #latent_overlap_reporting A module reports the warning for a pair of
 ;   impls when both are in its search scope (#impl_search_scope) and no
@@ -897,6 +900,24 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 (impl [Named [Crate u8]] ...)
     ; adding this makes the two Label impls overlap: an error. It does not
     ; overlap the other Named impl, whose own bound names i32, and that pair
+    ; does not warn  [#bound_overlap_judgment, #latent_overlap_warning]
+; in a program where an Lt keeps impls apart:
+(trait [Fits T] fits : [T -> bool])
+(impl [forall (N : usize) with [Lt 7 N]] [Fits [Dial N]] ...)
+(impl [forall (N : usize) with [Fits [Dial N]]] [Label [Dial N]] ...)
+(impl [Label [Dial 3]] ...)
+    ; warning: the two Label impls would overlap if [Fits [Dial 3]] were
+    ; added (latent_overlap). It does not hold now, since the bound of the
+    ; Fits impl needs 7 to be less than 3  [#latent_overlap_warning]
+; the chain in that warning ends at the Lt:
+;     they meet at [Label [Dial 3]]
+;     kept apart by:
+;       [Fits [Dial 3]]  (bound of the Label impl for [Dial N])
+;         [Lt 7 3]       (bound of the Fits impl)
+;           this bound does not hold  [#latent_overlap_message]
+(impl [Fits [Dial 3]] ...)
+    ; adding this makes the two Label impls overlap: an error. It does not
+    ; overlap the other Fits impl, whose own bound is the Lt, and that pair
     ; does not warn  [#bound_overlap_judgment, #latent_overlap_warning]
 
 ;;; open questions #open_traits

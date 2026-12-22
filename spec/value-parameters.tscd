@@ -295,10 +295,10 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;   different type (#normal_form).
 ; - #bounds_separate_impls Two impls kept apart by Lt and Le bounds that the
 ;   facts in scope prove cannot all hold do not overlap (#no_overlap). Where
-;   the facts in scope cannot prove it (#facts_in_scope), they overlap. No
-;   impl can make Lt or Le hold, so they never warn as latent overlap
-;   (#latent_overlap). Only inputs unify (#no_overlap), so the ranges must
-;   be on inputs.
+;   the facts in scope cannot prove it (#facts_in_scope), they overlap.
+;   Impls kept apart by such bounds of their own do not warn as latent
+;   overlap (#latent_overlap_warning). Only inputs unify (#no_overlap), so
+;   the ranges must be on inputs.
 
 {fn [forall T (N : usize) with [Lt 1 N]] |xs : [Array T N] -> [Array T (- N 2)]| ...}
     ; ok: [Lt 1 N] gives [Le 2 N]  [#facts_in_scope]
