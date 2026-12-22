@@ -69,8 +69,9 @@ commands to push later or to undo the commit and tag.
 
 ## Decisions
 
-Settled on 2026-12-04 and 2026-12-05, when the interpreter was built. Code
-comments cite them by name, as in "Shortcuts, in compiler/README.md".
+Settled on 2026-12-04 and 2026-12-05, when the interpreter was built, and
+Canonical impls on 2026-12-21. Code comments cite them by name, as in
+"Shortcuts, in compiler/README.md".
 
 | Decision | What holds |
 | --- | --- |
@@ -80,6 +81,7 @@ comments cite them by name, as in "Shortcuts, in compiler/README.md".
 | Shared front end | The lexer, parser, dependency pass and type pass are the compiler's own front end, built to be kept: source spans, real diagnostics, and a typed IR codegen can use. The compiler needs the type pass and the dependency pass unchanged, and `#settled_by_arguments` keeps the type pass small. The evaluator is its own crate, so the interpreter is easy to retire. |
 | Prelude | The built-in traits and their impls for the built-in types are the prelude's source, `std/prelude.tsc` (`#prelude`), which `syntax/src/prelude.rs` embeds and adds to every project. The type pass checks it like any module. Only the operations of its intrinsic entries (`#intrinsic`) are hard-coded: `check/src/builtins.rs` names them and `eval/src/builtins.rs` runs them. |
 | Types at run time | The evaluator runs on the typed IR, after the type pass, and holds no type in a value. The IR gives the type wherever one is needed. |
+| Canonical impls | Canonical text can reach a program's own `Canonical` impl at any part of a value (`#magic_per_part`). Monomorphization makes the instance of each one and records it in `Program::canonical_impls`, so every instance still comes from monomorphization, and the evaluator, which holds no types (Types at run time), never has to find one. The containers' own `Canonical` impls stay intrinsic, unlike their comparisons, since the evaluator needs the walk through a value's parts for magic anyway. Milestone 3 of the [roadmap](../docs/roadmap.md#3-compiler) replaces the table. |
 | Size types | `usize` and `isize` are 64 bits (`#size_types`). |
 | Big and wide numbers | Left out: `ubig`, `ibig`, `f128` and `f256` (`#big_types`, `#fixed_size_floats`). The type pass accepts them; the evaluator stops with "not supported by the interpreter yet". Added in milestone 6 of the [roadmap](../docs/roadmap.md). |
 

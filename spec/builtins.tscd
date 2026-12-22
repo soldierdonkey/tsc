@@ -111,6 +111,11 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   error outside the prelude.
 ;   why: the prelude can then declare every impl in source, and only the
 ;   operations themselves stay in the compiler
+;   why not intrinsic for == and < on the containers (#equality,
+;   #ordered_types): tsc can express them, with get and recur or with a
+;   match, and such a body reaches the impl of a program's own type as any
+;   call does, with nothing more in the compiler. A map's == is intrinsic
+;   only until tsc can go through a map's entries (#open_map)
 
 (impl [Add i32]
     + = intrinsic)              ; in the prelude: the compiler adds two i32s  [#intrinsic]
@@ -879,6 +884,7 @@ get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       
 ;   get (#get), set (#set), and map, fold and zip (#map_fold_zip). This set
 ;   is provisional; the open questions settle it for good
 ;   (#open_list_operations).
+;   why: programs need more than get before the set for good is designed
 ; - #len len returns how many items a list or an array holds, as a usize.
 ;   For an [Array T N], that is (value_of [N]) (#value_of). For a string, it
 ;   is the number of bytes (#string_bytes).
@@ -1313,7 +1319,8 @@ rgb                     ; returns: (array 255 128 0); unchanged  [#set_returns_n
 ; - #open_list_operations Which list operations exist for good, in place of
 ;   the provisional set (#provisional_list_operations)? contains and the
 ;   like would need a bound. Does get work on maps? Is a string also read by
-;   char, beside its bytes (#string_bytes)? That takes time proportional to
+;   char, beside its bytes (#string_bytes), perhaps with as_chars, which
+;   would give a string's chars as a list? That takes time proportional to
 ;   the string's length.
 ; - #open_signaling_nan When is a signaling NaN detected (#nan_comparison):
 ;   in every build, and on loading one or only on using it?

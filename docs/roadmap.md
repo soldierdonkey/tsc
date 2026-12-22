@@ -16,7 +16,7 @@ rule 10).
 
 | # | Milestone | Needs | Done when |
 | --- | --- | --- | --- |
-| 1 | [Prelude](#1-prelude) | | The prelude matches the spec, and the evaluator runs all of it but the widest numbers |
+| 1 | [Prelude](#1-prelude), done | | The prelude matches the spec, and the evaluator runs all of it but the widest numbers |
 | 2 | [Basic I/O](#2-basic-io) | 1 | An example program reads a file and its arguments |
 | 3 | [Compiler](#3-compiler) | 2 | The JIT runs every example as the evaluator did, and the evaluator is deleted |
 | 4 | [Macros](#4-macros) | 3 | An example program defines and uses a macro |
@@ -73,25 +73,28 @@ three ways:
 
 ## 1. Prelude
 
-Now in progress.
+Done on 2026-12-21.
 
 - **Builds:**
   - The built-in traits and their impls for the built-in types, in
     `std/prelude.tsc` (`#prelude`). Done as of 2026-12-11.
-  - The gaps of [builtins-prelude-gaps](todo/builtins-prelude-gaps.md),
-    so the evaluator can be the compiler's reference in milestone 3:
-    comparing containers of a program's own types, a program's own
-    `Canonical` impls, the integer types of 128 and 256 bits, doc examples
-    for every trait, and a provisional set of list operations.
-- **Optional:** the script of
+  - What kept the evaluator from being the compiler's reference in
+    milestone 3: comparing containers of a program's own types
+    (`#equality`, `#ordered_types`), a program's own `Canonical` impls
+    (`#canonical_and_magic`), the integer types of 128 and 256 bits
+    (`#fixed_size_integers`), doc examples for every trait, and a
+    provisional set of list operations (`#provisional_list_operations`).
+    Done as of 2026-12-21.
+- **Optional, still open:** the script of
   [builtins-prelude-generator](todo/builtins-prelude-generator.md), which
   generates the prelude's long lists of impls. It only makes the prelude
-  easier to change, so it may come whenever adding a type or a trait gets
-  costly.
+  easier to change, so the milestone is done without it, and it may come
+  whenever adding a type or a trait gets costly.
 - **Leaves for later:** `f128`, `f256`, `ubig` and `ibig`
   ([milestone 6](#6-c-interop)), and the parts of the prelude the spec
   defers ([milestone 5](#5-prelude-part-2)).
-- **Done when:** that todo is closed, and `cargo test` passes in
+- **Done when:** the evaluator runs all of the prelude but those four
+  number types, every trait has a doc example, and `cargo test` passes in
   `compiler/`.
 
 ## 2. Basic I/O
@@ -156,10 +159,10 @@ Native code through LLVM, linked into `tsym`.
     writes and doc examples compare, as IR that monomorphization writes:
     one text function per type, which calls a program's `Canonical` impl
     or builds magic's form from its parts' functions. The evaluator and
-    `codegen` both run it, in place of the table of `Canonical` instances
-    that the evaluator walks from milestone 1
-    ([builtins-prelude-gaps](todo/builtins-prelude-gaps.md)), so there is
-    one walk.
+    `codegen` both run it, so there is one walk. It takes the place of
+    the evaluator's own walk of milestone 1, which looks a program's impls
+    up in a table that monomorphization makes (`Program.canonical_impls`,
+    in `compiler/check/src/mono.rs`).
   - The JIT, for `tsym test` and `tsym run`.
   - `tsym build`: optimized for the target, an object file written by
     LLVM, linked by the system's `cc` with the C library. On macOS that is
@@ -269,13 +272,12 @@ questions that shape every library API settled before the library grows.
   - Passing a `Result.Error` along without a match at every step
     (`#open_error_passing`). Leaning: a prelude macro, so it needs no new
     special form.
-  - The parts of the prelude that the spec defers, taken out of
-    [builtins-prelude-gaps](todo/builtins-prelude-gaps.md):
+  - The parts of the prelude that the spec defers, left out of
+    milestone 1:
     - The list operations for good (`#open_list_operations`), in place of
-      the provisional set of milestone 1.
+      the provisional set of milestone 1 (`#provisional_list_operations`).
     - Reading a string by char, perhaps with `as_chars`, beside the reads
-      by byte of milestone 1 (deferred in
-      [builtins-prelude-gaps, d](todo/builtins-prelude-gaps.md#list-operations)).
+      by byte of milestone 1 (`#open_list_operations`, `#string_bytes`).
     - The text of `to_string` for the containers (`#open_to_string_text`).
     - The bound on a map's keys, and whether `Map` stays in the prelude
       (`#open_map`). Until then, a `Map` whose keys or values are a
@@ -474,7 +476,6 @@ the freeze at the latest.
 
 | Milestone | Open question | What it settles |
 | --- | --- | --- |
-| [1](#1-prelude) | [builtins-prelude-gaps](todo/builtins-prelude-gaps.md) | What the evaluator cannot run yet, and provisional list operations |
 | [1](#1-prelude), optional | [builtins-prelude-generator](todo/builtins-prelude-generator.md) | A script for the prelude's long lists of impls |
 | [2](#2-basic-io) | `#open_input_output` | Input and output beyond `print` |
 | [2](#2-basic-io) | `#open_arguments_exit_codes` | Command-line arguments, and a program's own exit code |
@@ -497,7 +498,7 @@ the freeze at the latest.
 | [5](#5-prelude-part-2) | `#open_indirection_rule` | A general rule for the indirection types |
 | [5](#5-prelude-part-2) | `#open_variadic_functions` | Variadic functions |
 | [5](#5-prelude-part-2) | `#open_function_impls` | Impls over every function type |
-| [5](#5-prelude-part-2) | `#open_list_operations` | The list operations for good |
+| [5](#5-prelude-part-2) | `#open_list_operations` | The list operations for good, and reading a string by char |
 | [5](#5-prelude-part-2) | `#open_to_string_text` | The text of `to_string` for containers |
 | [5](#5-prelude-part-2) | `#open_map` | How a map is built, read and matched, and its keys' bound |
 | [5](#5-prelude-part-2) | `#open_panicking_read` | A read that panics, beside `get` |
@@ -560,3 +561,9 @@ the freeze at the latest.
   are not two walks to keep in agreement. Reading a string by char, left
   open in the todo, goes to milestone 5 with the list operations for
   good, since the todo ends with milestone 1.
+- 2026-12-21, milestone 1 done: the evaluator runs all of the prelude but
+  `f128`, `f256`, `ubig` and `ibig`, and every trait has a doc example that
+  `cargo test` runs. The todo of the prelude's gaps is closed and deleted.
+  Its one open question, reading a string by char, is in
+  `#open_list_operations`. The script that generates the prelude's impls
+  stays open and optional, since nothing in the milestone needed it.
