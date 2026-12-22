@@ -89,6 +89,10 @@ impl Namer for Names<'_> {
         self.params.get(p).name.clone()
     }
 
+    fn param_kind(&self, p: ParamId) -> Kind {
+        self.params.get(p).kind
+    }
+
     fn item_name(&self, id: ItemId) -> String {
         self.res.item(id).name.clone()
     }
@@ -268,6 +272,10 @@ pub(crate) struct Checker<'a> {
 impl Namer for Checker<'_> {
     fn param_name(&self, p: ParamId) -> String {
         self.params.get(p).name.clone()
+    }
+
+    fn param_kind(&self, p: ParamId) -> Kind {
+        self.params.get(p).kind
     }
 
     fn item_name(&self, id: ItemId) -> String {

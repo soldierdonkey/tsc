@@ -795,6 +795,7 @@ fn bind(p: ParamId, value: GArg, out: &mut Subst) -> Result<(), (ParamId, GArg, 
 /// How a type's names are shown.
 pub trait Namer {
     fn param_name(&self, p: ParamId) -> String;
+    fn param_kind(&self, p: ParamId) -> Kind;
     fn item_name(&self, id: ItemId) -> String;
 }
 
@@ -895,9 +896,13 @@ fn write_ty(s: &mut String, t: &Ty, n: &dyn Namer, _nested: bool) {
             if !f.forall.is_empty() {
                 s.push_str("[forall");
                 for p in &f.forall {
-                    let info = n.param_name(*p);
-                    s.push(' ');
-                    s.push_str(&info);
+                    let name = n.param_name(*p);
+                    // #value_parameter_syntax
+                    let _ = match n.param_kind(*p) {
+                        Kind::Type => write!(s, " {name}"),
+                        Kind::Usize => write!(s, " ({name} : usize)"),
+                        Kind::Bool => write!(s, " ({name} : bool)"),
+                    };
                 }
                 if !f.bounds.is_empty() {
                     s.push_str(" with");
@@ -933,11 +938,29 @@ fn write_val(s: &mut String, v: &Val, n: &dyn Namer) {
         }
         Val::Param(p) => s.push_str(&n.param_name(*p)),
         Val::Op(op, xs) => {
+            // #normal_form: literals first, then names in alphabetical
+            // order. A Val holds no names, so its own order is another
+            let mut shown: Vec<(u8, String)> = xs
+                .iter()
+                .map(|x| {
+                    let rank = match x {
+                        Val::Nat(_) | Val::Bool(_) => 0,
+                        Val::Param(_) => 1,
+                        Val::Op(..) => 2,
+                    };
+                    let mut text = String::new();
+                    write_val(&mut text, x, n);
+                    (rank, text)
+                })
+                .collect();
+            if !matches!(op, ValOp::Sub | ValOp::Not) {
+                shown.sort();
+            }
             s.push('(');
             s.push_str(op.as_str());
-            for x in xs {
+            for (_, text) in &shown {
                 s.push(' ');
-                write_val(s, x, n);
+                s.push_str(text);
             }
             s.push(')');
         }

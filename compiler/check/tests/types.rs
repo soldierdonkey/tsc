@@ -141,6 +141,29 @@ fn type_arguments_fill_the_forall_list_in_order() {
 }
 
 #[test]
+fn a_generic_type_is_written_with_kinds_and_sorted_operands() {
+    // #value_parameter_syntax, #forall_bounds, #normal_form: names in
+    // alphabetical order, whatever order declared them
+    let t = typed(
+        "(define total = {fn [forall (N : usize) (M : usize)]
+            |a : [Array u8 N] b : [Array u8 M] -> [Array u8 (+ N M 1)]|
+            (fill [(+ N M 1)] 0_u8)})\n\
+         (struct [Flags (B : bool)] |n : u8|)\n\
+         (define flags = {fn [forall T (B : bool) (A : bool) with [Canonical T]]
+            |x : T -> [Flags (and B A)]| (Flags [(and B A)] n = 1)})",
+    );
+    assert_errors(&t, &[]);
+    assert_eq!(
+        t.ty("total"),
+        "[[forall (N : usize) (M : usize)] [Array u8 N] [Array u8 M] -> [Array u8 (+ 1 M N)]]"
+    );
+    assert_eq!(
+        t.ty("flags"),
+        "[[forall T (B : bool) (A : bool) with [Canonical T]] T -> [Flags (and A B)]]"
+    );
+}
+
+#[test]
 fn the_arguments_settle_the_rest() {
     // #omitted_type_arguments, #literal_argument_types
     let t = typed(

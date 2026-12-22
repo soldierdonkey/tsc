@@ -8,7 +8,7 @@ evaluator.
 
 - **Area:** `compiler`
 - **Added:** 2026-12-21
-- **Progress:** 3/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 4/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs
 
@@ -18,7 +18,7 @@ Each was reproduced on 2026-12-21, at 79b4e90. Each program is a whole
 | Bug | What happens | Where |
 | --- | --- | --- |
 | [A list pattern that is no catch-all](#a-list-pattern-that-is-no-catch-all) | Fixed: a match that is not exhaustive compiled, then crashed the interpreter | `compiler/check/src/typeck/pat.rs`, `simplify` |
-| [The text of a closure over a generic fn](#the-text-of-a-closure-over-a-generic-fn) | The interpreter crashes | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs` |
+| [The text of a closure over a generic fn](#the-text-of-a-closure-over-a-generic-fn) | Fixed: the interpreter crashed | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs` |
 | [Growth the depth limit misses](#growth-the-depth-limit-misses) | Compiling never ends | `compiler/check/src/mono.rs`, `depth` |
 | [Lookup stops at the first header](#lookup-stops-at-the-first-header) | A valid impl is never found, and `debug` writes magic without a word | `compiler/check/src/typeck/lookup.rs`, `find_in` |
 | [Variants that can have no value](#variants-that-can-have-no-value) | An exhaustive match is refused | `compiler/check/src/typeck/pat.rs` |
@@ -53,9 +53,16 @@ lists long enough for both ends.
     (debug {fn |n : u8 -> u8| (id [u8] n)}))})
 ```
 
-It stops with "tsc interpreter bug: a type parameter is left after
+Fixed. It stopped with "tsc interpreter bug: a type parameter is left after
 monomorphization". The closure captured `id`, whose type is generic, and
-the text of a function writes its captures (`#capture_text`).
+the text of a function writes its captures (`#capture_text`). The spec did
+not say how a generic fn is written, and `#generic_fn_text` does now. The
+program writes:
+
+```
+<fn main::main::fn.1 [u8 -> u8] |
+    id = <fn main::main::fn.0 [[forall T] T -> T]>|>
+```
 
 ### Growth the depth limit misses
 
@@ -167,7 +174,7 @@ One commit or a few for each bug, with a test that fails before the fix.
 
 - [x] Settle the open question on outcomes.
 - [x] [A list pattern that is no catch-all](#a-list-pattern-that-is-no-catch-all).
-- [ ] [The text of a closure over a generic fn](#the-text-of-a-closure-over-a-generic-fn).
+- [x] [The text of a closure over a generic fn](#the-text-of-a-closure-over-a-generic-fn).
 - [ ] [Growth the depth limit misses](#growth-the-depth-limit-misses), and
       update the limit under Checks left for later in `compiler/README.md`.
 - [ ] [Lookup stops at the first header](#lookup-stops-at-the-first-header).
@@ -187,11 +194,33 @@ One commit or a few for each bug, with a test that fails before the fix.
 - Tests in `compiler/check/tests/`, `compiler/eval/tests/` and
   `compiler/syntax/tests/`
 - `compiler/README.md`
-- `spec/doc-comments.tscd`
+- `spec/doc-comments.tscd`, `spec/canonical-text.tscd`
 
 ## Open questions
 
-None.
+It blocks no step above.
+
+### A generic fn that calls itself at other types
+
+Inside a generic fn, its own name is the generic fn, and each call fills
+its type parameters (`#fn_name_per_call`, `#type_parameters_per_call`). The
+compiler runs the copy it is in instead, so here `a` has the wrong type at
+the second call, and the interpreter stops:
+
+```
+(define f = {fn go [forall A B] |a : A b : B n : u32 -> Unit|
+    (if (== n 0_u32) (debug a) (go b a (- n 1_u32)))})
+(define main = {fn |-> Unit| (f [u8] [string] 1 "x" 1_u32)})
+```
+
+It also refuses `(go [B] [A] b a (- n 1_u32))`, "go takes no type
+arguments", though `#type_argument_order` allows it. The spec is clear, so
+only the place of the fix is open.
+
+- [ ] Where is it fixed: (a) as a bug of this todo, with a step of its own
+  before the last one; (b) in a todo of its own; or (c) not now? Leaning:
+  (a), since the compiler keeps `compiler/check`, and compiled code would
+  read a value of one type as another.
 
 ## Notes
 
@@ -228,3 +257,19 @@ None.
   it (mirrors `#monomorphization`). A generic fn that grows through nested
   generic lets is now reported, where it could run before
   (`#no_growing_recursion`).
+- 2026-12-22, the group of a captured generic fn: Inferred: none for its own
+  forall list, since a group is for a generic it was made in, and its type
+  arguments belong to its calls (mirrors `#function_text_form`,
+  `#type_parameters_per_call`).
+- 2026-12-22, the type of a captured generic fn: Inferred: it keeps the
+  names its author gave its type parameters, and a value parameter its kind
+  (mirrors `#generic_function_type`, `#value_parameter_syntax`). Error
+  messages write such a type the same way.
+- 2026-12-22, a trait in such a type's bounds: Inferred: a program's trait
+  has its full path, and a prelude trait none (mirrors `#full_paths`).
+- 2026-12-22, a generic fn's own name, captured by a fn inside it: Inferred:
+  it is written as the generic fn, not as the copy that runs (mirrors
+  `#fn_name_per_call`).
+- 2026-12-22, operands in a value argument: they were written in the order
+  their parameters are declared in. Inferred: now in alphabetical order, as
+  `#normal_form` says, in text and in messages.

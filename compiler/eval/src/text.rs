@@ -19,10 +19,10 @@
 //! crash. [`crate::layout`] lays it out.
 
 use check::builtins::BuiltinKind;
-use check::ir::{Access, FnRef};
+use check::ir::{Access, FnDef, FnRef};
 use check::mono::Program;
 use check::resolve::ItemId;
-use check::ty::{self, Adt, GArg, Namer, ParamId, Subst, Ty, Val};
+use check::ty::{self, Adt, GArg, Kind, Namer, ParamId, Subst, Ty, Val};
 use syntax::token::FancyPart;
 use syntax::{Span, prelude};
 
@@ -54,26 +54,36 @@ pub(crate) fn canonical(
     layout::write(&text, span)
 }
 
-/// Names types as canonical text does: a program's struct or enum by its
-/// full path (`#full_paths`).
+/// Names types as canonical text does: a program's struct, enum or trait by
+/// its full path (`#full_paths`).
 struct FullNames<'p>(&'p Program);
 
 impl Namer for FullNames<'_> {
-    fn param_name(&self, _: ParamId) -> String {
-        bug("a type parameter is left after monomorphization")
+    fn param_name(&self, p: ParamId) -> String {
+        self.0.params.get(p).name.clone()
+    }
+
+    fn param_kind(&self, p: ParamId) -> Kind {
+        self.0.params.get(p).kind
     }
 
     fn item_name(&self, id: ItemId) -> String {
-        match self.0.adts.get(&Adt::Item(id)) {
-            Some(info) => info.path.clone(),
-            None => bug("a type names an item that is not a struct or enum"),
+        let adt = self.0.adts.get(&Adt::Item(id)).map(|info| &info.path);
+        match adt.or_else(|| self.0.trait_paths.get(&id)) {
+            Some(path) => path.clone(),
+            None => bug("a type names an item that is not a struct, an enum or a trait"),
         }
     }
 }
 
 /// A type as canonical text writes it, every alias expanded
 /// (`#alias_canonical_text`): the IR's types are already expanded.
+/// The only parameters left in them are those a generic fn's type declares
+/// itself (`#generic_fn_text`).
 pub fn type_text(program: &Program, t: &Ty) -> String {
+    if t.has_params() {
+        bug("a type parameter is left after monomorphization")
+    }
     ty::show(t, &FullNames(program))
 }
 
@@ -200,13 +210,22 @@ impl Writer<'_, '_> {
     fn func(&mut self, f: &Func, t: &Ty) -> Result<Text, Failure> {
         let ty = type_text(self.program, t);
         let head = |path: String, targs: String| format!("{path}{targs} {ty}");
+        // the head of a fn literal, or of a copy of one. A copy with a
+        // generic type is a generic fn's own name, used inside it: it stands
+        // for the generic fn, so the copy's own group, the last, is left
+        // out (#generic_fn_text)
+        let own_name = matches!(t, Ty::Fn(f) if !f.forall.is_empty());
+        let literal = |def: &FnDef, is_copy: bool| {
+            let mut groups = &def.type_args[..];
+            if is_copy && own_name {
+                groups = groups.split_last().map_or(groups, |(_, around)| around);
+            }
+            head(def.path.clone(), path_groups(self.program, groups))
+        };
         Ok(match f {
             Func::Static(r) => Text::func(
                 match r {
-                    FnRef::Instance(id) => {
-                        let def = &self.program.instance(*id).def;
-                        head(def.path.clone(), path_groups(self.program, &def.type_args))
-                    }
+                    FnRef::Instance(id) => literal(&self.program.instance(*id).def, true),
                     FnRef::Builtin { id, targs, own } => {
                         let b = id.get();
                         if b.kind == BuiltinKind::Intrinsic {
@@ -255,7 +274,8 @@ impl Writer<'_, '_> {
                 },
                 Vec::new(),
             ),
-            Func::Closure { def, captures } => {
+            Func::Closure { def, captures } | Func::Generic { def, captures, .. } => {
+                let head = literal(def, matches!(f, Func::Closure { .. }));
                 // #capture_text: sorted by name, as def.captures is
                 let items = def
                     .captures
@@ -263,14 +283,10 @@ impl Writer<'_, '_> {
                     .zip(captures)
                     .map(|(c, v)| Ok(Text::bind(&c.name, self.node(v, &c.ty)?)))
                     .collect::<Result<_, Failure>>()?;
-                Text::func(
-                    head(def.path.clone(), path_groups(self.program, &def.type_args)),
-                    items,
-                )
+                Text::func(head, items)
             }
             // #fancy_string_text
             Func::Fancy { parts, .. } => Text::word(fancy_literal(parts)),
-            Func::Generic(_) => bug("a generic fn is turned into text without its type arguments"),
         })
     }
 }

@@ -10,8 +10,9 @@
 //! IR it builds still holds type parameters and calls of generic defines
 //! and trait methods. Monomorphization (`crate::mono`) fills in the
 //! parameters, one copy for each set of arguments (`#monomorphization`),
-//! and binds every call to an instance, so the evaluator never meets a type
-//! parameter.
+//! and binds every call to an instance, so the evaluator meets no type
+//! parameter but those a captured generic fn's type declares itself, whose
+//! names its text writes (`#generic_fn_text`).
 //!
 //! The IR keeps what canonical text needs (`#constructed_value_text`,
 //! `#function_text_form`): each fn literal's path (`#function_path`), the
@@ -102,6 +103,10 @@ pub enum ExprKind {
     Closure(Rc<FnDef>),
     /// A let bound directly to a generic fn literal. Each use names the
     /// instance it needs; before monomorphization `instances` is empty.
+    /// After it, `template` is kept only for the text of a capture of the
+    /// let (`#generic_fn_text`): its captures and `type_args` have the
+    /// parameters around it filled in, but its parameters and body do not,
+    /// and never run.
     GenericClosure {
         template: Rc<FnDef>,
         instances: Vec<Rc<FnDef>>,
@@ -226,7 +231,8 @@ pub struct FnDef {
     /// The locals it captures (`#closures`), sorted by name
     /// (`#capture_text`).
     pub captures: Vec<Capture>,
-    /// A generic fn literal's forall list. Empty in an instance.
+    /// A generic fn literal's forall list. Empty in an instance, but kept in
+    /// the template of an [`ExprKind::GenericClosure`].
     pub forall: Vec<ParamId>,
     /// The type arguments of each generic on its path, outermost first
     /// (`#function_text_form`). Filled by monomorphization.

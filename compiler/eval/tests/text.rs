@@ -751,6 +751,145 @@ fn a_captured_value_is_written_by_its_own_impl() {
     }
 }
 
+#[test]
+fn a_captured_generic_fn_is_written() {
+    // #generic_fn_text, #capture_text
+    let items = format!(
+        "{IMPLS}
+        (trait [Area T] area : [T -> u32])
+        (impl [Area u8] area = {{fn |x : u8 -> u32| 1_u32}})
+        (trait [Later A] later : [[forall U] A U -> [-> U]])
+        (impl [forall T] [Later [List T]]
+            later = {{fn go [forall U] |a : [List T] u : U -> [-> U]| {{fn |-> U| ({{go a u}})}}}})
+        (struct Holder |run : [-> i32]|)
+        (define outer = {{fn [forall T] |x : T -> [-> T]| {{do
+            (let pick = {{fn [forall U] |u : U y : T -> T| x}})
+            {{fn use |-> T| (pick [u8] 1 x)}}}}}})
+        (define again = {{fn go [forall T] |x : T n : u32 -> [-> T]|
+            {{fn |-> T| ({{go x n}})}}}})
+        (define top = {{fn [forall T] |x : T -> T| x}})"
+    );
+    let id = "(let id = {fn [forall T] |x : T -> T| x})";
+    let todays = "<fn main::main::fn.1 [u8 -> u8] |
+    id = <fn main::main::fn.0 [[forall T] T -> T]>|>";
+    for (body, want) in [
+        (
+            format!("(do {id} (debug {{fn |n : u8 -> u8| (id [u8] n)}}))"),
+            todays,
+        ),
+        // whatever types its uses are at, and whether they run or not
+        (
+            format!(
+                "(do {id} (debug {{fn |n : u8 -> u8|
+                    (if false (id [u8] n) (do (id [bool] true) n))}}))"
+            ),
+            todays,
+        ),
+        (
+            format!("(do {id} (debug (list {{fn |n : u8 -> u8| (id [u8] n)}})))"),
+            "(list
+    <fn main::main::fn.1 [u8 -> u8] |
+        id = <fn main::main::fn.0 [[forall T] T -> T]>|>)",
+        ),
+        // it captured another
+        (
+            format!(
+                "(do {id}
+                    (let twice = {{fn [forall U] |x : U -> U| (id [U] (id [U] x))}})
+                    (debug {{fn |n : u8 -> u8| (twice [u8] n)}}))"
+            ),
+            "<fn main::main::fn.2 [u8 -> u8] |
+    twice = <fn main::main::fn.1 [[forall U] U -> U] |
+        id = <fn main::main::fn.0 [[forall T] T -> T]>|>|>",
+        ),
+        // it captured a value with an impl (#text_dependencies)
+        (
+            "(do (let r = two)
+                (let pick = {fn [forall T] |x : T -> i32| r.num})
+                (debug (Holder run = {fn |-> i32| (pick [u8] 1)})))"
+                .into(),
+            "(main::Holder
+    run = <fn main::main::fn.1 [-> i32] |
+        pick = <fn main::main::fn.0 [[forall T] T -> i32] |
+            r = (main::Ratio num = 1 den = 2)|>|>)",
+        ),
+        // value parameters with their kind, and bounds (#forall_bounds)
+        (
+            "(do
+                (let grow = {fn [forall (N : usize) T with [Area T] [Canonical T]]
+                    |x : T xs : [Array u8 N] -> [Array u8 (+ N 1)]| (fill [(+ N 1)] 0_u8)})
+                (debug {fn |-> [Array u8 3]| (grow [2] [u8] 1_u8 (array 1_u8 2_u8))}))"
+                .into(),
+            "<fn main::main::fn.1 [-> [Array u8 3]] |
+    grow = <fn main::main::fn.0 [[forall (N : usize) T with [main::Area T] [Canonical T]] T [Array u8 N] -> [Array u8 (+ 1 N)]]>|>",
+        ),
+        // made inside a generic fn, and in a copy of a generic let
+        (
+            "(debug {outer [i32] 5})".into(),
+            "<fn main::outer::use [i32] [-> i32] |
+    pick = <fn main::outer::fn.0 [i32] [[forall U] U i32 -> i32] |x = 5|>
+    x = 5|>",
+        ),
+        (
+            "(do
+                (let make = {fn [forall T] |x : T -> [-> T]| {do
+                    (let inner = {fn [forall U] |u : U y : T -> T| y})
+                    {fn use |-> T| (inner [bool] true x)}}})
+                (debug {make [u8] 5}))"
+                .into(),
+            "<fn main::main::fn.0::use [u8] [-> u8] |
+    inner = <fn main::main::fn.0::fn.0 [u8] [[forall U] U u8 -> u8]>
+    x = 5|>",
+        ),
+        // a generic fn's own name (#fn_name_per_call): a define's, a let's,
+        // which has its captures, and a method's
+        (
+            "(debug {again [u8] 1 2_u32})".into(),
+            "<fn main::again::fn.0 [u8] [-> u8] |
+    go = <fn main::again [[forall T] T u32 -> [-> T]]>
+    n = 2
+    x = 1|>",
+        ),
+        (
+            "(do (let r = two)
+                (let again = {fn go [forall T] |x : T n : i32 -> [-> T]|
+                    {fn |-> T| ({go x (+ n r.num)})}})
+                (debug {again [u8] 1 2}))"
+                .into(),
+            "<fn main::main::go::fn.0 [u8] [-> u8] |
+    go = <fn main::main::go [[forall T] T i32 -> [-> T]] |
+        r = (main::Ratio num = 1 den = 2)|>
+    n = 2
+    r = (main::Ratio num = 1 den = 2)
+    x = 1|>",
+        ),
+        (
+            "(debug {later [List u8] [i32] (list 1_u8) 2})".into(),
+            "<fn main::later::fn.0 [[List u8]] [i32] [-> i32] |
+    a = (list 1)
+    go = <fn main::later [[List u8]] [[forall U] [List u8] U -> [-> U]]>
+    u = 2|>",
+        ),
+        // a top-level one is never captured (#closures)
+        (
+            "(debug {fn |n : u8 -> u8| (top [u8] n)})".into(),
+            "<fn main::main::fn.0 [u8 -> u8]>",
+        ),
+        // the type alone, with no function
+        (
+            "(debug (list [[[forall T] T -> T]]))".into(),
+            "(list [[forall T] T -> T])",
+        ),
+    ] {
+        let r = run_main(&items, &body);
+        r.ok();
+        assert_eq!(r.err, format!("{want}\n"), "{body}");
+        let nowhere = Span::new(FileId(0), 0, 0);
+        let again = eval::layout::lay_out(want, nowhere).unwrap();
+        assert_eq!(again.as_deref(), Ok(want));
+    }
+}
+
 /// [`IMPLS`] with a struct Item whose impl returns the string literal
 /// `text`.
 fn returning(text: &str) -> String {

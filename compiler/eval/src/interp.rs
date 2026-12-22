@@ -293,15 +293,20 @@ impl<'a> Interp<'a> {
                 self.recur_call(*target, vals, e.span, f)
             }
             E::Closure(def) => Ok(closure(def, f)),
-            E::GenericClosure { instances, .. } => Ok(Value::func(Func::Generic(
-                instances.iter().map(|d| closure(d, f)).collect(),
-            ))),
+            E::GenericClosure {
+                template,
+                instances,
+            } => Ok(Value::func(Func::Generic {
+                def: template.clone(),
+                captures: captured(template, f),
+                copies: instances.iter().map(|d| closure(d, f)).collect(),
+            })),
             E::Instantiate { value, index, .. } => {
                 let v = self.eval(value, f)?;
                 if let Value::Func(rc) = &v
-                    && let Func::Generic(vs) = &**rc
+                    && let Func::Generic { copies, .. } = &**rc
                 {
-                    return match vs.get(*index) {
+                    return match copies.get(*index) {
                         Some(x) => Ok(x.clone()),
                         None => bug("a generic fn has no instance for this use"),
                     };
@@ -640,7 +645,7 @@ impl<'a> Interp<'a> {
                 self.call_fn(def, Me::Value(fv.clone()), captures, slots, span)
             }
             Func::Fancy { parts, params } => Ok(fancy(parts, params, slots, span)?),
-            Func::Generic(_) => bug("a generic fn is called without its type arguments"),
+            Func::Generic { .. } => bug("a generic fn is called without its type arguments"),
         }
     }
 
@@ -734,11 +739,15 @@ fn filled(slots: Vec<Option<Value>>) -> Vec<Value> {
 
 /// A fn literal's value: the fn with what it captures (`#closures`).
 fn closure(def: &Rc<FnDef>, f: &Frame) -> Value {
-    let captures = def.captures.iter().map(|c| f.get(c.local)).collect();
     Value::func(Func::Closure {
         def: def.clone(),
-        captures,
+        captures: captured(def, f),
     })
+}
+
+/// The values a fn literal captures.
+fn captured(def: &FnDef, f: &Frame) -> Vec<Value> {
+    def.captures.iter().map(|c| f.get(c.local)).collect()
 }
 
 /// A function known where it is used, as a value.

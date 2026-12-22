@@ -141,9 +141,10 @@
 ;   why: one fixed form never depends on where the type's author puts @,
 ;   which may move, and a type argument fixes a literal's type, as in
 ;   (Option.Some [u8] value = 5)
-; - #full_paths Every name of a program's type or value is written with its
-;   module's full path from the project root (#module_path), whatever the
-;   file imports or calls it: geometry::shapes::Circle. Built-in names have
+; - #full_paths Every name of a program's type, trait or value is written
+;   with its module's full path from the project root (#module_path),
+;   whatever the file imports or calls it: geometry::shapes::Circle. A trait
+;   is named only in a bound (#generic_fn_text). Built-in names have
 ;   no path, but the prelude's methods have the prelude's (#method_text). So
 ;   a value has the same text in every module, and two modules' Circle types
 ;   give different text. Examples in the spec have no paths
@@ -288,10 +289,24 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;   values are acyclic (#acyclic_values).
 ;   why: editing or reordering the body, or the lets above the fn, then
 ;   leaves the text unchanged, and a reader can predict the order
+; - #generic_fn_text A generic function with no type arguments given, which
+;   only a capture can hold (#unsettled_type_parameter), has no group for
+;   its own forall list. Its type starts with that list, bounds included
+;   (#forall_in_type, #forall_bounds), as its author named and ordered them,
+;   each value parameter with its kind (#value_parameter_syntax):
+;     <fn m::main::fn.0 [[forall T] T -> T]>
+;     <fn m::main::fn.1 [[forall (N : usize)] [Array u8 N] -> usize]>
+;   The generics it was made in have their groups as always. A generic
+;   named fn's own name, captured by a fn inside it (#fn_name_per_call), is
+;   written the same way.
+;   why?: its type arguments belong to its calls
+;   (#type_parameters_per_call), so it has none to write
 ; - Comments, sugar and parameter names never appear, so renaming a
-;   parameter or editing a body leaves the text unchanged. The type is
-;   redundant, since the path and type arguments fix it, but it tells a
-;   reader what the function is, which a path such as fn.0 does not.
+;   parameter or editing a body leaves the text unchanged. A type
+;   parameter's name appears only in the type of a generic function
+;   (#generic_fn_text). The type is redundant, since the path and type
+;   arguments fix it, but it tells a reader what the function is, which a
+;   path such as fn.0 does not.
 ; - #function_canonical_impl Every function type has a built-in Canonical
 ;   impl, generic function types such as [[forall T] T -> T] included,
 ;   though a program cannot name those in an impl or a bound
@@ -335,6 +350,11 @@ Option.Some [u8]
 (define price = {fn |rate : u32 base : u32 -> [u32 -> u32]|
     {fn total |n : u32 -> u32| (+ base (* n rate))}})
 {price 3 10}     ; returns: <fn price::total [u32 -> u32] |base = 10 rate = 3|>  [#capture_text]
+(define pass_u8 = {fn |-> [u8 -> u8]| {do
+    (let id = {fn same [forall T] |x : T -> T| x})
+    {fn pass |n : u8 -> u8| (id [u8] n)}}})
+{pass_u8}
+    ; returns: <fn pass_u8::pass [u8 -> u8] |id = <fn pass_u8::same [[forall T] T -> T]>|>  [#generic_fn_text]
 
 ;;; layout #canonical_layout
 ; - The compiler lays out the canonical text it writes, from its tokens,

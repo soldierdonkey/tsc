@@ -2,8 +2,9 @@
 //! function for each set of type and value arguments it is used with,
 //! starting from the defines and main. Every call of a generic define or a
 //! trait method is bound to an instance, and every method to the impl
-//! lookup finds for it (`#impl_lookup`), so the evaluator never meets a
-//! type parameter.
+//! lookup finds for it (`#impl_lookup`), so the evaluator meets no type
+//! parameter but those a captured generic fn's type declares itself
+//! (`#generic_fn_text`).
 //!
 //! On the way, each instance tells the dependency pass what it uses: the
 //! instances it calls, and the impl entry each method call runs
@@ -26,7 +27,7 @@ use crate::builtins::{BUILTINS, intrinsic};
 use crate::deps::{Dependencies, Node};
 use crate::ir::{self, Callee, Expr, ExprKind as E, FnDef, FnRef, InstId, PatKind as P, walk_mut};
 use crate::resolve::{ItemId, ItemKind, LocalId, Owner, Resolution};
-use crate::ty::{self, Adt, GArg, Goal, Subst, TraitRef, Ty, Val};
+use crate::ty::{self, Adt, FnTy, GArg, Goal, Params, Subst, TraitRef, Ty, Val};
 use crate::typeck::lookup::{Proof, Solver};
 use crate::typeck::{AdtInfo, Typed};
 
@@ -37,6 +38,12 @@ pub struct Program {
     pub globals: HashMap<ItemId, Expr>,
     /// Every struct and enum, the built-in ones included.
     pub adts: HashMap<Adt, AdtInfo>,
+    /// The names and kinds of the type parameters, for the type of a captured
+    /// generic fn (`#generic_fn_text`).
+    pub params: Params,
+    /// How the bounds in such a type name each trait
+    /// ([`crate::typeck::TraitInfo::path`]).
+    pub trait_paths: HashMap<ItemId, String>,
     /// The instance of a program's own Canonical impl for each type whose
     /// canonical text can reach one (`#magic_per_part`). A type that is not
     /// here has a built-in impl or magic, which write the same form.
@@ -182,6 +189,12 @@ pub fn monomorphize(
         instances: m.instances,
         globals,
         adts: typed.adts.clone(),
+        params: typed.params.clone(),
+        trait_paths: typed
+            .traits
+            .iter()
+            .map(|(id, t)| (*id, t.path.clone()))
+            .collect(),
         canonical_impls: m.canonical_impls,
         diagnostics: m.diags,
     }
@@ -403,16 +416,9 @@ impl Mono<'_> {
             .collect();
         let body = self.expr(&d.body, s, from);
         let output = d.output.subst(s);
-        let captures: Vec<ir::Capture> = d
-            .captures
-            .iter()
-            .map(|c| ir::Capture {
-                local: c.local,
-                name: c.name.clone(),
-                ty: c.ty.subst(s),
-            })
-            .collect();
-        self.captures(&params, &output, &captures);
+        let captures = captures_at(d, s);
+        let inputs = params.iter().map(|p| p.ty.clone()).collect();
+        self.captures(&Ty::func(inputs, output.clone()), &captures);
         FnDef {
             path: d.path.clone(),
             self_local: d.self_local,
@@ -421,11 +427,7 @@ impl Mono<'_> {
             body,
             captures,
             forall: Vec::new(),
-            type_args: d
-                .type_args
-                .iter()
-                .map(|g| g.iter().map(|a| a.subst(s)).collect())
-                .collect(),
+            type_args: type_args_at(d, s),
             recur: d.recur,
             span: d.span,
         }
@@ -510,17 +512,13 @@ impl Mono<'_> {
         }
     }
 
-    /// Records what a fn literal captures, for the text of a function of its
-    /// type.
-    fn captures(&mut self, params: &[ir::Param], output: &Ty, captures: &[ir::Capture]) {
+    /// Records what a fn literal of type `ty` captures, for the text of a
+    /// function of its type.
+    fn captures(&mut self, ty: &Ty, captures: &[ir::Capture]) {
         if captures.is_empty() {
             return;
         }
-        let params = params.iter().map(|p| p.ty.clone()).collect();
-        let closure = (
-            Ty::func(params, output.clone()),
-            captures.iter().map(|c| c.ty.clone()).collect(),
-        );
+        let closure = (ty.clone(), captures.iter().map(|c| c.ty.clone()).collect());
         if !self.closures.contains(&closure) {
             self.closures.push(closure);
         }
@@ -708,9 +706,14 @@ impl Mono<'_> {
                     .map(|f| f.ty.subst(&s))
                     .collect()
             }
-            // #capture_text: what any closure of this type captured
+            // #capture_text, #generic_fn_text: what any closure of this type
+            // captured. A trait's method may have optional parameters, and a
+            // fn literal's type never says so (#function_types_no_defaults)
             Ty::Fn(f) => {
-                let f = Ty::func(f.params.clone(), f.output.clone());
+                let f = Ty::Fn(Box::new(FnTy {
+                    optional: 0,
+                    ..(**f).clone()
+                }));
                 self.closures
                     .iter()
                     .filter(|(c, _)| ty::same(c, &f))
@@ -904,10 +907,22 @@ impl Mono<'_> {
                 tail: *tail,
             },
             E::Closure(d) => E::Closure(Rc::new(self.fn_def(d, s, from))),
-            E::GenericClosure { template, .. } => E::GenericClosure {
-                template: template.clone(),
-                instances: Vec::new(),
-            },
+            E::GenericClosure { template, .. } => {
+                let captures = captures_at(template, s);
+                self.captures(&ty, &captures);
+                E::GenericClosure {
+                    template: if s.is_empty() {
+                        template.clone()
+                    } else {
+                        Rc::new(FnDef {
+                            captures,
+                            type_args: type_args_at(template, s),
+                            ..(**template).clone()
+                        })
+                    },
+                    instances: Vec::new(),
+                }
+            }
             E::Instantiate { value, targs, .. } => {
                 let targs: Vec<GArg> = targs.iter().map(|a| a.subst(s)).collect();
                 let index = match &value.kind {
@@ -985,6 +1000,27 @@ impl Mono<'_> {
             })
             .collect()
     }
+}
+
+/// What a fn literal captures, with the parameters around it filled in.
+fn captures_at(d: &FnDef, s: &Subst) -> Vec<ir::Capture> {
+    d.captures
+        .iter()
+        .map(|c| ir::Capture {
+            local: c.local,
+            name: c.name.clone(),
+            ty: c.ty.subst(s),
+        })
+        .collect()
+}
+
+/// The type arguments on a fn literal's path, with the parameters around it
+/// filled in.
+fn type_args_at(d: &FnDef, s: &Subst) -> Vec<Vec<GArg>> {
+    d.type_args
+        .iter()
+        .map(|g| g.iter().map(|a| a.subst(s)).collect())
+        .collect()
 }
 
 fn owner_item(o: Owner) -> ItemId {

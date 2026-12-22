@@ -72,6 +72,10 @@ impl AdtInfo {
 #[derive(Clone, Debug)]
 pub struct TraitInfo {
     pub item: ItemId,
+    /// Its name as canonical text writes it in a bound
+    /// (`#generic_fn_text`): with its module's full path (`#full_paths`), or
+    /// bare for a trait of the prelude.
+    pub path: String,
     pub params: Vec<ParamId>,
     /// How many of its parameters are inputs; they come first
     /// (`#trait_inputs`, `#given_list`).
@@ -503,6 +507,12 @@ impl<'a> Checker<'a> {
         else {
             unreachable!()
         };
+        let mut path = self.module_path(module);
+        if syntax::prelude::is_prelude(&path) {
+            path.clear();
+        }
+        path.push(self.res.item(t).name.clone());
+        let path = path.join("::");
         let info = self.in_fresh_ctx(module, |c| {
             for p in &params {
                 let n = c.params.get(*p).name.clone();
@@ -634,6 +644,7 @@ impl<'a> Checker<'a> {
             }
             TraitInfo {
                 item: t,
+                path,
                 params: params.clone(),
                 inputs,
                 supertraits: sups,

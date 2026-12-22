@@ -339,6 +339,11 @@ fn outputs_values_and_panics_are_checked() {
         ";: Closes.\n;: example main:\n;:   {{fn |n : u8 -> u8| n}}  ; returns: <fn main::main::fn.0 [u8 -> u8]>\n{ONE}"
     ));
     assert_eq!(r, "1 passed, 0 failed\n");
+    // #generic_fn_text: one that captured a generic fn
+    let r = report(&format!(
+        ";: Closes.\n;: example main:\n;:   (let id = {{fn [forall T] |x : T -> T| x}})\n;:   {{fn |n : u8 -> u8| (id [u8] n)}}  ; returns: <fn main::main::fn.1 [u8 -> u8] |id = <fn main::main::fn.0 [[forall T] T -> T]>|>\n{ONE}"
+    ));
+    assert_eq!(r, "1 passed, 0 failed\n");
 }
 
 #[test]

@@ -161,9 +161,15 @@ pub enum Func {
         parts: Vec<FancyPart>,
         params: Vec<String>,
     },
-    /// A let bound to a generic fn literal: one closure for each instance
-    /// its uses need (`#monomorphization`).
-    Generic(Vec<Value>),
+    /// A let bound to a generic fn literal: the literal with the values it
+    /// captured, as a closure has them, for its text (`#generic_fn_text`),
+    /// and in `copies` one closure for each instance its uses need
+    /// (`#monomorphization`), which are what runs.
+    Generic {
+        def: Rc<FnDef>,
+        captures: Vec<Value>,
+        copies: Vec<Value>,
+    },
 }
 
 impl Value {
@@ -268,7 +274,12 @@ fn take_parts(v: &mut Value, work: &mut Vec<Value>) {
             if let Some(f) = Rc::get_mut(rc) {
                 match f {
                     Func::Closure { captures, .. } => work.append(captures),
-                    Func::Generic(vs) => work.append(vs),
+                    Func::Generic {
+                        captures, copies, ..
+                    } => {
+                        work.append(captures);
+                        work.append(copies);
+                    }
                     Func::Static(_) | Func::Fancy { .. } => {}
                 }
             }
