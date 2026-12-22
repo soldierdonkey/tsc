@@ -935,7 +935,7 @@ impl<'a> Checker<'a> {
         let arity = out.len();
         ir::Expr {
             kind: E::Call(Box::new(ir::Call {
-                callee: Callee::Fn(FnRef::Builtin { id, targs }),
+                callee: Callee::Fn(FnRef::Builtin { id, targs, own: 0 }),
                 args: out,
                 copy: None,
                 defaults: Vec::new(),

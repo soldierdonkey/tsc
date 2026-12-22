@@ -610,11 +610,22 @@ mod tests {
             "<fn add_to::add [u32 -> u32] |x = 1|>"
         );
         // <fn ...> counts as a form
-        let list = || Text::form("list", vec![Text::func("+ [u32 u32 -> u32]", Vec::new())]);
-        assert_eq!(text(list()), "(list\n    <fn + [u32 u32 -> u32]>)");
+        let list = || {
+            Text::form(
+                "list",
+                vec![Text::func(
+                    "std::prelude::+ [u32] [u32 u32 -> u32]",
+                    Vec::new(),
+                )],
+            )
+        };
+        assert_eq!(
+            text(list()),
+            "(list\n    <fn std::prelude::+ [u32] [u32 u32 -> u32]>)"
+        );
         assert_eq!(
             text(Text::form("box", vec![Text::form("box", vec![list()])])),
-            "(box\n    (box\n        (list\n            <fn + [u32 u32 -> u32]>)))"
+            "(box\n    (box\n        (list\n            <fn std::prelude::+ [u32] [u32 u32 -> u32]>)))"
         );
     }
 
@@ -675,7 +686,10 @@ mod tests {
         lays("(- 1 inf)", "(- 1 inf)");
         lays("(P x = -1.5 y = 1e-05)", "(P x = -1.5 y = 1e-05)");
         // #fn_text_spacing
-        lays("< fn + [u32 u32->u32] >", "<fn + [u32 u32 -> u32]>");
+        lays(
+            "< fn std :: prelude::+ [u32] [u32 u32->u32] >",
+            "<fn std::prelude::+ [u32] [u32 u32 -> u32]>",
+        );
         lays(
             "<fn m::S::run:: = fn.0 [-> u8]>",
             "<fn m::S::run::=fn.0 [-> u8]>",

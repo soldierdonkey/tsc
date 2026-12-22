@@ -1440,7 +1440,7 @@ impl FnMaker {
         match self {
             FnMaker::Define(item) => FnRef::Define { item, targs },
             FnMaker::Method(method) => FnRef::Method { method, targs },
-            FnMaker::Builtin(id) => FnRef::Builtin { id, targs },
+            FnMaker::Builtin(id) => FnRef::Builtin { id, targs, own: 0 },
             FnMaker::Ctor(adt, variant) => FnRef::Ctor {
                 adt,
                 variant,

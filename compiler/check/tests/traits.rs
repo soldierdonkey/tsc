@@ -148,7 +148,7 @@ fn each_instance_runs_its_own_code() {
         .instances
         .iter()
         .map(|i| {
-            let args: Vec<String> = i.targs.iter().map(|a| format!("{a:?}")).collect();
+            let args: Vec<String> = i.targs.iter().flatten().map(|a| format!("{a:?}")).collect();
             format!("{} {}", i.def.path, args.len())
         })
         .collect();
@@ -334,6 +334,24 @@ fn an_impls_defines_come_before_the_text_it_writes() {
     );
     assert_errors(&t, &[]);
     assert_eq!(order(&t), ["LATER", "A", "main"]);
+}
+
+#[test]
+fn a_method_that_grows_is_an_error() {
+    // #no_growing_recursion: through the trait's parameter, and through the
+    // method's own (#method_forall)
+    for code in [
+        "(trait [Grow A] grow : [A -> Unit])\n\
+         (impl [forall T] [Grow [List T]] grow = {fn |a : [List T] -> Unit| (grow (list a))})\n\
+         (define main = {fn |-> Unit| (grow (list 1))})",
+        "(trait [Grow A] grow : [[forall U] A U -> Unit])\n\
+         (impl [Grow u8] grow = {fn [forall U] |a : u8 u : U -> Unit| (grow a (list u))})\n\
+         (define main = {fn |-> Unit| (grow 1_u8 2)})",
+    ] {
+        let t = typed(code);
+        assert_errors(&t, &["2 type"]);
+        assert!(t.reports[0].contains("calls itself at ever bigger types"));
+    }
 }
 
 #[test]

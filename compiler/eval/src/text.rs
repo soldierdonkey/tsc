@@ -18,13 +18,13 @@
 //! too deep to write is a `stack_overflow` panic (`#resource_panics`), not a
 //! crash. [`crate::layout`] lays it out.
 
-use check::builtins::BUILTINS;
-use check::ir::{Access, FnDef, FnRef};
+use check::builtins::BuiltinKind;
+use check::ir::{Access, FnRef};
 use check::mono::Program;
 use check::resolve::ItemId;
 use check::ty::{self, Adt, GArg, Namer, ParamId, Subst, Ty, Val};
-use syntax::Span;
 use syntax::token::FancyPart;
+use syntax::{Span, prelude};
 
 use crate::fail::Failure;
 use crate::interp::{Interp, bug};
@@ -205,11 +205,21 @@ impl Writer<'_, '_> {
                 match r {
                     FnRef::Instance(id) => {
                         let def = &self.program.instance(*id).def;
-                        head(def.path.clone(), path_groups(self.program, def))
+                        head(def.path.clone(), path_groups(self.program, &def.type_args))
                     }
-                    // #builtin_function_text: no path, and no type arguments
-                    FnRef::Builtin { id, .. } => {
-                        head(BUILTINS[id.0 as usize].name.to_string(), String::new())
+                    FnRef::Builtin { id, targs, own } => {
+                        let b = id.get();
+                        if b.kind == BuiltinKind::Intrinsic {
+                            // #method_text: as if its body were written in
+                            // the prelude, whose method it is named after
+                            let path = format!("{}::{}", prelude::PATH.join("::"), b.name);
+                            let (of_trait, own) = targs.split_at(targs.len() - own);
+                            head(path, path_groups(self.program, [of_trait, own]))
+                        } else {
+                            // #builtin_function_text: no path, and no type
+                            // arguments
+                            head(b.name.to_string(), String::new())
+                        }
                     }
                     // as code writes it, with every type argument
                     FnRef::Ctor {
@@ -255,7 +265,7 @@ impl Writer<'_, '_> {
                     .map(|(c, v)| Ok(Text::bind(&c.name, self.node(v, &c.ty)?)))
                     .collect::<Result<_, Failure>>()?;
                 Text::func(
-                    head(def.path.clone(), path_groups(self.program, def)),
+                    head(def.path.clone(), path_groups(self.program, &def.type_args)),
                     items,
                 )
             }
@@ -267,12 +277,14 @@ impl Writer<'_, '_> {
 }
 
 /// The type arguments of each generic on a fn's path, one group each,
-/// outermost first (`#function_text_form`).
-fn path_groups(program: &Program, def: &FnDef) -> String {
-    def.type_args
-        .iter()
+/// outermost first (`#function_text_form`). A generic with none has no
+/// group.
+fn path_groups<G: AsRef<[GArg]>>(program: &Program, groups: impl IntoIterator<Item = G>) -> String {
+    groups
+        .into_iter()
+        .filter(|g| !g.as_ref().is_empty())
         .map(|g| {
-            let args: Vec<String> = g.iter().map(|a| arg_text(program, a)).collect();
+            let args: Vec<String> = g.as_ref().iter().map(|a| arg_text(program, a)).collect();
             format!(" [{}]", args.join(" "))
         })
         .collect()

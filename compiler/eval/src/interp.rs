@@ -608,7 +608,7 @@ impl<'a> Interp<'a> {
                 }
                 Ok(v)
             }
-            FnRef::Builtin { id, targs } => {
+            FnRef::Builtin { id, targs, .. } => {
                 let op = self.ops[id.0 as usize];
                 self.builtin(op, targs, slots, span)
             }

@@ -109,8 +109,9 @@
 ; - #examples_have_no_module The examples in the spec belong to no
 ;   module. So the names in their returns: text, and in other canonical
 ;   text (#canonical_text), have no module path: (Circle r = 2.0), not
-;   (geometry::Circle r = 2.0). A program's doc examples write full paths
-;   (#full_paths).
+;   (geometry::Circle r = 2.0). The prelude is a module of every program
+;   (#prelude_module), so its methods keep their path: std::prelude::+
+;   (#method_text). A program's doc examples write full paths (#full_paths).
 ; - type: T and name : T name a type, not text. A type alias and its
 ;   expansion are the same type (#alias_is_expansion), so either may be
 ;   written: with (type Grid = [List [List u8]]), type: Grid and type:

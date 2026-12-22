@@ -185,9 +185,15 @@ pub enum FnRef {
     Method { method: ItemId, targs: Vec<GArg> },
     /// A function body instance (`#monomorphization`).
     Instance(InstId),
-    /// A built-in function or special form, with its type arguments. How
-    /// each runs is in `eval`.
-    Builtin { id: BuiltinId, targs: Vec<GArg> },
+    /// A built-in function or special form, or the operation of an
+    /// intrinsic method (`#intrinsic`), with its type arguments. `own`: how
+    /// many of them, the last ones, are a method's own (`#method_forall`).
+    /// How each runs is in `eval`.
+    Builtin {
+        id: BuiltinId,
+        targs: Vec<GArg>,
+        own: usize,
+    },
     /// A struct's or variant's constructor (`#constructor_is_function`).
     Ctor {
         adt: Adt,

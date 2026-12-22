@@ -47,7 +47,10 @@ pub struct Program {
 /// One copy of a function's code, at one set of type arguments.
 pub struct Instance {
     pub owner: Owner,
-    pub targs: Vec<GArg>,
+    /// Its type arguments, one group for each generic on its path: a
+    /// method's trait, then the method (`#method_text`). A generic with none
+    /// has no group.
+    pub targs: Vec<Vec<GArg>>,
     pub def: Rc<FnDef>,
     /// Its node in the dependency graph.
     pub node: Node,
@@ -204,23 +207,22 @@ impl Mono<'_> {
             let node = self.instances[id.0 as usize].node;
             let targs = self.instances[id.0 as usize].targs.clone();
             let mut def = self.fn_def(&template, &s, node, true);
-            if !targs.is_empty() {
-                def.type_args = vec![targs];
-            }
+            def.type_args = targs;
             self.instances[id.0 as usize].def = Rc::new(def);
         }
     }
 
     /// The instance for a key, made and queued the first time.
     /// `generic`: the code has parameters, so this copy gets a node of its
-    /// own in the dependency graph.
+    /// own in the dependency graph. `targs`: a define's type arguments, or
+    /// a trait's, then those of a method's own (`#method_forall`).
     #[allow(clippy::too_many_arguments)]
     fn instance(
         &mut self,
         key: Key,
         generic: bool,
         owner: Owner,
-        targs: Vec<GArg>,
+        targs: [&[GArg]; 2],
         template: &Expr,
         s: Subst,
         span: Span,
@@ -228,7 +230,12 @@ impl Mono<'_> {
         if let Some(&id) = self.keys.get(&key) {
             return Some(id);
         }
-        if targs.iter().any(|a| depth(a) > MAX_DEPTH) {
+        if targs
+            .iter()
+            .copied()
+            .flatten()
+            .any(|a| depth(a) > MAX_DEPTH)
+        {
             let name = self.res.item(owner_item(owner)).name.clone();
             self.error(
                 span,
@@ -247,7 +254,11 @@ impl Mono<'_> {
         let id = InstId(self.instances.len() as u32);
         self.instances.push(Instance {
             owner,
-            targs,
+            targs: targs
+                .iter()
+                .filter(|g| !g.is_empty())
+                .map(|g| g.to_vec())
+                .collect(),
             def: def.clone(),
             node,
         });
@@ -271,7 +282,7 @@ impl Mono<'_> {
             Key::Define(item, targs.clone()),
             !def.forall.is_empty(),
             Owner::Item(item),
-            targs,
+            [&targs, &[]],
             template,
             s,
             span,
@@ -305,7 +316,7 @@ impl Mono<'_> {
             Proof::Impl { index, subst } => (index, subst),
             Proof::FnCanonical => {
                 let id = intrinsic("canonical")?;
-                return Some(FnRef::Builtin { id, targs });
+                return Some(FnRef::Builtin { id, targs, own: 0 });
             }
             Proof::Scope | Proof::Fact => return None,
         };
@@ -315,7 +326,11 @@ impl Mono<'_> {
             Some(&e) => {
                 let template = self.typed.impl_entries.get(&(imp.item, e))?;
                 if let E::Func(FnRef::Builtin { id, .. }) = &template.kind {
-                    return Some(FnRef::Builtin { id: *id, targs });
+                    return Some(FnRef::Builtin {
+                        id: *id,
+                        targs,
+                        own: own.len(),
+                    });
                 }
                 let E::Closure(def) = &template.kind else {
                     return None;
@@ -329,15 +344,14 @@ impl Mono<'_> {
                     .iter()
                     .map(|p| s.get(p).cloned().unwrap_or(GArg::Ty(Ty::Error)))
                     .collect();
-                key_args.extend(own);
+                key_args.extend(own.iter().cloned());
                 let owner = Owner::ImplEntry(imp.item, e);
                 let generic = !imp.forall.is_empty() || !def.forall.is_empty();
-                let targs_text = goal.args.clone();
                 self.instance(
                     Key::Entry(imp.item, e, key_args),
                     generic,
                     owner,
-                    targs_text,
+                    [&goal.args, &own],
                     template,
                     s,
                     span,
@@ -362,7 +376,7 @@ impl Mono<'_> {
                     Key::Auto(method, targs.clone()),
                     true,
                     Owner::TraitBody(method),
-                    goal.args.clone(),
+                    [&goal.args, &own],
                     template,
                     s,
                     span,
@@ -692,7 +706,7 @@ impl Mono<'_> {
 
     /// Records the canonical text that a call or a use of a built-in takes.
     fn text_of_builtin(&mut self, r: &FnRef, from: Node, span: Span) {
-        let FnRef::Builtin { id, targs } = r else {
+        let FnRef::Builtin { id, targs, .. } = r else {
             return;
         };
         let magic = match BUILTINS[id.0 as usize].name {
@@ -748,9 +762,10 @@ impl Mono<'_> {
                 }
             }
             FnRef::Instance(id) => FnRef::Instance(*id),
-            FnRef::Builtin { id, targs } => FnRef::Builtin {
+            FnRef::Builtin { id, targs, own } => FnRef::Builtin {
                 id: *id,
                 targs: sub(targs),
+                own: *own,
             },
             FnRef::Ctor {
                 adt,

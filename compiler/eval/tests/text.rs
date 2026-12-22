@@ -210,11 +210,11 @@ fn functions() {
     // #define_fn_path
     assert_eq!(text("factorial"), "<fn main::factorial [u64 -> u64]>");
     // #text_describes_value, #builtin_function_text
-    assert_eq!(text("sum_u32"), "<fn + [u32 u32 -> u32]>");
     assert_eq!(
-        text("set [Array i32 3]"),
-        "<fn set [[Array i32 3] usize i32 -> [Option [Array i32 3]]]>"
+        text("sum_u32"),
+        "<fn std::prelude::+ [u32] [u32 u32 -> u32]>"
     );
+    assert_eq!(text("not"), "<fn not [bool -> bool]>");
     assert_eq!(
         text("Employee.dept"),
         "<fn main::Employee.dept [main::Employee -> string]>"
@@ -287,7 +287,7 @@ fn every_text_reads_back_from_its_tokens() {
     // functions named by operators
     assert_eq!(
         text("(list [[i32 i32 -> bool]] < [i32])"),
-        "(list\n    <fn < [i32 i32 -> bool]>)"
+        "(list\n    <fn std::prelude::< [i32] [i32 i32 -> bool]>)"
     );
     assert_eq!(
         text("(list [[i32 i32 -> bool]] > [i32])"),
@@ -329,7 +329,7 @@ fn function_types_have_a_canonical_impl() {
     );
     assert_eq!(
         r.ok(),
-        "<fn + [u32 u32 -> u32]>\n(list\n    <fn main::add_to::add [u32 -> u32] |x = 1|>)\n"
+        "<fn std::prelude::+ [u32] [u32 u32 -> u32]>\n(list\n    <fn main::add_to::add [u32 -> u32] |x = 1|>)\n"
     );
 }
 
@@ -404,9 +404,9 @@ fn a_deep_value_is_written_or_runs_out_of_stack() {
 
 #[test]
 fn methods() {
-    // #builtin_function_text: a trait's method used as a value is its path,
-    // then the trait's type arguments as one group; #example_fn_path: so is
-    // a closure inside an impl's method
+    // #method_text: a trait's method used as a value is its path, then the
+    // trait's type arguments as one group; #example_fn_path: so is a closure
+    // inside an impl's method
     let items = "(trait [Convert A B] convert : [A -> B])
         (trait [Later A B] later : [A -> [-> B]])
         (struct Meters |n : u32|)
@@ -423,6 +423,89 @@ fn methods() {
     assert_eq!(
         r.err,
         "<fn main::later::fn.0 [main::Meters u32] [-> u32] |\n    m = (main::Meters n = 2)|>\n"
+    );
+}
+
+#[test]
+fn a_methods_own_type_arguments_are_a_group() {
+    // #method_text, #method_forall: after the trait's, in the method and in
+    // a closure inside it, whether the impl or the trait gives the body
+    let items = "(trait [Pick A]
+            pick : [[forall (I : usize)] A -> usize]
+            both = {fn [forall U] |a : A u : U -> [-> U]| {fn |-> U| u}})
+        (impl [Pick u8] pick = {fn [forall (I : usize)] |_ : u8 -> usize| (value_of [I])})
+        (trait [Late A] late : [[forall U] A U -> [-> U]])
+        (impl [Late u8] late = {fn [forall U] |a : u8 u : U -> [-> U]| {fn |-> U| u}})";
+    for (expr, want) in [
+        ("pick [u8] [3]", "<fn main::pick [u8] [3] [u8 -> usize]>"),
+        ("pick [u8] [4]", "<fn main::pick [u8] [4] [u8 -> usize]>"),
+        (
+            "both [u8] [i32]",
+            "<fn main::both [u8] [i32] [u8 i32 -> [-> i32]]>",
+        ),
+        (
+            "{both [u8] [i32] 1 2}",
+            "<fn main::both::fn.0 [u8] [i32] [-> i32] |u = 2|>",
+        ),
+        (
+            "{late [u8] [i32] 1 2}",
+            "<fn main::late::fn.0 [u8] [i32] [-> i32] |u = 2|>",
+        ),
+    ] {
+        let r = run_main(items, &format!("(debug {expr})"));
+        r.ok();
+        assert_eq!(r.err, format!("{want}\n"), "{expr}");
+    }
+}
+
+#[test]
+fn prelude_methods_have_a_path() {
+    // #method_text: whether the body is intrinsic or written in TSC
+    for (expr, want) in [
+        ("+ [u32]", "+ [u32] [u32 u32 -> u32]"),
+        ("- [u32]", "- [u32] [u32 u32 -> u32]"),
+        ("/ [f64]", "/ [f64] [f64 f64 -> f64]"),
+        ("< [u8]", "< [u8] [u8 u8 -> bool]"),
+        ("> [u8]", "> [u8] [u8 u8 -> bool]"),
+        ("<= [u8]", "<= [u8] [u8 u8 -> bool]"),
+        ("== [u8]", "== [u8] [u8 u8 -> bool]"),
+        ("max [i32]", "max [i32] [i32 i32 -> i32]"),
+        ("max [f64]", "max [f64] [f64 f64 -> f64]"),
+        ("len [List i32]", "len [[List i32]] [[List i32] -> usize]"),
+        (
+            "len [Array i32 3]",
+            "len [[Array i32 3]] [[Array i32 3] -> usize]",
+        ),
+        ("as [i64] [u8]", "as [i64 u8] [u8 -> i64]"),
+        (
+            "set [Array i32 3]",
+            "set [[Array i32 3] i32] [[Array i32 3] usize i32 -> [Option [Array i32 3]]]",
+        ),
+        (
+            "fold [List i32] [i32] [u64]",
+            "fold [[List i32] i32] [u64] [[List i32] u64 [u64 i32 -> u64] -> u64]",
+        ),
+        (
+            "fold [Array i32 3] [i32] [u64]",
+            "fold [[Array i32 3] i32] [u64] [[Array i32 3] u64 [u64 i32 -> u64] -> u64]",
+        ),
+        // a function type's impl is built into the compiler
+        (
+            "canonical [u8 -> u8]",
+            "canonical [[u8 -> u8]] [[u8 -> u8] -> string]",
+        ),
+        ("canonical [u8]", "canonical [u8] [u8 -> string]"),
+    ] {
+        assert_eq!(text(expr), format!("<fn std::prelude::{want}>"), "{expr}");
+    }
+    // a program's own impl of a prelude trait
+    let items = "(struct Vec2 |x : i32|)
+        (impl [Add Vec2] + = {fn |a : Vec2 b : Vec2 -> Vec2| a})";
+    let r = run_main(items, "(debug + [Vec2])");
+    r.ok();
+    assert_eq!(
+        r.err,
+        "<fn std::prelude::+ [main::Vec2] [main::Vec2 main::Vec2 -> main::Vec2]>\n"
     );
 }
 

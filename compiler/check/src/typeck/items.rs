@@ -836,6 +836,7 @@ impl<'a> Checker<'a> {
                     kind: ir::ExprKind::Func(ir::FnRef::Builtin {
                         id: op,
                         targs: Vec::new(),
+                        own: 0,
                     }),
                     ty: Ty::Error,
                     span: e.value.span,

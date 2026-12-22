@@ -144,8 +144,9 @@
 ; - #full_paths Every name of a program's type or value is written with its
 ;   module's full path from the project root (#module_path), whatever the
 ;   file imports or calls it: geometry::shapes::Circle. Built-in names have
-;   no path. So a value has the same text in every module, and two modules'
-;   Circle types give different text. Examples in the spec have no paths
+;   no path, but the prelude's methods have the prelude's (#method_text). So
+;   a value has the same text in every module, and two modules' Circle types
+;   give different text. Examples in the spec have no paths
 ;   (#examples_have_no_module). A type is written with every type alias
 ;   expanded (#alias_canonical_text).
 ;   why: an importer's prefix differs from file to file, and a path
@@ -198,12 +199,13 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ; - #function_text_form A function value's text is <fn, its path
 ;   (#function_path, #define_fn_path, #same_name_positions,
 ;   #default_fn_path, #example_fn_path, #builtin_function_text,
-;   #text_describes_value), one [...] group of type arguments for each
-;   generic on the path that it was made in, outermost first, its type, and,
-;   when it captured anything, its captured values as bindings in | |, then
-;   >: <fn m::make_adder::add [u8] [u8 -> u8] |n = 5|>. The type is always
-;   the last group. A group can hold several arguments, so each keeps its
-;   own brackets inside it: [[List i32] i32], and [[List i32]] for one.
+;   #method_text, #text_describes_value), one [...] group of type
+;   arguments for each generic on the path that it was made in, outermost
+;   first, its type, and, when it captured anything, its captured values as
+;   bindings in | |, then >: <fn m::make_adder::add [u8] [u8 -> u8]
+;   |n = 5|>. The type is always the last group. A group can hold several
+;   arguments, so each keeps its own brackets inside it: [[List i32] i32],
+;   and [[List i32]] for one.
 ;   why: the path names the code and the captures name the environment,
 ;   so two functions have the same text only when they run the same code
 ;   over the same values, which keeps the law (#canonical_follows_equality)
@@ -237,18 +239,17 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;   and keeps the path apart from a closure in a named fn run
 ; - #example_fn_path The items of a doc example take the documented module's
 ;   path, as if written there: m::main::fn.0 for a closure in an example's
-;   main. A closure inside an impl's method has the method's path, then the
-;   trait's type arguments as one group: <fn conv::convert::fn.0
+;   main. A closure inside an impl's method has the method's path and its
+;   groups (#method_text): <fn conv::convert::fn.0
 ;   [units::Meters u32] [-> u32]>. So does a closure in a method that the
 ;   trait auto-implements (#methods).
 ;   why: no new path syntax, and adding or reordering examples changes no
 ;   text. Two examples may give one path to different code, which is
 ;   harmless, since each is a program of its own (#example_scope)
-; - #builtin_function_text A built-in function has no path: <fn + [u32 u32
-;   -> u32]>. A trait's method used as a value is its path, then the trait's
-;   type arguments as one group:
-;     <fn conv::convert [units::Meters u32] [units::Meters -> u32]>
-;   A field accessor (#struct_field_access) or a constructor
+; - #builtin_function_text A built-in function that is no trait's method,
+;   such as not, box or fill (#prelude_contents), has no path, and its type
+;   arguments are not written, except value_of's (#value_of): <fn not [bool
+;   -> bool]>. A field accessor (#struct_field_access) or a constructor
 ;   (#constructor_is_function, #variant_constructor) is written as code
 ;   writes it, with every type argument for a generic struct or enum, each
 ;   in brackets of its own:
@@ -256,10 +257,23 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;     <fn m::Couple.first [u8] [string] [[m::Couple u8 string] -> u8]>
 ;     <fn m::Employee [string u32 string f64 -> m::Employee]>
 ;     <fn Option.Some [i32] [i32 -> [Option i32]]>
+; - #method_text A trait's method used as a value is its path, then the
+;   trait's type arguments as one group, then those of the method's own
+;   forall list (#method_forall), if it has one, as another:
+;     <fn conv::convert [units::Meters u32] [units::Meters -> u32]>
+;     <fn std::prelude::+ [u32] [u32 u32 -> u32]>
+;     <fn std::prelude::fold [[List i32] i32] [u64] [[List i32] u64 [u64
+;     i32 -> u64] -> u64]>
+;   A method of the prelude always has the prelude's path (#prelude_module),
+;   whether its impl is the prelude's or a program's, and whether or not its
+;   body is intrinsic (#intrinsic).
+;   why?: one rule then covers every trait's method, and rewriting a body of
+;   the prelude changes no text
 ; - #text_describes_value The text describes the value, not the name it was
 ;   reached through:
-;   (define sum_u32 = + [u32]) gives <fn + [u32 u32 -> u32]>. A define's
-;   path appears only when its value is a fn literal (#define_fn_path).
+;   (define sum_u32 = + [u32]) gives
+;   <fn std::prelude::+ [u32] [u32 u32 -> u32]>. A define's path appears
+;   only when its value is a fn literal (#define_fn_path).
 ;   why: one function, one text
 ; - #capture_text Captures are sorted by name, and each is written like any
 ;   value (#value_text), in full even when its type is private to another
@@ -303,7 +317,10 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
     ; warning: magic_string may be used here; fetch captures a T with no [Canonical T] bound  [#function_canonical_impl]
 {keep [u8] 5}    ; returns: <fn keep::fetch [u8] [-> u8] |x = 5|>                 [#function_text_form]
 factorial        ; returns: <fn factorial [u64 -> u64]>                           [#define_fn_path]
-sum_u32          ; returns: <fn + [u32 u32 -> u32]>                               [#text_describes_value]
+sum_u32          ; returns: <fn std::prelude::+ [u32] [u32 u32 -> u32]>           [#text_describes_value, #method_text]
+fold [List i32] [i32] [u64]
+    ; returns: <fn std::prelude::fold [[List i32] i32] [u64] [[List i32] u64 [u64 i32 -> u64] -> u64]>  [#method_text]
+not              ; returns: <fn not [bool -> bool]>                               [#builtin_function_text]
 Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>               [#builtin_function_text]
 Point            ; returns: <fn Point [i32 i32 -> Point]>                         [#builtin_function_text]
 Option.Some [u8]
