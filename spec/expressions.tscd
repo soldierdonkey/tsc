@@ -349,8 +349,11 @@
 ;   fn (#shadowing_allowed).
 ; - #fn_name_per_call The name refers to the function being called. It is
 ;   supplied to the body on each call, not stored in the function value, so
-;   a named fn does not refer to itself. An inner fn that captures the name
-;   only refers outward, and returning the name just shares the function.
+;   a named fn does not refer to itself. A generic fn's name is the generic
+;   function, not the copy that runs, so each use of it fills the type
+;   parameters again (#type_parameters_per_call). An inner fn that captures
+;   the name only refers outward, and returning the name just shares the
+;   function.
 ;   why: values stay acyclic (#acyclic_values), so reference counting never
 ;   leaks; nothing a program can observe changes
 ; - #unused_fn_name The name is a binding like any other: a named fn whose
@@ -377,6 +380,9 @@
 (let make = {fn self |n : u64 -> [-> u64]|
     {fn |-> u64| ({self n})}})
     ; the inner fn captures self: it refers outward, so there is no cycle  [#fn_name_per_call]
+(define flip = {fn go [forall (N : usize) (M : usize)] |n : u32 -> usize|
+    (if (== n 0_u32) (value_of [N]) (go [M] [N] (- n 1_u32)))})
+(flip [3] [4] 1_u32)  ; returns: 4; go is flip, called with N as 4  [#fn_name_per_call]
 {fn helper |n : u32 -> u32| (+ n 1_u32)}
     ; warning: helper is never used; drop the name  [#unused_fn_name]
 
