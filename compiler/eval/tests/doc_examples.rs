@@ -7,6 +7,8 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use eval::TestReport;
+use syntax::ast::ItemKind;
+use syntax::examples::{OutcomeKind, read_examples};
 use syntax::{Project, load_project};
 
 fn examples_dir() -> PathBuf {
@@ -30,6 +32,45 @@ fn the_preludes_examples_pass() {
     let report = eval::with_stack(|| eval::test_project(&project, true, &mut std::io::sink()));
     assert_eq!(report.failed(), 0, "{}", report.render());
     assert_eq!(report.passed(), 166, "{}", report.render());
+}
+
+#[test]
+fn every_prelude_trait_has_an_example() {
+    // in the trait's own doc or a method's
+    let project = common::project(&[("main", "(define main = {fn |-> Unit| ()})\n")]);
+    let prelude = project
+        .modules
+        .iter()
+        .find(|m| syntax::prelude::is_prelude(&m.path))
+        .expect("the prelude");
+    let examples = read_examples(prelude, &project.sources.file(prelude.file).text);
+    // an outcome on a comment line of its own states nothing
+    // (#outcome_words), so its example would check nothing
+    for ex in &examples {
+        let checked = ex.outcomes.iter().any(|o| {
+            matches!(
+                o.kind,
+                OutcomeKind::Returns(_) | OutcomeKind::Prints(_) | OutcomeKind::Panics(_)
+            )
+        });
+        assert!(checked, "line {}: no outcome", ex.lines.start + 1);
+    }
+    let mut traits = 0;
+    for item in &prelude.items {
+        let ItemKind::Trait {
+            header, entries, ..
+        } = &item.kind
+        else {
+            continue;
+        };
+        traits += 1;
+        let documented = std::iter::once(&item.docs)
+            .chain(entries.iter().map(|e| &e.docs))
+            .flat_map(|d| &d.doc)
+            .any(|c| examples.iter().any(|ex| ex.entry == c.span));
+        assert!(documented, "{} has no doc example", header.name.name);
+    }
+    assert!(traits > 0, "the prelude has no trait");
 }
 
 #[test]

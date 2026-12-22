@@ -14,7 +14,7 @@ questions (`#open_list_operations` for good, `#open_to_string_text`,
 
 - **Area:** `builtins`
 - **Added:** 2026-12-11
-- **Progress:** 6/8 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 7/8 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The gaps
 
@@ -24,7 +24,7 @@ questions (`#open_list_operations` for good, `#open_to_string_text`,
 | [A program's Canonical impls](#a-programs-canonical-impls) | Closed. Outside doc examples, text that `#canonical_text_checks` would refuse is written as the impl returned it ([Decisions](#decisions)) | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs`, `compiler/eval/src/layout.rs` |
 | [Integers of 128 and 256 bits](#integers-of-128-and-256-bits) | Closed. The evaluator still stops on `ubig`, `ibig`, `f128` and `f256`, until milestone 6 | `compiler/eval/src/value.rs`, `compiler/eval/src/num.rs`, `compiler/eval/src/bigint.rs` |
 | [Provisional list operations](#provisional-list-operations) | Closed. The set for good is milestone 5's (`#open_list_operations`) | the spec, `std/prelude.tsc`, `compiler/check/src/builtins.rs`, `compiler/check/src/prelude.rs`, `compiler/eval/src/builtins.rs` |
-| [Doc examples](#doc-examples) | The prelude has 7 doc examples, so most traits have none | `std/prelude.tsc` |
+| [Doc examples](#doc-examples) | Closed. Every trait of the prelude has a doc example, and `cargo test` checks that one added later has too | `std/prelude.tsc`; `compiler/eval/tests/doc_examples.rs` |
 
 ### Containers of a program's types
 
@@ -240,7 +240,7 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
       argument, the text of a prelude method and of a built-in function,
       text that fails its check, and the items of an impl's text, each in
       the spec and the evaluator together.
-- [ ] [Doc examples](#doc-examples): give each prelude trait at least one
+- [x] [Doc examples](#doc-examples): give each prelude trait at least one
       doc example, and `cargo test` passes.
 - [ ] Mark milestone 1 done in `docs/roadmap.md`, and delete this todo
       with its `docs/TODO.md` row.
@@ -490,3 +490,22 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
   and taking -0.0 as less than 0.0, as the minimum and maximum of IEEE
   754-2019 do. The author chose the order. The spec's reason for it, in
   `#min_max_clamp`, is a `why?:` to confirm.
+- 2026-12-21, doc examples: done, 159 new ones, 166 in all. Each outcome was
+  derived from the spec before it was run, and each fails when it is made
+  wrong.
+  - Inferred: typical use goes on a method's doc, in at most three examples,
+    and the other edges on its trait's (mirrors `#doc_style`, and the
+    extension's hovers, which show a method's whole doc and only the summary
+    of its trait).
+  - Inferred: the examples of a container or of `string` go on its impl, with
+    the summary the impl's doc then needs (mirrors `#impl_docs`).
+  - Inferred: an example of a constant overflow states its
+    `warning: constant_overflow` too, which the interpreter leaves unchecked
+    (mirrors the spec's examples of `#integer_overflow` and `#shift_width`).
+  - Inferred: no example states an `error:`, since the category of a missing
+    impl, `impl`, is the interpreter's own (mirrors `#open_error_categories`,
+    which does not list it).
+  - Inferred: no examples for `ubig`, `ibig`, `f128`, `f256` and `Map`
+    (mirrors [Decisions](#decisions), The widest numbers and Deferred parts).
+  - Inferred: the test asserts the exact number of examples (mirrors
+    `the_example_programs_pass` in `compiler/eval/tests/doc_examples.rs`).

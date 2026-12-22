@@ -178,7 +178,8 @@ entries are read: `#doc_summary`, `#entry_order`, `#doc_needs` and
 - The prelude is the last module of every project, and its module is taken
   first when defines are ordered, as if prepended (`#prelude_module`,
   `#define_order_walk`). Its own doc examples are not the project's:
-  `tsym test` leaves them out, and `cargo test` runs them.
+  `tsym test` leaves them out, and `cargo test` runs them, and checks that
+  every trait has one.
 - An intrinsic `==` on a `[Map K V]` that holds a program's own struct or
   enum is not supported yet: the intrinsic cannot call the item's own impl,
   and the prelude cannot go through a map's entries in TSC (`#open_map`). It
