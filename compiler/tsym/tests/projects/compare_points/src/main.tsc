@@ -11,8 +11,7 @@
 ;: param b: the second path
 ;: returns: true if a comes before b
 ;: example main:
-;:   (comes_before (list (Point x = 1 y = 2)) (list (Point x = 1 y = 3)))
-;:   ; returns: true
+;:   (comes_before (list (Point x = 1 y = 2)) (list (Point x = 1 y = 3)))  ; returns: true
 (define comes_before = {fn |a : [List Point] b : [List Point] -> bool| (< a b)})
 
 (define show = {fn |name : string holds : bool -> Unit|

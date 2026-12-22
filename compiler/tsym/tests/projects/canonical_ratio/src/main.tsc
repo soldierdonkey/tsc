@@ -13,8 +13,7 @@
 ;: param r: the recipe
 ;: returns: r, with its first part halved and no other
 ;: example main:
-;:   (halved (Recipe name = "dough" parts = (list (Ratio num = 2 den = 4))))
-;:   ; returns: (main::Recipe name = "dough" parts = (list (main::Ratio num = 1 den = 4)))
+;:   (halved (Recipe name = "dough" parts = (list (Ratio num = 2 den = 4))))  ; returns: (main::Recipe name = "dough" parts = (list (main::Ratio num = 1 den = 4)))
 ;: example main:
 ;:   (assert_eq (Ratio num = 1 den = 2) (Ratio num = 3 den = 6))
 (define halved = {fn |r : Recipe -> Recipe|

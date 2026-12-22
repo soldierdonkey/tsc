@@ -434,7 +434,7 @@ fn an_impl_may_print_or_panic() {
 (define main = {fn |-> Unit| ()})
 ";
     let r = report(&format!(
-        ";:: Items.\n;:: example main:\n;::   (show (Item n = 1))  ; prints: shown\n;::     ; returns: item\n{items}"
+        ";:: Items.\n;:: example main:\n;::   (show (Item n = 1))  ; returns: item; prints: shown\n{items}"
     ));
     assert_eq!(r, "1 passed, 0 failed\n");
     let r = report(&format!(
