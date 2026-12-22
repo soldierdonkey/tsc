@@ -399,22 +399,430 @@ fn casts() {
     assert_eq!(shown(n, "(as [u32] n)"), "7");
 }
 
+/// Asserts what to_string gives for each expression, all in one program.
+#[track_caller]
+fn show_each(items: &str, cases: &[(&str, &str)]) {
+    let body: String = cases
+        .iter()
+        .map(|(e, _)| format!("(print (to_string {e}))\n"))
+        .collect();
+    let r = run_main(items, &format!("(do\n{body})"));
+    let lines: Vec<&str> = r.ok().lines().collect();
+    assert_eq!(lines.len(), cases.len());
+    for ((e, want), got) in cases.iter().zip(lines) {
+        assert_eq!(got, *want, "{e}");
+    }
+}
+
+/// Asserts that each expression panics with `kind`.
+#[track_caller]
+fn each_panics(kind: &str, cases: &[&str]) {
+    for e in cases {
+        let r = run_main(WIDE, &format!("(print (to_string {e}))"));
+        assert_eq!(r.kind, Some(kind), "{e}: {:?}", r.failure);
+    }
+}
+
+/// The ends of the ranges of the types of 128 and 256 bits.
+const WIDE: &str = "
+(define u128_max = 340282366920938463463374607431768211455_u128)
+(define i128_max = 170141183460469231731687303715884105727_i128)
+(define i128_min = -170141183460469231731687303715884105728_i128)
+(define u256_max =
+    115792089237316195423570985008687907853269984665640564039457584007913129639935_u256)
+(define i256_max =
+    57896044618658097711785492504343953926634992332820282019728792003956564819967_i256)
+(define i256_min =
+    -57896044618658097711785492504343953926634992332820282019728792003956564819968_i256)
+";
+
 #[test]
-fn big_types_are_not_run_yet() {
+fn wide_integer_arithmetic() {
+    // #fixed_size_integers, #integer_division, #pow, #abs_unsigned,
+    // #zero_and_one, #comparison_traits
+    show_each(
+        WIDE,
+        &[
+            ("(+ 2_u128 3_u128)", "5"),
+            ("(+ i128_max i128_min)", "-1"),
+            ("(- u128_max u128_max)", "0"),
+            (
+                "(* 18446744073709551615_u128 18446744073709551615_u128)",
+                "340282366920938463426481119284349108225",
+            ),
+            (
+                "(* (as [u256] u128_max) (as [u256] u128_max))",
+                "115792089237316195423570985008687907852589419931798687112530834793049593217025",
+            ),
+            (
+                "(/ u256_max (as [u256] u128_max))",
+                "340282366920938463463374607431768211457",
+            ),
+            ("(% u256_max (as [u256] u128_max))", "0"),
+            ("(/ -7_i256 2_i256)", "-3"),
+            ("(% -7_i256 2_i256)", "-1"),
+            ("(% 7_i256 -2_i256)", "1"),
+            ("(% i128_min -1_i128)", "0"),
+            ("(% i256_min -1_i256)", "0"),
+            (
+                "(pow 2_u128 127)",
+                "170141183460469231731687303715884105728",
+            ),
+            ("(== (pow -2_i128 127) i128_min)", "true"),
+            ("(== (pow -2_i256 255) i256_min)", "true"),
+            (
+                "(pow 3_u256 161)",
+                "65542350158517637872691969508970705427701150314738255642438471845988797065603",
+            ),
+            ("(pow 1_u256 4294967295)", "1"),
+            ("(pow 0_i256 0)", "1"),
+            ("(abs i128_max)", "170141183460469231731687303715884105727"),
+            ("(abs -5_i256)", "5"),
+            ("(abs 5_u256)", "5"),
+            ("(neg i128_max)", "-170141183460469231731687303715884105727"),
+            ("(neg 0_i256)", "0"),
+            ("(+ (zero [u128]) (one [u128]))", "1"),
+            ("(- (zero [i256]) (one [i256]))", "-1"),
+            ("(== 5_u256 (+ 2_u256 3_u256))", "true"),
+            ("(!= i128_min i128_max)", "true"),
+            ("(< i256_min i256_max)", "true"),
+            ("(< -5_i256 -6_i256)", "false"),
+            ("(>= u128_max u128_max)", "true"),
+            ("(min -3_i128 2_i128)", "-3"),
+            (
+                "(max u256_max 2_u256)",
+                "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+            ),
+            ("(clamp 11_u128 0_u128 10_u128)", "10"),
+            ("(bineq -1_i256 -1_i256)", "true"),
+        ],
+    );
+}
+
+#[test]
+fn wide_integer_overflow() {
+    // #integer_overflow, #integer_division
+    each_panics(
+        "overflow",
+        &[
+            "(+ u128_max 1_u128)",
+            "(+ i128_max 1_i128)",
+            "(+ u256_max 1_u256)",
+            "(+ i256_max 1_i256)",
+            "(- 0_u128 1_u128)",
+            "(- 0_u256 1_u256)",
+            "(- i256_min 1_i256)",
+            "(* u128_max 2_u128)",
+            "(* u256_max u256_max)",
+            "(/ i128_min -1_i128)",
+            "(/ i256_min -1_i256)",
+            "(neg i128_min)",
+            "(neg i256_min)",
+            "(abs i128_min)",
+            "(abs i256_min)",
+            "(pow 2_u128 128)",
+            "(pow 2_i128 127)",
+            "(pow 3_u256 162)",
+            "(pow 2_u256 4294967295)",
+        ],
+    );
+    each_panics(
+        "division_by_zero",
+        &["(/ 1_u256 0_u256)", "(% 1_i128 0_i128)"],
+    );
+    // the narrow types' own messages
+    let r = run_main("", "(print (to_string (- 0_u128 1_u128)))");
+    assert_eq!(
+        r.failure.as_deref(),
+        Some("src/main.tsc:2: panic (overflow): the result of - does not fit in a u128")
+    );
+}
+
+#[test]
+fn wide_bitwise() {
+    // #bitwise_types, #shift_amount, #shl_drops_bits, #shr_sign,
+    // #shift_width
+    show_each(
+        WIDE,
+        &[
+            ("(== (bit_not 0_u128) u128_max)", "true"),
+            ("(== (bit_not i256_max) i256_min)", "true"),
+            ("(bit_not 5_i128)", "-6"),
+            ("(bit_and -1_i256 255_i256)", "255"),
+            (
+                "(bit_or -18446744073709551616_i128 5_i128)",
+                "-18446744073709551611",
+            ),
+            ("(bit_xor u256_max u256_max)", "0"),
+            ("(bit_xor -1_i128 5_i128)", "-6"),
+            ("(shl 3_u128)", "6"),
+            ("(== (shl 1_i128 127) i128_min)", "true"),
+            (
+                "(shl 3_u128 127)",
+                "170141183460469231731687303715884105728",
+            ),
+            (
+                "(shl 1_u256 255)",
+                "57896044618658097711785492504343953926634992332820282019728792003956564819968",
+            ),
+            ("(shr -7_i128)", "-4"),
+            ("(shr i256_min 255)", "-1"),
+            ("(shr u256_max 255)", "1"),
+        ],
+    );
+    each_panics(
+        "overflow",
+        &[
+            "(shl 1_u128 128)",
+            "(shr 1_i128 128)",
+            "(shl 1_i256 256)",
+            "(shr 1_u256 256)",
+        ],
+    );
+}
+
+#[test]
+fn wide_casts() {
+    // #as_widens, #try_as, #wrap
+    let some = |t: &str, e: &str, v: &str| {
+        format!("(== (try_as [{t}] {e}) (Option.Some [{t}] value = {v}))")
+    };
+    let none = |t: &str, e: &str| format!("(== (try_as [{t}] {e}) (Option.None [{t}]))");
+    let pairs = [
+        some(
+            "u128",
+            "i128_max",
+            "170141183460469231731687303715884105727",
+        ),
+        none("i128", "u128_max"),
+        none("i128", "(shl 1_u256 127)"),
+        none("u256", "-1_i256"),
+        none("u128", "-1"),
+        none("u64", "18446744073709551616_u128"),
+        some("u64", "18446744073709551615_i256", "18446744073709551615"),
+        // between integers and floats: only when no digit is lost
+        none("f64", "9007199254740993_i128"),
+        some("f64", "9007199254740992_i128", "9007199254740992.0"),
+        some("f32", "(shl 1_u256 127)", "1.7014118e+38"),
+        none("f32", "(shl 1_u256 128)"),
+        none("u128", "1e40"),
+        some("u256", "1e40", "10000000000000000303786028427003666890752"),
+        some("i128", "-0.0", "0"),
+        none("u256", "-1.0"),
+        none("i256", "2.5"),
+        none("i256", "(/ 1.0 0.0)"),
+        some("i256", "3.0_f32", "3"),
+    ];
+    let mut cases: Vec<(&str, &str)> = pairs.iter().map(|e| (e.as_str(), "true")).collect();
+    cases.extend([
+        ("(as [i256] 'A')", "65"),
+        ("(+ (as [u128] 7_usize) 1_u128)", "8"),
+        (
+            "(as [i128] 18446744073709551615_u64)",
+            "18446744073709551615",
+        ),
+        (
+            "(as [i256] i128_min)",
+            "-170141183460469231731687303715884105728",
+        ),
+        ("(== (wrap [u128] -1) u128_max)", "true"),
+        ("(== (wrap [u256] -1_i128) u256_max)", "true"),
+        ("(wrap [i256] u256_max)", "-1"),
+        ("(wrap [u8] u256_max)", "255"),
+        ("(wrap [i64] 18446744073709551621_u128)", "5"),
+        ("(wrap [i8] -129_i256)", "127"),
+    ]);
+    show_each(WIDE, &cases);
+}
+
+#[test]
+fn every_cast_gives_its_types_form() {
+    // the sum stops the run when a cast gives a value in another type's form
+    let ints = [
+        ("u8", 8, false),
+        ("u16", 16, false),
+        ("u32", 32, false),
+        ("u64", 64, false),
+        ("u128", 128, false),
+        ("u256", 256, false),
+        ("i8", 8, true),
+        ("i16", 16, true),
+        ("i32", 32, true),
+        ("i64", 64, true),
+        ("i128", 128, true),
+        ("i256", 256, true),
+        ("usize", 0, false),
+        ("isize", 0, true),
+    ];
+    let floats = ["f32", "f64"];
+    let number = |t: &str, n: u32| {
+        if floats.contains(&t) {
+            format!("{n}.0_{t}")
+        } else {
+            format!("{n}_{t}")
+        }
+    };
+    let mut cases = Vec::new();
+    let names = || ints.iter().map(|t| t.0).chain(floats);
+    for to in names() {
+        for from in names() {
+            let sum = if floats.contains(&to) { "6.0" } else { "6" };
+            let (x, one) = (number(from, 5), number(to, 1));
+            cases.push((
+                format!(
+                    "(match (try_as [{to}] {x}) \
+                     (Option.Some value = v) => (+ v {one}) (Option.None) => {one})"
+                ),
+                sum,
+            ));
+        }
+    }
+    for (to, to_bits, to_signed) in ints {
+        for (from, bits, signed) in ints {
+            let (x, one) = (number(from, 5), number(to, 1));
+            cases.push((format!("(+ (wrap [{to}] {x}) {one})"), "6"));
+            // #widen_impls: the size types apart
+            let wider = if signed == to_signed {
+                bits <= to_bits
+            } else {
+                to_signed && bits < to_bits
+            };
+            if wider && bits > 0 {
+                cases.push((format!("(+ (as [{to}] {x}) {one})"), "6"));
+            }
+        }
+    }
+    let cases: Vec<(&str, &str)> = cases.iter().map(|(e, v)| (e.as_str(), *v)).collect();
+    show_each("", &cases);
+}
+
+#[test]
+fn wide_parse() {
+    // #parse, #parse_error
+    let hex = "f".repeat(64);
+    let over = format!("1{hex}");
+    let ok = |t: &str, text: &str, v: &str| {
+        format!("(== (parse [{t}] \"{text}\") (Result.Ok [{t}] [ParseError] value = {v}))")
+    };
+    let err = |t: &str, text: &str, e: &str| {
+        format!("(== (parse [{t}] \"{text}\") (Result.Error [{t}] [ParseError] error = {e}))")
+    };
+    let cases = [
+        ok(
+            "u128",
+            "340282366920938463463374607431768211455",
+            "u128_max",
+        ),
+        ok(
+            "i128",
+            "-170141183460469231731687303715884105728",
+            "i128_min",
+        ),
+        ok("u256", &format!("0x{hex}"), "u256_max"),
+        ok("i256", "-1_000", "-1000"),
+        err("u256", &format!("0x{over}"), "(ParseError.OutOfRange)"),
+        err("u256", "-1", "(ParseError.OutOfRange)"),
+        err(
+            "i128",
+            "170141183460469231731687303715884105728",
+            "(ParseError.OutOfRange)",
+        ),
+        err("u256", "1_x", "(ParseError.Invalid at = 1)"),
+        err("i128", "", "(ParseError.Empty)"),
+    ];
+    let cases: Vec<(&str, &str)> = cases.iter().map(|e| (e.as_str(), "true")).collect();
+    show_each(WIDE, &cases);
+}
+
+#[test]
+fn wide_patterns() {
+    // #literal_matches_equal, #pin_compares
+    let items = format!(
+        "{WIDE}
+(define size = {{fn |n : u128 -> string|
+    (match n
+        0                                       => \"zero\"
+        340282366920938463463374607431768211455 => \"max\"
+        _                                       => \"other\")}})
+(define sign = {{fn |n : [Option i256] -> string|
+    (match n
+        (Option.Some value = -1) => \"minus one\"
+        (Option.Some value = _)  => \"other\"
+        (Option.None)            => \"none\")}})
+(define is_max = {{fn |n : u256 -> bool| (match n ^u256_max => true _ => false)}})"
+    );
+    show_each(
+        &items,
+        &[
+            ("(size 0)", "zero"),
+            ("(size u128_max)", "max"),
+            ("(size (- u128_max 1_u128))", "other"),
+            (
+                "(sign (Option.Some value = (- 0_i256 1_i256)))",
+                "minus one",
+            ),
+            ("(sign (Option.Some value = 1_i256))", "other"),
+            ("(is_max (bit_not 0_u256))", "true"),
+            ("(is_max 0_u256)", "false"),
+        ],
+    );
+}
+
+#[test]
+fn wide_integers_in_containers_and_generic_code() {
+    // #equality, #ordered_types, #zero_and_one
+    let items = format!(
+        "{WIDE}
+(define sum_of = {{fn [forall T with [Add T] [Zero T]] |xs : [List T] -> T|
+    (loop |i : usize = 0 total : T = (zero [T]) -> T|
+        (match (get xs i)
+            (Option.Some value = x) => (recur i = (+ i 1_usize) total = (+ total x))
+            (Option.None)           => total))}})
+(define factorial = {{fn fact |n : u256 -> u256|
+    (if (== n 0_u256) 1 (* n (fact (- n 1_u256))))}})"
+    );
+    show_each(
+        &items,
+        &[
+            ("(sum_of (list 1_u256 2_u256 3_u256))", "6"),
+            ("(sum_of (list i128_min i128_max))", "-1"),
+            ("(== (list 1_u128 u128_max) (list 1_u128 u128_max))", "true"),
+            ("(< (list 1_u128 2_u128) (list 1_u128 3_u128))", "true"),
+            (
+                "(< (Option.Some value = i256_max) (Option.Some value = i256_min))",
+                "false",
+            ),
+            (
+                "(factorial 57)",
+                "40526919504877216755680601905432322134980384796226602145184481280000000000000",
+            ),
+        ],
+    );
+    let r = run_main(&items, "(print (to_string (factorial 58)))");
+    r.panics("overflow");
+}
+
+#[test]
+fn the_widest_numbers_are_not_run_yet() {
     // Big and wide numbers: the type pass accepts them, and the evaluator
     // reports them as not supported yet
-    let r = run_main("", "(print (to_string (as [i128] 5)))");
+    let r = run_main("", "(print (to_string (as [ubig] 5_u32)))");
     assert_eq!(r.kind, None);
     assert_eq!(
         r.failure.as_deref(),
-        Some("src/main.tsc:2: not supported by the interpreter yet: i128")
+        Some("src/main.tsc:2: not supported by the interpreter yet: ubig")
     );
-    let r = run_main("", "(print (to_string 5_u128))");
-    assert!(
-        r.failure
-            .unwrap()
-            .ends_with("not supported by the interpreter yet: u128")
-    );
+    for (e, t) in [
+        ("5_ibig", "ibig"),
+        ("2.5_f128", "f128"),
+        ("(zero [f256])", "f256"),
+        ("(try_as [ubig] 5_u128)", "ubig"),
+    ] {
+        let r = run_main("", &format!("(debug {e})"));
+        assert_eq!(r.kind, None, "{e}");
+        let want = format!("not supported by the interpreter yet: {t}");
+        assert!(r.failure.as_ref().unwrap().ends_with(&want), "{e}");
+    }
 }
 
 #[test]

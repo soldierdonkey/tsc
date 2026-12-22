@@ -9,6 +9,7 @@
 //! Run a program inside [`with_stack`], so that running out of stack is a
 //! `stack_overflow` panic and not a crash (`#resource_panics`).
 
+pub mod bigint;
 mod builtins;
 pub mod examples;
 pub mod fail;

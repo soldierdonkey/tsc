@@ -16,6 +16,7 @@ use check::ty::{Adt, Ty, Val};
 use syntax::Span;
 use syntax::token::FancyPart;
 
+use crate::bigint::BigInt;
 use crate::builtins::Op;
 use crate::fail::{Failure, kind};
 use crate::num::Num;
@@ -720,6 +721,12 @@ pub(crate) fn lit(l: &Lit, ty: &Ty, span: Span) -> Result<Value, Failure> {
                         bug("an integer literal does not fit its type")
                     };
                     Value::Int(if *negative { -m } else { m })
+                }
+                Num::Big { bits, .. } => {
+                    let Some(m) = BigInt::from_digits(&value.to_string(), 10, bits) else {
+                        bug("an integer literal does not fit its type")
+                    };
+                    Value::big(if *negative { m.neg() } else { m })
                 }
                 Num::F32 | Num::F64 => float(n, *negative, &value.to_string()),
             }

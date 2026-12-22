@@ -14,6 +14,8 @@ use std::rc::Rc;
 use check::ir::{FnDef, FnRef};
 use syntax::token::FancyPart;
 
+use crate::bigint::BigInt;
+
 #[derive(Clone, Debug)]
 pub enum Value {
     Unit,
@@ -24,6 +26,8 @@ pub enum Value {
     /// i128 holds every such value, so a result is computed exactly and
     /// then checked against its type's range (`#integer_overflow`).
     Int(i128),
+    /// An integer of u128, i128, u256 or i256, however small.
+    Big(Rc<BigInt>),
     F32(f32),
     F64(f64),
     Str(Rc<str>),
@@ -69,6 +73,10 @@ pub enum Func {
 impl Value {
     pub fn str(s: impl Into<Rc<str>>) -> Value {
         Value::Str(s.into())
+    }
+
+    pub fn big(n: BigInt) -> Value {
+        Value::Big(Rc::new(n))
     }
 
     pub fn data(variant: u32, fields: Vec<Value>) -> Value {
@@ -209,6 +217,7 @@ pub fn equal(a: &Value, b: &Value) -> bool {
             (Value::Bool(x), Value::Bool(y)) => x == y,
             (Value::Char(x), Value::Char(y)) => x == y,
             (Value::Int(x), Value::Int(y)) => x == y,
+            (Value::Big(x), Value::Big(y)) => x == y,
             (Value::F32(x), Value::F32(y)) => x == y,
             (Value::F64(x), Value::F64(y)) => x == y,
             (Value::Str(x), Value::Str(y)) => x == y,

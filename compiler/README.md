@@ -81,7 +81,7 @@ comments cite them by name, as in "Shortcuts, in compiler/README.md".
 | Prelude | The built-in traits and their impls for the built-in types are the prelude's source, `std/prelude.tsc` (`#prelude`), which `syntax/src/prelude.rs` embeds and adds to every project. The type pass checks it like any module. Only the operations of its intrinsic entries (`#intrinsic`) are hard-coded: `check/src/builtins.rs` names them and `eval/src/builtins.rs` runs them. |
 | Types at run time | The evaluator runs on the typed IR, after the type pass, and holds no type in a value. The IR gives the type wherever one is needed. |
 | Size types | `usize` and `isize` are 64 bits (`#size_types`). |
-| Big and wide numbers | Left out: `u128` and wider, `ubig`, `ibig`, `f128`, `f256` (`#big_types`). The type pass accepts them; the evaluator stops with "not supported by the interpreter yet". Added when a program needs them. |
+| Big and wide numbers | Left out: `ubig`, `ibig`, `f128` and `f256` (`#big_types`, `#fixed_size_floats`). The type pass accepts them; the evaluator stops with "not supported by the interpreter yet". Added in milestone 6 of the [roadmap](../docs/roadmap.md). |
 
 ## Temporary choices
 

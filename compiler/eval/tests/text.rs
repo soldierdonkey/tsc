@@ -64,6 +64,11 @@ fn numbers() {
     // #number_text, #float_text
     assert_eq!(text("5_u8"), "5");
     assert_eq!(text("-7"), "-7");
+    assert_eq!(text("5_u256"), "5");
+    assert_eq!(
+        text("(Option.Some value = -170141183460469231731687303715884105728_i128)"),
+        "(Option.Some [i128] value = -170141183460469231731687303715884105728)"
+    );
     assert_eq!(text("(+ 0.1 0.2)"), "0.30000000000000004");
     assert_eq!(text("100000.0"), "100000.0");
     assert_eq!(text("0.00001"), "1e-05");

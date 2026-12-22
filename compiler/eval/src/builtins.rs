@@ -13,6 +13,7 @@ use check::ty::{GArg, Ty, Val};
 use syntax::Span;
 use syntax::token::NumType;
 
+use crate::bigint::BigInt;
 use crate::fail::{Failure, kind};
 use crate::interp::{Interp, R, bug};
 use crate::num::{self, Num, ParseFail};
@@ -237,6 +238,25 @@ fn int(v: &Value) -> i128 {
         .unwrap_or_else(|| bug("an integer operand is not an integer"))
 }
 
+/// An integer operand of any type.
+fn big(v: &Value) -> BigInt {
+    match v {
+        Value::Int(n) => BigInt::from(*n),
+        Value::Big(n) => (**n).clone(),
+        _ => bug("an integer operand is not an integer"),
+    }
+}
+
+/// An integer as a value of the integer type `t`, in the form that type
+/// uses, or None when it does not fit (`#integer_overflow`).
+fn held(t: Num, n: BigInt) -> Option<Value> {
+    match t {
+        Num::Int { .. } => n.to_i128().filter(|n| t.fits(*n)).map(Value::Int),
+        Num::Big { bits, signed } => n.fits(bits, signed).then(|| Value::big(n)),
+        Num::F32 | Num::F64 => bug("an integer held as a float"),
+    }
+}
+
 fn items(v: &Value) -> &[Value] {
     v.as_items()
         .unwrap_or_else(|| bug("a list operand is not a list or array"))
@@ -269,6 +289,7 @@ impl Args {
 fn ordering(a: &Value, b: &Value) -> Option<Ordering> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => Some(x.cmp(y)),
+        (Value::Big(x), Value::Big(y)) => Some(x.cmp(y)),
         (Value::F32(x), Value::F32(y)) => x.partial_cmp(y),
         (Value::F64(x), Value::F64(y)) => x.partial_cmp(y),
         (Value::Bool(x), Value::Bool(y)) => Some(x.cmp(y)),
@@ -326,6 +347,15 @@ fn int_pow(t: Num, mut base: i128, mut e: i128) -> Option<i128> {
         // square too large for i128 is too large for the result
         base = base.checked_mul(base)?;
     }
+}
+
+/// `pow` for a type of 128 or 256 bits, as [`int_pow`].
+fn big_pow(t: Num, base: &BigInt, e: i128) -> Option<Value> {
+    let Num::Big { bits, .. } = t else {
+        bug("a wide integer of a narrow type")
+    };
+    let e = u32::try_from(e).unwrap_or_else(|_| bug("an exponent is not a u32"));
+    held(t, base.pow(e, bits)?)
 }
 
 macro_rules! float_pow {
@@ -416,11 +446,10 @@ impl Interp<'_> {
             Op::Pow => {
                 let (k, t) = num_arg(targs, 0, span)?;
                 let e = int(args.get(1));
+                let whole = |r: Option<Value>| r.ok_or_else(|| overflow(op, k, span));
                 match x() {
-                    Value::Int(b) => match int_pow(t, *b, e) {
-                        Some(r) => Value::Int(r),
-                        None => return Err(overflow(op, k, span).into()),
-                    },
+                    Value::Int(b) => whole(int_pow(t, *b, e).map(Value::Int))?,
+                    Value::Big(b) => whole(big_pow(t, b, e))?,
                     Value::F32(b) => Value::F32(float_pow!(*b, e)),
                     Value::F64(b) => Value::F64(float_pow!(*b, e)),
                     _ => bug("pow of a value that is not a number"),
@@ -441,6 +470,10 @@ impl Interp<'_> {
                         }
                         Value::Int(r)
                     }
+                    Value::Big(n) => {
+                        let r = if op == Op::Abs { n.abs() } else { n.neg() };
+                        held(t, r).ok_or_else(|| overflow(op, k, span))?
+                    }
                     Value::F32(n) => Value::F32(if op == Op::Abs { n.abs() } else { -n }),
                     Value::F64(n) => Value::F64(if op == Op::Abs { n.abs() } else { -n }),
                     _ => bug("abs or neg of a value that is not a number"),
@@ -451,6 +484,7 @@ impl Interp<'_> {
                 let one = op == Op::One;
                 match num_arg(targs, 0, span)?.1 {
                     Num::Int { .. } => Value::Int(i128::from(one)),
+                    Num::Big { .. } => Value::big(BigInt::from(i128::from(one))),
                     Num::F32 => Value::F32(if one { 1.0 } else { 0.0 }),
                     Num::F64 => Value::F64(if one { 1.0 } else { 0.0 }),
                 }
@@ -685,44 +719,51 @@ fn clamp(a: &Value, b: &Value, c: &Value, span: Span) -> Result<Value, Failure> 
 
 /// The bitwise operations and shifts (`#bitwise`).
 fn bits(op: Op, k: NumType, t: Num, args: &Args, span: Span) -> Result<Value, Failure> {
-    let Num::Int { bits, signed } = t else {
-        bug("a bitwise operation on a float")
+    // #shift_amount: n defaults to 1
+    let shift = |bits: u32| match args.opt(1).map_or(1, int) {
+        n if n < i128::from(bits) => Ok(n as u32),
+        // #shift_width
+        n => Err(Failure::panic(
+            kind::OVERFLOW,
+            span,
+            format!(
+                "a shift by {n} is not less than the {bits} bits of {}",
+                a(k)
+            ),
+        )),
     };
-    let x = int(args.get(0));
-    Ok(Value::Int(match op {
-        Op::BitNot => {
-            if signed {
-                !x
-            } else {
-                x ^ t.max()
+    Ok(match (t, args.get(0)) {
+        (Num::Int { bits, signed }, Value::Int(x)) => Value::Int(match op {
+            Op::BitNot => {
+                if signed {
+                    !x
+                } else {
+                    x ^ t.max()
+                }
             }
-        }
-        Op::BitAnd => x & int(args.get(1)),
-        Op::BitOr => x | int(args.get(1)),
-        Op::BitXor => x ^ int(args.get(1)),
-        _ => {
-            // #shift_amount: n defaults to 1
-            let n = args.opt(1).map_or(1, int);
-            if n >= i128::from(bits) {
-                // #shift_width
-                return Err(Failure::panic(
-                    kind::OVERFLOW,
-                    span,
-                    format!(
-                        "a shift by {n} is not less than the {bits} bits of {}",
-                        a(k)
-                    ),
-                ));
-            }
-            if op == Op::Shl {
+            Op::BitAnd => x & int(args.get(1)),
+            Op::BitOr => x | int(args.get(1)),
+            Op::BitXor => x ^ int(args.get(1)),
+            // #shl_drops_bits
+            Op::Shl => t.wrap(((*x as u128) << shift(bits)?) as i128),
+            // #shr_sign: x holds its sign, so >> copies it
+            _ => x >> shift(bits)?,
+        }),
+        (Num::Big { bits, signed }, Value::Big(x)) => {
+            let with = |f: fn(u32, u32) -> u32| x.bit_op(&big(args.get(1)), bits, signed, f);
+            Value::big(match op {
+                Op::BitNot => x.bit_op(x, bits, signed, |a, _| !a),
+                Op::BitAnd => with(|a, b| a & b),
+                Op::BitOr => with(|a, b| a | b),
+                Op::BitXor => with(|a, b| a ^ b),
                 // #shl_drops_bits
-                t.wrap(((x as u128) << n) as i128)
-            } else {
-                // #shr_sign: x holds its sign, so >> copies it
-                x >> n
-            }
+                Op::Shl => x.shl(shift(bits)?).wrap(bits, signed),
+                // #shr_sign
+                _ => x.shr(shift(bits)?),
+            })
         }
-    }))
+        _ => bug("a bitwise operation on a value that is not an integer of its type"),
+    })
 }
 
 fn bool_of(v: &Value) -> bool {
@@ -733,19 +774,18 @@ fn bool_of(v: &Value) -> bool {
 /// +, -, *, / and % on numbers (`#arithmetic_operand_types`,
 /// `#integer_division`, `#integer_overflow`).
 fn arith(op: Op, k: NumType, t: Num, a: &Value, b: &Value, span: Span) -> Result<Value, Failure> {
+    let by_zero = || {
+        let what = if op == Op::Div {
+            "division"
+        } else {
+            "remainder"
+        };
+        Failure::panic(kind::DIVISION_BY_ZERO, span, format!("{what} by zero"))
+    };
     Ok(match (a, b) {
         (Value::Int(x), Value::Int(y)) => {
             if matches!(op, Op::Div | Op::Rem) && *y == 0 {
-                let what = if op == Op::Div {
-                    "division"
-                } else {
-                    "remainder"
-                };
-                return Err(Failure::panic(
-                    kind::DIVISION_BY_ZERO,
-                    span,
-                    format!("{what} by zero"),
-                ));
+                return Err(by_zero());
             }
             // rounded toward zero, % with the sign of x
             let r = match op {
@@ -759,6 +799,18 @@ fn arith(op: Op, k: NumType, t: Num, a: &Value, b: &Value, span: Span) -> Result
                 Some(r) if t.fits(r) => Value::Int(r),
                 _ => return Err(overflow(op, k, span)),
             }
+        }
+        (Value::Big(x), Value::Big(y)) => {
+            let r = match op {
+                Op::Add => x.add(y),
+                Op::Sub => x.sub(y),
+                Op::Mul => x.mul(y),
+                _ => {
+                    let (q, r) = x.div_rem(y).ok_or_else(by_zero)?;
+                    if op == Op::Div { q } else { r }
+                }
+            };
+            held(t, r).ok_or_else(|| overflow(op, k, span))?
         }
         (Value::F32(x), Value::F32(y)) => Value::F32(match op {
             Op::Add => x + y,
@@ -801,16 +853,21 @@ fn cast(op: Op, targs: &[GArg], x: &Value, span: Span) -> Result<Value, Failure>
         v => v.clone(),
     };
     Ok(match op {
-        // #as_widens: the value is unchanged, an f32 made an f64
+        // #as_widens: the value is unchanged, an f32 made an f64 and an
+        // integer put in its new type's form
         Op::As => match &n {
             Value::F32(v) if t == Num::F64 => Value::F64(f64::from(*v)),
+            Value::Int(v) if matches!(t, Num::Big { .. }) => Value::big(BigInt::from(*v)),
             _ => n,
         },
         // #try_as: Some only when the target holds the value exactly
         Op::TryAs => Value::option(try_as(t, &n)),
         // #wrap
-        _ => match &n {
-            Value::Int(v) => Value::Int(t.wrap(*v)),
+        _ => match (&n, t) {
+            (Value::Int(v), Num::Int { .. }) => Value::Int(t.wrap(*v)),
+            // the low bits are all that a narrower type keeps
+            (Value::Big(v), Num::Int { .. }) => Value::Int(t.wrap(v.low_i128())),
+            (_, Num::Big { bits, signed }) => Value::big(big(&n).wrap(bits, signed)),
             _ => bug("wrap of a value that is not an integer"),
         },
     })
@@ -832,6 +889,13 @@ fn try_as(t: Num, n: &Value) -> Option<Value> {
     };
     match (n, t) {
         (Value::Int(v), Num::Int { .. }) => t.fits(*v).then_some(Value::Int(*v)),
+        (Value::Int(_), Num::Big { .. }) | (Value::Big(_), Num::Int { .. } | Num::Big { .. }) => {
+            held(t, big(n))
+        }
+        (Value::Big(v), Num::F64) => v.to_f64().map(Value::F64),
+        (Value::Big(v), Num::F32) => v.to_f32().map(Value::F32),
+        (Value::F32(v), Num::Big { .. }) => held(t, BigInt::from_f64(f64::from(*v))?),
+        (Value::F64(v), Num::Big { .. }) => held(t, BigInt::from_f64(*v)?),
         (Value::Int(v), Num::F64) => {
             let f = *v as f64;
             (f as i128 == *v).then_some(Value::F64(f))
@@ -857,6 +921,7 @@ fn parse(t: &Ty, text: &str, span: Span) -> Result<Value, Failure> {
     let r: Result<Value, ParseFail> = match t {
         Ty::Num(k) => match Num::of(*k) {
             Some(n @ Num::Int { .. }) => num::parse_int(text, n).map(Value::Int),
+            Some(Num::Big { bits, signed }) => num::parse_big(text, bits, signed).map(Value::big),
             Some(Num::F32) => num::parse_f32(text).map(Value::F32),
             Some(Num::F64) => num::parse_f64(text).map(Value::F64),
             None => return Err(Failure::unsupported(span, k.as_str())),
@@ -893,6 +958,7 @@ pub(crate) fn to_string(v: &Value) -> Value {
 fn text_of(v: &Value) -> String {
     match v {
         Value::Int(n) => n.to_string(),
+        Value::Big(n) => n.to_string(),
         Value::F32(x) => num::f32_text(*x),
         Value::F64(x) => num::f64_text(*x),
         Value::Bool(b) => b.to_string(),

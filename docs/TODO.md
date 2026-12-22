@@ -12,7 +12,7 @@ Progress = done steps / total steps in the todo file (rough).
 | Design what a macro may run and when it runs | 2026-12-06 | 0/3 | [todo/macros-definition-expansion.md](todo/macros-definition-expansion.md) |
 | Lift module structure restrictions (sibling imports, file beside directory, ...) | 2026-12-06 | 0/4 | [todo/programs-module-structure.md](todo/programs-module-structure.md) |
 | Generate the prelude's regular impl lists with a script | 2026-12-11 | 0/5 | [todo/builtins-prelude-generator.md](todo/builtins-prelude-generator.md) |
-| Finish milestone 1: containers of program types, Canonical impls, 128- and 256-bit ints, provisional list operations, doc examples | 2026-12-11 | 2/7 | [todo/builtins-prelude-gaps.md](todo/builtins-prelude-gaps.md) |
+| Finish milestone 1: containers of program types, Canonical impls, 128- and 256-bit ints, provisional list operations, doc examples | 2026-12-11 | 3/7 | [todo/builtins-prelude-gaps.md](todo/builtins-prelude-gaps.md) |
 | Design the memory lints (missed_reuse, large_copy) and in-place inline copies | 2026-12-11 | 0/10 | [todo/lints-memory-lints.md](todo/lints-memory-lints.md) |
 
 <!--

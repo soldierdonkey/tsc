@@ -14,7 +14,7 @@ questions (`#open_list_operations` for good, `#open_to_string_text`,
 
 - **Area:** `builtins`
 - **Added:** 2026-12-11
-- **Progress:** 2/7 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 3/7 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The gaps
 
@@ -22,7 +22,7 @@ questions (`#open_list_operations` for good, `#open_to_string_text`,
 | --- | --- | --- |
 | [Containers of a program's types](#containers-of-a-programs-types) | Closed. Only a `Map` that holds a program's own struct or enum still cannot be compared, until `#open_map` | `std/prelude.tsc`; `compiler/eval/src/builtins.rs`, `built_in_only` |
 | [A program's Canonical impls](#a-programs-canonical-impls) | Canonical text never calls a program's own `Canonical` impl, so `#canonical_text_checks` checks nothing | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs` |
-| [Integers of 128 and 256 bits](#integers-of-128-and-256-bits) | The evaluator stops on `u128`, `i128`, `u256` and `i256`, though their impls are declared (`#big_types`) | `compiler/eval/src/value.rs`, `compiler/eval/src/num.rs`, a new `compiler/eval/src/bigint.rs` |
+| [Integers of 128 and 256 bits](#integers-of-128-and-256-bits) | Closed. The evaluator still stops on `ubig`, `ibig`, `f128` and `f256`, until milestone 6 | `compiler/eval/src/value.rs`, `compiler/eval/src/num.rs`, `compiler/eval/src/bigint.rs` |
 | [Provisional list operations](#provisional-list-operations) | Lists have only `get`, and `map`, `fold` and `zip` as array methods (`#get_trait`, `#map_fold_zip_traits`) | the spec, `std/prelude.tsc`, `compiler/check/src/builtins.rs`, `compiler/check/src/prelude.rs`, `compiler/eval/src/builtins.rs` |
 | [Doc examples](#doc-examples) | The prelude has 7 doc examples, so most traits have none | `std/prelude.tsc` |
 
@@ -94,16 +94,16 @@ exactly, so a result is computed exactly and then checked against its
 type's range (`#integer_overflow`). `u128`, `u256` and `i256` do not fit
 it, and an exact product of two `i128`s does not either. The workspace
 uses no outside crates, and `syntax` has its own `BigUint`, so the
-evaluator needs a wider integer of its own.
+evaluator needed a wider integer of its own.
 
-It is an arbitrary-precision signed integer, in a new module
-`compiler/eval/src/bigint.rs` and a new `Value::Big` variant, used for
-these four types only. A result is computed exactly, then checked
-against its type's range, the rule `Value::Int` already follows, so
-overflow, `Wrap` (the exact result mod 2^bits) and the casts are range
-checks, not carry logic for each operation. It is slow, which matters
-little: the evaluator is deleted after milestone 3, and `codegen` uses
-LLVM's own `i128` and `i256`.
+It is an arbitrary-precision signed integer, in the module
+`compiler/eval/src/bigint.rs`, held in `Value::Big`, and used for these
+four types only, however small the value. A result is computed exactly,
+then checked against its type's range, the rule `Value::Int` already
+follows, so overflow, `Wrap` (the exact result mod 2^bits) and the casts
+are range checks, not carry logic for each operation. It is slow, which
+matters little: the evaluator is deleted after milestone 3, and `codegen`
+uses LLVM's own `i128` and `i256`.
 
 ### Provisional list operations
 
@@ -211,7 +211,7 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
       need it, add a test project that compares a `[List Point]`, and
       update the temporary choice in `compiler/README.md` to name `Map`
       only.
-- [ ] [Integers of 128 and 256 bits](#integers-of-128-and-256-bits): run
+- [x] [Integers of 128 and 256 bits](#integers-of-128-and-256-bits): run
       `u128`, `i128`, `u256` and `i256` in the evaluator, and update Big
       and wide numbers in `compiler/README.md` to name only `f128`,
       `f256`, `ubig` and `ibig`.
@@ -345,3 +345,24 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
     private helper in the prelude (mirrors `#prelude_impls_written_out`).
   - Inferred: `built_in_only` stays for `Map`'s `==`, though no program can
     build a map yet (mirrors this todo's step).
+- 2026-12-21, integers of 128 and 256 bits: done. The arithmetic was
+  checked against Python's integers, over edge and random operands of all
+  four types; the tests in the repo check it against Rust's own `i128` and
+  `u128`, and against fixed values.
+  - Inferred: a value of these four types is always a `Value::Big`, however
+    small, and one of a narrower type always a `Value::Int` (mirrors
+    `Value::Int` in `compiler/eval/src/value.rs`, which holds each type up to
+    64 bits in one form).
+  - Inferred: `Num::Big` is a variant of its own, so a missing case does not
+    compile (mirrors `Num::F32` and `Num::F64` in `compiler/eval/src/num.rs`).
+  - Inferred: the big integer is a sign and a magnitude in 32-bit limbs
+    (mirrors `BigUint` in `compiler/syntax/src/token.rs`).
+  - Inferred: a literal reaches it through its decimal text (mirrors a float
+    type's literal, in `lit` in `compiler/eval/src/interp.rs`).
+  - Inferred: a panic has the narrower types' message, as "the result of +
+    does not fit in a u128" (mirrors `overflow` in
+    `compiler/eval/src/builtins.rs`).
+  - Inferred: `(try_as [u128] -0.0)` holds 0, and `parse` reads "-0" as 0 for
+    an unsigned type (mirrors `try_as` and `parse_int` on the narrower types).
+  - Inferred: no doc examples for these types yet (mirrors
+    [doc examples](#doc-examples), which come last).

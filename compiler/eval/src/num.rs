@@ -3,11 +3,21 @@
 
 use syntax::token::NumType;
 
+use crate::bigint::BigInt;
+use crate::interp::bug;
+
 /// How the interpreter holds a numerical type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Num {
-    /// An integer type, held as an i128 between `min` and `max`.
+    /// An integer type of up to 64 bits, held as an i128 between `min` and
+    /// `max` (`Value::Int`).
     Int {
+        bits: u32,
+        signed: bool,
+    },
+    /// u128, i128, u256 or i256, held as a BigInt (`Value::Big`), however
+    /// small the value.
+    Big {
         bits: u32,
         signed: bool,
     },
@@ -17,14 +27,15 @@ pub enum Num {
 
 impl Num {
     /// The interpreter's form of a type, or None for a big or wide type it
-    /// does not run yet: u128 and wider, ubig, ibig, f128 and f256 (Big and
-    /// wide numbers, in compiler/README.md).
+    /// does not run yet: ubig, ibig, f128 and f256 (Big and wide numbers, in
+    /// compiler/README.md).
     ///
     /// Temporary choice: usize and isize are 64 bits (`#size_types`; Size
     /// types, in compiler/README.md).
     pub fn of(t: NumType) -> Option<Num> {
         use NumType::*;
         let int = |bits, signed| Some(Num::Int { bits, signed });
+        let big = |bits, signed| Some(Num::Big { bits, signed });
         match t {
             U8 => int(8, false),
             U16 => int(16, false),
@@ -34,27 +45,35 @@ impl Num {
             I16 => int(16, true),
             I32 => int(32, true),
             I64 | Isize => int(64, true),
+            U128 => big(128, false),
+            U256 => big(256, false),
+            I128 => big(128, true),
+            I256 => big(256, true),
             F32 => Some(Num::F32),
             F64 => Some(Num::F64),
-            U128 | U256 | Ubig | I128 | I256 | Ibig | F128 | F256 => None,
+            Ubig | Ibig | F128 | F256 => None,
+        }
+    }
+
+    /// The bits of a type held as an i128, and whether it is signed.
+    fn int(self) -> (u32, bool) {
+        match self {
+            Num::Int { bits, signed } => (bits, signed),
+            _ => bug("a value held as an i128 is of another type"),
         }
     }
 
     pub fn min(self) -> i128 {
-        match self {
-            Num::Int { bits, signed: true } => -(1i128 << (bits - 1)),
-            _ => 0,
+        match self.int() {
+            (bits, true) => -(1i128 << (bits - 1)),
+            (_, false) => 0,
         }
     }
 
     pub fn max(self) -> i128 {
-        match self {
-            Num::Int { bits, signed: true } => (1i128 << (bits - 1)) - 1,
-            Num::Int {
-                bits,
-                signed: false,
-            } => (1i128 << bits) - 1,
-            _ => 0,
+        match self.int() {
+            (bits, true) => (1i128 << (bits - 1)) - 1,
+            (bits, false) => (1i128 << bits) - 1,
         }
     }
 
@@ -64,15 +83,8 @@ impl Num {
 
     /// `n` wrapped around to this integer type (`#wrap`, `#shl_drops_bits`).
     pub fn wrap(self, n: i128) -> i128 {
-        let Num::Int { bits, signed } = self else {
-            return n;
-        };
-        let mask = if bits == 128 {
-            u128::MAX
-        } else {
-            (1u128 << bits) - 1
-        };
-        let m = (n as u128) & mask;
+        let (bits, signed) = self.int();
+        let m = (n as u128) & ((1u128 << bits) - 1);
         if signed && (m >> (bits - 1)) & 1 == 1 {
             m as i128 - (1i128 << bits)
         } else {
@@ -176,9 +188,10 @@ fn digits(s: &[char], mut i: usize, radix: u32) -> Result<(String, usize), usize
     Ok((out, i))
 }
 
-/// Reads an integer of type `t` in the literal syntax, without a suffix
-/// (`#parse`, `#decimal_integer`, `#radix_integer`).
-pub fn parse_int(text: &str, t: Num) -> Result<i128, ParseFail> {
+/// Reads an integer in the literal syntax, without a suffix (`#parse`,
+/// `#decimal_integer`, `#radix_integer`): whether it is negative, its digits
+/// with no _, and their radix.
+fn int_syntax(text: &str) -> Result<(bool, String, u32), ParseFail> {
     let s: Vec<char> = text.chars().collect();
     if s.is_empty() {
         return Err(ParseFail::Empty);
@@ -204,10 +217,28 @@ pub fn parse_int(text: &str, t: Num) -> Result<i128, ParseFail> {
     if end < s.len() {
         return Err(ParseFail::Invalid(end));
     }
+    Ok((negative, ds, radix))
+}
+
+/// Reads an integer of `t`, a type of up to 64 bits (`#parse`).
+pub fn parse_int(text: &str, t: Num) -> Result<i128, ParseFail> {
+    let (negative, ds, radix) = int_syntax(text)?;
     let magnitude = u128::from_str_radix(&ds, radix).map_err(|_| ParseFail::OutOfRange)?;
     let n = i128::try_from(magnitude).map_err(|_| ParseFail::OutOfRange)?;
     let n = if negative { -n } else { n };
     if t.fits(n) {
+        Ok(n)
+    } else {
+        Err(ParseFail::OutOfRange)
+    }
+}
+
+/// Reads an integer of a type of 128 or 256 bits (`#parse`).
+pub fn parse_big(text: &str, bits: u32, signed: bool) -> Result<BigInt, ParseFail> {
+    let (negative, ds, radix) = int_syntax(text)?;
+    let n = BigInt::from_digits(&ds, radix, bits).ok_or(ParseFail::OutOfRange)?;
+    let n = if negative { n.neg() } else { n };
+    if n.fits(bits, signed) {
         Ok(n)
     } else {
         Err(ParseFail::OutOfRange)
@@ -369,6 +400,42 @@ mod tests {
             parse_int("99999999999999999999999999999999999999999", u32t),
             Err(ParseFail::OutOfRange)
         );
+    }
+
+    #[test]
+    fn wide_integers_read_in_the_literal_syntax() {
+        // #parse, #parse_error
+        let u = |text: &str| parse_big(text, 128, false).map(|n| n.to_string());
+        let i = |text: &str| parse_big(text, 128, true).map(|n| n.to_string());
+        assert_eq!(u("1_000").as_deref(), Ok("1000"));
+        assert_eq!(u("-0").as_deref(), Ok("0"));
+        assert_eq!(u("-1"), Err(ParseFail::OutOfRange));
+        assert_eq!(u(""), Err(ParseFail::Empty));
+        assert_eq!(u("5_u128"), Err(ParseFail::Invalid(1)));
+        let max = u128::MAX.to_string();
+        assert_eq!(u(&max), Ok(max.clone()));
+        assert_eq!(i(&max), Err(ParseFail::OutOfRange));
+        assert_eq!(
+            u("340282366920938463463374607431768211456"),
+            Err(ParseFail::OutOfRange)
+        );
+        let hex = format!("-0x8{}", "0".repeat(31));
+        assert_eq!(i(&hex), Ok(i128::MIN.to_string()));
+        assert_eq!(i(&hex[1..]), Err(ParseFail::OutOfRange));
+    }
+
+    #[test]
+    fn only_the_unbounded_types_and_the_widest_floats_have_no_form() {
+        // Big and wide numbers, in compiler/README.md
+        use NumType::*;
+        let big = |bits, signed| Some(Num::Big { bits, signed });
+        assert_eq!(Num::of(U128), big(128, false));
+        assert_eq!(Num::of(I128), big(128, true));
+        assert_eq!(Num::of(U256), big(256, false));
+        assert_eq!(Num::of(I256), big(256, true));
+        for t in [Ubig, Ibig, F128, F256] {
+            assert_eq!(Num::of(t), None);
+        }
     }
 
     #[test]

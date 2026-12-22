@@ -128,6 +128,7 @@ impl Writer<'_> {
         Ok(match (t, v) {
             // #number_text, #float_text
             (Ty::Num(_), Value::Int(n)) => Node::Atom(n.to_string()),
+            (Ty::Num(_), Value::Big(n)) => Node::Atom(n.to_string()),
             (Ty::Num(_), Value::F32(x)) => Node::Atom(num::f32_text(*x)),
             (Ty::Num(_), Value::F64(x)) => Node::Atom(num::f64_text(*x)),
             (Ty::Bool, Value::Bool(b)) => Node::Atom(b.to_string()),
