@@ -671,10 +671,11 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ; - #several_headers_match The headers of several impls may match one goal,
 ;   when their bounds keep them apart (#no_overlap, #bounds_separate_impls).
 ;   An impl whose bounds do not hold is passed over, and the impl whose
-;   bounds hold proves the goal. In a generic body, a bound that is not
-;   proved for the abstract type parameters counts as one that does not
-;   hold. When no impl is left, the goal fails. A goal that repeats is an
-;   error all the same (#goal_stack).
+;   bounds hold proves the goal. A bound that names another output than the
+;   one its inputs give does not hold (#lookup_by_inputs). In a generic
+;   body, a bound that is not proved for the abstract type parameters counts
+;   as one that does not hold. When no impl is left, the goal fails. A goal
+;   that repeats is an error all the same (#goal_stack).
 ;   why?: the overlap check accepts such impls, and it runs the same lookup
 ;   (#bound_overlap_judgment), so a call must be able to find each of them
 ; - #goal_stack A lookup keeps a stack of the goals it is proving. A new
