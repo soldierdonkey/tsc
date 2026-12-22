@@ -15,6 +15,7 @@ Progress = done steps / total steps in the todo file (rough).
 | Design the memory lints (missed_reuse, large_copy) and in-place inline copies | 2026-12-11 | 0/10 | [todo/lints-memory-lints.md](todo/lints-memory-lints.md) |
 | Fix the older bugs in the front end and `tsym test` that milestone 1's reviews found | 2026-12-21 | 9/11 | [todo/compiler-older-bugs.md](todo/compiler-older-bugs.md) |
 | Fix the bugs in the front end that the work on the older ones found | 2026-12-22 | 0/13 | [todo/compiler-front-end-bugs.md](todo/compiler-front-end-bugs.md) |
+| Make impl lookup fast where it proves the same goal again and again | 2026-12-22 | 0/5 | [todo/compiler-slow-lookups.md](todo/compiler-slow-lookups.md) |
 
 <!--
 Row template (copy below the header row):

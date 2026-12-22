@@ -268,7 +268,7 @@ Settled on 2026-12-21 and 2026-12-22. Change them here if the plan changes.
 | The cost of a repeat that succeeds | `#open_structural_cycles` says that impls kept apart only by a repeat could overlap once such a repeat succeeds. Its other sentences stay. |
 | The type of a match with no arms | Never. `#arm_types` says so. |
 | Bugs found during this todo | The two on a generic fn that calls itself are fixed here, in a step before the last. The others are in [compiler-front-end-bugs](compiler-front-end-bugs.md), crashes and wrong text first. |
-| Slow lookups | They get a todo of their own. |
+| Slow lookups | They have a todo of their own, [compiler-slow-lookups](compiler-slow-lookups.md). |
 
 ## Steps
 
@@ -324,49 +324,6 @@ that could is settled by the freeze at the latest.
   settles whether a repeat may ever succeed; or (b) it stays past 1.0, and a
   later change that breaks such a program needs a new edition. Leaning: (a), by
   the roadmap's own rule.
-
-### Lookups that take too long
-
-A lookup proves the same goal again each time it meets it. With two bounds
-that lead to the same goals, or two impls of one trait that both fail on
-their second bound, the time doubles with each level of the type: 16 levels
-take 4 s and 7 s. The first is older than this todo, and the second is new
-with `#several_headers_match`. A type 200 deep behind a bound takes 6 s, since
-each goal is compared with every goal on the stack.
-
-Since a repeated goal fails only the impl that needs it (`#goal_stack`), two
-more kinds of valid program are slow. Before, the first repeat ended the lookup,
-so these were quick, but were refused or, with `debug`, wrote magic. With the
-impl that holds written first, both are still quick.
-
-- The time doubles with each level of the type when one of two impls for it
-  always meets a repeat, and both need the goal one level down:
-
-  | Levels | 8 | 10 | 12 | 14 | 16 |
-  | --- | --- | --- | --- | --- | --- |
-  | Seconds | 0.1 | 0.2 | 0.7 | 2.8 | 10 |
-
-- With n traits, each with an impl for `[C T]` bounded by each of the others,
-  the time grows by a factor of about n with each trait, since lookup walks
-  every path that visits no goal twice. When no other impl holds, the program
-  is an error, and reporting it takes about half as long:
-
-  | Traits | 6 | 7 | 8 | 9 | 10 |
-  | --- | --- | --- | --- | --- | --- |
-  | Seconds | 0.1 | 0.2 | 0.9 | 7 | over 60 |
-
-All times here are of a debug build. A release build is about nine times as
-fast: 1.1 s for 16 levels, 0.8 s for 9 traits and 8 s for 10. A cache as in the
-[decision](#decisions) helps the first kind, not the second, where every
-failure comes from a repeat of a goal still being proved. Collecting the goals
-that can be reached, then marking those that hold until nothing changes, would
-help both.
-
-- [ ] Where is it made faster, as with a cache: (a) in a step of this todo,
-  before the last one; (b) in a todo of its own; or (c) not now? Leaning: (b),
-  since no program gives a wrong result, and it is about speed, not one of
-  the bugs here. What a cache may keep is in the
-  [decision](#decisions) on repeated goals.
 
 ## Notes
 
@@ -589,3 +546,6 @@ help both.
 - 2026-12-22, older bugs found on the way: considered steps of this todo, a
   todo of their own, and leaving them. The owner chose to fix here the two on
   a generic fn that calls itself, and to write the others into a new todo.
+- 2026-12-22, slow lookups: considered a step of this todo, a todo of their
+  own, and leaving them. The owner chose a todo of their own, since no program
+  gives a wrong result. The times and programs are there.
