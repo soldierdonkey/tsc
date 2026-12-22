@@ -8,7 +8,7 @@ evaluator.
 
 - **Area:** `compiler`
 - **Added:** 2026-12-21
-- **Progress:** 8/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 8/10 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs
 
@@ -109,7 +109,7 @@ impls do not overlap, since `Size` has no `Canonical` impl, so the bound of
 the first cannot hold (`#no_overlap`). `find_in` took the first impl whose
 header matches, and gave up when its bounds failed. Now it goes on to the
 others (`#several_headers_match`). Only a goal that repeats still ends the
-lookup ([open](#a-repeated-goal-when-another-impl-could-hold)).
+lookup ([decided](#decisions): only the impl that needs it fails).
 
 ### Variants that can have no value
 
@@ -203,11 +203,12 @@ three of the repo's own tests had it. So it is an error now
 
 ## Decisions
 
-Settled on 2026-12-21. Change them here if the plan changes.
+Settled on 2026-12-21 and 2026-12-22. Change them here if the plan changes.
 
 | Topic | Decision |
 |-------|----------|
 | Outcomes on a line of their own | In a doc example, a comment on a line of its own that starts with an outcome word is an error, which says to put it at the end of the item's line. `#outcome_words` says so. The lines that continue a `prints:` stay as they are. |
+| A repeated goal when another impl could hold | A goal that repeats fails only the impl that needs it, and the other impls whose headers match are still tried. It is an error only when none of them proves the goal. `#goal_stack` and `#several_headers_match` say so. A failed goal can be cached unless a repeat of a goal still being proved made it fail. |
 
 ## Steps
 
@@ -224,6 +225,8 @@ One commit or a few for each bug, with a test that fails before the fix.
 - [x] [Two unclear messages](#two-unclear-messages).
 - [x] [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own),
       as [Decisions](#decisions) has it, with the spec.
+- [ ] A repeated goal fails only the impl that needs it, as
+      [Decisions](#decisions) has it, with the spec.
 - [ ] Delete this todo with its `docs/TODO.md` row and its row in the
       roadmap.
 
@@ -266,48 +269,6 @@ only the place of the fix is open.
   before the last one; (b) in a todo of its own; or (c) not now? Leaning:
   (a), since the compiler keeps `compiler/check`, and compiled code would
   read a value of one type as another.
-
-### A repeated goal when another impl could hold
-
-A goal that repeats is an error (`#goal_stack`), and the compiler ends the
-whole lookup there, though another impl whose header matches may hold. So
-this is refused, "the goal [Ping [Crate Size]] repeats: it depends on
-itself":
-
-```
-(struct [Crate T] |item : T|)
-(struct Size |n : i32|)
-(trait [Ping T] ping : [T -> string])
-(trait [Pong T] pong : [T -> string])
-(impl [forall T with [Pong [Crate T]]] [Ping [Crate T]]
-    ping = {fn |c : [Crate T] -> string| "cycle"})
-(impl [forall T with [Ping [Crate T]] [Canonical T]] [Pong [Crate T]]
-    pong = {fn |c : [Crate T] -> string| "cycle"})
-(impl [Ping [Crate Size]] ping = {fn |c : [Crate Size] -> string| "its own"})
-(define main = {fn |-> Unit| (print (ping (Crate item = (Size n = 1))))})
-```
-
-With the last impl first, it prints `its own`. So the answer depends on the
-order of the impls. With `Canonical` in place of `Ping`, `debug` writes magic
-without a word.
-
-- [ ] Does a repeat fail only the impl that needs it, or the whole lookup?
-  Options: (a) only that impl, so the others are tried, and the repeat is an
-  error when none is left; or (b) the whole lookup, as now. (a) changes the
-  rule `#goal_stack` and corrects its reason for caching: "every goal on a
-  cycle fails from any starting point" is then not true, since a goal on the
-  cycle may hold through another impl. A failed goal could be cached only if
-  no repeat of a goal still being proved made it fail. (b) keeps the rule,
-  but that reason also says "there is no backtracking", and these words need
-  a change under (b) too, since lookup now goes from an impl whose bounds fail
-  to the next. What the reason concludes still holds under (b): a repeat ends
-  the whole lookup, so every goal on a cycle fails from any starting point.
-  Leaning: (a).
-  `#goal_stack` says that an impl that vouches for itself never holds, so the
-  overlap check would accept the program above, and a call must agree with
-  it (`#bound_overlap_judgment`). It only turns errors into valid programs. A
-  model of (a), tried on 200,000 random sets of impls, never gave a wrong
-  answer.
 
 ### Latent overlap when a bound fails by its output
 
@@ -355,8 +316,8 @@ each goal is compared with every goal on the stack.
 - [ ] Where is it made faster, as with a cache: (a) in a step of this todo,
   before the last one; (b) in a todo of its own; or (c) not now? Leaning: (b),
   since no program gives a wrong result, and it is about speed, not one of
-  the bugs here. What a cache may keep depends on the question on repeated
-  goals above.
+  the bugs here. What a cache may keep is in the
+  [decision](#decisions) on repeated goals.
 
 ### A type parameter that only a Never could settle
 
@@ -545,3 +506,13 @@ is a Never. It fits every type (`#never_fits_anywhere`), and
   `#unsettled_type_parameter`). It is in the same step, since the message for a
   missing impl was the same wrong one, and no output can be looked up without
   settling it.
+- 2026-12-22, a repeated goal: the owner chose that it fails only the impl
+  that needs it. `#goal_stack` says that an impl that vouches for itself
+  never holds, and an impl that does not hold is passed over
+  (`#several_headers_match`), so the order of the impls no longer decides. It
+  only accepts more programs: before, `(ping (Crate item = (Size n = 1)))`
+  was refused or printed "its own", depending on that order, and `debug`
+  wrote magic without a word.
+- 2026-12-22: the owner confirmed the rules and reasons added to
+  `#generic_fn_text`, `#no_growing_recursion`, `#several_headers_match` and
+  `#exhaustive_match`.

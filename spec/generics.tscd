@@ -169,11 +169,11 @@ Couple.first                             ; type: [[forall A B] [Couple A B] -> A
 ;   it fills in call, and code that takes canonical text calls the
 ;   Canonical impls that can write it (#text_dependencies).
 ;   Some of these impls are known only in a copy: that of a call that only
-;   a bound in scope proves, and those that write a value whose type holds
-;   a type parameter, where the bounds in scope do not settle the impl, or
-;   what a function captured. Growth through such a call is an error too,
+;   a bound in scope proves, and those that write what a function captured,
+;   or a value whose type holds a type parameter where the bounds in scope
+;   do not settle the impl. Growth through such a call is an error too,
 ;   found when the copies are made.
-;   why?: following such a call into every impl of the trait would refuse
+;   why: following such a call into every impl of the trait would refuse
 ;   functions that never grow
 
 (define first_or = {fn [forall T] |xs : [List T] fallback : T -> T|

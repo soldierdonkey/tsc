@@ -478,7 +478,7 @@
 ;   Result.Error in a [Result i32 Never]. In a generic body a type parameter
 ;   counts as having values, whatever a call makes it.
 ;   why?: a match always produces a U, so no value may be left without one
-;   why?: a generic body is checked once, before any call says what its type
+;   why: a generic body is checked once, before any call says what its type
 ;   parameters are (#checked_once)
 ; - #guards_not_exhaustive An arm with a guard does not count
 ;   toward exhaustiveness.
