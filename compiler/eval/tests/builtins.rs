@@ -716,16 +716,233 @@ fn prelude_traits_in_programs() {
     );
     // qualified, with no mod form
     assert_eq!(shown(items, "(std::prelude::+ 2 3)"), "5");
-    // an intrinsic cannot call a program's own impl inside a container
-    let r = run_main(
+    // a container calls its items' own impl
+    same(
         items,
-        "(print (to_string (== (list (Point x = 1 y = 2)) (list (Point x = 1 y = 2)))))",
+        "(list (Point x = 1 y = 2))",
+        "(list (Point x = 1 y = 2))",
     );
-    assert!(
-        r.failure.as_deref().is_some_and(|f| f.ends_with(
-            "not supported by the interpreter yet: comparing a container that holds a program's own type"
-        )),
-        "{:?}",
-        r.failure
+}
+
+/// Asserts what each comparison gives, with `nan` bound to a NaN.
+#[track_caller]
+fn compares(items: &str, cases: &[(&str, bool)]) {
+    for (e, want) in cases {
+        let r = run_main(
+            items,
+            &format!("(do (let nan : f64 = (/ 0.0 0.0)) (print (to_string {e})))"),
+        );
+        assert_eq!(r.ok(), format!("{want}\n"), "{e}");
+    }
+}
+
+#[test]
+fn containers_compare_by_their_items() {
+    // #equality, #ordered_types, #ordered_enums, #nan_comparison
+    compares(
+        "",
+        &[
+            // two empty lists, and a list that starts the other
+            ("(== (list [i32]) (list [i32]))", true),
+            ("(< (list [i32]) (list [i32]))", false),
+            ("(== (list 1) (list 1 2))", false),
+            ("(== (list 1 2) (list 1))", false),
+            ("(< (list 1) (list 1 2))", true),
+            ("(< (list 1 2) (list 1))", false),
+            // a NaN where the lists first differ leaves them unordered
+            ("(== (list nan 1.0) (list nan 1.0))", false),
+            ("(< (list nan 1.0) (list 0.0 2.0))", false),
+            ("(< (list 0.0 1.0) (list nan 2.0))", false),
+            ("(<= (list nan) (list nan))", false),
+            ("(>= (list nan) (list nan))", false),
+            ("(< (list 1.0 nan) (list 1.0 2.0))", false),
+            // an item before the NaN decides
+            ("(< (list 1.0 nan) (list 2.0 nan))", true),
+            ("(== (list 0.0) (list -0.0))", true),
+            ("(< (list -0.0 1.0) (list 0.0 2.0))", true),
+            ("(== (array 1 2) (array 1 3))", false),
+            ("(< (array 1 2) (array 1 3))", true),
+            ("(== (array [u8]) (array [u8]))", true),
+            ("(< (array [u8]) (array [u8]))", false),
+            ("(== (Pair 1 \"a\") (Pair 1 \"a\"))", true),
+            ("(== (Pair 1 \"a\") (Pair 1 \"b\"))", false),
+            ("(< (Pair 1 \"b\") (Pair 2 \"a\"))", true),
+            ("(< (Pair nan 1) (Pair nan 2))", false),
+            ("(== (Option.None [i32]) (Option.None [i32]))", true),
+            ("(== (Option.None [i32]) (Option.Some value = 0))", false),
+            ("(== (Option.Some value = 1) (Option.Some value = 1))", true),
+            ("(< (Option.None [i32]) (Option.None [i32]))", false),
+            ("(< (Option.Some value = 0) (Option.None [i32]))", false),
+            ("(< (Option.Some value = 1) (Option.Some value = 2))", true),
+            (
+                "(== (Result.Ok [i32] [i32] value = 1) (Result.Ok [i32] [i32] value = 1))",
+                true,
+            ),
+            (
+                "(== (Result.Ok [i32] [i32] value = 1) (Result.Error [i32] [i32] error = 1))",
+                false,
+            ),
+            (
+                "(== (Result.Error [i32] [i32] error = 1) (Result.Error [i32] [i32] error = 2))",
+                false,
+            ),
+            ("(== (box 1) (box 1))", true),
+            ("(< (box 2) (box 1))", false),
+            (
+                "(== (list (list 1) (list 2)) (list (list 1) (list 2)))",
+                true,
+            ),
+            (
+                "(< (list (list 1) (list 2)) (list (list 1) (list 2 0)))",
+                true,
+            ),
+        ],
+    );
+}
+
+#[test]
+fn min_and_max_of_containers_with_a_nan() {
+    // #min_max_clamp: only the float types give nan; min gives b where b is
+    // less than a, and a otherwise
+    compares(
+        "",
+        &[
+            ("(== (min (box 1.0) (box nan)) (box 1.0))", true),
+            ("(== (min (box nan) (box 1.0)) (box 1.0))", false),
+            ("(== (max (box nan) (box 1.0)) (box 1.0))", true),
+            ("(== (max (box 1.0) (box nan)) (box 1.0))", false),
+        ],
+    );
+}
+
+#[test]
+fn containers_of_a_programs_type() {
+    // #equality, #ordered_types: Point's == reads both fields, and its < only
+    // x. p2 and p3 differ and neither is less.
+    let items = "(struct Point |x : i32 y : i32|)\n\
+                 (impl [PartialEq Point]\n\
+                     == = {fn |a : Point b : Point -> bool| (and (== a.x b.x) (== a.y b.y))})\n\
+                 (impl [PartialOrd Point]\n\
+                     < = {fn |a : Point b : Point -> bool| (< a.x b.x)})\n\
+                 (define p2 : Point = (Point x = 1 y = 2))\n\
+                 (define p3 : Point = (Point x = 1 y = 3))\n\
+                 (define q : Point = (Point x = 2 y = 0))\n\
+                 (define r : Point = (Point x = 3 y = 0))\n\
+                 (define ok = {fn |p : Point -> [Result Point Point]| (Result.Ok [Point] [Point] value = p)})\n\
+                 (define bad = {fn |p : Point -> [Result Point Point]| (Result.Error [Point] [Point] error = p)})";
+    for wrap in [
+        "(list @)",
+        "(array @)",
+        "(Option.Some value = @)",
+        "(Pair @ 1)",
+        "(Pair 1 @)",
+        "(box @)",
+        "(list (Pair (box @) 'a'))",
+    ] {
+        let w = |p: &str| wrap.replace('@', p);
+        let (p2, p3, q, r) = (w("p2"), w("p3"), w("q"), w("r"));
+        compares(
+            items,
+            &[
+                (&format!("(== {p2} {p2})"), true),
+                (&format!("(== {p2} {p3})"), false),
+                (&format!("(!= {p2} {p3})"), true),
+                (&format!("(< {p2} {q})"), true),
+                (&format!("(> {p2} {q})"), false),
+                (&format!("(<= {p2} {p2})"), true),
+                (&format!("(== (min {q} {p2}) {p2})"), true),
+                (&format!("(== (max {q} {p2}) {q})"), true),
+                (&format!("(== (clamp {r} {p2} {q}) {q})"), true),
+                (&format!("(< {p2} {p3})"), false),
+                (&format!("(<= {p2} {p3})"), false),
+                (&format!("(>= {p2} {p3})"), false),
+            ],
+        );
+    }
+    compares(
+        items,
+        &[
+            ("(== (ok p2) (ok p2))", true),
+            ("(== (ok p2) (ok p3))", false),
+            ("(== (bad p2) (bad p2))", true),
+            ("(!= (ok p2) (bad p2))", true),
+            // #pin_compares
+            (
+                "(do (let l = (list p2)) (match (list p2) ^l => true _ => false))",
+                true,
+            ),
+            (
+                "(do (let l = (list p2)) (match (list p3) ^l => true _ => false))",
+                false,
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_recursive_type_compares_through_its_containers() {
+    // #equality: [Rose T]'s == and [List [Rose T]]'s call each other
+    let items = "(struct [Rose T] |value : T kids : [List [Rose T]]|)\n\
+                 (impl [forall T with [PartialEq T]] [PartialEq [Rose T]]\n\
+                     == = {fn |a : [Rose T] b : [Rose T] -> bool|\n\
+                         (and (== a.value b.value) (== a.kids b.kids))})\n\
+                 (define leaf = {fn |n : i32 -> [Rose i32]| (Rose value = n kids = (list [[Rose i32]]))})\n\
+                 (define tree = {fn |n : i32 -> [Rose i32]| (Rose value = 0 kids = (list (leaf 1) (leaf n)))})";
+    compares(
+        items,
+        &[
+            ("(== (tree 2) (tree 2))", true),
+            ("(== (tree 2) (tree 3))", false),
+            ("(== (tree 2) (leaf 0))", false),
+        ],
+    );
+}
+
+#[test]
+fn comparing_long_lists_uses_no_stack() {
+    // #tail_recur_is_jump: the walk over the items is a loop
+    let items = "(define long = (to_list (fill [200000] 1_u8)))";
+    compares(items, &[("(== long long)", true), ("(< long long)", false)]);
+}
+
+#[test]
+fn comparing_a_deep_value_may_run_out_of_stack() {
+    // #resource_panics: a value too deep to compare panics; it never crashes
+    let items = "(enum Chain Link |next : [Box Chain]| End)\n\
+                 (impl [PartialEq Chain]\n\
+                     == = {fn |a : Chain b : Chain -> bool|\n\
+                         (match (Pair a b)\n\
+                             (Pair (Chain.Link next = x) (Chain.Link next = y)) => (== x y)\n\
+                             (Pair (Chain.End) (Chain.End)) => true\n\
+                             _ => false)})\n\
+                 (define chain = {fn |n : u32 -> Chain|\n\
+                     (loop |i : u32 = 0 c : Chain = (Chain.End) -> Chain|\n\
+                         (if (== i n) c (recur i = (+ i 1_u32) c = (Chain.Link next = (box c)))))})";
+    compares(
+        items,
+        &[
+            ("(== (chain 1000) (chain 1000))", true),
+            ("(== (chain 1000) (chain 999))", false),
+        ],
+    );
+    run_main(
+        items,
+        "(print (to_string (== (chain 3000000) (chain 3000000))))",
+    )
+    .panics("stack_overflow");
+}
+
+#[test]
+fn a_panic_in_an_items_impl_keeps_its_line() {
+    // #exit_codes: the program's line, not the prelude's
+    let r = run_main(
+        "(struct Point |x : u8|)\n\
+         (impl [PartialEq Point]\n\
+             == = {fn |a : Point b : Point -> bool| (== (+ a.x b.x) 0_u8)})",
+        "(print (to_string (== (list (Point x = 200)) (list (Point x = 100)))))",
+    );
+    assert_eq!(
+        r.failure.as_deref(),
+        Some("src/main.tsc:3: panic (overflow): the result of + does not fit in a u8")
     );
 }

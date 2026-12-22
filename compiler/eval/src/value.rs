@@ -195,8 +195,10 @@ impl Drop for Value {
     }
 }
 
-/// `==` on the built-in types (`#equality`), compared without recursion,
-/// so deep values cannot run out of stack. Floats compare as IEEE 754 does
+/// The intrinsic `==` (`#equality`), and the comparison of literal patterns
+/// and of `bineq`'s values other than floats. The containers' `==` is
+/// prelude code, a map's apart. Compared without recursion, so deep values
+/// cannot run out of stack. Floats compare as IEEE 754 does
 /// (`#nan_comparison`). No function type has `==`, so two functions are
 /// never compared.
 pub fn equal(a: &Value, b: &Value) -> bool {

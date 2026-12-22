@@ -120,6 +120,21 @@ fn defines_run_in_the_order_of_the_walk() {
 }
 
 #[test]
+fn containers_of_a_programs_type_are_compared() {
+    // #equality, #ordered_types: by the items' own impls
+    let r = run(&project("compare_points"));
+    assert_eq!((r.code, r.stderr.as_str()), (0, ""));
+    assert_eq!(
+        r.stdout,
+        "path == same: true\npath == start: false\npath == other: false\n\
+         path < same: false\nstart < path: true\npath < other: true\n\
+         other < path: false\npairs: true\noptions: false\nboxes: true\n"
+    );
+    let t = test(&project("compare_points"), &[]);
+    assert_eq!((t.code, t.stdout.as_str()), (0, "1 passed, 0 failed\n"));
+}
+
+#[test]
 fn a_program_that_does_not_compile_exits_with_1() {
     // #open_compile_exit_code: 1 for now
     let r = run(&project("compile_error"));

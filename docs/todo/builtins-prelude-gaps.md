@@ -14,13 +14,13 @@ questions (`#open_list_operations` for good, `#open_to_string_text`,
 
 - **Area:** `builtins`
 - **Added:** 2026-12-11
-- **Progress:** 1/7 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 2/7 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The gaps
 
 | Gap | What is missing | Where |
 | --- | --- | --- |
-| [Containers of a program's types](#containers-of-a-programs-types) | An intrinsic `==`, `<` or `clamp` on a container that holds a program's own struct or enum stops with "not supported by the interpreter yet" | `std/prelude.tsc`; `compiler/eval/src/builtins.rs`, `built_in_only` |
+| [Containers of a program's types](#containers-of-a-programs-types) | Closed. Only a `Map` that holds a program's own struct or enum still cannot be compared, until `#open_map` | `std/prelude.tsc`; `compiler/eval/src/builtins.rs`, `built_in_only` |
 | [A program's Canonical impls](#a-programs-canonical-impls) | Canonical text never calls a program's own `Canonical` impl, so `#canonical_text_checks` checks nothing | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs` |
 | [Integers of 128 and 256 bits](#integers-of-128-and-256-bits) | The evaluator stops on `u128`, `i128`, `u256` and `i256`, though their impls are declared (`#big_types`) | `compiler/eval/src/value.rs`, `compiler/eval/src/num.rs`, a new `compiler/eval/src/bigint.rs` |
 | [Provisional list operations](#provisional-list-operations) | Lists have only `get`, and `map`, `fold` and `zip` as array methods (`#get_trait`, `#map_fold_zip_traits`) | the spec, `std/prelude.tsc`, `compiler/check/src/builtins.rs`, `compiler/check/src/prelude.rs`, `compiler/eval/src/builtins.rs` |
@@ -28,7 +28,7 @@ questions (`#open_list_operations` for good, `#open_to_string_text`,
 
 ### Containers of a program's types
 
-The container impls are generic, with a bound, and intrinsic:
+The container impls were generic, with a bound, and intrinsic:
 
 ```
 (impl [forall T with [PartialEq T]] [PartialEq [List T]] == = intrinsic)
@@ -36,10 +36,10 @@ The container impls are generic, with a bound, and intrinsic:
 
 When monomorphization binds `==` on a `[List Point]`, the solver proves
 `[PartialEq Point]` on the way, but for an intrinsic entry it keeps only
-the built-in and its type arguments. The evaluator then has no way to call
-`Point`'s `==`, so `built_in_only` refuses it.
+the built-in and its type arguments. The evaluator then had no way to call
+`Point`'s `==`, so `built_in_only` refused it.
 
-Written in TSC instead, the impl is an ordinary generic impl.
+Written in TSC, as it now is, the impl is an ordinary generic impl.
 Monomorphization makes an instance of it for `[List Point]`, and binds the
 `==` inside it to `Point`'s impl, as for any call
 ([why](#container-comparison-in-tsc)).
@@ -206,7 +206,7 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
 ## Steps
 
 - [x] Settle the [open questions](#open-questions) (`/resolve`).
-- [ ] [Containers of a program's types](#containers-of-a-programs-types):
+- [x] [Containers of a program's types](#containers-of-a-programs-types):
       write the impls in TSC, drop `built_in_only` where they no longer
       need it, add a test project that compares a `[List Point]`, and
       update the temporary choice in `compiler/README.md` to name `Map`
@@ -250,6 +250,33 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
 - [ ] **d. Chars.** How does a program read a string by char? The author
   may add `as_chars`, giving a string's chars as a list, beside the
   reads by byte. (deferred 2026-12-21)
+
+### Text of a prelude method
+
+- [ ] What is the canonical text of a prelude trait's method used as a
+  value? `#builtin_function_text` says a built-in function has no path
+  (`<fn + [u32 u32 -> u32]>`) and a trait's method has its path, and a
+  prelude method is both. Today it depends on how the method's body is
+  written: an intrinsic one has no path, as `+ [u32]` and `== [i32]`, and
+  one in TSC has it, as `<fn std::prelude::max [i32] [i32 i32 -> i32]>`.
+  Writing the containers' `==` and `<` in TSC moved them to the second
+  form. Options: (1) no path and no type arguments, for every prelude
+  method; (2) the path and the type arguments, for every one, `+`
+  included; (3) as today. Leaning: (1), since the spec writes `+` so,
+  `#full_paths` gives built-in names no path, and how a body is written
+  stays hidden. It blocks no step; the change would fit
+  [a program's Canonical impls](#a-programs-canonical-impls), which
+  changes `text.rs` too.
+
+### Order of a container's comparison
+
+- [ ] Does the spec promise that a container's `==` and `<` call the
+  items' own impls in order, and stop at the first two that differ? The
+  prelude's bodies do. It shows only when an item's impl prints or
+  panics. Options: (1) the spec says nothing; (2) `#equality` and
+  `#ordered_types` say so. Leaning: (1), since nothing depends on it, and
+  a promise would rule out comparing the lengths first once lists have
+  `len`. It blocks no step.
 
 ## Notes
 
@@ -297,3 +324,24 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
   Chose reads by byte: one view for every read, enough for a word count,
   and no write can break UTF-8. A read by char, perhaps `as_chars`, is
   left open ([d](#list-operations)).
+- 2026-12-21, containers of a program's types: done. `clamp` on a
+  container with bad bounds crashed the interpreter, whose message had no
+  text for a container; the default body fixes it. A match on a recursive
+  enum crashed the exhaustiveness check, which the tests of a recursive
+  type's `==` need, so that is fixed too.
+  - Inferred: a container's `clamp` is `PartialOrd`'s own body, with its
+    message and its line in the prelude (mirrors `clamp` on strings and
+    integers in `std/prelude.tsc`).
+  - Inferred: a container's `min` and `max` stay `PartialOrd`'s own bodies, so
+    a NaN inside one gives no `nan` (mirrors `#min_max_clamp`: only the float
+    types replace them).
+  - Inferred: the first two items that differ by the items' `==` decide a
+    container's `<`, by the items' `<`; if neither is less, the containers are
+    unordered (mirrors `#ordered_types`, and the intrinsic it replaces).
+  - Inferred: the bodies stop at the first two items that differ (mirrors the
+    intrinsics they replace; [open](#order-of-a-containers-comparison) for the
+    spec).
+  - Inferred: the loops of `List` and `Array` are written out twice, with no
+    private helper in the prelude (mirrors `#prelude_impls_written_out`).
+  - Inferred: `built_in_only` stays for `Map`'s `==`, though no program can
+    build a map yet (mirrors this todo's step).

@@ -1,0 +1,36 @@
+(struct Point |x : i32 y : i32|)
+(impl [PartialEq Point]
+    == = {fn |a : Point b : Point -> bool| (and (== a.x b.x) (== a.y b.y))})
+; by x, then by y
+(impl [PartialOrd Point]
+    < = {fn |a : Point b : Point -> bool|
+        (if (== a.x b.x) (< a.y b.y) (< a.x b.x))})
+
+;: Returns whether a path comes before another, point by point.
+;: param a: the first path
+;: param b: the second path
+;: returns: true if a comes before b
+;: example main:
+;:   (comes_before (list (Point x = 1 y = 2)) (list (Point x = 1 y = 3)))
+;:   ; returns: true
+(define comes_before = {fn |a : [List Point] b : [List Point] -> bool| (< a b)})
+
+(define show = {fn |name : string holds : bool -> Unit|
+    (print (+ name (+ ": " (to_string holds))))})
+
+(define main = {fn |-> Unit|
+    (do
+        (let path : [List Point] = (list (Point x = 1 y = 2) (Point x = 3 y = 4)))
+        (let same : [List Point] = (list (Point x = 1 y = 2) (Point x = 3 y = 4)))
+        (let start : [List Point] = (list (Point x = 1 y = 2)))
+        (let other : [List Point] = (list (Point x = 1 y = 2) (Point x = 3 y = 5)))
+        (show "path == same" (== path same))
+        (show "path == start" (== path start))
+        (show "path == other" (== path other))
+        (show "path < same" (comes_before path same))
+        (show "start < path" (comes_before start path))
+        (show "path < other" (comes_before path other))
+        (show "other < path" (comes_before other path))
+        (show "pairs" (== (Pair (Point x = 1 y = 2) 'a') (Pair (Point x = 1 y = 2) 'a')))
+        (show "options" (== (Option.Some value = (Point x = 1 y = 2)) (Option.None [Point])))
+        (show "boxes" (== (box (Point x = 1 y = 2)) (box (Point x = 1 y = 2)))))})

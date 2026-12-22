@@ -263,68 +263,26 @@ impl Args {
     }
 }
 
+/// How two primitives are ordered (`#ordered_types`): None when they are
+/// not, as with a NaN (`#nan_comparison`). The containers' `<` is prelude
+/// code, so no intrinsic orders them.
 fn ordering(a: &Value, b: &Value) -> Option<Ordering> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => Some(x.cmp(y)),
         (Value::F32(x), Value::F32(y)) => x.partial_cmp(y),
         (Value::F64(x), Value::F64(y)) => x.partial_cmp(y),
-        _ => bug("an ordering of values that are not numbers"),
-    }
-}
-
-fn item_ty(args: &[GArg], i: usize) -> &Ty {
-    match args.get(i) {
-        Some(GArg::Ty(t)) => t,
-        _ => bug("a container's type is missing an argument"),
-    }
-}
-
-/// How two values of type `t` are ordered (`#ordered_types`,
-/// `#ordered_enums`): None when they are not, as with a NaN
-/// (`#nan_comparison`). Sequences and pairs are lexicographic, a box goes
-/// by its contents, and Option.None comes before every Option.Some.
-fn compare(t: &Ty, a: &Value, b: &Value) -> Option<Ordering> {
-    use check::ty::Adt;
-    match (t, a, b) {
-        (Ty::Num(_), ..) => ordering(a, b),
-        (Ty::Bool, Value::Bool(x), Value::Bool(y)) => Some(x.cmp(y)),
-        (Ty::Char, Value::Char(x), Value::Char(y)) => Some(x.cmp(y)),
+        (Value::Bool(x), Value::Bool(y)) => Some(x.cmp(y)),
+        (Value::Char(x), Value::Char(y)) => Some(x.cmp(y)),
         // UTF-8 bytes sort as their code points do
-        (Ty::Str, Value::Str(x), Value::Str(y)) => Some(x.as_bytes().cmp(y.as_bytes())),
-        (Ty::Unit, ..) => Some(Ordering::Equal),
-        (Ty::Adt(Adt::List | Adt::Array, args), Value::Items(x), Value::Items(y)) => {
-            let it = item_ty(args, 0);
-            for (p, q) in x.iter().zip(y.iter()) {
-                match compare(it, p, q) {
-                    Some(Ordering::Equal) => {}
-                    other => return other,
-                }
-            }
-            Some(x.len().cmp(&y.len()))
-        }
-        (Ty::Adt(Adt::Pair, args), Value::Data(x), Value::Data(y)) => {
-            match compare(item_ty(args, 0), &x.fields[0], &y.fields[0]) {
-                Some(Ordering::Equal) => compare(item_ty(args, 1), &x.fields[1], &y.fields[1]),
-                other => other,
-            }
-        }
-        (Ty::Adt(Adt::Box, args), Value::Box(x), Value::Box(y)) => compare(item_ty(args, 0), x, y),
-        // Option.Some is variant 0 and Option.None variant 1
-        (Ty::Adt(Adt::Option, args), Value::Data(x), Value::Data(y)) => {
-            match (x.variant, y.variant) {
-                (0, 0) => compare(item_ty(args, 0), &x.fields[0], &y.fields[0]),
-                (1, 1) => Some(Ordering::Equal),
-                (1, _) => Some(Ordering::Less),
-                _ => Some(Ordering::Greater),
-            }
-        }
-        _ => bug("an ordering of a type with no PartialOrd impl"),
+        (Value::Str(x), Value::Str(y)) => Some(x.as_bytes().cmp(y.as_bytes())),
+        (Value::Unit, Value::Unit) => Some(Ordering::Equal),
+        _ => bug("an intrinsic ordering of values that are not primitives"),
     }
 }
 
 /// Whether a type holds a program's own struct or enum. An intrinsic
 /// compares the built-in types only: it cannot call the program's own impl
-/// of an item inside a container.
+/// of an item inside a map.
 fn holds_program_type(t: &Ty) -> bool {
     use check::ty::Adt;
     match t {
@@ -337,12 +295,13 @@ fn holds_program_type(t: &Ty) -> bool {
 }
 
 /// Temporary choice (The prelude, in compiler/README.md):
-/// a container of a program's own type is not compared.
+/// a map of a program's own type is not compared (`#open_map`). The other
+/// containers' `==` is prelude code, which calls the item's own impl.
 fn built_in_only(t: &Ty, span: Span) -> Result<(), Failure> {
     if holds_program_type(t) {
         return Err(Failure::unsupported(
             span,
-            "comparing a container that holds a program's own type",
+            "comparing a map that holds a program's own type",
         ));
     }
     Ok(())
@@ -433,9 +392,7 @@ impl Interp<'_> {
             Op::Lt => {
                 // #nan_comparison: every ordering with a NaN is false; >,
                 // <= and >= are PartialOrd's own bodies, from < and ==
-                let t = arg_ty(targs, 0);
-                built_in_only(t, span)?;
-                Value::Bool(compare(t, x(), args.get(1)) == Some(Ordering::Less))
+                Value::Bool(ordering(x(), args.get(1)) == Some(Ordering::Less))
             }
             Op::Bineq => Value::Bool(match (x(), args.get(1)) {
                 // #bineq: the binary representations

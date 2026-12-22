@@ -171,10 +171,11 @@ checked.
   first when defines are ordered, as if prepended (`#prelude_module`,
   `#define_order_walk`). Its own doc examples are not the project's:
   `tsym test` leaves them out, and `cargo test` runs them.
-- An intrinsic `==` or `<` on a container that holds a program's
-  own struct or enum, such as a `[List Point]`, is not supported yet: the
-  intrinsic cannot call the item's own impl. It stops with "not supported
-  by the interpreter yet".
+- An intrinsic `==` on a `[Map K V]` that holds a program's own struct or
+  enum is not supported yet: the intrinsic cannot call the item's own impl,
+  and the prelude cannot go through a map's entries in TSC (`#open_map`). It
+  stops with "not supported by the interpreter yet". No program can build a
+  map yet, so none reaches it.
 - Canonical text never calls a program's own Canonical impl, though a
   program can write one: its types use magic, as before. So
   `#canonical_text_checks` has nothing to check yet.

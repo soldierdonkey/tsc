@@ -396,12 +396,41 @@
 (impl [PartialEq Unit] == = intrinsic)
 (impl [PartialEq Never] == = intrinsic)
 (impl [PartialEq ParseError] == = intrinsic)
-(impl [forall T with [PartialEq T]] [PartialEq [List T]] == = intrinsic)
-(impl [forall T (N : usize) with [PartialEq T]] [PartialEq [Array T N]] == = intrinsic)
-(impl [forall T with [PartialEq T]] [PartialEq [Option T]] == = intrinsic)
-(impl [forall T E with [PartialEq T] [PartialEq E]] [PartialEq [Result T E]] == = intrinsic)
-(impl [forall A B with [PartialEq A] [PartialEq B]] [PartialEq [Pair A B]] == = intrinsic)
-(impl [forall T with [PartialEq T]] [PartialEq [Box T]] == = intrinsic)
+; the containers compare their items with the items' own == (#equality), in
+; order, up to the first two that differ
+(impl [forall T with [PartialEq T]] [PartialEq [List T]]
+    == = {fn |a : [List T] b : [List T] -> bool|
+        (loop |i : usize = 0 -> bool|
+            (match (Pair (get a i) (get b i))
+                (Pair (Option.Some x) (Option.Some y)) =>
+                    (if (== x y) (recur i = (+ i 1_usize)) false)
+                (Pair (Option.None) (Option.None))     => true
+                _                                      => false))})
+(impl [forall T (N : usize) with [PartialEq T]] [PartialEq [Array T N]]
+    == = {fn |a : [Array T N] b : [Array T N] -> bool|
+        (loop |i : usize = 0 -> bool|
+            (match (Pair (get a i) (get b i))
+                (Pair (Option.Some x) (Option.Some y)) =>
+                    (if (== x y) (recur i = (+ i 1_usize)) false)
+                (Pair (Option.None) (Option.None))     => true
+                _                                      => false))})
+(impl [forall T with [PartialEq T]] [PartialEq [Option T]]
+    == = {fn |a : [Option T] b : [Option T] -> bool|
+        (match (Pair a b)
+            (Pair (Option.Some x) (Option.Some y)) => (== x y)
+            (Pair (Option.None) (Option.None))     => true
+            _                                      => false)})
+(impl [forall T E with [PartialEq T] [PartialEq E]] [PartialEq [Result T E]]
+    == = {fn |a : [Result T E] b : [Result T E] -> bool|
+        (match (Pair a b)
+            (Pair (Result.Ok value = x) (Result.Ok value = y))       => (== x y)
+            (Pair (Result.Error error = x) (Result.Error error = y)) => (== x y)
+            _                                                        => false)})
+(impl [forall A B with [PartialEq A] [PartialEq B]] [PartialEq [Pair A B]]
+    == = {fn |a : [Pair A B] b : [Pair A B] -> bool|
+        (if (== a.first b.first) (== a.second b.second) false)})
+(impl [forall T with [PartialEq T]] [PartialEq [Box T]]
+    == = {fn |a : [Box T] b : [Box T] -> bool| (== (unbox a) (unbox b))})
 ; the bound on a map's keys is settled with maps (#open_map)
 (impl [forall K V with [PartialEq K] [PartialEq V]] [PartialEq [Map K V]] == = intrinsic)
 
@@ -544,11 +573,35 @@
     min = intrinsic
     max = intrinsic
     clamp = intrinsic)
-(impl [forall T with [PartialOrd T]] [PartialOrd [List T]] < = intrinsic)
-(impl [forall T (N : usize) with [PartialOrd T]] [PartialOrd [Array T N]] < = intrinsic)
-(impl [forall T with [PartialOrd T]] [PartialOrd [Option T]] < = intrinsic)
-(impl [forall A B with [PartialOrd A] [PartialOrd B]] [PartialOrd [Pair A B]] < = intrinsic)
-(impl [forall T with [PartialOrd T]] [PartialOrd [Box T]] < = intrinsic)
+; the first two items that differ, by ==, decide (#ordered_types)
+(impl [forall T with [PartialOrd T]] [PartialOrd [List T]]
+    < = {fn |a : [List T] b : [List T] -> bool|
+        (loop |i : usize = 0 -> bool|
+            (match (Pair (get a i) (get b i))
+                (Pair (Option.Some x) (Option.Some y)) =>
+                    (if (== x y) (recur i = (+ i 1_usize)) (< x y))
+                (Pair (Option.None) (Option.Some _))   => true
+                _                                      => false))})
+(impl [forall T (N : usize) with [PartialOrd T]] [PartialOrd [Array T N]]
+    < = {fn |a : [Array T N] b : [Array T N] -> bool|
+        (loop |i : usize = 0 -> bool|
+            (match (Pair (get a i) (get b i))
+                (Pair (Option.Some x) (Option.Some y)) =>
+                    (if (== x y) (recur i = (+ i 1_usize)) (< x y))
+                (Pair (Option.None) (Option.Some _))   => true
+                _                                      => false))})
+; Option.None is less than every Option.Some (#ordered_enums)
+(impl [forall T with [PartialOrd T]] [PartialOrd [Option T]]
+    < = {fn |a : [Option T] b : [Option T] -> bool|
+        (match (Pair a b)
+            (Pair (Option.Some x) (Option.Some y)) => (< x y)
+            (Pair (Option.None) (Option.Some _))   => true
+            _                                      => false)})
+(impl [forall A B with [PartialOrd A] [PartialOrd B]] [PartialOrd [Pair A B]]
+    < = {fn |a : [Pair A B] b : [Pair A B] -> bool|
+        (if (== a.first b.first) (< a.second b.second) (< a.first b.first))})
+(impl [forall T with [PartialOrd T]] [PartialOrd [Box T]]
+    < = {fn |a : [Box T] b : [Box T] -> bool| (< (unbox a) (unbox b))})
 
 ;: A total order: every two values are ordered.
 ;: type T: the type compared

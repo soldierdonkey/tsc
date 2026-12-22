@@ -176,6 +176,35 @@ fn a_method_call_is_followed_into_the_impl_it_runs() {
 }
 
 #[test]
+fn a_container_comparison_is_followed_into_its_items_impl() {
+    // #method_dependencies: A compares two lists, whose == is the prelude's
+    // and runs P's
+    let t = typed(
+        "(struct P |x : i32|)\n\
+         (define A : bool = (== (list (P x = 1)) (list (P x = 1))))\n\
+         (impl [PartialEq P] == = {fn |a : P b : P -> bool| A})",
+    );
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:2: error (cycle): cycle A -> == -> A"]
+    );
+    // no cycle: the define that P's == reads comes first
+    let t = typed(
+        "(struct P |x : i32|)\n\
+         (define A : bool = (== (list (P x = 1)) (list (P x = 1))))\n\
+         (define B : bool = true)\n\
+         (impl [PartialEq P] == = {fn |a : P b : P -> bool| B})",
+    );
+    assert_errors(&t, &[]);
+    let order: Vec<&str> =
+        t.c.order
+            .iter()
+            .map(|d| t.c.res.item(*d).name.as_str())
+            .collect();
+    assert_eq!(order, ["B", "A", "main"]);
+}
+
+#[test]
 fn each_instance_follows_its_own_impl() {
     // #method_dependencies: g at f64 never runs V's grow, which reads A
     let t = typed(
