@@ -251,3 +251,98 @@ fn growth_through_other_code() {
         &[(3, "==", "T", "[W T]")],
     );
 }
+
+#[test]
+fn growth_that_shows_only_in_a_copy() {
+    // #no_growing_recursion: only a bound proves go's call of step, so the
+    // impl that calls go again is known only in a copy. The report is at the
+    // call that grew, not at go's
+    let grows = "calls itself at ever bigger types, which would need infinitely many copies";
+    let bound = "(struct [W T] |inner : T|)
+         (struct [V T] |inner : T|)
+         (trait [Step A] step : [A u32 -> Unit])
+         (define go = {fn [forall T with [Step T]] |x : T n : u32 -> Unit| (step x n)})
+         (impl [Step u8] step = {fn |a : u8 n : u32 -> Unit| ()})";
+    assert_eq!(
+        reports(&format!(
+            "{bound}
+             (impl [forall T with [Step T]] [Step [W T]]
+                 step = {{fn |a : [W T] n : u32 -> Unit|
+                     (if (== n 0_u32) () (go (W inner = a) (- n 1_u32)))}})
+             (define main = {{fn |-> Unit| (go (W inner = 1_u8) 0_u32)}})"
+        )),
+        [format!("src/main.tsc:8: error (type): step {grows}")]
+    );
+    // two ways at each step, which is one report
+    let two = reports(&format!(
+        "{bound}
+         (impl [forall T with [Step T]] [Step [W T]] step = {{fn |a : [W T] n : u32 -> Unit|
+             (do (go (W inner = a) n) (go (V inner = a) n))}})
+         (impl [forall T with [Step T]] [Step [V T]] step = {{fn |a : [V T] n : u32 -> Unit|
+             (do (go (W inner = a) n) (go (V inner = a) n))}})
+         (define main = {{fn |-> Unit| (if false (go (W inner = 1_u8) 0_u32) ())}})"
+    ));
+    assert_eq!(two.len(), 1, "{two:?}");
+    assert!(two[0].contains(&format!("step {grows}")), "{two:?}");
+    // a type that doubles, and a number that doubles
+    assert_eq!(
+        reports(
+            "(struct [W T] |inner : T|)
+             (trait [Step A] step : [A -> Unit])
+             (define go = {fn [forall T with [Step T]] |x : T -> Unit| (step x)})
+             (impl [Step u8] step = {fn |a : u8 -> Unit| ()})
+             (impl [forall A B with [Step A] [Step B]] [Step [Pair A B]] step = {fn |a : [Pair A B] -> Unit| ()})
+             (impl [forall T with [Step T]] [Step [W T]] step = {fn |a : [W T] -> Unit|
+                 (go (W inner = (Pair first = a second = a)))})
+             (define main = {fn |-> Unit| (if false (go (W inner = 1_u8)) ())})"
+        ),
+        [format!("src/main.tsc:7: error (type): step {grows}")]
+    );
+    assert_eq!(
+        reports(
+            "(struct [N (I : usize)] |n : u8|)
+             (trait [Step A] step : [A -> Unit])
+             (define go = {fn [forall T with [Step T]] |x : T -> Unit| (step x)})
+             (impl [forall (I : usize)] [Step [N I]] step = {fn |a : [N I] -> Unit|
+                 (go (N [(+ I I)] n = a.n))})
+             (define main = {fn |-> Unit| (if false (go (N [1] n = 1)) ())})"
+        ),
+        [format!("src/main.tsc:5: error (type): step {grows}")]
+    );
+    // what a function captured is known only in a copy (#capture_text)
+    let text = "(struct [W T] |inner : T|)
+         (impl [forall T] [Canonical [W T]] canonical = {fn |w : [W T] -> string| (do
+             (let v = (W inner = (list w.inner)))";
+    let main = "(define main = {fn |-> Unit| (if false (debug (W inner = 1_u8)) ())})";
+    assert_eq!(
+        reports(&format!(
+            "{text}
+             (canonical_of {{fn |-> usize| (len v.inner)}}))}})
+         {main}"
+        )),
+        [format!("src/main.tsc:4: error (type): canonical {grows}")]
+    );
+    let two = reports(&format!(
+        "{text}
+             (let u = (W inner = (box w.inner)))
+             (canonical_of (list
+                 {{fn |-> usize| (len v.inner)}}
+                 {{fn |-> usize| (do (unbox u.inner) 1_usize)}})))}})
+         {main}"
+    ));
+    assert_eq!(two.len(), 1, "{two:?}");
+    assert!(two[0].contains(&format!("canonical {grows}")), "{two:?}");
+    // main takes the text of any function of this type, so each copy of the
+    // impl brings the next, though the impl takes no text
+    let two = reports(&format!(
+        "{text}
+             (let u = (W inner = (box w.inner)))
+             (let f = {{fn |-> usize| (len v.inner)}})
+             (let g = {{fn |-> usize| (do (unbox u.inner) 1_usize)}})
+             \"\")}})
+         (define main = {{fn |-> Unit| (if false
+             (do (debug (W inner = 1_u8)) (debug {{fn |-> usize| 1}})) ())}})"
+    ));
+    assert_eq!(two.len(), 1, "{two:?}");
+    assert!(two[0].contains(&format!("canonical {grows}")), "{two:?}");
+}

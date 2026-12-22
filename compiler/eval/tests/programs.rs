@@ -768,3 +768,31 @@ fn calls_at_other_types_that_do_not_grow() {
          (define main = {fn |-> Unit| (go (W inner = (W inner = 1_u8)) 3_u32)})");
     assert_eq!(r.ok(), "u8\n");
 }
+
+#[test]
+fn a_type_may_nest_deeply() {
+    // #monomorphization: no limit on how deep the types of a copy are
+    let deep = format!("{}u8{}", "[List ".repeat(60), "]".repeat(60));
+    let r = run(&format!(
+        "(define id = {{fn [forall T] |x : T -> T| x}})
+         (define main = {{fn |-> Unit| (print (to_string (len (id (list [{deep}])))))}})"
+    ));
+    assert_eq!(r.ok(), "0\n");
+    // the methods of the impls of lists take such a type apart
+    let r = run(&format!(
+        "(define main = {{fn |-> Unit|
+             (print (to_string (== (list [{deep}]) (list [{deep}]))))}})"
+    ));
+    assert_eq!(r.ok(), "true\n");
+    // so does a program's own impl, which only a bound proves
+    let deep = format!("{}1_u8{}", "(W inner = ".repeat(100), ")".repeat(100));
+    let r = run(&format!(
+        "(struct [W T] |inner : T|)
+         (trait [Depth A] depth_of : [A -> u32])
+         (impl [Depth u8] depth_of = {{fn |a : u8 -> u32| 0_u32}})
+         (impl [forall T with [Depth T]] [Depth [W T]]
+             depth_of = {{fn |a : [W T] -> u32| (+ 1_u32 (depth_of a.inner))}})
+         (define main = {{fn |-> Unit| (print (to_string (depth_of {deep})))}})"
+    ));
+    assert_eq!(r.ok(), "100\n");
+}

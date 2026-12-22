@@ -19,6 +19,7 @@
 //! type arguments of each constructor, and the names and types of each
 //! closure's captures.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use syntax::Span;
@@ -317,6 +318,27 @@ pub enum ListPat {
     Pat(Pat),
     /// `..` (`#rest_pattern`).
     Rest,
+}
+
+impl FnRef {
+    /// Whether its type arguments hold a type or value parameter.
+    pub fn has_params(&self) -> bool {
+        let mut inside = HashSet::new();
+        match self {
+            FnRef::Define { targs, .. }
+            | FnRef::Method { targs, .. }
+            | FnRef::Builtin { targs, .. }
+            | FnRef::Ctor { targs, .. }
+            | FnRef::Accessor { targs, .. } => {
+                for a in targs {
+                    a.free_params(&mut inside);
+                }
+            }
+            FnRef::ValueOf(v) => v.params(&mut inside),
+            FnRef::Instance(_) => {}
+        }
+        !inside.is_empty()
+    }
 }
 
 impl Pat {

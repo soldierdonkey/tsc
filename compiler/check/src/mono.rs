@@ -16,6 +16,12 @@
 //! monomorphization walks the parts of the type, makes an instance of every
 //! such impl it finds ([`Program::canonical_impls`]), and tells the
 //! dependency pass that the form uses it (`#text_dependencies`).
+//!
+//! No generic fn grows by the calls in its generic code: the growth graph
+//! has checked that ([`crate::growth`]). Which impl a call runs may be known
+//! only in a copy, though, so growth through such a call
+//! (`#no_growing_recursion`) is found here, by a limit on how often the
+//! copies of one method ask for each other at ever bigger types.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -24,10 +30,10 @@ use syntax::diag::category;
 use syntax::{Diagnostic, Span};
 
 use crate::deps::{Dependencies, Node};
-use crate::growth::{self, Key, MethodCode};
+use crate::growth::{self, Graph, Key, MethodCode};
 use crate::ir::{self, Callee, Expr, ExprKind as E, FnDef, FnRef, InstId, PatKind as P, walk_mut};
 use crate::resolve::{ItemId, ItemKind, LocalId, Owner, Resolution};
-use crate::ty::{self, Adt, FnTy, GArg, Goal, Params, Subst, TraitRef, Ty};
+use crate::ty::{self, Adt, FnTy, GArg, Goal, Params, Subst, TraitRef, Ty, Val};
 use crate::typeck::lookup::Solver;
 use crate::typeck::{AdtInfo, Typed};
 
@@ -77,13 +83,31 @@ impl Program {
     }
 }
 
-/// The deepest a type argument may nest before an instance is refused: a
-/// generic function that calls itself at ever bigger types would need
-/// infinitely many (`#no_growing_recursion`).
-const MAX_DEPTH: usize = 40;
+/// How often the copies of one method may ask for each other, each at bigger
+/// types than the one before, until it counts as growth without end
+/// (`#no_growing_recursion`). Only copies that the growth graph has no call
+/// for count ([`crate::growth`]); the others are finitely many.
+const MAX_STEPS: u32 = 64;
+
+/// The most parts the type arguments of such a copy may have, once they
+/// have grown. Types that double at each step get here first.
+const MAX_PARTS: u64 = 4096;
+
+/// How a copy came to be made.
+struct Made {
+    /// The copy whose code asked for it; None for a define's value.
+    by: Option<InstId>,
+    /// Where it was asked for.
+    span: Span,
+    /// How big its type arguments are ([`weight`]).
+    weight: u64,
+    /// How many copies of the same code, each bigger than the one before,
+    /// led to it, by the calls the growth graph does not have.
+    steps: u32,
+}
 
 /// A place where canonical text is taken of a value of type `ty`.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone)]
 struct TextUse {
     /// The code that takes it.
     from: Node,
@@ -93,13 +117,44 @@ struct TextUse {
     /// built in.
     magic: bool,
     span: Span,
+    /// The copy whose code takes it.
+    by: Option<InstId>,
+    /// The copies of Canonical impls that the growth graph has a call for
+    /// here. None: all of them, since the type holds no parameter where it is
+    /// written.
+    known: Option<Vec<Key>>,
+}
+
+/// What a fn literal captured. A function's type does not say it, but its
+/// text does (`#capture_text`).
+struct Closure {
+    ty: Ty,
+    captures: Vec<Ty>,
+    /// The copy that makes the function.
+    by: Option<InstId>,
+}
+
+/// A part of a value whose canonical text is taken.
+struct Part {
+    ty: Ty,
+    /// The copy that the part comes from: the one that takes the text, or the
+    /// one that made the function that captured it.
+    by: Option<InstId>,
+    captured: bool,
 }
 
 struct Mono<'t> {
     typed: &'t Typed,
     res: &'t Resolution,
+    graph: &'t Graph,
     deps: &'t mut Dependencies,
     instances: Vec<Instance>,
+    /// How each instance came to be made.
+    made: Vec<Made>,
+    /// The copy whose code is being built, or whose text is being walked.
+    by: Option<InstId>,
+    /// A copy was refused, so no more are made.
+    stopped: bool,
     keys: HashMap<Key, InstId>,
     queue: Vec<(InstId, Rc<FnDef>, Subst)>,
     diags: Vec<Diagnostic>,
@@ -108,35 +163,40 @@ struct Mono<'t> {
     /// copies ([`Mono::fill_lets`]).
     generic_uses: HashMap<LocalId, Vec<Vec<GArg>>>,
     texts: Vec<TextUse>,
-    /// The type of each fn literal that captures something, and its
-    /// captures' types. A function's type does not say what it captured, but
-    /// its text does (`#capture_text`).
-    closures: Vec<(Ty, Vec<Ty>)>,
+    /// Each fn literal that captures something, once for each type and
+    /// captures' types.
+    closures: Vec<Closure>,
     canonical_impls: HashMap<Ty, InstId>,
     /// What lookup gave for each type: its program's own Canonical impl, or
     /// None.
     own_canonical: HashMap<Ty, Option<InstId>>,
-    /// Whether each struct or enum whose parts a text needed holds itself at
-    /// ever bigger types ([`growth::holds_itself_bigger`]). One that does is
-    /// reported when it is added.
-    growing: HashMap<ItemId, bool>,
+    /// For each struct or enum whose parts a text needed: if it holds itself
+    /// at ever bigger types ([`growth::holds_itself_bigger`]), the first such
+    /// text.
+    growing: HashMap<ItemId, Option<usize>>,
 }
 
 /// Builds the program's instances from the typed IR. Call it only on a
-/// program with no type errors. `returned`: the hidden main of a doc example
-/// with a `returns:`, whose last item is turned into canonical text after it
-/// has run (`#returns_as_text`).
+/// program with no type errors, and with no growth in `graph`, its growth
+/// graph. `returned`: the hidden main of a doc example with a `returns:`,
+/// whose last item is turned into canonical text after it has run
+/// (`#returns_as_text`).
 pub fn monomorphize(
     typed: &Typed,
     res: &Resolution,
+    graph: &Graph,
     deps: &mut Dependencies,
     returned: Option<ItemId>,
 ) -> Program {
     let mut m = Mono {
         typed,
         res,
+        graph,
         deps,
         instances: Vec::new(),
+        made: Vec::new(),
+        by: None,
+        stopped: false,
         keys: HashMap::new(),
         queue: Vec::new(),
         diags: Vec::new(),
@@ -156,6 +216,7 @@ pub fn monomorphize(
         let Some(value) = typed.define_values.get(&id) else {
             continue;
         };
+        m.by = None;
         if is_fn {
             let generic = matches!(&value.kind, E::Closure(d) if !d.forall.is_empty());
             if !generic {
@@ -170,14 +231,19 @@ pub fn monomorphize(
                     _ => Some(&v),
                 };
                 if let Some(e) = last {
-                    m.takes_text(from, e.ty.clone(), false, e.span);
+                    // a define's value is not generic, so its type is whole
+                    m.takes_text(from, e.ty.clone(), false, e.span, None);
                 }
             }
             globals.insert(id, v);
         }
         m.drain();
+        if m.stopped {
+            break;
+        }
     }
     m.canonical_texts();
+    m.report_growing();
     Program {
         instances: m.instances,
         globals,
@@ -209,14 +275,21 @@ impl Mono<'_> {
         }
     }
 
+    /// Builds the code of each copy asked for, the last one first, so that a
+    /// chain of copies that grows is followed to its limit before the copies
+    /// beside it are made.
     fn drain(&mut self) {
         while let Some((id, template, s)) = self.queue.pop() {
+            self.by = Some(id);
             let node = self.instances[id.0 as usize].node;
             let targs = self.instances[id.0 as usize].targs.clone();
             let mut def = self.fn_def(&template, &s, node);
             self.fill_def(&mut def, &s, node);
             def.type_args = targs;
             self.instances[id.0 as usize].def = Rc::new(def);
+            if self.stopped {
+                self.queue.clear();
+            }
         }
     }
 
@@ -224,6 +297,7 @@ impl Mono<'_> {
     /// `generic`: the code has parameters, so this copy gets a node of its
     /// own in the dependency graph. `targs`: a define's type arguments, or
     /// a trait's, then those of a method's own (`#method_forall`).
+    /// `known`: whether the growth graph has the call that asks for a key.
     #[allow(clippy::too_many_arguments)]
     fn instance(
         &mut self,
@@ -234,17 +308,25 @@ impl Mono<'_> {
         template: &Expr,
         s: Subst,
         span: Span,
+        known: &dyn Fn(&Key) -> bool,
     ) -> Option<InstId> {
         if let Some(&id) = self.keys.get(&key) {
             return Some(id);
         }
-        if targs
-            .iter()
-            .copied()
-            .flatten()
-            .any(|a| depth(a) > MAX_DEPTH)
-        {
-            let name = self.res.item(owner_item(owner)).name.clone();
+        if self.stopped {
+            return None;
+        }
+        let args = || targs.iter().copied().flatten();
+        let weight = args().fold(0u64, |n, a| n.saturating_add(weight(a)));
+        let steps = if known(&key) {
+            0
+        } else {
+            self.steps(owner, weight)
+        };
+        if steps > MAX_STEPS || (steps > 0 && args().map(parts).sum::<u64>() > MAX_PARTS) {
+            self.stopped = true;
+            let name = growth::code_name(self.typed, self.res, owner);
+            let span = self.grew_at(weight, span);
             self.error(
                 span,
                 format!("{name} calls itself at ever bigger types, which would need infinitely many copies"),
@@ -270,9 +352,57 @@ impl Mono<'_> {
             def: def.clone(),
             node,
         });
+        self.made.push(Made {
+            by: self.by,
+            span,
+            weight,
+            steps,
+        });
         self.keys.insert(key, id);
         self.queue.push((id, def.clone(), s));
         Some(id)
+    }
+
+    /// The copy asked for and those that led to it, the last first.
+    fn askers(&self) -> impl Iterator<Item = InstId> {
+        std::iter::successors(self.by, |id| self.made[id.0 as usize].by)
+    }
+
+    /// How many copies of `owner`, each bigger than the one before, led to
+    /// one of this weight.
+    ///
+    /// The limit on it ends every chain of copies that has no end. The calls
+    /// the growth graph has make only finitely many copies from one, so such a
+    /// chain has infinitely many copies that other calls asked for, and
+    /// infinitely many of those have one code. Only finitely many of them have
+    /// the same weight, so ever longer rising runs of them are on the chain.
+    fn steps(&self, owner: Owner, weight: u64) -> u32 {
+        self.askers()
+            .filter(|id| self.instances[id.0 as usize].owner == owner)
+            .map(|id| &self.made[id.0 as usize])
+            .filter(|m| m.weight < weight)
+            .map(|m| m.steps + 1)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The call that made the types bigger, for a copy of this weight asked
+    /// for at `span`: on the way up from it, the first one in code that is
+    /// smaller itself, and not in the prelude. One in a generic let counts
+    /// as a call of the copy around the let.
+    fn grew_at(&self, weight: u64, span: Span) -> Span {
+        let mut at = span;
+        for id in self.askers() {
+            let made = &self.made[id.0 as usize];
+            let item = self
+                .res
+                .item(owner_item(self.instances[id.0 as usize].owner));
+            if made.weight < weight && Some(item.module) != self.res.prelude {
+                break;
+            }
+            at = made.span;
+        }
+        at
     }
 
     fn define_instance(&mut self, item: ItemId, targs: Vec<GArg>, span: Span) -> Option<InstId> {
@@ -294,14 +424,22 @@ impl Mono<'_> {
             template,
             s,
             span,
+            // a define is known where it is called
+            &|_| true,
         )
     }
 
     /// What a method call runs: the instance of the entry of the impl
     /// lookup finds, or of the trait's own body (`#impl_completeness`), or
     /// the operation of an intrinsic entry (`#intrinsic`), with the
-    /// method's type arguments.
-    fn method_instance(&mut self, method: ItemId, targs: Vec<GArg>, span: Span) -> Option<FnRef> {
+    /// method's type arguments. `known`: as [`Mono::instance`] takes it.
+    fn method_instance(
+        &mut self,
+        method: ItemId,
+        targs: Vec<GArg>,
+        span: Span,
+        known: &dyn Fn(&Key) -> bool,
+    ) -> Option<FnRef> {
         let code = growth::method_code(self.typed, self.res, &self.solver(), method, &targs)?;
         // how many of them are the trait's
         let ItemKind::Method { trait_item, .. } = self.res.item(method).kind else {
@@ -328,6 +466,7 @@ impl Mono<'_> {
                     template,
                     subst,
                     span,
+                    known,
                 )
                 .map(FnRef::Instance),
             MethodCode::Bound => None,
@@ -438,15 +577,17 @@ impl Mono<'_> {
 
     // ---- canonical text ----
 
-    fn takes_text(&mut self, from: Node, ty: Ty, magic: bool, span: Span) {
-        let u = TextUse {
-            from,
-            ty,
-            magic,
-            span,
-        };
-        if !self.texts.contains(&u) {
-            self.texts.push(u);
+    fn takes_text(&mut self, from: Node, ty: Ty, magic: bool, span: Span, known: Option<Vec<Key>>) {
+        let same = |u: &TextUse| u.span == span && u.from == from && u.magic == magic && u.ty == ty;
+        if !self.texts.iter().any(same) {
+            self.texts.push(TextUse {
+                from,
+                ty,
+                magic,
+                span,
+                by: self.by,
+                known,
+            });
         }
     }
 
@@ -456,90 +597,140 @@ impl Mono<'_> {
         if captures.is_empty() {
             return;
         }
-        let closure = (ty.clone(), captures.iter().map(|c| c.ty.clone()).collect());
-        if !self.closures.contains(&closure) {
-            self.closures.push(closure);
+        let captures: Vec<Ty> = captures.iter().map(|c| c.ty.clone()).collect();
+        let same = |c: &Closure| c.ty == *ty && c.captures == captures;
+        if !self.closures.iter().any(same) {
+            self.closures.push(Closure {
+                ty: ty.clone(),
+                captures,
+                by: self.by,
+            });
         }
     }
 
     /// Makes the instance of each program's own Canonical impl that the
     /// recorded texts can run (`#text_dependencies`). An impl's body may take
-    /// text itself, or write a closure, so it repeats until neither happens.
+    /// text itself, so its texts are walked too. It may also make a function
+    /// that captures something, which the text of any function of its type
+    /// then writes, so every text is walked again.
+    ///
+    /// Each time, the last text comes first, and a copy is built before the
+    /// next one is asked for: a chain of copies that grows is followed to
+    /// its limit before the copies beside it are made.
     fn canonical_texts(&mut self) {
+        let mut todo: Vec<usize> = Vec::new();
+        let (mut texts, mut closures) = (0, 0);
         loop {
             self.drain();
-            let found = |m: &Self| (m.instances.len(), m.texts.len(), m.closures.len());
-            let before = found(self);
-            for k in 0..self.texts.len() {
-                self.text_use(k);
-            }
-            self.drain();
-            if found(self) == before {
+            if self.stopped {
                 return;
+            }
+            if self.closures.len() > closures {
+                closures = self.closures.len();
+                todo = (0..self.texts.len()).collect();
+            } else {
+                todo.extend(texts..self.texts.len());
+            }
+            texts = self.texts.len();
+            let Some(k) = todo.pop() else {
+                return;
+            };
+            if !self.text_use(k) {
+                todo.push(k);
             }
         }
     }
 
     /// Walks the parts of the type a text is taken of, down to those a
-    /// program's own impl writes (`#magic_per_part`).
-    fn text_use(&mut self, k: usize) {
+    /// program's own impl writes (`#magic_per_part`). Stops at the first copy
+    /// it makes, and says whether it came to the end.
+    fn text_use(&mut self, k: usize) -> bool {
         let u = self.texts[k].clone();
-        let mut todo = if u.magic {
-            self.finite_parts(&u.ty, u.span)
-        } else {
-            vec![u.ty]
+        let whole = Part {
+            ty: u.ty,
+            by: u.by,
+            captured: false,
         };
+        let mut todo = if u.magic {
+            self.finite_parts(&whole, k)
+        } else {
+            vec![whole]
+        };
+        let made = self.instances.len();
         let mut seen: HashSet<Ty> = HashSet::new();
-        while let Some(t) = todo.pop() {
-            if seen.contains(&t) {
+        while let Some(part) = todo.pop() {
+            if seen.contains(&part.ty) {
                 continue;
             }
-            match self.own_canonical(&t, u.span) {
+            // what a function captured is known only in a copy
+            let known = |key: &Key| {
+                !part.captured && u.known.as_ref().is_none_or(|keys| keys.contains(key))
+            };
+            self.by = part.by;
+            match self.own_canonical(&part.ty, u.span, &known) {
                 Some(id) => {
                     let node = self.instances[id.0 as usize].node;
                     self.deps.add_use(u.from, node);
                 }
-                None => todo.extend(self.finite_parts(&t, u.span)),
+                None => todo.extend(self.finite_parts(&part, k)),
             }
-            seen.insert(t);
+            if self.stopped || self.instances.len() > made {
+                return false;
+            }
+            seen.insert(part.ty);
         }
+        true
     }
 
     /// The parts of a type, as [`Mono::text_parts`] gives them, but none for
     /// a struct or enum that breaks `#recursive_groups`: its parts may
-    /// never end. It is reported the first time. Every other type has
-    /// finitely many parts, however deep, so the walk needs no limit.
-    fn finite_parts(&mut self, t: &Ty, span: Span) -> Vec<Ty> {
-        if let Ty::Adt(Adt::Item(item), _) = t {
-            let grows = match self.growing.get(item) {
-                Some(&known) => known,
-                None => {
-                    let grows = growth::holds_itself_bigger(self.typed, *item);
-                    self.growing.insert(*item, grows);
-                    if grows {
-                        let name = self.res.item(*item).name.clone();
-                        self.error(
-                            span,
-                            format!("{name} holds itself at ever bigger types, which would need infinitely many copies"),
-                        );
-                    }
-                    grows
-                }
-            };
-            if grows {
+    /// never end. Such a type is reported once every text is walked
+    /// ([`Mono::report_growing`]). Every other type has finitely many parts,
+    /// however deep, so the walk needs no limit. `k`: the text.
+    fn finite_parts(&mut self, part: &Part, k: usize) -> Vec<Part> {
+        if let Ty::Adt(Adt::Item(item), _) = &part.ty {
+            let first = self
+                .growing
+                .entry(*item)
+                .or_insert_with(|| growth::holds_itself_bigger(self.typed, *item).then_some(k));
+            if let Some(first) = first {
+                *first = k.min(*first);
                 return Vec::new();
             }
         }
-        self.text_parts(t)
+        self.text_parts(part)
+    }
+
+    /// Reports each type that breaks `#recursive_groups`, at the first text
+    /// that needs its parts.
+    fn report_growing(&mut self) {
+        let mut found: Vec<(usize, ItemId)> = self
+            .growing
+            .iter()
+            .filter_map(|(item, k)| Some(((*k)?, *item)))
+            .collect();
+        found.sort();
+        for (k, item) in found {
+            let name = self.res.item(item).name.clone();
+            self.error(
+                self.texts[k].span,
+                format!("{name} holds itself at ever bigger types, which would need infinitely many copies"),
+            );
+        }
     }
 
     /// The instance of the program's own Canonical impl for a type, if it
     /// has one. A generic impl whose bounds do not hold for this type is not
     /// one, so the type uses magic, as a container whose type arguments lack
     /// impls does (`#builtin_canonical_impls`).
-    fn own_canonical(&mut self, t: &Ty, span: Span) -> Option<InstId> {
-        if let Some(&known) = self.own_canonical.get(t) {
-            return known;
+    fn own_canonical(
+        &mut self,
+        t: &Ty,
+        span: Span,
+        known: &dyn Fn(&Key) -> bool,
+    ) -> Option<InstId> {
+        if let Some(&found) = self.own_canonical.get(t) {
+            return found;
         }
         let tr = self.res.prelude_item("Canonical")?;
         let method = self.res.prelude_item("canonical")?;
@@ -549,7 +740,7 @@ impl Mono<'_> {
             args: targs.clone(),
         };
         let own = match self.solver().find(&goal) {
-            Ok(_) => match self.method_instance(method, targs, span) {
+            Ok(_) => match self.method_instance(method, targs, span, known) {
                 Some(FnRef::Instance(id)) => Some(id),
                 _ => None, // built in
             },
@@ -564,28 +755,36 @@ impl Mono<'_> {
 
     /// The types of the parts that magic, or a built-in impl, writes for a
     /// value of a type, those of what a function captured included.
-    fn text_parts(&self, t: &Ty) -> Vec<Ty> {
-        match t {
-            // #capture_text, #generic_fn_text: what any closure of this type
-            // captured. A trait's method may have optional parameters, and a
-            // fn literal's type never says so (#function_types_no_defaults)
-            Ty::Fn(f) => {
-                let f = Ty::Fn(Box::new(FnTy {
-                    optional: 0,
-                    ..(**f).clone()
-                }));
-                self.closures
-                    .iter()
-                    .filter(|(c, _)| ty::same(c, &f))
-                    .flat_map(|(_, captures)| captures.iter().cloned())
-                    .collect()
-            }
-            _ => growth::parts(self.typed, t),
-        }
+    fn text_parts(&self, part: &Part) -> Vec<Part> {
+        let Ty::Fn(f) = &part.ty else {
+            return growth::parts(self.typed, &part.ty)
+                .into_iter()
+                .map(|ty| Part { ty, ..*part })
+                .collect();
+        };
+        // #capture_text, #generic_fn_text: what any closure of this type
+        // captured. A trait's method may have optional parameters, and a fn
+        // literal's type never says so (#function_types_no_defaults)
+        let f = Ty::Fn(Box::new(FnTy {
+            optional: 0,
+            ..(**f).clone()
+        }));
+        self.closures
+            .iter()
+            .filter(|c| ty::same(&c.ty, &f))
+            .flat_map(|c| {
+                c.captures.iter().map(|ty| Part {
+                    ty: ty.clone(),
+                    by: c.by,
+                    captured: true,
+                })
+            })
+            .collect()
     }
 
     /// Records the canonical text that a call or a use of a built-in takes.
-    fn text_of_builtin(&mut self, r: &FnRef, from: Node, span: Span) {
+    /// `known`: as [`TextUse`] has it.
+    fn text_of_builtin(&mut self, r: &FnRef, from: Node, span: Span, known: Option<Vec<Key>>) {
         let FnRef::Builtin { id, targs, .. } = r else {
             return;
         };
@@ -593,19 +792,29 @@ impl Mono<'_> {
             return;
         };
         if let Some(GArg::Ty(t)) = targs.first() {
-            self.takes_text(from, t.clone(), magic, span);
+            self.takes_text(from, t.clone(), magic, span, known);
         }
     }
 
     fn fn_ref(&mut self, r: &FnRef, s: &Subst, from: Node, span: Span) -> FnRef {
-        let r = self.bind(r, s, from, span);
-        self.text_of_builtin(&r, from, span);
+        // a call with no parameter in it asks for the same copy each time
+        let known = r.has_params().then(|| self.graph.known(span, s));
+        let r = self.bind(r, s, from, span, &known);
+        self.text_of_builtin(&r, from, span, known);
         r
     }
 
     /// A function with its type arguments filled in, bound to the instance
-    /// it runs.
-    fn bind(&mut self, r: &FnRef, s: &Subst, from: Node, span: Span) -> FnRef {
+    /// it runs. `known`: the copies the growth graph has a call for here, or
+    /// None if it is any.
+    fn bind(
+        &mut self,
+        r: &FnRef,
+        s: &Subst,
+        from: Node,
+        span: Span,
+        known: &Option<Vec<Key>>,
+    ) -> FnRef {
         let sub = |v: &Vec<GArg>| v.iter().map(|a| a.subst(s)).collect::<Vec<_>>();
         match r {
             FnRef::Define { item, targs } => {
@@ -621,7 +830,8 @@ impl Mono<'_> {
             }
             FnRef::Method { method, targs } => {
                 let targs = sub(targs);
-                match self.method_instance(*method, targs.clone(), span) {
+                let known = |key: &Key| known.as_ref().is_none_or(|keys| keys.contains(key));
+                match self.method_instance(*method, targs.clone(), span, &known) {
                     Some(FnRef::Instance(id)) => {
                         let node = self.instances[id.0 as usize].node;
                         self.deps.add_use(from, node);
@@ -887,25 +1097,52 @@ fn owner_item(o: Owner) -> ItemId {
     }
 }
 
-fn depth(a: &GArg) -> usize {
-    match a {
-        GArg::Ty(t) => ty_depth(t),
-        GArg::Val(_) => 1,
-    }
+/// How many parts a type or value argument has: names, literals, function
+/// types and operators.
+fn parts(a: &GArg) -> u64 {
+    let (parts, _) = size(a);
+    parts
 }
 
-fn ty_depth(t: &Ty) -> usize {
-    match t {
-        Ty::Adt(_, args) => 1 + args.iter().map(depth).max().unwrap_or(0),
-        Ty::Fn(f) => {
-            1 + f
-                .params
-                .iter()
-                .chain(std::iter::once(&f.output))
-                .map(ty_depth)
-                .max()
-                .unwrap_or(0)
+/// How big an argument is: its parts, and the value of each number in it, so
+/// that (+ N 1) is bigger than N. Finitely many arguments have the same.
+fn weight(a: &GArg) -> u64 {
+    let (parts, numbers) = size(a);
+    parts.saturating_add(numbers)
+}
+
+/// An argument's parts, and the sum of its numbers.
+fn size(a: &GArg) -> (u64, u64) {
+    fn ty_size(t: &Ty, parts: &mut u64, sum: &mut u64) {
+        *parts += 1;
+        match t {
+            Ty::Adt(_, args) => args.iter().for_each(|a| arg_size(a, parts, sum)),
+            Ty::Fn(f) => {
+                for t in f.params.iter().chain([&f.output]) {
+                    ty_size(t, parts, sum);
+                }
+                for a in f.bounds.iter().flat_map(|b| &b.args) {
+                    arg_size(a, parts, sum);
+                }
+            }
+            _ => {}
         }
-        _ => 1,
     }
+    fn val_size(v: &Val, parts: &mut u64, sum: &mut u64) {
+        *parts += 1;
+        match v {
+            Val::Nat(n) => *sum = sum.saturating_add(*n),
+            Val::Op(_, xs) => xs.iter().for_each(|x| val_size(x, parts, sum)),
+            Val::Bool(_) | Val::Param(_) => {}
+        }
+    }
+    fn arg_size(a: &GArg, parts: &mut u64, sum: &mut u64) {
+        match a {
+            GArg::Ty(t) => ty_size(t, parts, sum),
+            GArg::Val(v) => val_size(v, parts, sum),
+        }
+    }
+    let (mut parts, mut sum) = (0, 0);
+    arg_size(a, &mut parts, &mut sum);
+    (parts, sum)
 }

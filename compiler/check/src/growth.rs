@@ -38,6 +38,17 @@ pub(crate) enum Key {
     Auto(ItemId, Vec<GArg>),
 }
 
+impl Key {
+    fn subst(&self, s: &Subst) -> Key {
+        let sub = |args: &[GArg]| args.iter().map(|a| a.subst(s)).collect();
+        match self {
+            Key::Define(item, args) => Key::Define(*item, sub(args)),
+            Key::Entry(item, e, args) => Key::Entry(*item, *e, sub(args)),
+            Key::Auto(item, args) => Key::Auto(*item, sub(args)),
+        }
+    }
+}
+
 /// What a call of a trait's method runs (`#method_dependencies`).
 pub(crate) enum MethodCode<'t> {
     /// The operation of an intrinsic entry (`#intrinsic`), or Canonical's
@@ -168,6 +179,9 @@ pub struct Graph {
     /// The let each parameter of a generic let belongs to. The let is a
     /// generic fn of its own, in the code around it.
     lets: HashMap<ParamId, LocalId>,
+    /// The copies of methods that the code at each place asks for, over the
+    /// parameters around it.
+    known: HashMap<Span, Vec<Key>>,
 }
 
 /// Builds the graph from every generic body of a program, the prelude's
@@ -378,7 +392,7 @@ impl<'t> Builder<'t> {
             | FnRef::Builtin { targs, .. } => targs,
             _ => return,
         };
-        if !targs.iter().any(has_params) {
+        if !r.has_params() {
             return;
         }
         match r {
@@ -408,6 +422,7 @@ impl<'t> Builder<'t> {
     fn runs(&mut self, key: &Key, owner: Owner, params: &[ParamId], span: Span) {
         let (Key::Define(_, args) | Key::Entry(_, _, args) | Key::Auto(_, args)) = key;
         self.edges(Code::Owner(owner), params, args, span);
+        self.graph.known.entry(span).or_default().push(key.clone());
     }
 
     /// What a built-in that takes canonical text uses: each Canonical impl of
@@ -478,6 +493,15 @@ impl<'t> Builder<'t> {
 }
 
 impl Graph {
+    /// The copies of methods that the graph has a call for at a place, with
+    /// the parameters around it filled in. Lookup may find other code in a
+    /// copy than it did here, so a copy that is not among these is one whose
+    /// growth the graph cannot see.
+    pub(crate) fn known(&self, span: Span, s: &Subst) -> Vec<Key> {
+        let keys = self.known.get(&span).into_iter().flatten();
+        keys.map(|k| k.subst(s)).collect()
+    }
+
     fn node(&mut self, code: Code, p: ParamId) -> usize {
         *self.index.entry((code, p)).or_insert_with(|| {
             self.nodes.push((code, p));
@@ -619,12 +643,6 @@ pub(crate) fn code_name(typed: &Typed, res: &Resolution, owner: Owner) -> String
             })
             .unwrap_or_default(),
     }
-}
-
-fn has_params(a: &GArg) -> bool {
-    let mut inside = HashSet::new();
-    a.free_params(&mut inside);
-    !inside.is_empty()
 }
 
 // ---- types ----

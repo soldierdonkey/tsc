@@ -67,10 +67,11 @@ pub(crate) fn check_with(project: &Project, returned: Option<(ModuleId, usize)>)
         None
     } else {
         // a generic fn that grows would need copies without end
-        let growth = growth::graph(&typed, &res).errors(&typed, &res);
+        let graph = growth::graph(&typed, &res);
+        let growth = graph.errors(&typed, &res);
         if growth.is_empty() {
             let returned = returned.and_then(|at| res.item_of.get(&at).copied());
-            let p = mono::monomorphize(&typed, &res, &mut deps, returned);
+            let p = mono::monomorphize(&typed, &res, &graph, &mut deps, returned);
             diagnostics.extend(p.diagnostics.iter().cloned());
             Some(p)
         } else {

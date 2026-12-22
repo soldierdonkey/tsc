@@ -8,7 +8,7 @@ evaluator.
 
 - **Area:** `compiler`
 - **Added:** 2026-12-21
-- **Progress:** 4/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 5/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs
 
@@ -19,11 +19,11 @@ Each was reproduced on 2026-12-21, at 79b4e90. Each program is a whole
 | --- | --- | --- |
 | [A list pattern that is no catch-all](#a-list-pattern-that-is-no-catch-all) | Fixed: a match that is not exhaustive compiled, then crashed the interpreter | `compiler/check/src/typeck/pat.rs`, `simplify` |
 | [The text of a closure over a generic fn](#the-text-of-a-closure-over-a-generic-fn) | Fixed: the interpreter crashed | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs` |
-| [Growth the depth limit misses](#growth-the-depth-limit-misses) | Compiling never ends | `compiler/check/src/mono.rs`, `depth` |
+| [Growth the depth limit misses](#growth-the-depth-limit-misses) | Fixed: compiling never ended | `compiler/check/src/growth.rs`, `compiler/check/src/mono.rs` |
 | [Lookup stops at the first header](#lookup-stops-at-the-first-header) | A valid impl is never found, and `debug` writes magic without a word | `compiler/check/src/typeck/lookup.rs`, `find_in` |
 | [Variants that can have no value](#variants-that-can-have-no-value) | An exhaustive match is refused | `compiler/check/src/typeck/pat.rs` |
 | [Lists of Never](#lists-of-never) | `==` on a `[List Never]` is refused | `compiler/check/src/typeck/lookup.rs`, not yet traced |
-| [Two unclear messages](#two-unclear-messages) | One has no name in it, one gives advice that cannot work | `compiler/check/src/mono.rs`, `compiler/check/src/typeck/call.rs` |
+| [Two unclear messages](#two-unclear-messages) | One had no name in it (fixed), one gives advice that cannot work | `compiler/check/src/typeck/call.rs` |
 | [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own) | Fixed: `tsym test` ignored them and said nothing | `compiler/syntax/src/examples.rs` |
 
 ### A list pattern that is no catch-all
@@ -71,10 +71,10 @@ program writes:
 (define main = {fn |-> Unit| (g [1])})
 ```
 
-`#no_growing_recursion` makes it an error, but compiling never ends:
-`depth` counts a value argument as 1, however large. The same happens to a
-method, and to a type that doubles at each call, as here, where it takes
-2^40 parts to reach the limit of 40:
+Fixed. `#no_growing_recursion` makes it an error, but compiling never
+ended: the limit on how deep types nest counted a value argument as 1,
+however large. The same happened to a method, and to a type that doubles at
+each call, as here, where it takes 2^40 parts to reach the limit of 40:
 
 ```
 (trait [Grow A] grow : [[forall U] A U -> Unit])
@@ -84,10 +84,12 @@ method, and to a type that doubles at each call, as here, where it takes
 (define main = {fn |-> Unit| (grow 1_u8 2)})
 ```
 
-Likely fix: the check the spec describes, the graph of `#recursive_groups`
-built from calls. `mono.rs` already has it for the definitions of types
-whose text is taken. It would replace the limit, which also refuses valid
-programs that nest types more than 40 deep.
+Now it is the check the spec describes, the graph of `#recursive_groups`
+built from calls, before any copy is made. So a generic fn that grows is an
+error where it is written, also if nothing calls it. The limit of 40 is
+gone, with the valid programs it refused. Growth that shows only in a copy,
+as through a method that only a bound proves, is found by a limit on steps,
+which `compiler/README.md` lists.
 
 ### Lookup stops at the first header
 
@@ -132,15 +134,9 @@ and so a list of it does (`#equality`). `<` is refused in the same way.
 
 ### Two unclear messages
 
-A method that grows is reported without its name, "error (type):  calls
-itself at ever bigger types", since an impl has none. The last part of the
-method's path would do:
-
-```
-(trait [Grow A] grow : [A -> Unit])
-(impl [forall T] [Grow [List T]] grow = {fn |a : [List T] -> Unit| (grow (list a))})
-(define main = {fn |-> Unit| (grow (list 1))})
-```
+Fixed: a method that grows was reported without its name, "error (type):
+calls itself at ever bigger types", since an impl has none. The step on
+growth the depth limit misses gave it one.
 
 `(zip (list 1) (array 1) + [i32])` and `(map "ab" to_string [u8])` say
 "nothing settles Out; write zip ... [Out]". No type argument can help: the
@@ -175,12 +171,13 @@ One commit or a few for each bug, with a test that fails before the fix.
 - [x] Settle the open question on outcomes.
 - [x] [A list pattern that is no catch-all](#a-list-pattern-that-is-no-catch-all).
 - [x] [The text of a closure over a generic fn](#the-text-of-a-closure-over-a-generic-fn).
-- [ ] [Growth the depth limit misses](#growth-the-depth-limit-misses), and
+- [x] [Growth the depth limit misses](#growth-the-depth-limit-misses), and
       update the limit under Checks left for later in `compiler/README.md`.
 - [ ] [Lookup stops at the first header](#lookup-stops-at-the-first-header).
 - [ ] [Variants that can have no value](#variants-that-can-have-no-value)
       and [lists of Never](#lists-of-never).
-- [ ] [Two unclear messages](#two-unclear-messages).
+- [ ] [Two unclear messages](#two-unclear-messages): only the one of `zip`
+      and `map` is left.
 - [x] [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own),
       as [Decisions](#decisions) has it, with the spec.
 - [ ] Delete this todo with its `docs/TODO.md` row and its row in the
@@ -189,12 +186,14 @@ One commit or a few for each bug, with a test that fails before the fix.
 ## Files
 
 - `compiler/check/src/typeck/pat.rs`, `compiler/check/src/typeck/lookup.rs`,
-  `compiler/check/src/typeck/call.rs`, `compiler/check/src/mono.rs`
+  `compiler/check/src/typeck/call.rs`, `compiler/check/src/mono.rs`,
+  `compiler/check/src/growth.rs`
 - `compiler/eval/src/text.rs`, `compiler/syntax/src/examples.rs`
 - Tests in `compiler/check/tests/`, `compiler/eval/tests/` and
   `compiler/syntax/tests/`
 - `compiler/README.md`
-- `spec/doc-comments.tscd`, `spec/canonical-text.tscd`
+- `spec/doc-comments.tscd`, `spec/canonical-text.tscd`,
+  `spec/generics.tscd`, `spec/value-parameters.tscd`
 
 ## Open questions
 
@@ -280,3 +279,29 @@ only the place of the fix is open.
 - 2026-12-22, operands in a value argument: they were written in the order
   their parameters are declared in. Inferred: now in alphabetical order, as
   `#normal_form` says, in text and in messages.
+- 2026-12-22, what a method call calls, for growth: considered the method,
+  with the trait's parameters, and the impl's entry that lookup finds, with
+  the impl's. Inferred: the entry (mirrors `#method_dependencies`), since
+  the other way refuses the impls of Twig and Grove, which
+  `#repeat_error_site` gives as valid.
+- 2026-12-22, growth that shows only in a copy: considered an edge to every
+  impl of the trait, and an error when the copies are made. Inferred: the
+  error (mirrors `#sum_overflow`, `#method_dependencies`), since the edges
+  would refuse functions that never grow. No check can decide in general
+  whether such a program needs finitely many copies, so it is a limit: 64
+  steps, or 4096 parts. The numbers are the compiler's, not the language's
+  (mirrors the interval limit in `compiler/README.md`).
+- 2026-12-22, field defaults and canonical text: Inferred: they count as
+  calls for growth (mirrors `#generic_constructors`,
+  `#text_dependencies`).
+- 2026-12-22, a generic let that grows and is never used: Inferred: an
+  error, as a generic define is (mirrors `#no_growing_recursion`, "A call in
+  a branch that never runs still counts").
+- 2026-12-22, growth through a fn's own name: Inferred: an error already,
+  though the compiler does not make those copies yet (mirrors
+  `#fn_name_per_call`).
+- 2026-12-22, the report of growth: Inferred: once for each group of generic
+  fns, at the first call that grows, saying what the parameter becomes
+  (mirrors `Dependencies::check` in `compiler/check/src/deps.rs`, and the
+  examples of `#recursive_groups`). Growth that shows only in a copy is
+  reported without the last part, at the call that made the types bigger.
