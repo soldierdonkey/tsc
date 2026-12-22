@@ -19,7 +19,7 @@ use crate::interp::{Interp, R, bug};
 use crate::layout::same_tokens;
 use crate::num::{self, Num, ParseFail};
 use crate::text;
-use crate::value::{Value, equal};
+use crate::value::{Slot, Value, equal};
 
 /// A built-in, by what it does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -258,7 +258,7 @@ fn held(t: Num, n: BigInt) -> Option<Value> {
     }
 }
 
-fn items(v: &Value) -> &[Value] {
+fn items(v: &Value) -> &[Slot] {
     v.as_items()
         .unwrap_or_else(|| bug("a list operand is not a list or array"))
 }
@@ -522,7 +522,7 @@ impl Interp<'_> {
             Op::Get => {
                 // #get_returns_option
                 let i = usize::try_from(int(args.get(1))).ok();
-                Value::option(i.and_then(|i| items(x()).get(i)).cloned())
+                Value::option(i.and_then(|i| items(x()).get(i)).map(|x| Value::clone(x)))
             }
             Op::Box => Value::Box(Rc::new(x().clone())),
             Op::Unbox => match x() {
@@ -554,15 +554,15 @@ impl Interp<'_> {
                 Value::option((items(x()).len() == n).then(|| x().clone()))
             }
             Op::Head => match items(x()).first() {
-                Some(v) => v.clone(),
+                Some(v) => Value::clone(v),
                 None => bug("head of an empty array"),
             },
             Op::Rest => slice(&items(x())[1..], span)?,
             Op::Append => {
                 let (a, b) = (items(x()), items(args.get(1)));
                 let mut v = vec(a.len() + b.len(), span)?;
-                v.extend(a.iter().cloned());
-                v.extend(b.iter().cloned());
+                v.extend(a.iter().map(|x| Value::clone(x)));
+                v.extend(b.iter().map(|x| Value::clone(x)));
                 Value::items(v)
             }
             Op::Take | Op::Drop | Op::Split => {
@@ -577,7 +577,7 @@ impl Interp<'_> {
                 }
             }
             Op::At => match items(x()).get(nat_arg(targs, 0)) {
-                Some(v) => v.clone(),
+                Some(v) => Value::clone(v),
                 None => bug("at past the end of an array"),
             },
             Op::Set => {
@@ -595,7 +595,7 @@ impl Interp<'_> {
                 let xs = items(x());
                 let mut v = vec(xs.len(), span)?;
                 for item in xs {
-                    v.push(self.apply(&f, vec![Some(item.clone())], span)?);
+                    v.push(self.apply(&f, vec![Some(Value::clone(item))], span)?);
                 }
                 Value::items(v)
             }
@@ -604,7 +604,7 @@ impl Interp<'_> {
                 let step = args.get(2).clone();
                 let mut acc = args.get(1).clone();
                 for item in items(x()) {
-                    acc = self.apply(&step, vec![Some(acc), Some(item.clone())], span)?;
+                    acc = self.apply(&step, vec![Some(acc), Some(Value::clone(item))], span)?;
                 }
                 acc
             }
@@ -614,7 +614,8 @@ impl Interp<'_> {
                 let (a, b) = (items(x()), items(args.get(1)));
                 let mut v = vec(a.len(), span)?;
                 for (p, q) in a.iter().zip(b) {
-                    v.push(self.apply(&f, vec![Some(p.clone()), Some(q.clone())], span)?);
+                    let pair = vec![Some(Value::clone(p)), Some(Value::clone(q))];
+                    v.push(self.apply(&f, pair, span)?);
                 }
                 Value::items(v)
             }
@@ -968,16 +969,16 @@ fn text_of(v: &Value) -> String {
     }
 }
 
-fn slice(xs: &[Value], span: Span) -> Result<Value, Failure> {
+fn slice(xs: &[Slot], span: Span) -> Result<Value, Failure> {
     let mut v = vec(xs.len(), span)?;
-    v.extend(xs.iter().cloned());
+    v.extend(xs.iter().map(|x| Value::clone(x)));
     Ok(Value::items(v))
 }
 
 /// A new array with item `i` replaced (`#set_returns_new_array`).
-fn replaced(xs: &[Value], i: usize, x: &Value, span: Span) -> Result<Value, Failure> {
+fn replaced(xs: &[Slot], i: usize, x: &Value, span: Span) -> Result<Value, Failure> {
     let mut v = vec(xs.len(), span)?;
-    v.extend(xs.iter().cloned());
+    v.extend(xs.iter().map(|x| Value::clone(x)));
     match v.get_mut(i) {
         Some(slot) => *slot = x.clone(),
         None => bug("set_at past the end of an array"),

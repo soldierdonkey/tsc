@@ -1,20 +1,26 @@
 //! Values at run time.
 //!
-//! Values are shared with `Rc`: they are acyclic, so reference counting
-//! never leaks, and sharing cannot be observed (`#acyclic_values`). A
-//! value holds no type: the typed IR gives the type wherever one is needed
-//! (Types at run time, in compiler/README.md).
+//! Values are shared with `Rc`: they are acyclic, so sharing cannot be
+//! observed (`#acyclic_values`), and reference counting frees them, but for
+//! one case that [`Items`] tells. A value holds no type: the typed IR gives
+//! the type wherever one is needed (Types at run time, in
+//! compiler/README.md).
 //!
 //! Freeing a value never recurses (`#resource_panics`): [`Value`]'s `Drop`
 //! moves the parts that only it holds onto a work list, so a long chain of
 //! boxes is freed in a loop.
 
+use std::cell::OnceCell;
+use std::collections::TryReserveError;
+use std::fmt;
+use std::ops::Deref;
 use std::rc::Rc;
 
 use check::ir::{FnDef, FnRef};
 use syntax::token::FancyPart;
 
 use crate::bigint::BigInt;
+use crate::interp::bug;
 
 #[derive(Clone, Debug)]
 pub enum Value {
@@ -35,7 +41,7 @@ pub enum Value {
     /// (Option, Result, Pair, ParseError).
     Data(Rc<Data>),
     /// A list or an array: the type tells them apart.
-    Items(Rc<Vec<Value>>),
+    Items(Items),
     Box(Rc<Value>),
     Func(Rc<Func>),
 }
@@ -45,6 +51,96 @@ pub enum Value {
 pub struct Data {
     pub variant: u32,
     pub fields: Vec<Value>,
+}
+
+/// The items of a list or an array: the first `len` slots of a buffer.
+///
+/// A filled slot never changes. So a push fills the first free slot and
+/// shares the buffer with the list it was given, which still sees only its
+/// own items. When that slot is taken, by an earlier push to the same list,
+/// or there is none, the items are copied into a buffer with twice the room.
+///
+/// So a loop that grows a list takes linear time overall, as one that grows
+/// a big value does (`#big_values_on_heap`). This is the evaluator's own
+/// choice: the spec does not say what a push costs.
+///
+/// An item that holds the list it is pushed to, as `kids` in
+/// `(push kids (Node kids = kids))`, ends up in the buffer it refers to, so
+/// that buffer is never freed. No program can see it: each list still sees
+/// only the items before its own end, so every value is finite. Finding the
+/// case would take a walk of each item pushed.
+#[derive(Clone)]
+pub struct Items {
+    slots: Rc<Vec<Slot>>,
+    len: usize,
+}
+
+/// A place for an item, empty until a push fills it.
+#[derive(Default)]
+pub struct Slot(OnceCell<Value>);
+
+impl Deref for Slot {
+    type Target = Value;
+
+    fn deref(&self) -> &Value {
+        self.0
+            .get()
+            .unwrap_or_else(|| bug("a list reads a slot that holds no item"))
+    }
+}
+
+impl From<Value> for Slot {
+    fn from(v: Value) -> Slot {
+        Slot(OnceCell::from(v))
+    }
+}
+
+impl Deref for Items {
+    type Target = [Slot];
+
+    fn deref(&self) -> &[Slot] {
+        &self.slots[..self.len]
+    }
+}
+
+impl fmt::Debug for Items {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.iter().map(|x| &**x)).finish()
+    }
+}
+
+impl From<Vec<Value>> for Items {
+    fn from(items: Vec<Value>) -> Items {
+        let len = items.len();
+        let slots = Rc::new(items.into_iter().map(Slot::from).collect());
+        Items { slots, len }
+    }
+}
+
+impl Items {
+    /// These items, then `x`. An error when the host has no room for a
+    /// bigger buffer.
+    pub fn push(&self, x: Value) -> Result<Items, TryReserveError> {
+        let len = self.len + 1;
+        let x = match self.slots.get(self.len) {
+            Some(free) => match free.0.set(x) {
+                Ok(()) => {
+                    let slots = self.slots.clone();
+                    return Ok(Items { slots, len });
+                }
+                Err(x) => x,
+            },
+            None => x,
+        };
+        let room = self.len.saturating_mul(2).max(4);
+        let mut slots = Vec::new();
+        slots.try_reserve_exact(room)?;
+        slots.extend(self.iter().map(|x| Slot::from(Value::clone(x))));
+        slots.push(Slot::from(x));
+        slots.resize_with(room, Slot::default);
+        let slots = Rc::new(slots);
+        Ok(Items { slots, len })
+    }
 }
 
 /// A function value.
@@ -84,7 +180,7 @@ impl Value {
     }
 
     pub fn items(items: Vec<Value>) -> Value {
-        Value::Items(Rc::new(items))
+        Value::Items(items.into())
     }
 
     pub fn func(f: Func) -> Value {
@@ -130,7 +226,7 @@ impl Value {
         }
     }
 
-    pub fn as_items(&self) -> Option<&[Value]> {
+    pub fn as_items(&self) -> Option<&[Slot]> {
         match self {
             Value::Items(xs) => Some(xs),
             _ => None,
@@ -153,9 +249,12 @@ fn take_parts(v: &mut Value, work: &mut Vec<Value>) {
                 work.append(&mut d.fields);
             }
         }
-        Value::Items(rc) => {
-            if let Some(xs) = Rc::get_mut(rc) {
-                work.append(xs);
+        Value::Items(xs) => {
+            // every filled slot, those past this list's end included
+            if let Some(slots) = Rc::get_mut(&mut xs.slots) {
+                xs.len = 0;
+                let slots = std::mem::take(slots);
+                work.extend(slots.into_iter().filter_map(|s| s.0.into_inner()));
             }
         }
         Value::Box(rc) => {
@@ -233,7 +332,7 @@ pub fn equal(a: &Value, b: &Value) -> bool {
                 if x.len() != y.len() {
                     false
                 } else {
-                    work.extend(x.iter().zip(y.iter()));
+                    work.extend(x.iter().zip(y.iter()).map(|(x, y)| (&**x, &**y)));
                     true
                 }
             }
@@ -274,7 +373,74 @@ mod tests {
         let inner = Value::items(vec![Value::Int(1), Value::Int(2)]);
         let outer = Value::Box(Rc::new(inner.clone()));
         drop(outer);
-        assert_eq!(inner.as_items().map(<[Value]>::len), Some(2));
+        assert_eq!(inner.as_items().map(<[_]>::len), Some(2));
+    }
+
+    fn ints(xs: &[i128]) -> Items {
+        xs.iter().map(|&n| Value::Int(n)).collect::<Vec<_>>().into()
+    }
+
+    fn push(xs: &Items, n: i128) -> Items {
+        xs.push(Value::Int(n)).unwrap()
+    }
+
+    fn same(xs: &Items, ns: &[i128]) -> bool {
+        equal(&Value::Items(xs.clone()), &Value::Items(ints(ns)))
+    }
+
+    #[test]
+    fn a_push_leaves_the_list_it_was_given() {
+        // #bindings_immutable, whether or not the buffer is shared
+        let a = push(&ints(&[1, 2]), 3);
+        assert_eq!(a.slots.len(), 4);
+        let b = push(&a, 4);
+        let c = push(&a, 5);
+        assert!(Rc::ptr_eq(&a.slots, &b.slots));
+        assert!(!Rc::ptr_eq(&a.slots, &c.slots));
+        assert!(same(&a, &[1, 2, 3]));
+        assert!(same(&b, &[1, 2, 3, 4]));
+        assert!(same(&c, &[1, 2, 3, 5]));
+        // past the room
+        let d = push(&b, 6);
+        assert!(!Rc::ptr_eq(&b.slots, &d.slots));
+        assert!(same(&d, &[1, 2, 3, 4, 6]) && same(&b, &[1, 2, 3, 4]));
+        assert!(same(&push(&ints(&[]), 1), &[1]));
+        assert_eq!(format!("{a:?}"), "[Int(1), Int(2), Int(3)]");
+    }
+
+    #[test]
+    fn a_growing_list_is_copied_a_few_times_only() {
+        let mut xs = ints(&[]);
+        let mut copies = 0;
+        for n in 0..100_000 {
+            let next = push(&xs, n);
+            copies += usize::from(!Rc::ptr_eq(&xs.slots, &next.slots));
+            xs = next;
+        }
+        assert_eq!((xs.len(), copies), (100_000, 16));
+    }
+
+    #[test]
+    fn pushed_lists_are_freed_without_recursion() {
+        // #resource_panics
+        let mut v = Value::items(Vec::new());
+        for _ in 0..1_000_000 {
+            v = Value::Items(ints(&[]).push(v).unwrap());
+        }
+        drop(v);
+    }
+
+    #[test]
+    fn items_past_a_lists_end_are_freed_with_its_buffer() {
+        let item: Rc<str> = "x".into();
+        let short = ints(&[1]).push(Value::Int(2)).unwrap();
+        let long = short.push(Value::Str(item.clone())).unwrap();
+        assert_eq!(Rc::strong_count(&item), 2);
+        drop(Value::Items(long));
+        assert!(same(&short, &[1, 2]));
+        assert_eq!(Rc::strong_count(&item), 2);
+        drop(Value::Items(short));
+        assert_eq!(Rc::strong_count(&item), 1);
     }
 
     #[test]

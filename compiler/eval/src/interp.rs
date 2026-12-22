@@ -23,7 +23,7 @@ use crate::layout;
 use crate::num::Num;
 use crate::stack;
 use crate::text::quoted;
-use crate::value::{Func, Value, equal};
+use crate::value::{Func, Slot, Value, equal};
 
 /// What stops an expression before it gives a value.
 pub(crate) enum Flow {
@@ -471,7 +471,7 @@ impl<'a> Interp<'a> {
     /// two `..` binds nothing, so it is placed at the first position where
     /// it matches, after the run before it: that leaves the most room for
     /// the runs after it.
-    fn items_pat<'e>(&mut self, items: &'e [ListPat], xs: &[Value], f: &mut Frame<'e>) -> R<bool> {
+    fn items_pat<'e>(&mut self, items: &'e [ListPat], xs: &[Slot], f: &mut Frame<'e>) -> R<bool> {
         let runs: Vec<&'e [ListPat]> = items.split(|i| matches!(i, ListPat::Rest)).collect();
         let fixed: usize = runs.iter().map(|r| r.len()).sum();
         let [first, middle @ .., last] = runs.as_slice() else {
@@ -503,7 +503,7 @@ impl<'a> Interp<'a> {
 
     /// Whether each pattern of a run of items matches the item at its
     /// place at the start of `xs`.
-    fn run_at<'e>(&mut self, run: &'e [ListPat], xs: &[Value], f: &mut Frame<'e>) -> R<bool> {
+    fn run_at<'e>(&mut self, run: &'e [ListPat], xs: &[Slot], f: &mut Frame<'e>) -> R<bool> {
         for (q, x) in run.iter().zip(xs) {
             if let ListPat::Pat(q) = q
                 && !self.pat(q, x, f)?
@@ -836,7 +836,7 @@ fn read(v: &Value, access: &Access, span: Span) -> Result<Value, Failure> {
                 bug("an index into a value that is not a list or array")
             };
             match xs.get(*k as usize) {
-                Some(x) => x.clone(),
+                Some(x) => Value::clone(x),
                 // #list_index_panics; an array's index was checked when
                 // the program compiled (#array_index_bound)
                 None => {
