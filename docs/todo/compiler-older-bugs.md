@@ -264,6 +264,40 @@ without a word.
   model of (a), tried on 200,000 random sets of impls, never gave a wrong
   answer.
 
+### Latent overlap when a bound fails by its output
+
+Two impls that only a missing impl keeps apart warn, since adding it would
+make them overlap (`#latent_overlap_warning`). A bound can also fail by its
+output (`#several_headers_match`), and then no impl is missing:
+
+```
+(struct [W T] |inner : T|)
+(trait [Open T Out] given T open : [T -> Out])
+(trait [Both T Out] given T both : [T -> Out])
+(impl [Open u8 string] ...)
+(impl [forall T with [Open T i32]] [Both [W T] bool] ...)
+(impl [Both [W u8] string] ...)
+```
+
+`[Open u8 i32]` keeps the last two apart. It has no type parameter, so by the
+rule they warn with `latent_overlap`. But no impl can make it hold, since `u8`
+has its one `Open` impl (`#one_impl_per_inputs`). In the same way, an impl
+bounded by `[Open T i32]` and one bounded by `[Open T string]` never overlap,
+whatever T is, yet they would warn with `latent_overlap_generic`. Nor does the
+chain in the message end "at a goal with no impl at all"
+(`#latent_overlap_message`). The lint is not built yet, so no program is
+affected.
+
+- [ ] Do two impls that outputs keep apart warn? Options: (a) never, as with
+  Lt and Le (`#bounds_separate_impls`): when a bound names another output than
+  the one its inputs give, or two bounds name different outputs for the same
+  inputs; or (b) as for any other bound that fails, as the rule reads now. (a)
+  adds these cases to the exception for Lt and Le in `#latent_overlap_warning`.
+  (b) needs another end for the chain in `#latent_overlap_message`, and another
+  reason than a missing impl: they overlap only if someone changes the output
+  of an impl that exists. Leaning: (a), since the warning is about an impl that
+  may be added, and here none can.
+
 ### Lookups that take too long
 
 A lookup proves the same goal again each time it meets it. With two bounds
