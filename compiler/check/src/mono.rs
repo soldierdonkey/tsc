@@ -103,8 +103,9 @@ struct Mono<'t> {
     keys: HashMap<Key, InstId>,
     queue: Vec<(InstId, Rc<FnDef>, Subst)>,
     diags: Vec<Diagnostic>,
-    /// For each let bound to a generic fn, the type arguments of each use,
-    /// in the instance being built.
+    /// For each let bound to a generic fn, the type arguments of each use met
+    /// so far, in the code being built. It is taken out when the let gets its
+    /// copies ([`Mono::fill_lets`]).
     generic_uses: HashMap<LocalId, Vec<Vec<GArg>>>,
     texts: Vec<TextUse>,
     /// The type of each fn literal that captures something, and its
@@ -206,7 +207,8 @@ impl Mono<'_> {
         while let Some((id, template, s)) = self.queue.pop() {
             let node = self.instances[id.0 as usize].node;
             let targs = self.instances[id.0 as usize].targs.clone();
-            let mut def = self.fn_def(&template, &s, node, true);
+            let mut def = self.fn_def(&template, &s, node);
+            self.fill_def(&mut def, &s, node);
             def.type_args = targs;
             self.instances[id.0 as usize].def = Rc::new(def);
         }
@@ -386,9 +388,9 @@ impl Mono<'_> {
         }
     }
 
-    /// A function body with its parameters filled in. `top`: an
-    /// instance's own body, whose generic lets get their instances here.
-    fn fn_def(&mut self, d: &FnDef, s: &Subst, from: Node, top: bool) -> FnDef {
+    /// A fn literal with its parameters filled in. Its generic lets have no
+    /// copies yet ([`Mono::fill_lets`]).
+    fn fn_def(&mut self, d: &FnDef, s: &Subst, from: Node) -> FnDef {
         let params: Vec<ir::Param> = d
             .params
             .iter()
@@ -399,11 +401,7 @@ impl Mono<'_> {
                 default: p.default.as_ref().map(|x| self.expr(x, s, from)),
             })
             .collect();
-        let body = if top {
-            self.body(&d.body, s, from)
-        } else {
-            self.expr(&d.body, s, from)
-        };
+        let body = self.expr(&d.body, s, from);
         let output = d.output.subst(s);
         let captures: Vec<ir::Capture> = d
             .captures
@@ -433,25 +431,45 @@ impl Mono<'_> {
         }
     }
 
-    /// A body, with the generic lets inside it given their instances.
+    /// An expression that is no part of a fn's body, with its parameters
+    /// filled in and its generic lets given their copies: a define's value,
+    /// or the default of a field.
     fn body(&mut self, e: &Expr, s: &Subst, from: Node) -> Expr {
         let saved = std::mem::take(&mut self.generic_uses);
         let mut out = self.expr(e, s, from);
-        // a generic let's instances may use other generic lets: repeat
-        // until every use has an instance
-        for _ in 0..8 {
-            let before: usize = self.generic_uses.values().map(Vec::len).sum();
-            self.fill_generic(&mut out, s, from);
-            let after: usize = self.generic_uses.values().map(Vec::len).sum();
-            if before == after {
-                break;
-            }
-        }
+        self.fill_lets(&mut out, s, from);
         self.generic_uses = saved;
         out
     }
 
-    fn fill_generic(&mut self, e: &mut Expr, s: &Subst, from: Node) {
+    /// Gives the generic lets of a fn its copies, as [`Mono::fill_lets`]
+    /// does.
+    fn fill_def(&mut self, d: &mut FnDef, s: &Subst, from: Node) {
+        for p in &mut d.params {
+            if let Some(x) = &mut p.default {
+                self.fill_lets(x, s, from);
+            }
+        }
+        self.fill_lets(&mut d.body, s, from);
+    }
+
+    /// Makes the copies of each generic let in `e`, one for each set of type
+    /// arguments it is used with (`#monomorphization`). `s` fills in the
+    /// parameters around it.
+    ///
+    /// A copy may use the lets before it, never one after it, so the items
+    /// of a do are taken from the last to the first: every use of a let is
+    /// then known when its copies are made. The lets inside a copy are used
+    /// only there, so they get their copies, and lose their uses, before the
+    /// next copy is made. Each copy is made once, and what is left to look
+    /// at is always a part of the code before it, so this ends.
+    fn fill_lets(&mut self, e: &mut Expr, s: &Subst, from: Node) {
+        if let E::Do(items) = &mut e.kind {
+            for x in items.iter_mut().rev() {
+                self.fill_lets(x, s, from);
+            }
+            return;
+        }
         if let E::Let {
             local: Some(l),
             value,
@@ -461,22 +479,21 @@ impl Mono<'_> {
                 instances,
             } = &mut value.kind
         {
-            let uses = self.generic_uses.get(l).cloned().unwrap_or_default();
-            let template = template.clone();
-            let mut made = Vec::new();
-            for targs in uses {
+            // none for a let in the default of a field, which has its copies
+            // already
+            for targs in self.generic_uses.remove(l).unwrap_or_default() {
                 let mut s2 = s.clone();
                 for (p, a) in template.forall.iter().zip(&targs) {
                     s2.insert(*p, a.clone());
                 }
-                let mut d = self.fn_def(&template, &s2, from, false);
+                let mut d = self.fn_def(template, &s2, from);
+                self.fill_def(&mut d, &s2, from);
                 d.type_args.push(targs);
-                made.push(Rc::new(d));
+                instances.push(Rc::new(d));
             }
-            *instances = made;
             return;
         }
-        walk_mut(e, &mut |x| self.fill_generic(x, s, from));
+        walk_mut(e, &mut |x| self.fill_lets(x, s, from));
     }
 
     // ---- canonical text ----
@@ -826,7 +843,9 @@ impl Mono<'_> {
                             continue;
                         }
                         if let Some(d) = &f.default {
-                            defaults.push((i, self.expr(d, &cs, from)));
+                            // it sees only the fields before it, so it uses
+                            // no generic let of the code around the call
+                            defaults.push((i, self.body(d, &cs, from)));
                         }
                     }
                 }
@@ -884,7 +903,7 @@ impl Mono<'_> {
                     .collect(),
                 tail: *tail,
             },
-            E::Closure(d) => E::Closure(Rc::new(self.fn_def(d, s, from, false))),
+            E::Closure(d) => E::Closure(Rc::new(self.fn_def(d, s, from))),
             E::GenericClosure { template, .. } => E::GenericClosure {
                 template: template.clone(),
                 instances: Vec::new(),

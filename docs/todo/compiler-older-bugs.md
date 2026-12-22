@@ -220,3 +220,11 @@ None.
   nested lists could take seconds, even with a last `_` arm. The check now
   stops as soon as an arm left matches everything. It gives the same answer
   as before.
+- 2026-12-22, copies of generic lets: a program with a generic let inside
+  another, a long chain of them, or one in the default of a field or
+  parameter stopped with "a generic fn has no instance for this use".
+  Inferred: fixed in the step on the text of a closure over a generic fn,
+  as a commit of its own, since the text of a closure in such a let needs
+  it (mirrors `#monomorphization`). A generic fn that grows through nested
+  generic lets is now reported, where it could run before
+  (`#no_growing_recursion`).

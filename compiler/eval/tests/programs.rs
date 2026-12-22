@@ -258,6 +258,90 @@ fn generic_lets() {
     assert_eq!(r.ok(), "12\nabb\n");
 }
 
+/// A program whose main prints with 12 generic lets, each calling the one
+/// before.
+fn chain_of_lets() -> String {
+    let mut lets = String::from("(let g0 = {fn [forall T] |x : T -> T| x})");
+    for i in 1..12 {
+        let before = i - 1;
+        lets += &format!("\n(let g{i} = {{fn [forall T] |x : T -> T| (g{before} [T] x)}})");
+    }
+    format!("(do {lets} (print (to_string (g11 [u8] 1))))")
+}
+
+#[test]
+fn a_generic_let_is_copied_wherever_it_is() {
+    // #monomorphization: each use gets its copy, also one in another copy
+    // or in a default
+    for (items, body, want) in [
+        // in the body of another
+        (
+            "",
+            "(do
+                (let outer = {fn [forall T] |x : T -> T| (do
+                    (let inner = {fn [forall U] |y : U -> U| y})
+                    (inner [T] x))})
+                (print (to_string (outer [u8] 1_u8))))",
+            "1\n",
+        ),
+        // used by a later one, which is used by a later one, and so on
+        ("", chain_of_lets().as_str(), "1\n"),
+        // in the default of a parameter
+        (
+            "(define f = {fn |x : u8 = (do
+                (let id = {fn [forall T] |y : T -> T| y})
+                (id [u8] 1)) -> u8| x})",
+            "(print (to_string (f)))",
+            "1\n",
+        ),
+        // in the default of a field, used at two types in a generic let
+        (
+            "(struct [S T] |x : T y : T = (do
+                (let same = {fn [forall U] |u : U z : T -> T| z})
+                (same [bool] true x))|)",
+            "(do
+                (let make = {fn [forall T] |x : T -> [S T]| (S [T] x = x)})
+                (let s = (make [u8] 1))
+                (let r = (make [string] \"a\"))
+                (print (to_string s.y))
+                (print r.y))",
+            "1\na\n",
+        ),
+    ] {
+        let r = run_main(items, body);
+        assert_eq!(r.ok(), want, "{body}");
+    }
+    // the copy takes text of the struct's own type argument
+    let r = run_main(
+        "(struct [S T] |x : T y : T = (do
+            (let same = {fn [forall U] |u : U z : T -> T| (do (debug (list z)) z)})
+            (same [bool] true x))|)",
+        "(do (let s = (S x = 1)) (print (to_string s.y)))",
+    );
+    assert_eq!(r.ok(), "1\n");
+    assert_eq!(r.err, "(list 1)\n");
+}
+
+#[test]
+fn each_copy_of_a_generic_let_makes_only_its_own_copies() {
+    // #monomorphization: inner is used at [List u8] in one copy of outer
+    // and at [List string] in the other. [Pick u8 [List string]] has no
+    // impl, so a copy of inner for both would be an error
+    let r = run_main(
+        "(trait [Pick A B] pick : [A B -> string])
+         (impl [Pick u8 [List u8]] pick = {fn |a : u8 b : [List u8] -> string| (to_string a)})
+         (impl [Pick string [List string]]
+             pick = {fn |a : string b : [List string] -> string| a})",
+        "(do
+            (let outer = {fn [forall T with [Pick T [List T]]] |x : T -> string| (do
+                (let inner = {fn [forall U with [Pick T U]] |y : U -> string| (pick x y)})
+                (inner [List T] (list x)))})
+            (print (outer [u8] 1))
+            (print (outer [string] \"a\")))",
+    );
+    assert_eq!(r.ok(), "1\na\n");
+}
+
 #[test]
 fn if_when_unless() {
     // #if_branches, #when, #unless

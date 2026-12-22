@@ -355,6 +355,22 @@ fn a_method_that_grows_is_an_error() {
 }
 
 #[test]
+fn growth_through_nested_generic_lets_is_an_error() {
+    // #no_growing_recursion: grow calls itself from a generic let inside
+    // another, whose copies are made like any other
+    let t = typed(
+        "(define grow = {fn [forall T] |x : T n : u32 -> u32| (do
+            (let outer = {fn [forall U] |u : U -> u32| (do
+                (let inner = {fn [forall V] |v : V -> u32| (grow (list v) n)})
+                (inner [U] u))})
+            (if (== n 0_u32) 0 (outer [T] x)))})
+         (define main = {fn |-> Unit| (print (to_string (grow [u8] 1 0_u32)))})",
+    );
+    assert_eq!(t.reports.len(), 1, "{:?}", t.reports);
+    assert!(t.reports[0].contains("grow calls itself at ever bigger types"));
+}
+
+#[test]
 fn a_type_that_grows_has_no_text() {
     // #recursive_groups is checked only where text needs the parts of a type
     // (compiler/README.md)
