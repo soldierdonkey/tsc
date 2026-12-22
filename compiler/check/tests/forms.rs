@@ -531,6 +531,33 @@ fn a_let_bound_generic_fn_is_instantiated_where_it_is_used() {
 }
 
 #[test]
+fn a_let_bound_generic_fn_settles_outputs_by_its_bounds() {
+    // #unsettled_type_parameter, #bounds_settle_outputs: as a define's fn
+    // does, and the message keeps the type arguments given
+    let t = typed(
+        "(trait [Open T Out] given T open : [T -> Out])
+(impl [Open u8 string] open = {fn |x : u8 -> string| \"u\"})
+(define f = {fn |-> string| (do
+    (let id = {fn [forall T U with [Open T U]] |x : T -> U| (open x)})
+    (let a = id [i32])
+    (let b = id [u8])
+    (let c : string = (b 1))
+    (let pair = {fn [forall A B] |x : A y : B -> B| y})
+    (let d = pair [u8])
+    (let e = id [u8] [i32])
+    (id [u8] 5))})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:5: error (impl): i32 has no Open impl",
+            "src/main.tsc:9: error (type): nothing settles B; write pair [u8] [B]",
+            "src/main.tsc:10: error (type_mismatch): Out is i32 as given, but the impl [Open u8 string] gives string"
+        ]
+    );
+}
+
+#[test]
 fn an_annotated_generic_fn_keeps_its_own_type() {
     // #let, #generic_fn_text: the annotation is checked, but the type
     // parameters keep the names of the literal, here in a message

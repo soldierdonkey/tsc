@@ -378,7 +378,7 @@ impl<'a> Checker<'a> {
     /// The message for type parameters that a type argument must give
     /// (`#unsettled_type_parameter`). What to write ends at the last of them,
     /// since bounds settle what follows (`#omitted_type_arguments`).
-    fn unsettled_message(
+    pub(super) fn unsettled_message(
         &self,
         text: &str,
         forall: &[ParamId],

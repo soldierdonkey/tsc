@@ -270,6 +270,27 @@ fn chain_of_lets() -> String {
 }
 
 #[test]
+fn a_generic_let_settles_outputs_by_its_bounds() {
+    // #unsettled_type_parameter, #bounds_settle_outputs: with only T given,
+    // also in a generic fn, where a bound in scope gives U
+    let r = run("(trait [Open T Out] given T open : [T -> Out])
+(impl [Open u8 string] open = {fn |x : u8 -> string| \"u\"})
+(impl [Open i32 bool] open = {fn |x : i32 -> bool| (== x 1)})
+(define both = {fn [forall T V with [Open T V]] |x : T -> V| (do
+    (let id = {fn [forall S U with [Open S U]] |x : S -> U| (open x)})
+    (print (id [u8] 5))
+    (id [T] x))})
+(define main = {fn |-> Unit| (do
+    (let id = {fn [forall T U with [Open T U]] |x : T -> U| (open x)})
+    (let b = id [u8])
+    (print (b 1))
+    (print (id [u8] 5))
+    (print (to_string (both 1)))
+    (print (both 1_u8)))})");
+    assert_eq!(r.ok(), "u\nu\nu\ntrue\nu\nu\n");
+}
+
+#[test]
 fn a_generic_let_is_copied_wherever_it_is() {
     // #monomorphization: each use gets its copy, also one in another copy
     // or in a default

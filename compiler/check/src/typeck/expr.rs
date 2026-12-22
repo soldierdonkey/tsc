@@ -773,7 +773,9 @@ impl<'a> Checker<'a> {
         ir::Expr { kind, ty, span }
     }
 
-    /// A let-bound generic fn, given its type arguments.
+    /// A let-bound generic fn, given type arguments. Bounds settle what they
+    /// can of the rest, as in [`Checker::func_value`], and what is left is an
+    /// error here (`#unsettled_type_parameter`).
     fn instantiate_local(
         &mut self,
         local: ir::Expr,
@@ -785,19 +787,17 @@ impl<'a> Checker<'a> {
         let Some(given) = self.given_targs(&f.forall, targs, what, span) else {
             return ir::Expr::error(span);
         };
-        if given.len() < f.forall.len() {
-            let missing = self.params.get(f.forall[given.len()]).name.clone();
-            self.error(
-                category::TYPE,
-                span,
-                format!("nothing settles {missing}; write {what} [{missing}]"),
-            );
+        let vars = &f.forall[given.len()..];
+        let mut s: Subst = f.forall.iter().copied().zip(given).collect();
+        let open = self.settle_by_bounds(&f.bounds, &mut s, vars);
+        let proved = self.prove_at_use(&f.bounds, &s, &open, span);
+        if !open.is_empty() {
+            // a bound that fails is reported
+            if proved && open.failed.is_empty() {
+                let message = self.unsettled_message(what, &f.forall, &s, &open.missing);
+                self.error(category::TYPE, span, message);
+            }
             return ir::Expr::error(span);
-        }
-        let s: Subst = f.forall.iter().copied().zip(given.clone()).collect();
-        for b in &f.bounds {
-            let g = b.subst(&s);
-            self.prove(&g, span);
         }
         let ty = Ty::func(
             f.params.iter().map(|p| p.subst(&s)).collect(),
@@ -806,7 +806,7 @@ impl<'a> Checker<'a> {
         ir::Expr {
             kind: E::Instantiate {
                 value: Box::new(local),
-                targs: given,
+                targs: f.forall.iter().map(|p| s[p].clone()).collect(),
                 index: 0,
             },
             ty,

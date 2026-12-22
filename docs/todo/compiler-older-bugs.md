@@ -8,7 +8,7 @@ evaluator.
 
 - **Area:** `compiler`
 - **Added:** 2026-12-21
-- **Progress:** 7/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 8/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs
 
@@ -23,7 +23,7 @@ Each was reproduced on 2026-12-21, at 79b4e90. Each program is a whole
 | [Lookup stops at the first header](#lookup-stops-at-the-first-header) | Fixed: a valid impl was never found, and `debug` wrote magic without a word | `compiler/check/src/typeck/lookup.rs`, `find_in` |
 | [Variants that can have no value](#variants-that-can-have-no-value) | Fixed: an exhaustive match was refused | `compiler/check/src/typeck/pat.rs` |
 | [Lists of Never](#lists-of-never) | Fixed: `==` on a `[List Never]` was refused | `compiler/check/src/typeck/lookup.rs`, `compiler/check/src/ty.rs` |
-| [Two unclear messages](#two-unclear-messages) | Fixed: one had no name in it, one gave advice that cannot work | `compiler/check/src/typeck/lookup.rs`, `compiler/check/src/typeck/call.rs` |
+| [Two unclear messages](#two-unclear-messages) | Fixed: one had no name in it, one gave advice that cannot work | `compiler/check/src/typeck/lookup.rs`, `compiler/check/src/typeck/call.rs`, `compiler/check/src/typeck/expr.rs` |
 | [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own) | Fixed: `tsym test` ignored them and said nothing | `compiler/syntax/src/examples.rs` |
 
 ### A list pattern that is no catch-all
@@ -175,6 +175,18 @@ must give, and every bound whose inputs are known is proved
 [u8 -> string]" and "no Zip impl takes [List i32] and [Array i32 1] and
 [i32 i32 -> i32]".
 
+A let-bound generic fn given only some type arguments had the message too,
+since its bounds never settled the rest:
+
+```
+(let id = {fn [forall T U with [Open T U]] |x : T -> U| (open x)})
+(let a = id [u8])
+```
+
+It said "nothing settles U; write id [U]", which would fill T. With an `Open`
+impl for u8 this is valid (`#unsettled_type_parameter`), and it compiles now.
+Without one, the message names the missing impl.
+
 ### Outcomes on a line of their own
 
 ```
@@ -209,8 +221,7 @@ One commit or a few for each bug, with a test that fails before the fix.
 - [x] [Lookup stops at the first header](#lookup-stops-at-the-first-header).
 - [x] [Variants that can have no value](#variants-that-can-have-no-value)
       and [lists of Never](#lists-of-never).
-- [ ] [Two unclear messages](#two-unclear-messages): only the one of `zip`
-      and `map` is left.
+- [x] [Two unclear messages](#two-unclear-messages).
 - [x] [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own),
       as [Decisions](#decisions) has it, with the spec.
 - [ ] Delete this todo with its `docs/TODO.md` row and its row in the
@@ -219,8 +230,9 @@ One commit or a few for each bug, with a test that fails before the fix.
 ## Files
 
 - `compiler/check/src/typeck/pat.rs`, `compiler/check/src/typeck/lookup.rs`,
-  `compiler/check/src/typeck/call.rs`, `compiler/check/src/mono.rs`,
-  `compiler/check/src/growth.rs`, `compiler/check/src/ty.rs`
+  `compiler/check/src/typeck/call.rs`, `compiler/check/src/typeck/expr.rs`,
+  `compiler/check/src/mono.rs`, `compiler/check/src/growth.rs`,
+  `compiler/check/src/ty.rs`
 - `compiler/eval/src/text.rs`, `compiler/syntax/src/examples.rs`
 - Tests in `compiler/check/tests/`, `compiler/eval/tests/` and
   `compiler/syntax/tests/`
@@ -517,3 +529,9 @@ is a Never. It fits every type (`#never_fits_anywhere`), and
   showed only where a copy was made, or not at all. Inferred: they are proved
   (mirrors `#bounds_proved_at_call`). That the value itself is an error
   (`#nested_expressions_flatten`) is still not checked there.
+- 2026-12-22, a let-bound generic fn given some type arguments: Inferred: its
+  bounds settle the outputs they can, as for a define's fn (mirrors
+  `func_value` in `compiler/check/src/typeck/expr.rs`,
+  `#unsettled_type_parameter`). It is in the same step, since the message for a
+  missing impl was the same wrong one, and no output can be looked up without
+  settling it.
