@@ -406,6 +406,15 @@ fn matches() {
         ),
         "other"
     );
+    // #exhaustive_match: no Result.Error can exist
+    assert_eq!(
+        shown(
+            "(define f = {fn |r : [Result i32 Never] -> i32|
+                (match r (Result.Ok value = x) => x)})",
+            "(f (Result.Ok [i32] [Never] value = 1))"
+        ),
+        "1"
+    );
 }
 
 #[test]

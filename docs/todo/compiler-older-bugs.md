@@ -21,7 +21,7 @@ Each was reproduced on 2026-12-21, at 79b4e90. Each program is a whole
 | [The text of a closure over a generic fn](#the-text-of-a-closure-over-a-generic-fn) | Fixed: the interpreter crashed | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs` |
 | [Growth the depth limit misses](#growth-the-depth-limit-misses) | Fixed: compiling never ended | `compiler/check/src/growth.rs`, `compiler/check/src/mono.rs` |
 | [Lookup stops at the first header](#lookup-stops-at-the-first-header) | Fixed: a valid impl was never found, and `debug` wrote magic without a word | `compiler/check/src/typeck/lookup.rs`, `find_in` |
-| [Variants that can have no value](#variants-that-can-have-no-value) | An exhaustive match is refused | `compiler/check/src/typeck/pat.rs` |
+| [Variants that can have no value](#variants-that-can-have-no-value) | Fixed: an exhaustive match was refused | `compiler/check/src/typeck/pat.rs` |
 | [Lists of Never](#lists-of-never) | `==` on a `[List Never]` is refused | `compiler/check/src/typeck/lookup.rs`, not yet traced |
 | [Two unclear messages](#two-unclear-messages) | One had no name in it (fixed), one gives advice that cannot work | `compiler/check/src/typeck/call.rs` |
 | [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own) | Fixed: `tsym test` ignored them and said nothing | `compiler/syntax/src/examples.rs` |
@@ -118,11 +118,17 @@ lookup ([open](#a-repeated-goal-when-another-impl-could-hold)).
 (define main = {fn |-> Unit| (print (to_string (f (Result.Ok [i32] [Never] value = 1))))})
 ```
 
-It is refused: "some [Result i32 Never] values have no arm". `Never` has no
-value (`#never_has_no_value`), so no `Result.Error` can exist, and an arm
-applies to every possible value (`#exhaustive_match`). What can have a
-value is what `#uninhabited` says. The check is only too strict here: it
-accepts nothing it should not.
+Fixed. It was refused: "some [Result i32 Never] values have no arm". `Never`
+has no value (`#never_has_no_value`), so no `Result.Error` can exist, and an
+arm applies to every possible value (`#exhaustive_match`). What can have a
+value is what `#uninhabited` says, and `#exhaustive_match` now refers to it.
+The check leaves out each constructor with a field that can have no value, so
+a `[List Never]` needs an arm for the empty list only, and a match on a `Never`
+needs no arm.
+
+Finding out whether a type has a value took a time that doubles with each type
+that has two fields of the next one, and stopped 40 types deep. Now each type
+is looked at once.
 
 ### Lists of Never
 
@@ -419,3 +425,19 @@ each goal is compared with every goal on the stack.
 - 2026-12-22, a cache for lookups: Inferred: none in this step (mirrors
   `#goal_stack`, which says that a failed goal can be cached, not that it
   is).
+- 2026-12-22, a variant that can have no value: Inferred: it needs no arm, by
+  the rules of `#uninhabited`, with type parameters taken to have values
+  (mirrors `#exhaustive_match`, "every possible value").
+- 2026-12-22, an arm for such a variant: Inferred: still allowed, with no
+  report (mirrors `#open_unreachable_arm`).
+- 2026-12-22, a match with no arms: Inferred: accepted on a type with no value,
+  and its own type is Never (mirrors `#never_has_no_value`, and "X... means
+  zero or more" in `#grammar_notation`). The spec has it as an example, which
+  does not say its type.
+- 2026-12-22, an array whose length is an expression, such as
+  `[Array Never (+ N 1)]`: Inferred: taken to have a value, as one of length N
+  is (mirrors `#uninhabited`, "An N that is a value parameter").
+- 2026-12-22, how far the check looks for a value: Inferred: through 4096 parts
+  of types, and past them the type is taken to have one (mirrors `MAX_PARTS`
+  in `compiler/check/src/mono.rs`). Only a type that breaks
+  `#recursive_groups`, or a very large one, gets there.

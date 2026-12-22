@@ -273,6 +273,84 @@ fn a_match_on_a_recursive_type_is_checked() {
 }
 
 #[test]
+fn a_value_that_cannot_exist_needs_no_arm() {
+    // #exhaustive_match: a variant with a field that has no finite value
+    // (#uninhabited) needs no arm, and may have one. An empty array and a
+    // function are values, and a T is taken to have some.
+    let t = typed(
+        "(enum Void)\n\
+         (enum [Tree T] Leaf Node |left : [Box [Tree T]] value : T right : [Box [Tree T]]|)\n\
+         (struct Spiral |next : [Box Spiral]|)\n\
+         (enum Loop More |next : [Box Loop]|)\n\
+         (define a = {fn |o : [Option Never] -> i32| (match o (Option.None) => 1)})\n\
+         (define b = {fn |o : [Option Void] -> i32| (match o (Option.None) => 1)})\n\
+         (define c = {fn |l : [List Never] -> i32| (match l (list) => 1)})\n\
+         (define d = {fn |t : [Tree Never] -> i32| (match t (Tree.Leaf) => 1)})\n\
+         (define e = {fn |o : [Option [Option Never]] -> i32| (match o (Option.None) => 1 (Option.Some (Option.None)) => 2)})\n\
+         (define g = {fn |o : [Option [Box Never]] -> i32| (match o (Option.None) => 1)})\n\
+         (define h = {fn |o : [Option Spiral] -> i32| (match o (Option.None) => 1)})\n\
+         (define i = {fn |o : [Option Loop] -> i32| (match o (Option.None) => 1)})\n\
+         (define j = {fn |o : [Option [Array Never 2]] -> i32| (match o (Option.None) => 1)})\n\
+         (define k = {fn |o : [Option [Array Never 0]] -> i32| (match o (Option.None) => 1)})\n\
+         (define l = {fn |r : [Result i32 Never] -> i32| (match r (Result.Ok value = x) => x (Result.Error error = _) => 2)})\n\
+         (define m = {fn |r : [Result i32 [Pair i32 Never]] -> i32| (match r (Result.Ok value = x) => x)})\n\
+         (define n = {fn |r : [Result i32 [-> Never]] -> i32| (match r (Result.Ok value = x) => x)})\n\
+         (define o = {fn [forall T] |r : [Result i32 T] -> i32| (match r (Result.Ok value = x) => x)})\n\
+         (define p = {fn |v : Void -> i32| (match v)})\n\
+         (define q = {fn |r : [Result i32 [List Never]] -> i32| (match r (Result.Ok value = x) => x (Result.Error error = (list)) => 0)})",
+    );
+    assert_errors(&t, &["14 match", "17 match", "18 match"]);
+}
+
+#[test]
+fn only_the_empty_list_of_never_exists() {
+    // #exhaustive_match, #uninhabited: so an arm that needs an item leaves
+    // it out. A Map and an array of a generic length may be empty too.
+    let t = typed(
+        "(define a = {fn |l : [List Never] -> i32| (match l (list _ ..) => 1)})\n\
+         (define b = {fn |o : [Option [Map Never Never]] -> i32| (match o (Option.None) => 1)})\n\
+         (define c = {fn |l : [List [Option Never]] -> i32| (match l (list) => 0 (list (Option.None) ..) => 1)})\n\
+         (define d = {fn |r : [Result Never Never] -> i32| (match r)})\n\
+         (define e = {fn [forall (N : usize)] |o : [Option [Array Never N]] -> i32| (match o (Option.None) => 1)})\n\
+         (define f = {fn |p : [Pair [Option Never] bool] -> i32| (match p (Pair (Option.None) true) => 1 (Pair _ false) => 2)})\n\
+         (define g = {fn |x : Never -> i32| (match x _ if true => 1)})\n\
+         (define h = {fn |a : [Array [Option Never] 2] -> i32| (match a (array (Option.None) (Option.None)) => 1)})",
+    );
+    assert_errors(&t, &["1 match", "2 match", "5 match"]);
+}
+
+#[test]
+fn a_match_with_no_arms() {
+    // #exhaustive_match: enough where the matched type has no value
+    let t = typed(
+        "(define f = {fn |x : Never -> i32| (match x)})\n\
+         (define g = {fn |x : [Pair i32 Never] -> i32| (match x)})\n\
+         (define h = {fn |x : i32 -> i32| (match x)})\n\
+         (enum Void)\n\
+         (define v = {fn |x : Void -> i32| (match x)})",
+    );
+    assert_errors(&t, &["3 match"]);
+}
+
+#[test]
+fn what_has_a_value_is_found_at_once() {
+    // #uninhabited: each type is looked at once, though its fields reach it
+    // in 2^40 ways
+    let chain = |last: &str| {
+        let mut text = String::from(
+            "(define f = {fn |x : [Pair S0 i32] -> i32| (match x (Pair _ 1) => 1)})\n",
+        );
+        for i in 0..40 {
+            let next = i + 1;
+            text += &format!("(struct S{i} |a : [Box S{next}] b : [Box S{next}]|)\n");
+        }
+        typed(&format!("{text}(struct S40 |a : {last}|)"))
+    };
+    assert_errors(&chain("i32"), &["1 match"]);
+    assert_errors(&chain("Never"), &[]);
+}
+
+#[test]
 fn a_bare_variant_with_no_fields_is_uncalled() {
     // #uncalled_variant, #fieldless_variant_pattern
     let t = typed(

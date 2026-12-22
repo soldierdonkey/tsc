@@ -3,7 +3,7 @@
 //! (`#no_pattern_type_arguments`), and the exhaustiveness of a match
 //! (`#exhaustive_match`, `#guards_not_exhaustive`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use syntax::Span;
 use syntax::ast::{self, ListItem, PatArg, PatternKind};
@@ -410,12 +410,17 @@ impl<'a> Checker<'a> {
         if ty.has_error() {
             return;
         }
+        // a type with no value needs no arm
+        let mut values = Values::default();
+        if !values.has_value(self, ty) {
+            return;
+        }
         let rows: Vec<Vec<Sp>> = arms
             .iter()
             .filter(|arm| arm.guard.is_none())
             .map(|arm| vec![simplify(&arm.pat)])
             .collect();
-        if useful(self, &rows, std::slice::from_ref(ty)) {
+        if useful(self, &mut values, &rows, std::slice::from_ref(ty)) {
             let shown = self.show(ty);
             self.error(
                 category::MATCH,
@@ -549,34 +554,95 @@ fn ctors(c: &mut Checker, t: &Ty, rows: &[Vec<Sp>]) -> Option<Vec<Vec<Ty>>> {
     }
 }
 
-/// How deeply [`has_value`] looks into a type whose type arguments grow at
-/// each level.
-const VALUE_DEPTH: usize = 40;
+/// How many parts the types may have that [`Values`] looks through to
+/// decide one type. Past them a type is taken to have a value, so a type
+/// that grows without end (`#recursive_groups`, not checked yet) ends here.
+const MAX_PARTS: usize = 4096;
 
-/// Whether some finite value has type `t`, as an enum with no variants does
-/// not. `path` holds the types that `t` is a part of: a value needs none of
-/// them again. A type [`ctors`] does not list is taken to have one.
-fn has_value(c: &mut Checker, t: &Ty, path: &mut Vec<Ty>) -> bool {
-    if path.contains(t) {
-        return false;
+/// Which types can have a value (`#uninhabited`), kept for one match.
+#[derive(Default)]
+struct Values {
+    known: HashMap<Ty, bool>,
+}
+
+impl Values {
+    /// Whether some finite value has type `t`, as an enum with no variants
+    /// does not. Finds every type a value of `t` may need, then, until
+    /// nothing changes, those that have a value since their parts do.
+    fn has_value(&mut self, c: &mut Checker, t: &Ty) -> bool {
+        if let Some(&known) = self.known.get(t) {
+            return known;
+        }
+        let mut valued: HashSet<Ty> = HashSet::new();
+        let mut open: Vec<(Ty, Vec<Vec<Ty>>)> = Vec::new();
+        let mut seen = HashSet::from([t.clone()]);
+        let mut todo = VecDeque::from([t.clone()]);
+        let mut parts = 0;
+        while let Some(x) = todo.pop_front() {
+            x.walk(&mut |_| parts += 1);
+            if parts > MAX_PARTS {
+                valued.insert(x);
+                valued.extend(todo);
+                break;
+            }
+            let Some(all) = builds(c, &x) else {
+                valued.insert(x);
+                continue;
+            };
+            for f in all.iter().flatten() {
+                if seen.insert(f.clone()) {
+                    todo.push_back(f.clone());
+                }
+            }
+            open.push((x, all));
+        }
+        // the last ones found first, so that a chain takes one pass
+        open.reverse();
+        loop {
+            let before = open.len();
+            open.retain(|(x, all)| {
+                let found = all
+                    .iter()
+                    .any(|fields| fields.iter().all(|f| valued.contains(f)));
+                if found {
+                    valued.insert(x.clone());
+                }
+                !found
+            });
+            if open.len() == before {
+                break;
+            }
+        }
+        let found = valued.contains(t);
+        self.known.insert(t.clone(), found);
+        found
     }
-    let Some(all) = ctors(c, t, &[]) else {
-        return true;
-    };
-    if path.len() == VALUE_DEPTH || all.iter().any(Vec::is_empty) {
-        return true;
+}
+
+/// The ways to build a value of `t`, each as the types of the parts it
+/// needs, or None if `t` has a value whatever its parts do. A type
+/// [`ctors`] does not list is taken to have one.
+fn builds(c: &mut Checker, t: &Ty) -> Option<Vec<Vec<Ty>>> {
+    match t {
+        Ty::Never => Some(vec![]),
+        // the empty one
+        Ty::Adt(Adt::List | Adt::Map, _) => None,
+        Ty::Adt(Adt::Array, args) => match &args[1] {
+            // one item stands for them all
+            GArg::Val(Val::Nat(n)) if *n > 0 => Some(vec![vec![args[0].as_ty().cloned()?]]),
+            _ => None,
+        },
+        _ => {
+            let all = ctors(c, t, &[])?;
+            let bare = all.iter().any(Vec::is_empty);
+            (!bare).then_some(all)
+        }
     }
-    path.push(t.clone());
-    let found = all
-        .iter()
-        .any(|fields| fields.iter().all(|f| has_value(c, f, path)));
-    path.pop();
-    found
 }
 
 /// Whether a row of wildcards is useful after `rows`: some value matches
-/// none of them.
-fn useful(c: &mut Checker, rows: &[Vec<Sp>], tys: &[Ty]) -> bool {
+/// none of them. Each of `tys` has a value.
+fn useful(c: &mut Checker, values: &mut Values, rows: &[Vec<Sp>], tys: &[Ty]) -> bool {
     if tys.is_empty() {
         return rows.is_empty();
     }
@@ -588,20 +654,22 @@ fn useful(c: &mut Checker, rows: &[Vec<Sp>], tys: &[Ty]) -> bool {
     if rows.iter().any(|r| r.iter().all(|x| matches!(x, Sp::Wild))) {
         return false;
     }
-    // a column that no row looks into decides nothing if its type has a
-    // value, and taking a recursive type apart there would never end
+    // a column that no row looks into decides nothing, and taking a
+    // recursive type apart there would never end
     if rows.iter().all(|r| matches!(r[0], Sp::Wild)) {
-        if !has_value(c, &tys[0], &mut Vec::new()) {
-            return false;
-        }
         let rest: Vec<Vec<Sp>> = rows.iter().map(|r| r[1..].to_vec()).collect();
-        return useful(c, &rest, &tys[1..]);
+        return useful(c, values, &rest, &tys[1..]);
     }
     let is_list = matches!(tys[0], Ty::Adt(Adt::List, _));
     let is_array = matches!(tys[0], Ty::Adt(Adt::Array, _));
     match ctors(c, &tys[0], rows) {
         Some(all) => {
             for (k, fields) in all.iter().enumerate() {
+                // a constructor with a field that can have no value builds
+                // none, so it needs no arm
+                if !fields.iter().all(|f| values.has_value(c, f)) {
+                    continue;
+                }
                 let arity = fields.len();
                 // the last list constructor stands for every longer length
                 let open = is_list && k + 1 == all.len();
@@ -640,7 +708,7 @@ fn useful(c: &mut Checker, rows: &[Vec<Sp>], tys: &[Ty]) -> bool {
                 }
                 let mut sub_tys = fields.clone();
                 sub_tys.extend(tys[1..].iter().cloned());
-                if useful(c, &sub, &sub_tys) {
+                if useful(c, values, &sub, &sub_tys) {
                     return true;
                 }
             }
@@ -658,7 +726,7 @@ fn useful(c: &mut Checker, rows: &[Vec<Sp>], tys: &[Ty]) -> bool {
                 })
                 .map(|r| r[1..].to_vec())
                 .collect();
-            useful(c, &sub, &tys[1..])
+            useful(c, values, &sub, &tys[1..])
         }
     }
 }
