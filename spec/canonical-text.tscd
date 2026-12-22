@@ -327,6 +327,8 @@ Option.Some [u8]
 ;   the form that holds it, however many words its impl returned, as in
 ;   first = 1 / 2.
 ;   why: a part then reads as one value. The forms inside it still spread
+; - #impl_text_items The text an impl returns is split into items as code
+;   is (#one_item_per_line), so name = value is one item, on one line.
 ; - #failing_text_as_returned Only examples check the text an impl returns
 ;   (#canonical_text_checks). Elsewhere, text that would fail, such as
 ;   (Couple 1 2 with no closing bracket, is written exactly as the impl
@@ -358,6 +360,10 @@ Option.Some [u8]
 ;   (Pair [Half] [Size]
 ;       first = 1 / 2
 ;       second = (Size wide = 1))  [#part_is_one_item]
+; an impl's text "(Mix a=1 b=(Half 2))", laid out as:
+;   (Mix
+;       a = 1
+;       b = (Half 2))  [#impl_text_items]
 ; outside examples, a list of one value whose impl returns "(Couple  1 2":
 ;   (list (Couple  1 2)  [#failing_text_as_returned]
 ; a closure that captured base = 10 and rate = (Rate percent = 3), laid

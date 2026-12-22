@@ -489,9 +489,10 @@ impl Tokens<'_> {
     }
 }
 
-/// Splits the pieces of a form or of `| |` into its items: a piece starts a
-/// new one unless it is glued, it or the piece before it is a separator, or
-/// it is a `[ ]` or a `| |` after another piece.
+/// Splits the pieces of a form or of `| |` into its items, as code is
+/// (`#impl_text_items`): a piece starts a new one unless it is glued, it or
+/// the piece before it is a separator, or it is a `[ ]` or a `| |` after
+/// another piece.
 fn items(pieces: Vec<(Piece, Part)>) -> Vec<Text> {
     let mut out: Vec<Text> = Vec::new();
     let mut before = Part::Separator;
@@ -693,6 +694,13 @@ mod tests {
             "(A\n    b = (B\n        c = (C))\n    d = 2)",
         );
         lays("(A\n    b = 1)", "(A b = 1)");
+        // #impl_text_items: name = value is one item, and so is a pattern
+        // with its name
+        lays("(Mix a=1 b=(Half 2))", "(Mix\n    a = 1\n    b = (Half 2))");
+        lays(
+            "(match xs l @ (list ..)=>l)",
+            "(match\n    xs\n    l @ (list ..) => l)",
+        );
         // () is a literal, and [ ] holds type arguments
         lays(
             "(Option.Some [Unit] value = ())",
