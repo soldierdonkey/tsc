@@ -698,14 +698,14 @@ fn a_goal_that_repeats_fails_only_the_impl_that_needs_it() {
     }
     // the output is the one of the impl that holds
     let own = "(impl [Ping [Crate Size] i32] ping = {fn |c : [Crate Size] -> i32| c.item.n})\n";
-    let cycle = "(impl [forall T U with [Pong [Crate T] U]] [Ping [Crate T] U] ping = {fn |c : [Crate T] -> U| (pong c)})\n";
+    let cycle = "(impl [forall T with [Pong [Crate T] string]] [Ping [Crate T] string] ping = {fn |c : [Crate T] -> string| (pong c)})\n";
     for impls in [[cycle, own], [own, cycle]] {
         let t = typed(&format!(
             "(struct [Crate T] |item : T|)
 (struct Size |n : i32|)
 (trait [Ping T Out] given T ping : [T -> Out])
 (trait [Pong T Out] given T pong : [T -> Out])
-{}(impl [forall T U with [Ping [Crate T] U] [Canonical T]] [Pong [Crate T] U] pong = {{fn |c : [Crate T] -> U| (ping c)}})
+{}(impl [forall T with [Ping [Crate T] string] [Canonical T]] [Pong [Crate T] string] pong = {{fn |c : [Crate T] -> string| (ping c)}})
 (define a = (ping (Crate item = (Size n = 1))))",
             impls.concat()
         ));
