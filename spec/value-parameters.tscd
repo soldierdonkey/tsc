@@ -180,7 +180,7 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;   breaks nothing.
 ; - #sum_overflow + needs no bound. A sum that does not fit is an error
 ;   at the call that makes the numbers concrete, with a trace through
-;   the generic calls between. This is the one exception to checking a
+;   the generic calls between. This is an exception to checking a
 ;   body once (#checked_once). An expression in an impl's output
 ;   (#impl_value_arguments) or in value_of (#value_of) overflows the
 ;   same way.

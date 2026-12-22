@@ -147,9 +147,9 @@ Couple.first                             ; type: [[forall A B] [Couple A B] -> A
 ;   function's type.
 ; - #checked_once The body is checked once, where the function is
 ;   written, against its bounds. It is never checked again for each
-;   call (#bounds_permit_calls). The one exception is an overflow of +
-;   over value parameters, found at the call that makes the numbers
-;   concrete (#sum_overflow).
+;   call (#bounds_permit_calls). The exceptions are found where copies are
+;   made: an overflow of + over value parameters (#sum_overflow), and
+;   growth that shows only in a copy (#no_growing_recursion).
 ; - #monomorphization Generics are monomorphized: each distinct set of type
 ;   and value arguments a function is used with gets its own compiled copy,
 ;   and every trait method the body calls resolves to an impl at compile
@@ -162,6 +162,18 @@ Couple.first                             ; type: [[forall A B] [Couple A B] -> A
 ;   each other, with each call in place of a mention, using the call's
 ;   settled type and value arguments (#type_arguments). A call in a branch
 ;   that never runs still counts.
+;   A call of a method is a call of the impl entry that lookup finds for
+;   it (#method_dependencies), whose parameters are the impl's, then its
+;   own, or of the trait's own body, whose parameters are the trait's, then
+;   its own. A constructor (#generic_constructors) calls what the defaults
+;   it fills in call, and code that takes canonical text calls the
+;   Canonical impls that can write it (#text_dependencies).
+;   Some of these impls are known only in a copy: that of a call that only
+;   a bound in scope proves, and those that write a value whose type is a
+;   type parameter, or what a function captured. Growth through such a call
+;   is an error too, found when the copies are made.
+;   why?: following such a call into every impl of the trait would refuse
+;   functions that never grow
 
 (define first_or = {fn [forall T] |xs : [List T] fallback : T -> T|
     (match (get xs 0)  ; ( ) even though T could be a function  [#generic_value_parens]
@@ -189,6 +201,14 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 (define trade = {fn [forall A B] |a : A b : B n : u32 -> u32|
     (if (== n 0_u32) 0_u32 (trade b a (- n 1_u32)))})
     ; ok: A and B only trade places, and no edge expands  [#no_growing_recursion]
+(define climb = {fn [forall (N : usize)] |n : u32 -> usize|
+    (if (== n 0_u32) (value_of [N]) (climb [(+ N 1)] (- n 1_u32)))})
+    ; error: climb calls itself with N as (+ N 1), so N -> N expands  [#no_growing_recursion]
+(trait [Wrapped A] wrapped : [A u32 -> u32])
+(impl [forall T] [Wrapped [List T]]
+    wrapped = {fn |a : [List T] n : u32 -> u32|
+        (if (== n 0_u32) 0_u32 (wrapped (list a) (- n 1_u32)))})
+    ; error: the call finds this impl with T as [List T], so T -> T expands  [#no_growing_recursion]
 
 ;;; type arguments #type_arguments
 <Identifier> <Type Argument> <Type Argument>...
