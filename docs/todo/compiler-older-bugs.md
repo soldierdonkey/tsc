@@ -267,7 +267,7 @@ Settled on 2026-12-21 and 2026-12-22. Change them here if the plan changes.
 | Latent overlap when only a repeat keeps two impls apart | Such impls do warn. The chain in the warning may end at a goal that repeats, and the warning says that this goal depends on itself (`#latent_overlap_message`). |
 | The cost of a repeat that succeeds | `#open_structural_cycles` says that impls kept apart only by a repeat could overlap once such a repeat succeeds. Its other sentences stay. |
 | The type of a match with no arms | Never. `#arm_types` says so. |
-| Bugs found during this todo | The two on a generic fn that calls itself are fixed here, in a step before the last. The others get a todo of their own, crashes and wrong text first. |
+| Bugs found during this todo | The two on a generic fn that calls itself are fixed here, in a step before the last. The others are in [compiler-front-end-bugs](compiler-front-end-bugs.md), crashes and wrong text first. |
 | Slow lookups | They get a todo of their own. |
 
 ## Steps

@@ -1,0 +1,447 @@
+# compiler-front-end-bugs
+
+Fix the bugs that the work on [compiler-older-bugs](compiler-older-bugs.md)
+found in the compiler's front end, but did not cause. The worst ones crash
+valid programs, or give two different functions one text
+(`#function_text_form`). Nearly all are in `compiler/check`, which the compiler
+keeps, so they would outlive the evaluator.
+
+- **Area:** `compiler`
+- **Added:** 2026-12-22
+- **Progress:** 0/13 (keep in sync with the row in [../TODO.md](../TODO.md))
+
+## The bugs in order
+
+Each was reproduced on 2026-12-22, at 17e7545. Each program is a whole
+`src/main.tsc`. First come crashes and wrong text, then invalid programs that
+are accepted, then valid programs that are refused, then messages.
+
+| Bug | What happens | Where in `compiler/check/src` |
+| --- | --- | --- |
+| [A generic fn literal called where it is written](#a-generic-fn-literal-called-where-it-is-written) | The interpreter crashes | `typeck/call.rs`, `value_target`; `mono.rs` |
+| [A field default that builds its own type](#a-field-default-that-builds-its-own-type) | The compiler's stack overflows | `mono.rs`, the constructor's defaults in `expr` |
+| [The text of a fn in a generic type's default](#the-text-of-a-fn-in-a-generic-types-default) | Two different functions have one text | `typeck/items.rs`, the field defaults |
+| [The text of a fn whose type holds a generic one](#the-text-of-a-fn-whose-type-holds-a-generic-one) | One function has two texts | `mono.rs`; `compiler/eval/src/text.rs` |
+| [A generic fn literal used as a value](#a-generic-fn-literal-used-as-a-value) | Accepted, and may crash the interpreter | `typeck/expr.rs`, `settled` |
+| [A generic fn whose value is dropped](#a-generic-fn-whose-value-is-dropped) | Accepted, or the message is wrong | `typeck/expr.rs`, `do_expr` |
+| [Annotations that differ in kind](#annotations-that-differ-in-kind) | Accepted | `ty.rs`, `same` |
+| [Nested value arguments from an impl's output](#nested-value-arguments-from-an-impls-output) | Accepted | `typeck/call.rs`, `apply` |
+| [Nested value arguments with no call](#nested-value-arguments-with-no-call) | Accepted, and bounds are not proved | `typeck/call.rs`, `apply` |
+| [Expressions in a bound](#expressions-in-a-bound) | Accepted | `typeck/mod.rs`, `lower_bound` |
+| [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | A valid call is refused | `typeck/expr.rs`, `instantiate_local` |
+| [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | A valid call is refused | `typeck/call.rs`, `value_target` |
+| [A let-bound generic fn that its bounds settle](#a-let-bound-generic-fn-that-its-bounds-settle) | A valid use is refused | `typeck/expr.rs`, `settled` |
+| [Advice that drops type arguments](#advice-that-drops-type-arguments) | The message gives advice that cannot work | `typeck/expr.rs`, `settled` |
+| [As given, when nobody gave it](#as-given-when-nobody-gave-it) | The message is wrong | `typeck/lookup.rs`, `nobody_gave` |
+
+### A generic fn literal called where it is written
+
+```
+(define main = {fn |-> Unit|
+    ({fn [forall T] |x : T -> Unit| (debug x)} 1_u8)})
+```
+
+It stops with "tsc interpreter bug: a value does not have the type its text is
+made from". With `(debug (list [T]))` as the body, it is "a type parameter is
+left after monomorphization". It should print `1`. The call is valid: its
+argument settles T (`#type_parameters_per_call`, `#settled_by_arguments`), and
+`#names_known_at_call` names a fn literal called directly.
+
+The checker gives such a callee no type arguments, so the one body runs with T
+not filled in. It only works when nothing in the body depends on T. A generic
+fn literal is made into copies only as the value of a define or a let, which
+`compiler/README.md` lists under [Temporary
+choices](../../compiler/README.md#temporary-choices). Likely fix: make a copy
+for the call, as for a let.
+
+### A field default that builds its own type
+
+```
+(struct Node |n : u8 = 1 make : [-> Node] = {fn |-> Node| (Node n = 2)}|)
+(define main = {fn |-> Unit| (do
+    (let m = (Node))
+    (print (to_string m.n)))})
+```
+
+It ends with "fatal runtime error: stack overflow, aborting", before the
+program runs. It should print `1`. `(Node)` leaves `make` out, so it takes its
+default (`#field_defaults`), which is a function that nothing calls. Two
+structs whose defaults build each other do the same.
+
+A default can also build its own type each time:
+
+```
+(struct S |x : [Option [Box S]] = (Option.Some (box (S)))|)
+(define main = {fn |-> Unit| (if false (do (S) ()) ())})
+```
+
+This fails in the same way, and should print nothing. If `(S)` ran, it would
+never end, and should panic with kind `stack_overflow` (`#resource_panics`).
+
+`mono.rs` writes each default out again at every constructor call that leaves
+it out, and the calls inside the default too, without end. Likely fix: make
+each default once for its type arguments, as the instances of a fn are, and
+have the call refer to it.
+
+### The text of a fn in a generic type's default
+
+```
+(struct [S T] |v : T @ f : [-> i32] = {fn |-> i32| (do (debug (list [T])) 1)}|)
+(define main = {fn |-> Unit| (do
+    (let a = (S 1_u8))
+    (let b = (S true))
+    (debug a.f)
+    (debug b.f)
+    (print (to_string (+ (a.f) (b.f)))))})
+```
+
+It prints `<fn main::S::f::=fn.0 [-> i32]>` twice, then `(list [u8])`,
+`(list [bool])` and `2`. The two functions do different things, so they need
+different texts, and `(assert_eq a.f b.f)` passes. `#function_text_form` asks
+for a group of type arguments for each generic on the path that the function
+was made in, so that two functions have the same text only when they run the
+same code. So the texts should be `<fn main::S::f::=fn.0 [u8] [-> i32]>` and
+`<fn main::S::f::=fn.0 [bool] [-> i32]>`. A closure inside such a default lacks
+the group too.
+
+`typeck/items.rs` checks the defaults with the struct's name on the path
+(`#default_fn_path`), but does not add its parameters to `cx.generics`, from
+which `fn_def` takes the groups.
+
+### The text of a fn whose type holds a generic one
+
+```
+(define show_it = {fn |f : [[[forall A] A -> A] -> u8] -> Unit| (debug f)})
+(define main = {fn |-> Unit| (do
+    (let f = {fn |g : [[forall U] U -> U] -> u8| 1_u8})
+    (debug f)
+    (show_it f))})
+```
+
+It prints two texts for one function:
+
+```
+<fn main::main::fn.0 [[[forall U] U -> U] -> u8]>
+<fn main::main::fn.0 [[[forall A] A -> A] -> u8]>
+```
+
+The text describes the value, not the name it was reached through: "one
+function, one text" (`#text_describes_value`). So both should have the U of the
+literal, as a generic fn's text has the names its author gave
+(`#generic_fn_text`). A let with a type annotation has the same fault: its text
+has the annotation's names.
+
+The text is made from the type that the place gives the value, and two function
+types that differ only in the names of their type parameters count as the same.
+Likely fix: write the type that the fn literal has, not the one of the place.
+
+### A generic fn literal used as a value
+
+```
+(define h = {fn |g : [[forall T] T -> T] -> u8| (g 1_u8)})
+(define main = {fn |-> Unit|
+    (print (to_string (h {fn [forall U] |x : U -> U| (do (debug x) x)})))})
+```
+
+It is accepted, then stops with "tsc interpreter bug: a value does not have the
+type its text is made from". It should be an error: a generic function used as
+a value needs every type argument (`#unsettled_type_parameter`). A literal can
+be given none, since type arguments follow only a name (`#dot_left_side`), so
+it must be bound first. Whether a function may be passed without them is
+`#open_generic_function_values`. With
+`(define id = {fn [forall U] |x : U -> U| x})`, `(h id)` is an error, "nothing
+settles U; write id [U]".
+
+A literal as an item of a list, as a field's value or as a fn's result is
+accepted too. `settled` in `typeck/expr.rs` leaves out every fn literal, though
+only the value of a let or a define may be a generic one. The temporary choice
+on generic function values in `compiler/README.md` can then go.
+
+### A generic fn whose value is dropped
+
+```
+(define id = {fn [forall T] |x : T -> T| x})
+(define main = {fn |-> Unit| (do
+    id
+    (print "hi"))})
+```
+
+It prints `hi`. The item `id` is a generic function used as a value, so it
+needs its type argument (`#unsettled_type_parameter`). With `+` in its place
+there is an error, but the wrong one: "no impl runs + here".
+
+`do_expr` in `typeck/expr.rs` calls `settled` for no item, and the items before
+the last have no other place that would.
+
+### Annotations that differ in kind
+
+```
+(define main = {fn |-> Unit| (do
+    (let f : [[forall (N : usize)] u8 -> u8] = {fn [forall T] |x : u8 -> u8| x})
+    (print (to_string (f [bool] 1))))})
+```
+
+It prints `1`. It should be an error at the let: the annotation has a value
+parameter where the fn has a type parameter, and a parameter's kind is part of
+the type (`#generic_function_type`, `#value_parameter_syntax`). An annotation
+`[[forall (B : bool)] u8 -> u8]` for a `{fn [forall (N : usize)] ...}` is
+accepted too. A use written as the annotation has it, `(f [3] 1)`, is an error,
+"T expects a type, found a usize value".
+
+`same` in `ty.rs` compares the lengths of the two forall lists, then renames
+one to the other. It never compares the kinds, which it has no way to see: they
+are in the checker's `params`, not in the type.
+
+### Nested value arguments from an impl's output
+
+```
+(struct [W T] |inner : T|)
+(struct [V T] |inner : T|)
+(trait [Leng T (N : usize)] given T)
+(impl [Leng u8 5])
+(impl [forall T (N : usize) with [Leng T N]] [Leng [W T] (+ N 1)])
+(impl [forall T (N : usize) with [Leng T N]] [Leng [V T] (max N 3)])
+(define size = {fn [forall T (N : usize) with [Leng T N]] |x : T -> usize|
+    (value_of [N])})
+(define b = {fn [forall T (M : usize) with [Leng T M]] |x : T -> usize|
+    (size (V inner = (W inner = x)))})
+(define main = {fn |-> Unit| (print (to_string (b 1_u8)))})
+```
+
+It prints `6`. In `b`, the N of `size` is `(max (+ M 1) 3)`, read off two
+impls' outputs. That is not one expression, so it is an error where the
+parameters are filled in, at the call (`#nested_expressions_flatten`).
+
+`apply` in `typeck/call.rs` runs `check_flat` on the call's result type only.
+So a value argument that no part of the result holds is never checked.
+
+### Nested value arguments with no call
+
+```
+(struct [Bx (N : usize)] |xs : [Array u8 (+ N 1)]|)
+(trait [Show T] show : [T -> string])
+(define shown = {fn [forall T with [Show T]] |x : T -> Unit| ()})
+(define f = {fn [forall (M : usize)] |b : [Bx (max M 3)] -> Unit| (shown b.xs)})
+(define main = {fn |-> Unit| (print "hi")})
+```
+
+It prints `hi`. The type of `b.xs` is `[Array u8 (+ (max M 3) 1)]`, which is an
+error (`#nested_expressions_flatten`). Nor is it reported that `[Show T]` has
+no impl for it (`#bounds_proved_at_call`), since `apply` proves no bounds when
+an argument's type is nested. If `shown` calls `show` and `f` is called, the
+error comes from inside `shown`, "no impl runs show here", which is not where
+the mistake is.
+
+A pattern's binding does the same, with this `f`:
+
+```
+(define f = {fn [forall (M : usize)] |b : [Bx (max M 3)] -> Unit|
+    (match b (Bx xs = q) => (shown q))})
+```
+
+So does a generic function used as a value, with these two:
+
+```
+(define join = {fn [forall (N : usize) (M : usize)]
+    |a : [Array u8 N] b : [Array u8 M] -> [Array u8 (+ N M)]| (append a b)})
+(define f = {fn [forall (N : usize) (M : usize)]
+    |a : [Array u8 N] b : [Array u8 M] -> Unit| (shown join [(max N 3)] [M])})
+```
+
+`check_flat` runs only on the result of a call. `nested` in `apply` then finds
+such a type in an argument, and leaves the bounds unproved. Once each of the
+three places runs `check_flat` and gives an error type, `nested` can go. Where
+a pattern reports it is [open](#where-a-pattern-reports-it).
+
+### Expressions in a bound
+
+```
+(struct [W T] |inner : T|)
+(struct [V (N : usize)] |n : usize|)
+(trait [Leng T (N : usize)] given T)
+(trait [Both T Out] given T both : [T -> Out])
+(impl [forall T (N : usize) with [Leng T (+ N 1)]] [Both [W T] [V N]]
+    both = {fn |w : [W T] -> [V N]| (V [N] n = 0)})
+(define f = {fn [forall T (N : usize) with [Leng T (+ N 1)]]
+    |x : T y : [V N] -> Unit| ()})
+(define main = {fn |-> Unit| (print "hi")})
+```
+
+It prints `hi`. Both bounds should be errors, "a bound holds no expression", as
+in a bound with Lt or Le: a bound's value arguments are literals and value
+parameters (`#bound_value_arguments`). A trait's bound is not checked for it in
+`lower_bound`. The list under Checks left for later in `compiler/README.md`
+does not name the rule either.
+
+### Some type arguments for a let-bound generic fn
+
+```
+(define main = {fn |-> Unit| (do
+    (let two = {fn [forall A B] |x : A y : B -> B| y})
+    (print (two [i32] 1 "x")))})
+```
+
+It is refused, "nothing settles B; write two [i32] [B]". It should print `x`:
+the type arguments that a call writes fill the forall list from the left, and
+the arguments settle the rest (`#omitted_type_arguments`). It does when `two`
+is a define, or with both type arguments written.
+
+A callee that is a local with type arguments is checked as a value first, by
+`instantiate_local`, which needs all of them settled before the call's
+arguments are seen. Likely fix: give `apply` the type arguments, as for a
+define.
+
+### Named arguments for a let-bound generic fn
+
+```
+(define main = {fn |-> Unit| (do
+    (let id = {fn [forall U] |x : U n : u8 = 3 -> U| x})
+    (print (to_string (id [u8] x = 1))))})
+```
+
+It is refused, "id's names are not known here, so it binds by position". It
+should print `1`: the names are known for a name bound by let directly to a fn
+literal (`#names_known_at_call`). `(id 1_u8 n = 2)`, with no type arguments, is
+fine, and so is the call above when `id` is a define.
+
+The cause is the same as in the bug above. `value_target` knows the names of a
+local only, and by then the callee is an instance of one.
+
+### A let-bound generic fn that its bounds settle
+
+```
+(trait [Open T Out] given T open : [T -> Out])
+(impl [Open u8 string] open = {fn |x : u8 -> string| "u"})
+(define main = {fn |-> Unit| (do
+    (let c = {fn [forall U with [Open u8 U]] |x : u8 -> U| (open x)})
+    (let texts = (map (list 1_u8) c))
+    (print (to_string (len texts))))})
+```
+
+It is refused, "nothing settles U; write c [U]". It should print `1`: a generic
+function used as a value needs only the type arguments that no dependency
+settles (`#unsettled_type_parameter`), and `[Open u8 U]` settles U. It does
+when `c` is a define.
+
+A define's fn goes through `func_value`, which settles by bounds. A local with
+no type arguments goes to `settled` as it is.
+
+### Advice that drops type arguments
+
+```
+(define pick = {fn [forall T X] |x : T -> T| x})
+(define a = pick [u8])
+(define main = {fn |-> Unit| (print "hi")})
+```
+
+The error is right (`#unsettled_type_parameter`), but it says "nothing settles
+X; write pick [X]", which would fill T. For the call `(pick [u8] 1)` it says
+"write pick [u8] [X]", which is right.
+
+`settled` writes the source of the name alone, then the parameters that are
+left. `unsettled_message` in `typeck/call.rs` writes the ones before them too.
+
+### As given, when nobody gave it
+
+```
+(trait [Tri T Out] given T tri : [T -> Out])
+(impl [Tri u8 [Pair i32 string]] tri = {fn |x : u8 -> [Pair i32 string]| (Pair 1 "a")})
+(define p = {fn [forall T U with [Tri T [Pair U U]]] |x : T -> Unit| ()})
+(define s = {fn [forall T with [Tri T bool]] |x : T -> Unit| ()})
+(define a = {fn |-> Unit| (p 1_u8)})
+(define b = {fn |-> Unit| (s 1_u8)})
+(define main = {fn |-> Unit| (print "hi")})
+```
+
+The errors are right, since neither bound holds (`#several_headers_match`,
+`#bounds_proved_at_call`). But they say "Out is [Pair i32 i32] as given" and
+"Out is bool as given". The call gives neither: the bound names the output, and
+lookup found the i32. They should say "in the bound [Tri u8 [Pair U U]]" and
+"in the bound [Tri u8 bool]", as the message does where an output is still
+open.
+
+`nobody_gave` in `typeck/lookup.rs` is true only if the output shown holds a
+parameter that is still open. A fix needs to know which type arguments were
+written, or settled by an argument.
+
+## Decisions
+
+Settled on 2026-12-22. Change them here if the plan changes.
+
+| Topic | Decision |
+|-------|----------|
+| Order | Crashes and wrong text first, then invalid programs that are accepted, then valid programs that are refused, then messages. |
+
+## Steps
+
+One commit or a few for each, with a test that fails before the fix.
+
+- [ ] [A generic fn literal called where it is
+      written](#a-generic-fn-literal-called-where-it-is-written).
+- [ ] [A field default that builds its own
+      type](#a-field-default-that-builds-its-own-type).
+- [ ] [The text of a fn in a generic type's
+      default](#the-text-of-a-fn-in-a-generic-types-default).
+- [ ] [The text of a fn whose type holds a generic
+      one](#the-text-of-a-fn-whose-type-holds-a-generic-one).
+- [ ] [A generic fn literal used as a
+      value](#a-generic-fn-literal-used-as-a-value), and [one whose value is
+      dropped](#a-generic-fn-whose-value-is-dropped). Update the temporary
+      choice in `compiler/README.md`.
+- [ ] [Annotations that differ in kind](#annotations-that-differ-in-kind).
+- [ ] Nested value arguments, [from an impl's
+      output](#nested-value-arguments-from-an-impls-output) and [with no
+      call](#nested-value-arguments-with-no-call).
+- [ ] [Expressions in a bound](#expressions-in-a-bound).
+- [ ] A call of a let-bound generic fn, with [some type
+      arguments](#some-type-arguments-for-a-let-bound-generic-fn) and with
+      [named arguments](#named-arguments-for-a-let-bound-generic-fn).
+- [ ] [A let-bound generic fn that its bounds
+      settle](#a-let-bound-generic-fn-that-its-bounds-settle).
+- [ ] [Advice that drops type arguments](#advice-that-drops-type-arguments).
+- [ ] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
+- [ ] Delete this todo with its `docs/TODO.md` row and its row in the roadmap.
+
+## Files
+
+- `compiler/check/src/typeck/call.rs`, `compiler/check/src/typeck/expr.rs`,
+  `compiler/check/src/typeck/items.rs`, `compiler/check/src/typeck/lookup.rs`,
+  `compiler/check/src/typeck/mod.rs`, `compiler/check/src/mono.rs`,
+  `compiler/check/src/ty.rs`
+- `compiler/eval/src/text.rs`, `compiler/eval/src/interp.rs`
+- Tests in `compiler/check/tests/` and `compiler/eval/tests/`
+- `compiler/README.md`
+- `spec/value-parameters.tscd`, for the open question
+
+## Open questions
+
+It blocks only the part of its step that is about patterns.
+
+### Where a pattern reports it
+
+`#nested_expressions_flatten` says that a nested value argument is an error
+where the parameters are filled in: at a call, in an alias's expansion, or in
+an impl's output read off at lookup. A field is read by a call of its accessor
+(`#accessor_functions`). A pattern is none of these, yet its binding gets a
+type with the parameters filled in.
+
+- [ ] Where is the error, in `(match b (Bx xs = q) => ...)` with a `b` of type
+  `[Bx (max M 3)]`? Options: (a) at the binding `q`, so a `_` in its place is
+  fine; or (b) at the type `[Bx (max M 3)]`, where it is written, for any field
+  that it leaves nested, used or not. Leaning: (a), since it is where a field
+  read has it, and (b) refuses programs that never use the field.
+
+## Notes
+
+- 2026-12-22, starting point: found by the steps and reviews of
+  [compiler-older-bugs](compiler-older-bugs.md), each older than that work. The
+  owner chose a todo of its own for them, with their programs written here.
+- 2026-12-22, a `recur` whose value is dropped: `(do (recur 5) 7)` in a fn with
+  two parameters was taken for a bug of the same kind as [a generic fn whose
+  value is dropped](#a-generic-fn-whose-value-is-dropped). It is none: a recur
+  may leave out trailing parameters, which keep their values
+  (`#recur_arguments`), and outside tail position it only warns
+  (`#recur_not_tail`). No lint is built yet.
+- 2026-12-22, the text of a fn whose type holds a generic one: Inferred: it has
+  the names of the fn's own literal (mirrors `#text_describes_value`,
+  `#generic_fn_text`).
