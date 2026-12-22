@@ -183,6 +183,24 @@ fn a_match_must_be_exhaustive() {
 }
 
 #[test]
+fn a_match_on_a_recursive_type_is_checked() {
+    // #exhaustive_match: only the parts a pattern looks into are taken
+    // apart, so the check ends. Void has no value, so f's match leaves none
+    // out.
+    let t = typed(
+        "(enum Chain Link |next : [Box Chain]| End)\n\
+         (define c : Chain = (Chain.End))\n\
+         (define t1 = (match c (Chain.Link next = x) => 1 (Chain.End) => 2))\n\
+         (define t2 = (match (Pair c c) (Pair (Chain.End) (Chain.End)) => 1 _ => 2))\n\
+         (define t3 = (match c (Chain.Link next = (box (Chain.End))) => 1 (Chain.End) => 2))\n\
+         (define t4 = (match (Pair c c) (Pair (Chain.End) _) => 1 (Pair _ (Chain.End)) => 2))\n\
+         (enum Void)\n\
+         (define f = {fn |v : [Box Void] n : i32 -> i32| (match (Pair v n) (Pair _ 1) => 1)})",
+    );
+    assert_errors(&t, &["5 match", "6 match"]);
+}
+
+#[test]
 fn a_bare_variant_with_no_fields_is_uncalled() {
     // #uncalled_variant, #fieldless_variant_pattern
     let t = typed(

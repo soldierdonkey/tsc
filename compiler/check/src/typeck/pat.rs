@@ -540,6 +540,31 @@ fn ctors(c: &mut Checker, t: &Ty, rows: &[Vec<Sp>]) -> Option<Vec<Vec<Ty>>> {
     }
 }
 
+/// How deeply [`has_value`] looks into a type whose type arguments grow at
+/// each level.
+const VALUE_DEPTH: usize = 40;
+
+/// Whether some finite value has type `t`, as an enum with no variants does
+/// not. `path` holds the types that `t` is a part of: a value needs none of
+/// them again. A type [`ctors`] does not list is taken to have one.
+fn has_value(c: &mut Checker, t: &Ty, path: &mut Vec<Ty>) -> bool {
+    if path.contains(t) {
+        return false;
+    }
+    let Some(all) = ctors(c, t, &[]) else {
+        return true;
+    };
+    if path.len() == VALUE_DEPTH || all.iter().any(Vec::is_empty) {
+        return true;
+    }
+    path.push(t.clone());
+    let found = all
+        .iter()
+        .any(|fields| fields.iter().all(|f| has_value(c, f, path)));
+    path.pop();
+    found
+}
+
 /// Whether a row of wildcards is useful after `rows`: some value matches
 /// none of them.
 fn useful(c: &mut Checker, rows: &[Vec<Sp>], tys: &[Ty]) -> bool {
@@ -548,6 +573,15 @@ fn useful(c: &mut Checker, rows: &[Vec<Sp>], tys: &[Ty]) -> bool {
     }
     if rows.is_empty() {
         return true;
+    }
+    // a column that no row looks into decides nothing if its type has a
+    // value, and taking a recursive type apart there would never end
+    if rows.iter().all(|r| matches!(r[0], Sp::Wild)) {
+        if !has_value(c, &tys[0], &mut Vec::new()) {
+            return false;
+        }
+        let rest: Vec<Vec<Sp>> = rows.iter().map(|r| r[1..].to_vec()).collect();
+        return useful(c, &rest, &tys[1..]);
     }
     let is_list = matches!(tys[0], Ty::Adt(Adt::List, _));
     let is_array = matches!(tys[0], Ty::Adt(Adt::Array, _));
