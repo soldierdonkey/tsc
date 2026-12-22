@@ -435,8 +435,9 @@ enum Sp {
     /// A pattern that matches only some values of a type no finite set of
     /// constructors covers: a number, a string, a comparison.
     Opaque,
-    /// A list or array pattern: the items before the first `..`, those
-    /// after the last, and whether it has one.
+    /// A list or array pattern: the items before the first `..`, then the
+    /// wildcards between two `..`; the items after the last; and whether it
+    /// has one.
     Seq(Vec<Sp>, Vec<Sp>, bool),
 }
 
@@ -481,7 +482,11 @@ fn simplify(p: &ir::Pat) -> Sp {
                     if middle.iter().any(|m| !matches!(m, Sp::Wild)) {
                         Sp::Opaque
                     } else {
-                        Sp::Seq(pats(&items[..f]), pats(&items[l + 1..]), true)
+                        // each _ between two .. needs an item, wherever it
+                        // is: .. _ .. matches what _ .. does
+                        let mut before = pats(&items[..f]);
+                        before.extend(middle);
+                        Sp::Seq(before, pats(&items[l + 1..]), true)
                     }
                 }
                 _ => unreachable!(),

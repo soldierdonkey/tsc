@@ -396,6 +396,18 @@ fn list_patterns() {
         ),
         "3"
     );
+    let some = |l: &str| {
+        shown(
+            "",
+            &format!(
+                "(match {l}
+                    (list)         => \"empty\"
+                    (list .. _ ..) => \"some\")"
+            ),
+        )
+    };
+    assert_eq!(some("(list [i32])"), "empty");
+    assert_eq!(some("(list 1)"), "some");
 }
 
 #[test]

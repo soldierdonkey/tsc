@@ -183,6 +183,47 @@ fn a_match_must_be_exhaustive() {
 }
 
 #[test]
+fn a_wildcard_between_two_rests_needs_an_item() {
+    // #exhaustive_match, #several_rest_patterns, #guards_not_exhaustive
+    let t = typed(
+        "(define l : [List i32] = (list 1))\n\
+         (define a = (match l (list .. _ ..) => 1))\n\
+         (define b = (match l (list) => 0 (list .. _ ..) => 1))\n\
+         (define c = (match l (list .. _ ..) => 1 (list) => 0))\n\
+         (define d = (match l (list) => 0 (list _) => 1 (list _ .. _ .. _) => 2))\n\
+         (define e = (match l (list) => 0 (list _) => 1 (list _ .. _ ..) => 2))\n\
+         (define f = (match l (list) => 0 (list .. _ .. _ ..) => 1))\n\
+         (define g = (match l (list) => 0 (list .. 1 ..) => 1 (list .. _ ..) => 2))\n\
+         (define h = (match l (list) => 0 (list .. 1 ..) => 1))\n\
+         (define i = (match l (list) => 0 (list .. _ ..) if (> 2 1) => 1))\n\
+         (define j = (match (Option.Some l) (Option.None) => 0 (Option.Some (list .. _ ..)) => 1))\n\
+         (define k = (match (Option.Some l) (Option.None) => 0 (Option.Some (list .. _ ..)) => 1 (Option.Some (list)) => 2))",
+    );
+    assert_errors(
+        &t,
+        &[
+            "2 match", "5 match", "7 match", "9 match", "10 match", "11 match",
+        ],
+    );
+}
+
+#[test]
+fn a_wildcard_between_two_rests_of_an_array() {
+    // #array_pattern_fit: the items between two .. count, and an array
+    // pattern that fits covers its length. c and e do not fit, which is
+    // their only error.
+    let t = typed(
+        "(define a = (match (array 1 2 3) (array .. _ ..) => 1))\n\
+         (define b = (match (array 1 2 3) (array _ .. _ .. _) => 1))\n\
+         (define c = (match (array 1 2) (array _ .. _ .. _) => 1))\n\
+         (define d = {fn [forall (N : usize) with [Lt 0 N]] |xs : [Array i32 N] -> i32| (match xs (array .. _ ..) => 1)})\n\
+         (define e = {fn [forall (N : usize)] |xs : [Array i32 N] -> i32| (match xs (array .. _ ..) => 1)})\n\
+         (define f = (match (array true false) (array true .. _ ..) => 1 (array false ..) => 2))",
+    );
+    assert_errors(&t, &["3 type_mismatch", "5 type_mismatch"]);
+}
+
+#[test]
 fn a_match_on_a_recursive_type_is_checked() {
     // #exhaustive_match: only the parts a pattern looks into are taken
     // apart, so the check ends. Void has no value, so f's match leaves none
