@@ -365,39 +365,7 @@ impl<'a> Checker<'a> {
         vars: &[ParamId],
         _span: Span,
     ) {
-        for b in bounds {
-            let unsettled: HashSet<ParamId> = vars
-                .iter()
-                .copied()
-                .filter(|p| !s.contains_key(p))
-                .collect();
-            if unsettled.is_empty() {
-                return;
-            }
-            let g = b.subst(s);
-            let n = self.inputs_of(g.tr);
-            let mut free = HashSet::new();
-            for a in &g.args[..n.min(g.args.len())] {
-                a.free_params(&mut free);
-            }
-            if free.iter().any(|p| unsettled.contains(p)) {
-                continue;
-            }
-            let Ok(found) = self.solver().find(&g) else {
-                continue;
-            };
-            for (pattern, actual) in g.args[n..].iter().zip(&found.outputs) {
-                match (pattern, actual) {
-                    (GArg::Ty(p), GArg::Ty(t)) => {
-                        let _ = ty::match_ty(p, t, &unsettled, s);
-                    }
-                    (GArg::Val(Val::Param(p)), GArg::Val(v)) if unsettled.contains(p) => {
-                        s.insert(*p, GArg::Val(v.clone()));
-                    }
-                    _ => {}
-                }
-            }
-        }
+        self.solver().settle_outputs(bounds, s, vars);
     }
 
     /// Binds a call's or a recur's arguments to parameters, by position

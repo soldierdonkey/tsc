@@ -23,7 +23,6 @@ use std::rc::Rc;
 use syntax::diag::category;
 use syntax::{Diagnostic, Span};
 
-use crate::builtins::BUILTINS;
 use crate::deps::{Dependencies, Node};
 use crate::growth::{self, Key, MethodCode};
 use crate::ir::{self, Callee, Expr, ExprKind as E, FnDef, FnRef, InstId, PatKind as P, walk_mut};
@@ -590,10 +589,8 @@ impl Mono<'_> {
         let FnRef::Builtin { id, targs, .. } = r else {
             return;
         };
-        let magic = match BUILTINS[id.0 as usize].name {
-            "debug" | "assert_eq" => false,
-            "canonical" | "canonical_of" => true,
-            _ => return,
+        let Some(magic) = growth::takes_text(*id) else {
+            return;
         };
         if let Some(GArg::Ty(t)) = targs.first() {
             self.takes_text(from, t.clone(), magic, span);

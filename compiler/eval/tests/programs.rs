@@ -718,3 +718,53 @@ fn structs_and_enums() {
     );
     assert_eq!(r.ok(), "10\n");
 }
+
+#[test]
+fn calls_at_other_types_that_do_not_grow() {
+    // #no_growing_recursion: two parameters trade places
+    let r = run(
+        "(define trade = {fn [forall A B] |a : A b : B n : u32 -> u32|
+             (if (== n 0_u32) 0_u32 (trade b a (- n 1_u32)))})
+         (define main = {fn |-> Unit| (print (to_string (trade 1 \"x\" 3_u32)))})",
+    );
+    assert_eq!(r.ok(), "0\n");
+    // an argument with no parameter in it adds no edge, and (max N 0) is N
+    // (#normal_form)
+    let r = run(
+        "(define shift = {fn [forall A B] |a : A b : B n : u32 -> u32|
+             (if (== n 0_u32) 0_u32 (shift (list 1_u8) a (- n 1_u32)))})
+         (define pick = {fn [forall T (N : usize)] |x : T n : u32 -> usize|
+             (if (== n 0_u32) (value_of [N]) (pick [T] [(max N 0)] x (- n 1_u32)))})
+         (define main = {fn |-> Unit| (do
+             (print (to_string (shift 1 \"x\" 3_u32)))
+             (print (to_string (pick [u8] [7] 1 3_u32))))})",
+    );
+    assert_eq!(r.ok(), "0\n7\n");
+    // each impl's parameter is the bare T, though a body calls the method at
+    // a bigger type than its own (#repeat_error_site)
+    let r = run("(trait [Show T] show : [T -> string])
+         (impl [Show u8] show = {fn |n : u8 -> string| (to_string n)})
+         (impl [forall T with [Show T]] [Show [List T]] show = {fn |xs : [List T] -> string|
+             (fold xs \"\" {fn |out : string x : T -> string| (+ out (show x))})})
+         (struct [Twig T] |value : T kids : [Grove T]|)
+         (struct [Grove T] |twigs : [List [Twig T]]|)
+         (impl [forall T with [Show T]] [Show [Twig T]]
+             show = {fn |t : [Twig T] -> string| (+ (show t.value) (show t.kids))})
+         (impl [forall T with [Show T]] [Show [Grove T]]
+             show = {fn |g : [Grove T] -> string| (show g.twigs)})
+         (define main = {fn |-> Unit| (do
+             (let leaf = (Twig value = 2_u8 kids = (Grove twigs = (list [[Twig u8]]))))
+             (print (show (Twig value = 1_u8 kids = (Grove twigs = (list leaf leaf))))))})");
+    assert_eq!(r.ok(), "122\n");
+    // go calls whichever impl its bound finds, and only gets the type that
+    // impl has or a part of it (#method_dependencies)
+    let r = run("(struct [W T] |inner : T|)
+         (trait [Step A] step : [A u32 -> Unit])
+         (define go = {fn [forall T with [Step T]] |x : T n : u32 -> Unit| (step x n)})
+         (impl [Step u8] step = {fn |a : u8 n : u32 -> Unit| (print \"u8\")})
+         (impl [forall T with [Step T]] [Step [W T]]
+             step = {fn |a : [W T] n : u32 -> Unit|
+                 (if (== n 0_u32) (go a.inner n) (go a (- n 1_u32)))})
+         (define main = {fn |-> Unit| (go (W inner = (W inner = 1_u8)) 3_u32)})");
+    assert_eq!(r.ok(), "u8\n");
+}

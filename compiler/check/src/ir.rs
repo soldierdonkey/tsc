@@ -319,6 +319,29 @@ pub enum ListPat {
     Rest,
 }
 
+impl Pat {
+    /// Calls `f` on this pattern and every pattern inside it.
+    pub fn walk<'p>(&'p self, f: &mut impl FnMut(&'p Pat)) {
+        f(self);
+        match &self.kind {
+            PatKind::At(_, q) | PatKind::Box(q) => q.walk(f),
+            PatKind::Ctor { fields, .. } => {
+                for (_, q) in fields {
+                    q.walk(f);
+                }
+            }
+            PatKind::List(items) | PatKind::Array(items) => {
+                for i in items {
+                    if let ListPat::Pat(q) = i {
+                        q.walk(f);
+                    }
+                }
+            }
+            PatKind::Wild | PatKind::Bind(_) | PatKind::Lit(_) | PatKind::Eq { .. } => {}
+        }
+    }
+}
+
 impl Expr {
     pub fn error(span: Span) -> Expr {
         Expr {
@@ -326,6 +349,81 @@ impl Expr {
             ty: Ty::Error,
             span,
         }
+    }
+}
+
+/// Calls `f` on each expression directly inside `e`, those in the template
+/// of a generic closure and in a pattern's pins included.
+pub fn walk<'e>(e: &'e Expr, f: &mut impl FnMut(&'e Expr)) {
+    use ExprKind as E;
+    match &e.kind {
+        E::Call(c) => {
+            if let Callee::Value(v) = &c.callee {
+                f(v);
+            }
+            for (_, a) in &c.args {
+                f(a);
+            }
+            if let Some(x) = &c.copy {
+                f(x);
+            }
+            for (_, d) in &c.defaults {
+                f(d);
+            }
+        }
+        E::Do(items) => items.iter().for_each(f),
+        E::Let { value, .. } => f(value),
+        E::If { cond, then, els } => {
+            f(cond);
+            f(then);
+            f(els);
+        }
+        E::Match { subject, arms } => {
+            f(subject);
+            for a in arms {
+                a.pat.walk(&mut |p| {
+                    if let PatKind::Eq { value, .. } = &p.kind {
+                        f(value);
+                    }
+                });
+                if let Some(g) = &a.guard {
+                    f(g);
+                }
+                if let ArmBody::Value(v) = &a.body {
+                    f(v);
+                }
+            }
+        }
+        E::Loop(l) => {
+            for p in &l.params {
+                if let Some(d) = &p.default {
+                    f(d);
+                }
+            }
+            f(&l.body);
+        }
+        E::Recur { args, .. } => {
+            for (_, a) in args {
+                f(a);
+            }
+        }
+        E::Closure(d) | E::GenericClosure { template: d, .. } => {
+            for p in &d.params {
+                if let Some(x) = &p.default {
+                    f(x);
+                }
+            }
+            f(&d.body);
+        }
+        E::Instantiate { value, .. } => f(value),
+        E::Field { value, .. } => f(value),
+        E::Lit(_)
+        | E::Local(_)
+        | E::Global(_)
+        | E::Func(_)
+        | E::Fancy { .. }
+        | E::ValueOf(_)
+        | E::Error => {}
     }
 }
 

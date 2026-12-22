@@ -340,17 +340,28 @@ fn an_impls_defines_come_before_the_text_it_writes() {
 fn a_method_that_grows_is_an_error() {
     // #no_growing_recursion: through the trait's parameter, and through the
     // method's own (#method_forall)
-    for code in [
-        "(trait [Grow A] grow : [A -> Unit])\n\
-         (impl [forall T] [Grow [List T]] grow = {fn |a : [List T] -> Unit| (grow (list a))})\n\
-         (define main = {fn |-> Unit| (grow (list 1))})",
-        "(trait [Grow A] grow : [[forall U] A U -> Unit])\n\
-         (impl [Grow u8] grow = {fn [forall U] |a : u8 u : U -> Unit| (grow a (list u))})\n\
-         (define main = {fn |-> Unit| (grow 1_u8 2)})",
+    for (code, becomes) in [
+        (
+            "(trait [Grow A] grow : [A -> Unit])\n\
+             (impl [forall T] [Grow [List T]] grow = {fn |a : [List T] -> Unit| (grow (list a))})\n\
+             (define main = {fn |-> Unit| (grow (list 1))})",
+            "T becomes [List T]",
+        ),
+        (
+            "(trait [Grow A] grow : [[forall U] A U -> Unit])\n\
+             (impl [Grow u8] grow = {fn [forall U] |a : u8 u : U -> Unit| (grow a (list u))})\n\
+             (define main = {fn |-> Unit| (grow 1_u8 2)})",
+            "U becomes [List U]",
+        ),
     ] {
         let t = typed(code);
-        assert_errors(&t, &["2 type"]);
-        assert!(t.reports[0].contains("calls itself at ever bigger types"));
+        assert_eq!(
+            t.reports,
+            [format!(
+                "src/main.tsc:2: error (type): grow calls itself at ever bigger types, \
+                 which would need infinitely many copies: {becomes} here"
+            )]
+        );
     }
 }
 
@@ -366,8 +377,13 @@ fn growth_through_nested_generic_lets_is_an_error() {
             (if (== n 0_u32) 0 (outer [T] x)))})
          (define main = {fn |-> Unit| (print (to_string (grow [u8] 1 0_u32)))})",
     );
-    assert_eq!(t.reports.len(), 1, "{:?}", t.reports);
-    assert!(t.reports[0].contains("grow calls itself at ever bigger types"));
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:3: error (type): grow calls itself at ever bigger types, \
+          which would need infinitely many copies: T becomes [List V] here"
+        ]
+    );
 }
 
 #[test]

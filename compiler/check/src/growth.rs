@@ -2,18 +2,29 @@
 //! (`#recursive_groups`), and a generic fn may not call itself at them
 //! (`#no_growing_recursion`): both would need infinitely many copies.
 //!
-//! Here is the graph of the first, which canonical text needs before it
-//! walks the parts of a type, and what monomorphization knows of a copy: the
-//! code that a method call runs, and what tells its copies apart.
+//! The first check is the graph of the parameters of types, which canonical
+//! text needs before it walks the parts of a type. The second is the same
+//! graph, of the parameters of generic fns, built from their calls
+//! ([`graph`]). It runs on the typed program, before any copy is made, so a
+//! generic fn that grows is an error where it is written, whether or not
+//! anything calls it (`#checked_once`).
+//!
+//! A call that only a bound in scope proves has no edge: its impl is known
+//! only in a copy. Growth through such a call is found while the copies are
+//! made (`crate::mono`), which shares with the graph how it finds the code
+//! that a method call runs, and what tells the copies of code apart.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use crate::builtins::{BuiltinId, intrinsic};
-use crate::ir::{Expr, ExprKind as E, FnRef};
-use crate::resolve::{ItemId, ItemKind, Owner, Resolution};
-use crate::ty::{Adt, GArg, Goal, ParamId, Subst, TraitRef, Ty, Val};
-use crate::typeck::Typed;
-use crate::typeck::lookup::{Proof, Solver};
+use syntax::diag::category;
+use syntax::{Diagnostic, Span};
+
+use crate::builtins::{BUILTINS, BuiltinId, intrinsic};
+use crate::ir::{self, Callee, Expr, ExprKind as E, FnDef, FnRef, PatKind};
+use crate::resolve::{ItemId, ItemKind, LocalId, Owner, Resolution};
+use crate::ty::{self, Adt, FnTy, GArg, Goal, ParamId, Subst, TraitRef, Ty, Val};
+use crate::typeck::lookup::{Proof, Solver, add_bound, supertraits_of};
+use crate::typeck::{Names, Typed};
 
 /// What tells the copies of generic code apart (`#monomorphization`): the
 /// code, and an argument for each of its parameters.
@@ -112,6 +123,508 @@ pub(crate) fn method_code<'t>(
         params: imp.forall.iter().chain(&def.forall).copied().collect(),
         subst,
     })
+}
+
+/// Whether a built-in takes canonical text of its first type argument, and
+/// if so, whether the type's own impl is left out, only those of its parts
+/// used (`#canonical_of_magic`).
+pub(crate) fn takes_text(id: BuiltinId) -> Option<bool> {
+    match BUILTINS[id.0 as usize].name {
+        "debug" | "assert_eq" => Some(false),
+        "canonical" | "canonical_of" => Some(true),
+        _ => None,
+    }
+}
+
+// ---- generic fns ----
+
+/// Code whose parameters are nodes of the graph. The entries of one impl are
+/// apart, and so are the defaults of one struct: one may grow while the
+/// other does not.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Code {
+    Owner(Owner),
+    /// The default of a field: its type, its variant and its index.
+    Default(Adt, usize, usize),
+}
+
+/// A call that gives the parameter `to` an argument with `from` in it.
+struct Edge {
+    from: usize,
+    to: usize,
+    /// The argument is more than the parameter itself.
+    expands: bool,
+    arg: GArg,
+    span: Span,
+}
+
+/// The graph of `#no_growing_recursion`: a node for each parameter of each
+/// generic fn, and an edge for each parameter inside an argument of a call.
+#[derive(Default)]
+pub struct Graph {
+    nodes: Vec<(Code, ParamId)>,
+    index: HashMap<(Code, ParamId), usize>,
+    edges: Vec<Edge>,
+    /// The let each parameter of a generic let belongs to. The let is a
+    /// generic fn of its own, in the code around it.
+    lets: HashMap<ParamId, LocalId>,
+}
+
+/// Builds the graph from every generic body of a program, the prelude's
+/// included. Call it only on a program with no type errors.
+pub fn graph<'t>(typed: &'t Typed, res: &'t Resolution) -> Graph {
+    let mut b = Builder {
+        typed,
+        res,
+        graph: Graph::default(),
+        code: Code::Owner(Owner::Item(ItemId(0))),
+        bounds: Vec::new(),
+        let_params: HashMap::new(),
+        selves: HashMap::new(),
+        growing: HashMap::new(),
+    };
+    for id in sorted(typed.define_values.keys()) {
+        b.body(Code::Owner(Owner::Item(id)), &[], &typed.define_values[&id]);
+    }
+    for id in sorted(typed.trait_bodies.keys()) {
+        let ItemKind::Method { trait_item, .. } = res.item(id).kind else {
+            continue;
+        };
+        // the trait itself bounds its own body (#auto_body_checked_once)
+        let own = Goal {
+            tr: TraitRef::Item(trait_item),
+            args: typed.traits[&trait_item]
+                .params
+                .iter()
+                .map(|p| match typed.params.get(*p).kind {
+                    ty::Kind::Type => GArg::Ty(Ty::Param(*p)),
+                    _ => GArg::Val(Val::Param(*p)),
+                })
+                .collect(),
+        };
+        let code = Code::Owner(Owner::TraitBody(id));
+        b.body(code, &[own], &typed.trait_bodies[&id]);
+    }
+    let impls: HashMap<ItemId, usize> = typed
+        .impls
+        .iter()
+        .enumerate()
+        .map(|(i, imp)| (imp.item, i))
+        .collect();
+    for (id, e) in sorted(typed.impl_entries.keys()) {
+        let code = Code::Owner(Owner::ImplEntry(id, e));
+        let bounds = &typed.impls[impls[&id]].bounds;
+        b.body(code, bounds, &typed.impl_entries[&(id, e)]);
+    }
+    for adt in sorted(typed.adts.keys()) {
+        for (v, variant) in typed.adts[&adt].variants.iter().enumerate() {
+            for (i, field) in variant.fields.iter().enumerate() {
+                if let Some(d) = &field.default {
+                    b.body(Code::Default(adt, v, i), &[], d);
+                }
+            }
+        }
+    }
+    b.graph
+}
+
+/// Keys in order, so that the graph is the same each time.
+fn sorted<'k, K: Copy + Ord + 'k>(keys: impl Iterator<Item = &'k K>) -> Vec<K> {
+    let mut keys: Vec<K> = keys.copied().collect();
+    keys.sort();
+    keys
+}
+
+struct Builder<'t> {
+    typed: &'t Typed,
+    res: &'t Resolution,
+    graph: Graph,
+    /// The code being walked. The generic lets inside it are part of it.
+    code: Code,
+    /// The bounds in scope, supertraits added.
+    bounds: Vec<Goal>,
+    /// The forall list of each generic let met so far.
+    let_params: HashMap<LocalId, &'t [ParamId]>,
+    /// Each generic fn that the walk is inside, by its own name
+    /// (`#fn_name_binding`).
+    selves: HashMap<LocalId, (&'t FnDef, &'t FnTy)>,
+    /// What [`holds_itself_bigger`] gave for each type whose text is taken.
+    growing: HashMap<ItemId, bool>,
+}
+
+impl<'t> Builder<'t> {
+    /// Walks one body, with `bounds` in scope.
+    fn body(&mut self, code: Code, bounds: &[Goal], e: &'t Expr) {
+        self.code = code;
+        self.bounds.clear();
+        self.in_scope(bounds);
+        self.expr(e);
+    }
+
+    fn in_scope(&mut self, bounds: &[Goal]) {
+        let traits = &self.typed.traits;
+        for b in bounds {
+            add_bound(&mut self.bounds, b.clone(), |g| supertraits_of(traits, g));
+        }
+    }
+
+    fn solver(&self) -> Solver<'_> {
+        Solver {
+            traits: &self.typed.traits,
+            impls: &self.typed.impls,
+            scope: &self.bounds,
+            canonical: self.res.prelude_item("Canonical"),
+        }
+    }
+
+    fn expr(&mut self, e: &'t Expr) {
+        let bounds = self.bounds.len();
+        match &e.kind {
+            E::Func(r) => self.fn_ref(r, e.span),
+            E::Call(c) => self.call(c, e.span),
+            E::Instantiate { value, targs, .. } => {
+                if let E::Local(l) = &value.kind
+                    && let Some(&params) = self.let_params.get(l)
+                {
+                    self.edges(self.code, params, targs, e.span);
+                }
+            }
+            E::Let {
+                local: Some(l),
+                value,
+            } => {
+                if let E::GenericClosure { template, .. } = &value.kind {
+                    self.let_params.insert(*l, &template.forall);
+                    for p in &template.forall {
+                        self.graph.lets.insert(*p, *l);
+                    }
+                }
+            }
+            E::Match { arms, .. } => {
+                for a in arms {
+                    a.pat.walk(&mut |p| {
+                        if let PatKind::Eq { eq, .. } = &p.kind {
+                            self.fn_ref(eq, p.span);
+                        }
+                    });
+                }
+            }
+            E::Closure(d) | E::GenericClosure { template: d, .. } => {
+                if let Ty::Fn(f) = &e.ty
+                    && !d.forall.is_empty()
+                {
+                    self.in_scope(&f.bounds);
+                    if let Some(l) = d.self_local {
+                        self.selves.insert(l, (d, f));
+                    }
+                }
+            }
+            _ => {}
+        }
+        ir::walk(e, &mut |x| self.expr(x));
+        self.bounds.truncate(bounds);
+    }
+
+    fn call(&mut self, c: &'t ir::Call, span: Span) {
+        match &c.callee {
+            Callee::Fn(FnRef::Ctor {
+                adt,
+                variant,
+                targs,
+            }) if c.copy.is_none() => {
+                // it runs the defaults of the fields left out
+                let Some(info) = self.typed.adts.get(adt) else {
+                    return;
+                };
+                let v = variant.unwrap_or(0);
+                for (i, field) in info.variants[v].fields.iter().enumerate() {
+                    if field.default.is_some() && !c.args.iter().any(|(k, _)| *k == i) {
+                        self.edges(Code::Default(*adt, v, i), &info.params, targs, span);
+                    }
+                }
+            }
+            Callee::Fn(r) => self.fn_ref(r, span),
+            Callee::Value(v) => {
+                if let E::Local(l) = &v.kind
+                    && let Some(&(def, f)) = self.selves.get(l)
+                {
+                    self.own_name(def, f, &c.args, span);
+                }
+            }
+        }
+    }
+
+    /// A call of a generic fn by its own name (`#fn_name_per_call`). The IR
+    /// does not hold its type arguments, so the arguments settle them again
+    /// (`#settled_by_arguments`).
+    fn own_name(&mut self, def: &'t FnDef, f: &FnTy, args: &[(usize, Expr)], span: Span) {
+        let vars: HashSet<ParamId> = def.forall.iter().copied().collect();
+        let mut s = Subst::new();
+        for (i, a) in args {
+            let _ = ty::match_ty(&def.params[*i].ty, &a.ty, &vars, &mut s);
+        }
+        self.solver().settle_outputs(&f.bounds, &mut s, &def.forall);
+        for p in &def.forall {
+            if let Some(a) = s.get(p) {
+                self.edges(self.code, &[*p], std::slice::from_ref(a), span);
+            }
+        }
+    }
+
+    fn fn_ref(&mut self, r: &FnRef, span: Span) {
+        let targs = match r {
+            FnRef::Define { targs, .. }
+            | FnRef::Method { targs, .. }
+            | FnRef::Builtin { targs, .. } => targs,
+            _ => return,
+        };
+        if !targs.iter().any(has_params) {
+            return;
+        }
+        match r {
+            FnRef::Define { item, .. } => {
+                if let Some(value) = self.typed.define_values.get(item)
+                    && let E::Closure(def) = &value.kind
+                {
+                    let code = Code::Owner(Owner::Item(*item));
+                    self.edges(code, &def.forall, targs, span);
+                }
+            }
+            FnRef::Method { method, .. } => {
+                match method_code(self.typed, self.res, &self.solver(), *method, targs) {
+                    Some(MethodCode::Fn {
+                        key, owner, params, ..
+                    }) => self.runs(&key, owner, &params, span),
+                    Some(MethodCode::Builtin(id)) => self.text(id, targs, span),
+                    Some(MethodCode::Bound | MethodCode::NoImpl) | None => {}
+                }
+            }
+            FnRef::Builtin { id, .. } => self.text(*id, targs, span),
+            _ => {}
+        }
+    }
+
+    /// A use of the code of a method, at the arguments its key has.
+    fn runs(&mut self, key: &Key, owner: Owner, params: &[ParamId], span: Span) {
+        let (Key::Define(_, args) | Key::Entry(_, _, args) | Key::Auto(_, args)) = key;
+        self.edges(Code::Owner(owner), params, args, span);
+    }
+
+    /// What a built-in that takes canonical text uses: each Canonical impl of
+    /// the program's own that can write it (`#text_dependencies`), as far as
+    /// it is known before a copy is made.
+    fn text(&mut self, id: BuiltinId, targs: &[GArg], span: Span) {
+        let (Some(magic), Some(GArg::Ty(t))) = (takes_text(id), targs.first()) else {
+            return;
+        };
+        let Some(canonical) = self.res.prelude_item("canonical") else {
+            return;
+        };
+        let mut todo = if magic {
+            self.finite_parts(t)
+        } else {
+            vec![t.clone()]
+        };
+        let mut seen: HashSet<Ty> = HashSet::new();
+        while let Some(t) = todo.pop() {
+            if !seen.insert(t.clone()) {
+                continue;
+            }
+            let targs = [GArg::Ty(t.clone())];
+            match method_code(self.typed, self.res, &self.solver(), canonical, &targs) {
+                Some(MethodCode::Fn {
+                    key, owner, params, ..
+                }) => self.runs(&key, owner, &params, span),
+                Some(MethodCode::Bound) => {}
+                Some(MethodCode::Builtin(_) | MethodCode::NoImpl) | None => {
+                    todo.extend(self.finite_parts(&t));
+                }
+            }
+        }
+    }
+
+    /// The parts of a type, but none for one that breaks
+    /// `#recursive_groups`, whose parts may never end.
+    fn finite_parts(&mut self, t: &Ty) -> Vec<Ty> {
+        if let Ty::Adt(Adt::Item(item), _) = t
+            && *self
+                .growing
+                .entry(*item)
+                .or_insert_with(|| holds_itself_bigger(self.typed, *item))
+        {
+            return Vec::new();
+        }
+        parts(self.typed, t)
+    }
+
+    /// The edges of one call of `code`, which gives each of `params` an
+    /// argument.
+    fn edges(&mut self, code: Code, params: &[ParamId], args: &[GArg], span: Span) {
+        for (p, a) in params.iter().zip(args) {
+            let mut inside = HashSet::new();
+            a.free_params(&mut inside);
+            for q in sorted(inside.iter()) {
+                let edge = Edge {
+                    from: self.graph.node(self.code, q),
+                    to: self.graph.node(code, *p),
+                    expands: !is_plain(a),
+                    arg: a.clone(),
+                    span,
+                };
+                self.graph.edges.push(edge);
+            }
+        }
+    }
+}
+
+impl Graph {
+    fn node(&mut self, code: Code, p: ParamId) -> usize {
+        *self.index.entry((code, p)).or_insert_with(|| {
+            self.nodes.push((code, p));
+            self.nodes.len() - 1
+        })
+    }
+
+    /// Reports each group of generic fns that grows, once: at the first call
+    /// in it that grows, with what a parameter becomes there. An edge that
+    /// expands grows if it is on a cycle, that is, if both its ends are in
+    /// one strongly connected component. The wording is open
+    /// (`#open_diagnostic_wording`).
+    pub fn errors(&self, typed: &Typed, res: &Resolution) -> Vec<Diagnostic> {
+        let component = self.components();
+        let mut growing: Vec<&Edge> = self
+            .edges
+            .iter()
+            .filter(|e| e.expands && component[e.from] == component[e.to])
+            .collect();
+        growing.sort_by_key(|e| (e.span.file, e.span.start, e.from, e.to));
+        let mut reported: HashSet<(Code, Option<LocalId>)> = HashSet::new();
+        let mut diagnostics = Vec::new();
+        for e in growing {
+            let group: HashSet<_> = (0..self.nodes.len())
+                .filter(|&n| component[n] == component[e.to])
+                .map(|n| self.function(n))
+                .collect();
+            if group.is_disjoint(&reported) {
+                let names = Names {
+                    params: &typed.params,
+                    res,
+                };
+                diagnostics.push(Diagnostic::error(
+                    category::TYPE,
+                    e.span,
+                    format!(
+                        "{} calls itself at ever bigger types, which would need infinitely many copies: {} becomes {} here",
+                        self.name(e.to, typed, res),
+                        typed.params.get(self.nodes[e.to].1).name,
+                        ty::show_arg(&e.arg, &names),
+                    ),
+                ));
+            }
+            reported.extend(group);
+        }
+        diagnostics
+    }
+
+    /// The generic fn whose parameter a node is.
+    fn function(&self, n: usize) -> (Code, Option<LocalId>) {
+        let (code, p) = self.nodes[n];
+        (code, self.lets.get(&p).copied())
+    }
+
+    /// The name of the generic fn whose parameter a node is, as a call writes
+    /// it.
+    fn name(&self, n: usize, typed: &Typed, res: &Resolution) -> String {
+        match self.function(n) {
+            (_, Some(l)) => res.local(l).name.clone(),
+            (Code::Owner(owner), None) => code_name(typed, res, owner),
+            (Code::Default(adt, v, _), None) => {
+                let info = &typed.adts[&adt];
+                if info.is_enum {
+                    format!("{}.{}", info.name, info.variants[v].name)
+                } else {
+                    info.name.clone()
+                }
+            }
+        }
+    }
+
+    /// The strongly connected component of each node, by Kosaraju's
+    /// algorithm.
+    fn components(&self) -> Vec<usize> {
+        let n = self.nodes.len();
+        let mut forward = vec![Vec::new(); n];
+        let mut backward = vec![Vec::new(); n];
+        for e in &self.edges {
+            forward[e.from].push(e.to);
+            backward[e.to].push(e.from);
+        }
+        // the nodes, each after those it reaches first
+        let mut done = Vec::new();
+        let mut seen = vec![false; n];
+        for start in 0..n {
+            if seen[start] {
+                continue;
+            }
+            seen[start] = true;
+            let mut stack = vec![(start, 0)];
+            while let Some((at, next)) = stack.last_mut() {
+                if let Some(&to) = forward[*at].get(*next) {
+                    *next += 1;
+                    if !seen[to] {
+                        seen[to] = true;
+                        stack.push((to, 0));
+                    }
+                } else {
+                    done.push(*at);
+                    stack.pop();
+                }
+            }
+        }
+        let mut component = vec![usize::MAX; n];
+        for &start in done.iter().rev() {
+            if component[start] != usize::MAX {
+                continue;
+            }
+            component[start] = start;
+            let mut stack = vec![start];
+            while let Some(at) = stack.pop() {
+                for &to in &backward[at] {
+                    if component[to] == usize::MAX {
+                        component[to] = start;
+                        stack.push(to);
+                    }
+                }
+            }
+        }
+        component
+    }
+}
+
+/// The name of code as a call of it writes it: a method's for an impl's
+/// entry.
+pub(crate) fn code_name(typed: &Typed, res: &Resolution, owner: Owner) -> String {
+    match owner {
+        Owner::Item(i) | Owner::TraitBody(i) => res.item(i).name.clone(),
+        Owner::ImplEntry(i, e) => typed
+            .impls
+            .iter()
+            .find(|imp| imp.item == i)
+            .and_then(|imp| {
+                let TraitRef::Item(t) = imp.header.tr else {
+                    return None;
+                };
+                let (mi, _) = imp.entries.iter().find(|(_, x)| **x == e)?;
+                Some(typed.traits.get(&t)?.methods[*mi].name.clone())
+            })
+            .unwrap_or_default(),
+    }
+}
+
+fn has_params(a: &GArg) -> bool {
+    let mut inside = HashSet::new();
+    a.free_params(&mut inside);
+    !inside.is_empty()
 }
 
 // ---- types ----

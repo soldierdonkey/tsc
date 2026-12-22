@@ -1,7 +1,7 @@
 //! Name resolution, the dependency pass (`#define_dependencies`), the
-//! type pass (`#settled_by_arguments`), monomorphization
-//! (`#monomorphization`) and the typed IR that codegen and the evaluator
-//! read.
+//! type pass (`#settled_by_arguments`), the growth check
+//! (`#no_growing_recursion`), monomorphization (`#monomorphization`) and the
+//! typed IR that codegen and the evaluator read.
 //!
 //! Part of the front end shared with the compiler: kept when the
 //! interpreter is retired.
@@ -44,10 +44,11 @@ impl Checked {
     }
 }
 
-/// Resolves, type-checks and monomorphizes a loaded project, then checks
-/// the cycles among its defines and orders them. Method calls reach the
-/// dependency pass through monomorphization (`#method_dependencies`), so
-/// cycles are checked last.
+/// Resolves, type-checks and monomorphizes a loaded project, if no generic
+/// fn in it grows (`#no_growing_recursion`), then checks the cycles among
+/// its defines and orders them. Method calls reach the dependency pass
+/// through monomorphization (`#method_dependencies`), so cycles are checked
+/// last.
 pub fn check(project: &Project) -> Checked {
     check_with(project, None)
 }
@@ -65,10 +66,17 @@ pub(crate) fn check_with(project: &Project, returned: Option<(ModuleId, usize)>)
     let program = if diagnostics.iter().any(Diagnostic::is_error) {
         None
     } else {
-        let returned = returned.and_then(|at| res.item_of.get(&at).copied());
-        let p = mono::monomorphize(&typed, &res, &mut deps, returned);
-        diagnostics.extend(p.diagnostics.iter().cloned());
-        Some(p)
+        // a generic fn that grows would need copies without end
+        let growth = growth::graph(&typed, &res).errors(&typed, &res);
+        if growth.is_empty() {
+            let returned = returned.and_then(|at| res.item_of.get(&at).copied());
+            let p = mono::monomorphize(&typed, &res, &mut deps, returned);
+            diagnostics.extend(p.diagnostics.iter().cloned());
+            Some(p)
+        } else {
+            diagnostics.extend(growth);
+            None
+        }
     };
     let cycles = deps.check(&res);
     let failed = !cycles.is_empty();

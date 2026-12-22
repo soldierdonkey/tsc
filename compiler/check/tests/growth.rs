@@ -1,0 +1,253 @@
+//! Generic fns that call themselves at ever bigger types
+//! (`#no_growing_recursion`). Each test names the ids it checks.
+//!
+//! Most of these programs would need infinitely many copies, so if the
+//! check of them broke, compiling would not end. [`reports`] stops the whole
+//! run then.
+
+mod common;
+
+use std::sync::{Mutex, mpsc};
+use std::thread;
+use std::time::Duration;
+
+use common::typed;
+
+/// How long one program may take. Each needs well under a second.
+const LIMIT: Duration = Duration::from_secs(10);
+
+/// The reports of a program that may never finish compiling. Past the time
+/// limit the whole test run fails: a panic would leave the thread running,
+/// and taking memory. One program is checked at a time, so that no more than
+/// one ever takes it.
+fn reports(text: &str) -> Vec<String> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let (send, receive) = mpsc::channel();
+    let program = text.to_string();
+    // the typed program holds `Rc`s, so only the reports leave the thread
+    thread::spawn(move || send.send(typed(&program).reports));
+    match receive.recv_timeout(LIMIT) {
+        Ok(reports) => reports,
+        Err(e) => {
+            eprintln!("no answer ({e}) for this program:\n{text}");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// One report of a fn that grows: its line, the fn, the parameter and what
+/// the parameter becomes.
+type Growth = (u32, &'static str, &'static str, &'static str);
+
+fn assert_grows(text: &str, want: &[Growth]) {
+    let want: Vec<String> = want
+        .iter()
+        .map(|(line, name, param, arg)| {
+            format!(
+                "src/main.tsc:{line}: error (type): {name} calls itself at ever bigger types, \
+                 which would need infinitely many copies: {param} becomes {arg} here"
+            )
+        })
+        .collect();
+    assert_eq!(reports(text), want, "\n{text}");
+}
+
+#[test]
+fn a_value_argument_that_grows() {
+    // #no_growing_recursion, #recursive_groups: a value parameter inside an
+    // expression is nested
+    assert_grows(
+        "(define g = {fn [forall (I : usize)] |-> Unit| (g [(+ I 1)])})
+         (define main = {fn |-> Unit| (g [1])})",
+        &[(1, "g", "I", "(+ 1 I)")],
+    );
+    // through generic lets inside each other
+    assert_grows(
+        "(define g = {fn [forall T (N : usize)] |x : T n : u32 -> u32| (do
+             (let h = {fn [forall U] |u : U -> u32| (do
+                 (let k = {fn [forall V] |v : V -> u32| (g [T] [(+ N 1)] x n)})
+                 (k [U] u))})
+             (if (== n 0_u32) 0 (h [T] x)))})
+         (define main = {fn |-> Unit| (print (to_string (g [u8] [1] 1_u8 0_u32)))})",
+        &[(3, "g", "N", "(+ 1 N)")],
+    );
+    assert_grows(
+        "(define up = {fn [forall T (N : usize)] |x : T k : u8 -> u8| (do
+             (let a = {fn [forall V] |v : V -> u8| (do
+                 (let b = {fn [forall W] |w : W -> u8| (up [T] [(+ N N)] x 0_u8)})
+                 (b [V] v))})
+             (if (== k 0_u8) 0_u8 (a [T] x)))})
+         (define main = {fn |-> Unit| (debug (up [u8] [1] 0 0))})",
+        &[(3, "up", "N", "(+ N N)")],
+    );
+}
+
+#[test]
+fn growth_at_two_types() {
+    // #no_growing_recursion: each copy asks for a type twice as big, or for
+    // two more copies
+    assert_grows(
+        "(trait [Grow A] grow : [[forall U] A U -> Unit])
+         (impl [Grow u8]
+             grow = {fn [forall U] |a : u8 u : U -> Unit|
+                 (if false (grow a {fn |x : U -> U| x}) ())})
+         (define main = {fn |-> Unit| (grow 1_u8 2)})",
+        &[(4, "grow", "U", "[U -> U]")],
+    );
+    assert_grows(
+        "(define g = {fn [forall T] |x : T n : u32 -> u32| (if (== n 0_u32) 0
+             (+ (g (list x) (- n 1_u32)) (g (box x) (- n 1_u32))))})
+         (define main = {fn |-> Unit| (print (to_string (g [u8] 1 0_u32)))})",
+        &[(2, "g", "T", "[List T]")],
+    );
+    assert_grows(
+        "(define g = {fn [forall T] |x : T n : u32 -> u32| (do
+             (let h = {fn [forall U] |u : U -> u32| (if (== n 0_u32) 0
+                 (+ (g (list u) (- n 1_u32)) (g (box u) (- n 1_u32))))})
+             (h [T] x))})
+         (define main = {fn |-> Unit| (print (to_string (g [u8] 1 0_u32)))})",
+        &[(3, "g", "T", "[List U]")],
+    );
+    for body in [
+        "(do (let k = {fn [forall V] |v : V -> u32| (if (== n 0_u32) 0
+             (+ (g (list v) (- n 1_u32)) (g (box v) (- n 1_u32))))}) (k [U] u))",
+        "(do (let k = {fn [forall V] |v : V -> u32|
+             (+ (g (list v) n) (g (box v) n))}) (if (== n 0_u32) 0 (k [U] u)))",
+    ] {
+        assert_grows(
+            &format!(
+                "(define g = {{fn [forall T] |x : T n : u32 -> u32| (do
+                     (let h = {{fn [forall U] |u : U -> u32| {body}}})
+                     (h [T] x))}})
+                 (define main = {{fn |-> Unit| (print (to_string (g [u8] 1 0_u32)))}})"
+            ),
+            &[(3, "g", "T", "[List V]")],
+        );
+    }
+}
+
+#[test]
+fn growth_is_an_error_where_it_is_written() {
+    // #no_growing_recursion, #checked_once: main calls none of these
+    assert_grows(
+        "(define depth = {fn [forall T] |x : T n : u32 -> u32|
+             (if (== n 0_u32) 0_u32 (depth (list x) (- n 1_u32)))})",
+        &[(2, "depth", "T", "[List T]")],
+    );
+    assert_grows(
+        "(trait [Grow A] grow : [A -> Unit])
+         (impl [forall T] [Grow [List T]] grow = {fn |a : [List T] -> Unit| (grow (list a))})",
+        &[(2, "grow", "T", "[List T]")],
+    );
+    // a trait's own body, whose parameters are the trait's
+    assert_grows(
+        "(trait [Nest A] base : [A -> u8]
+             nest = {fn |a : A -> u8| (nest (list a))})
+         (impl [forall T] [Nest [List T]] base = {fn |a : [List T] -> u8| 1})",
+        &[(2, "nest", "A", "[List A]")],
+    );
+    // two groups, and a function used as a value
+    assert_grows(
+        "(define g = {fn [forall (I : usize)] |-> Unit| (g [(+ I 1)])})
+         (define h = {fn [forall T] |x : T -> Unit| (do (let k = h [[List T]]) ())})",
+        &[(1, "g", "I", "(+ 1 I)"), (2, "h", "T", "[List T]")],
+    );
+}
+
+#[test]
+fn growth_through_a_fns_own_name() {
+    // #no_growing_recursion, #fn_name_per_call
+    assert_grows(
+        "(define f = {fn go [forall T] |x : T n : u32 -> u32|
+             (if (== n 0_u32) 0 (go (list x) (- n 1_u32)))})
+         (define main = {fn |-> Unit| (print (to_string (f [u8] 1 3_u32)))})",
+        &[(2, "f", "T", "[List T]")],
+    );
+    assert_grows(
+        "(trait [Grow A] grow : [[forall U] A U u32 -> Unit])
+         (impl [Grow u8] grow = {fn go [forall U] |a : u8 u : U n : u32 -> Unit|
+             (if (== n 0_u32) () (go a (list u) (- n 1_u32)))})
+         (define main = {fn |-> Unit| (grow 1_u8 2 1_u32)})",
+        &[(3, "grow", "U", "[List U]")],
+    );
+    assert_grows(
+        "(define main = {fn |-> Unit| (do
+             (let f = {fn go [forall T] |x : T n : u32 -> u32|
+                 (if (== n 0_u32) 0 (go (list x) (- n 1_u32)))})
+             (print (to_string (f [u8] 1 3_u32))))})",
+        &[(3, "f", "T", "[List T]")],
+    );
+    // from a closure that another generic let calls
+    assert_grows(
+        "(define main = {fn |-> Unit| (do
+             (let f = {fn [forall T] |x : T k : [u32 -> u32] -> u32| (k 1_u32)})
+             (let g = {fn go [forall T] |x : T n : u32 -> u32| (if (== n 0_u32) 7
+                 (f [T] x {fn |m : u32 -> u32| (go (list x) (- n m))}))})
+             (print (to_string (g [u8] 1 3_u32))))})",
+        &[(4, "g", "T", "[List T]")],
+    );
+    // an impl's output settles the argument (#bounds_settle_outputs)
+    assert_grows(
+        "(trait [Next A B] given A next : [A -> B])
+         (impl [forall T] [Next [List T] [List [List T]]]
+             next = {fn |a : [List T] -> [List [List T]]| (list a)})
+         (define f = {fn go [forall A B with [Next A B]] |a : A n : u32 -> u32|
+             (if (== n 0_u32) 0 (go (list a) (- n 1_u32)))})",
+        &[(5, "f", "A", "[List A]")],
+    );
+}
+
+#[test]
+fn growth_through_other_code() {
+    // two defines are one group, so one report, at the first call that grows
+    assert_grows(
+        "(define f = {fn [forall T] |x : T n : u32 -> u32| (if (== n 0_u32) 0 (h (list x) n))})
+         (define h = {fn [forall U] |y : U n : u32 -> u32|
+             (+ (f y (- n 1_u32)) (h y (- n 1_u32)))})
+         (define main = {fn |-> Unit| (print (to_string (f 1 0_u32)))})",
+        &[(1, "h", "U", "[List T]")],
+    );
+    // the defaults a constructor fills in (#generic_constructors)
+    assert_grows(
+        "(struct [S T] |x : u8 = (mk [[List T]])|)
+         (define mk = {fn [forall T] |-> u8| (do (let s = (S [T])) s.x)})
+         (define main = {fn |-> Unit| (if false (print (to_string (mk [u8]))) ())})",
+        &[(1, "mk", "T", "[List T]")],
+    );
+    assert_grows(
+        "(struct [S T] |x : [-> Unit] = {fn |-> Unit| (do (S [[List T]]) ())}|)
+         (define main = {fn |-> Unit| (if false (do (S [u8]) ()) ())})",
+        &[(1, "S", "T", "[List T]")],
+    );
+    assert_grows(
+        "(enum [E T] End
+             More |x : [-> Unit] = {fn |-> Unit| (do (E.More [[List T]]) ())}|)",
+        &[(2, "E.More", "T", "[List T]")],
+    );
+    // canonical text runs a program's impl (#text_dependencies)
+    assert_grows(
+        "(struct [W T] |inner : T|)
+         (impl [forall T] [Canonical [W T]] canonical = {fn |w : [W T] -> string|
+             (canonical_of (list (W inner = (list w.inner))))})
+         (define main = {fn |-> Unit| (if false (debug (W inner = 1_u8)) ())})",
+        &[(3, "canonical", "T", "[List T]")],
+    );
+    // an impl's output settles the argument (#lookup_by_inputs)
+    assert_grows(
+        "(trait [Next A B] given A next : [A -> B])
+         (impl [forall T] [Next [List T] [List [List T]]]
+             next = {fn |a : [List T] -> [List [List T]]| (list a)})
+         (define go = {fn [forall T] |a : [List T] n : u32 -> Unit|
+             (if (== n 0_u32) () (go (next a) (- n 1_u32)))})
+         (define main = {fn |-> Unit| (go (list 1) 0_u32)})",
+        &[(5, "go", "T", "[List T]")],
+    );
+    // a pin compares with an impl (#pin_compares)
+    assert_grows(
+        "(struct [W T] |inner : T|)
+         (impl [forall T] [PartialEq [W T]] == = {fn |a : [W T] b : [W T] -> bool|
+             (do (let c = (W inner = a)) (match c ^c => true _ => false))})",
+        &[(3, "==", "T", "[W T]")],
+    );
+}

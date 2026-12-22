@@ -63,6 +63,38 @@ pub fn inputs_of(traits: &HashMap<ItemId, TraitInfo>, tr: TraitRef) -> usize {
     }
 }
 
+/// Puts a bound in scope, with its supertraits (`#supertraits_implied`).
+/// `supertraits` gives the direct ones of a bound.
+pub fn add_bound(bounds: &mut Vec<Goal>, g: Goal, mut supertraits: impl FnMut(&Goal) -> Vec<Goal>) {
+    let mut todo = vec![g];
+    let mut seen = 0;
+    while let Some(g) = todo.pop() {
+        seen += 1;
+        if seen > 64 || bounds.contains(&g) {
+            continue;
+        }
+        todo.extend(supertraits(&g));
+        bounds.push(g);
+    }
+}
+
+/// The direct supertraits of a bound, at its arguments.
+pub fn supertraits_of(traits: &HashMap<ItemId, TraitInfo>, g: &Goal) -> Vec<Goal> {
+    let TraitRef::Item(t) = g.tr else {
+        return Vec::new();
+    };
+    let Some(info) = traits.get(&t) else {
+        return Vec::new();
+    };
+    let s: Subst = info
+        .params
+        .iter()
+        .copied()
+        .zip(g.args.iter().cloned())
+        .collect();
+    info.supertraits.iter().map(|sup| sup.subst(&s)).collect()
+}
+
 impl Solver<'_> {
     pub fn find(&self, g: &Goal) -> Result<Found, LookupErr> {
         self.find_in(g, &mut Vec::new())
@@ -172,6 +204,44 @@ impl Solver<'_> {
                 Err(LookupErr::NoImpl(g.clone()))
             }
             TraitRef::Lt | TraitRef::Le => unreachable!(),
+        }
+    }
+
+    /// Settles the outputs of bounds whose inputs are known, in order
+    /// (`#bounds_settle_outputs`, `#lookup_by_inputs`).
+    pub fn settle_outputs(&self, bounds: &[Goal], s: &mut Subst, vars: &[ParamId]) {
+        for b in bounds {
+            let unsettled: HashSet<ParamId> = vars
+                .iter()
+                .copied()
+                .filter(|p| !s.contains_key(p))
+                .collect();
+            if unsettled.is_empty() {
+                return;
+            }
+            let g = b.subst(s);
+            let n = inputs_of(self.traits, g.tr);
+            let mut free = HashSet::new();
+            for a in &g.args[..n.min(g.args.len())] {
+                a.free_params(&mut free);
+            }
+            if free.iter().any(|p| unsettled.contains(p)) {
+                continue;
+            }
+            let Ok(found) = self.find(&g) else {
+                continue;
+            };
+            for (pattern, actual) in g.args[n..].iter().zip(&found.outputs) {
+                match (pattern, actual) {
+                    (GArg::Ty(p), GArg::Ty(t)) => {
+                        let _ = ty::match_ty(p, t, &unsettled, s);
+                    }
+                    (GArg::Val(Val::Param(p)), GArg::Val(v)) if unsettled.contains(p) => {
+                        s.insert(*p, GArg::Val(v.clone()));
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 

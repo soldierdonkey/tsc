@@ -1001,29 +1001,14 @@ impl<'a> Checker<'a> {
 
     /// Puts a bound in scope, with its supertraits (`#supertraits_implied`).
     fn push_bound(&mut self, g: Goal) {
-        let mut todo = vec![g];
-        let mut seen = 0;
-        while let Some(g) = todo.pop() {
-            seen += 1;
-            if seen > 64 || self.cx.bounds.contains(&g) {
-                continue;
-            }
+        let mut bounds = std::mem::take(&mut self.cx.bounds);
+        lookup::add_bound(&mut bounds, g, |g| {
             if let TraitRef::Item(t) = g.tr {
                 self.trait_info(t);
-                if let Some(info) = self.traits.get(&t) {
-                    let s: ty::Subst = info
-                        .params
-                        .iter()
-                        .copied()
-                        .zip(g.args.iter().cloned())
-                        .collect();
-                    for sup in &info.supertraits {
-                        todo.push(sup.subst(&s));
-                    }
-                }
             }
-            self.cx.bounds.push(g);
-        }
+            lookup::supertraits_of(&self.traits, g)
+        });
+        self.cx.bounds = bounds;
     }
 
     /// A bound, an impl header or a supertrait (`#bound_syntax`).
