@@ -1606,3 +1606,44 @@ fn long_lists_grow_in_linear_time_and_no_stack() {
         ],
     );
 }
+
+#[test]
+fn strings_are_read_by_byte() {
+    // #string_bytes, #utf8_strings
+    let past = format!("(== (get \"ab\" {LARGEST}) (Option.None [u8]))");
+    // a char past ASCII is bytes of 128 and up, so none is whitespace
+    let items = "(define space = {fn |b : u8 -> bool| (or (== b 32_u8) (== b 9_u8))})\n\
+                 (struct Words |count : u32 inside : bool|)\n\
+                 (define words = {fn |s : string -> u32|\n\
+                     (Words.count (fold s (Words count = 0 inside = false) {fn |w : Words b : u8 -> Words|\n\
+                         (if (space b)\n\
+                             (Words ..w inside = false)\n\
+                             (Words count = (if w.inside w.count (+ w.count 1_u32)) inside = true))}))})\n\
+                 (define bytes = {fn |s : string -> [List u8]| (fold s (list [u8]) push [[List u8]])})\n\
+                 (define is_empty = {fn [forall C with [Len C]] |c : C -> bool| (== (len c) 0_usize)})";
+    compares(
+        items,
+        &[
+            ("(== (len \"日本\") 6_usize)", true),
+            ("(== (len \"\") 0_usize)", true),
+            ("(is_empty \"\")", true),
+            ("(is_empty \"a\")", false),
+            (
+                "(== (get \"héllo\" 1) (Option.Some [u8] value = 195))",
+                true,
+            ),
+            (
+                "(== (get \"héllo\" 5) (Option.Some [u8] value = 111))",
+                true,
+            ),
+            ("(== (get \"héllo\" 6) (Option.None [u8]))", true),
+            ("(== (get \"\" 0) (Option.None [u8]))", true),
+            (&past, true),
+            ("(== (bytes \"hé\") (list [u8] 104 195 169))", true),
+            ("(== (bytes \"\") (list [u8]))", true),
+            ("(== (words \"日本 語\\tabc\") 3_u32)", true),
+            ("(== (words \"  a  b \") 2_u32)", true),
+            ("(== (words \"\") 0_u32)", true),
+        ],
+    );
+}

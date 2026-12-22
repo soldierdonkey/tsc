@@ -526,10 +526,17 @@ impl Interp<'_> {
             Op::Get => {
                 // #get_returns_option
                 let i = usize::try_from(int(args.get(1))).ok();
-                Value::option(i.and_then(|i| items(x()).get(i)).map(|x| Value::clone(x)))
+                Value::option(i.and_then(|i| match x() {
+                    // #string_bytes
+                    Value::Str(s) => s.as_bytes().get(i).map(|&b| Value::Int(b.into())),
+                    v => items(v).get(i).map(|x| Value::clone(x)),
+                }))
             }
-            // #len
-            Op::Len => Value::Int(items(x()).len() as i128),
+            // #len, and a string's is in bytes (#string_bytes)
+            Op::Len => Value::Int(match x() {
+                Value::Str(s) => s.len(),
+                v => items(v).len(),
+            } as i128),
             Op::Push => {
                 // #push
                 let Value::Items(xs) = x() else {

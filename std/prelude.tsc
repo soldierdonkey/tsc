@@ -1798,17 +1798,20 @@
     get : [C usize -> [Option T]])
 (impl [forall T] [Get [List T] T] get = intrinsic)
 (impl [forall T (N : usize)] [Get [Array T N] T] get = intrinsic)
+; a string's items are its UTF-8 bytes (#string_bytes)
+(impl [Get string u8] get = intrinsic)
 
 ;: Counts the items of a container.
 ;: type C: the container
 (trait [Len C]
     ;: Returns how many items a container holds.
     ;: param 1: the container
-    ;: returns: the number of its items
+    ;: returns: the number of its items; for a string, of its UTF-8 bytes
     len : [C -> usize])
 (impl [forall T] [Len [List T]] len = intrinsic)
 (impl [forall T (N : usize)] [Len [Array T N]]
     len = {fn |_ : [Array T N] -> usize| (value_of [N])})
+(impl [Len string] len = intrinsic)
 
 ;: Adds an item at the end of a container.
 ;: type C: the container
@@ -1889,6 +1892,13 @@
                 (Option.Some x) => (recur i = (+ i 1_usize) acc = (step acc x))
                 (Option.None)   => acc))})
 (impl [forall T (N : usize)] [Fold [Array T N] T] fold = intrinsic)
+; a string's items are its UTF-8 bytes (#string_bytes)
+(impl [Fold string u8]
+    fold = {fn [forall U] |s : string init : U step : [U u8 -> U] -> U|
+        (loop |i : usize = 0 acc : U = init -> U|
+            (match (get s i)
+                (Option.Some x) => (recur i = (+ i 1_usize) acc = (step acc x))
+                (Option.None)   => acc))})
 
 ;: Calls a function on the items at each index of two containers.
 ;: type A: the first container

@@ -14,7 +14,7 @@ questions (`#open_list_operations` for good, `#open_to_string_text`,
 
 - **Area:** `builtins`
 - **Added:** 2026-12-11
-- **Progress:** 4/7 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 5/7 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The gaps
 
@@ -23,7 +23,7 @@ questions (`#open_list_operations` for good, `#open_to_string_text`,
 | [Containers of a program's types](#containers-of-a-programs-types) | Closed. Only a `Map` that holds a program's own struct or enum still cannot be compared, until `#open_map` | `std/prelude.tsc`; `compiler/eval/src/builtins.rs`, `built_in_only` |
 | [A program's Canonical impls](#a-programs-canonical-impls) | Closed. Outside doc examples, text that `#canonical_text_checks` would refuse is written as the impl returned it ([open](#text-that-fails-its-check)) | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs`, `compiler/eval/src/layout.rs` |
 | [Integers of 128 and 256 bits](#integers-of-128-and-256-bits) | Closed. The evaluator still stops on `ubig`, `ibig`, `f128` and `f256`, until milestone 6 | `compiler/eval/src/value.rs`, `compiler/eval/src/num.rs`, `compiler/eval/src/bigint.rs` |
-| [Provisional list operations](#provisional-list-operations) | Lists have only `get`, and `map`, `fold` and `zip` as array methods (`#get_trait`, `#map_fold_zip_traits`) | the spec, `std/prelude.tsc`, `compiler/check/src/builtins.rs`, `compiler/check/src/prelude.rs`, `compiler/eval/src/builtins.rs` |
+| [Provisional list operations](#provisional-list-operations) | Closed. The set for good is milestone 5's (`#open_list_operations`) | the spec, `std/prelude.tsc`, `compiler/check/src/builtins.rs`, `compiler/check/src/prelude.rs`, `compiler/eval/src/builtins.rs` |
 | [Doc examples](#doc-examples) | The prelude has 7 doc examples, so most traits have none | `std/prelude.tsc` |
 
 ### Containers of a program's types
@@ -108,22 +108,22 @@ uses LLVM's own `i128` and `i256`.
 
 ### Provisional list operations
 
-Example programs need more than `get`. The word count of milestone 2
-needs at least a list's length. `#get` already uses a `len` that does not
-exist (`#open_list_operations`). A provisional set comes now, and the
+Lists had only `get`, and example programs need more. The word count of
+milestone 2 needs at least a list's length, and the spec's examples already
+used a `len` that did not exist. A provisional set comes now, and the
 operations for good are settled in milestone 5, in place of it. If macros
 then make `list` and `array` prelude macros, they move then too
 (`#list_special_builtin`).
 
 The provisional set is `len`, `push`, `set` and `filter` on lists, and the
-list impls of `fold`, `map` and `zip`, whose traits already exist
+list impls of `fold`, `map` and `zip`, whose traits already existed
 (`#map_fold_zip_traits`). `zip` on lists of different lengths stops at the
 end of the shorter. An array gets `len` too, as a wrapper of
 `(value_of [N])` (`#value_of`), so generic code can measure either.
 
 All four are methods of new prelude traits, as `get`, `map`, `fold` and
 `zip` are. `len` and `set` have impls for lists and arrays, so the
-built-in function `set` of `#set` becomes the array impl of `set`'s
+built-in function `set` of `#set` became the array impl of `set`'s
 trait. An array cannot change its length, so `push` and `filter` have a
 list impl only. The traits are `Len`, `Push`, `SetItem` and `Filter`,
 which leaves `Set` free for a set type.
@@ -221,7 +221,7 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
       canonical text reaches their type, lay their text out
       (`#canonical_layout`), check it (`#canonical_text_checks`), and
       remove the temporary choice from `compiler/README.md`.
-- [ ] [Provisional list operations](#provisional-list-operations): add
+- [x] [Provisional list operations](#provisional-list-operations): add
       their traits and impls to the spec and `std/prelude.tsc`, move
       `set` from `compiler/check/src/builtins.rs` and
       `compiler/check/src/prelude.rs` to its trait, and update the
@@ -234,7 +234,7 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
 ## Files
 
 - `std/prelude.tsc`
-- `spec/builtins.tscd`
+- `spec/builtins.tscd`, `spec/types.tscd`, `spec/lexical.tscd`
 - `compiler/check/src/builtins.rs`, `compiler/check/src/prelude.rs`,
   `compiler/check/src/mono.rs`
 - `compiler/eval/src/builtins.rs`, `compiler/eval/src/text.rs`,
@@ -253,6 +253,21 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
   may add `as_chars`, giving a string's chars as a list, beside the
   reads by byte. (deferred 2026-12-21)
 
+### The cost of push
+
+- [ ] Does the spec promise that `push` writes into the list's own buffer
+  when the list is not used again? Without a promise, a loop that builds a
+  list with `push`, as `map` and `filter` do, may take quadratic time in a
+  correct compiler. Options: (1) yes, in a rule beside `#push`, in the words
+  `#big_values_on_heap` has for the big types: the item goes into the
+  buffer, whose capacity doubles when it is full; (2) say nothing until
+  milestone 3 defines "used again"
+  ([lints-memory-lints](lints-memory-lints.md)). Leaning: (1), since a loop
+  that grows one value should take linear time for a list too, and that
+  definition will then cover both rules. It blocks no step: the evaluator
+  takes linear time either way, by its own choice (`Items` in
+  `compiler/eval/src/value.rs`).
+
 ### Text of a prelude method
 
 - [ ] What is the canonical text of a prelude trait's method used as a
@@ -266,7 +281,8 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
   method; (2) the path and the type arguments, for every one, `+`
   included; (3) as today. Leaning: (1), since the spec writes `+` so,
   `#full_paths` gives built-in names no path, and how a body is written
-  stays hidden. It blocks no step; the change is
+  stays hidden. Now one method can have both forms: `fold` has its path on
+  a list and none on an array. It blocks no step; the change is
   in `compiler/eval/src/text.rs`.
 
 ### The string canonical returns
@@ -423,3 +439,34 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
   - Inferred: a failed check is no panic, so no `panics:` states it, and it is
     reported at the impl's line, under the example's (mirrors
     `Failure::Unsupported` in `compiler/eval/src/fail.rs`).
+- 2026-12-21, provisional list operations: done. The entry's line on the set
+  being provisional has its id in parentheses, not as a word of the sentence
+  as in [Decisions](#decisions), because `#references` asks for that in the
+  spec. The spec gained a `why?:` in `#zip` and one in `#string_bytes` to
+  confirm. `set` with its type arguments written now takes the container
+  first: `set [Array u8 3]`, where it was `set [u8] [3]`.
+  - Inferred: `T` is an output of `Push`, `SetItem` and `Filter`, settled by
+    `C` (mirrors `#get_trait`, and `Fold` in `#map_fold_zip_traits`).
+  - Inferred: `Filter` writes its function's type in the method, not as a
+    parameter of the trait (mirrors `Fold`; `MapItems` has `F` only because
+    `Out` depends on it).
+  - Inferred: on strings, `len` and `get` are intrinsic and `fold` is TSC over
+    `get` (mirrors `#intrinsic`, and the list bodies in
+    [Decisions](#decisions)).
+  - Inferred: a list and an array cannot be zipped (mirrors the impls
+    [Decisions](#decisions) lists).
+  - Inferred: `filter`, `map`, `fold` and `zip` on lists call their function
+    once for each item, in order, and `zip` never past the shorter list
+    (mirrors `#map_items` and `#fold`).
+  - Inferred: `len`, `push` and `filter` share one entry after `#get`, and
+    `set` stays beside `set_at` (mirrors `#map_fold_zip`, `#at_set_set_at`).
+  - Inferred: `#set_returns_new_array` keeps its id, though `set` can return a
+    list (mirrors [lints-memory-lints](lints-memory-lints.md), which cites
+    it).
+  - Inferred: in the evaluator, a list shares a growing buffer with the lists
+    pushed from it (mirrors `#big_values_on_heap`). A list pushed into itself,
+    as an item's part, is never freed; no program can see it.
+  - Inferred: `set` on a list copies it in the evaluator (mirrors `set` on
+    arrays, a temporary choice in `compiler/README.md`).
+  - Inferred: no doc examples for the new traits yet (mirrors
+    [doc examples](#doc-examples), which come last).

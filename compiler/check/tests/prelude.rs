@@ -165,9 +165,24 @@ fn list_operations_are_prelude_methods() {
             "src/main.tsc:5: error (impl): [Array i32 2] has no Filter impl",
         ],
     );
-    // #zip: a list and an array have no impl
-    let t = typed("(define a = (zip (list 1) (array 1) + [i32]))");
-    assert_eq!(t.errors, ["1 type"]);
+    // #string_bytes: a string is only read
+    reports(
+        "(define a = (len \"ab\"))\n\
+         (define b = len [string])\n\
+         (define c = get [string])\n\
+         (define d = (push \"ab\" 65_u8))\n\
+         (define e = (filter \"ab\" {fn |b : u8 -> bool| true}))",
+        &[
+            "src/main.tsc:4: error (impl): string has no Push impl",
+            "src/main.tsc:5: error (impl): string has no Filter impl",
+        ],
+    );
+    // #string_bytes; and #zip: a list and an array have no impl
+    let t = typed(
+        "(define a = (map \"ab\" to_string [u8]))\n\
+         (define b = (zip (list 1) (array 1) + [i32]))",
+    );
+    assert_eq!(t.errors, ["1 type", "2 type"]);
 }
 
 #[test]

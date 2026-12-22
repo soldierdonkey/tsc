@@ -252,14 +252,14 @@ true  ; type: bool  [#bool_literals]
 ; - #fancy_string_is_function A fancy string is not a string. It is a
 ;   function value (#fancy_strings).
 ; - #utf8_strings A string is a sequence of chars (#unicode_scalar), stored
-;   as UTF-8, and is always valid UTF-8. Source files are UTF-8. Whether len
-;   and get count bytes or chars is open (#open_list_operations).
+;   as UTF-8, and is always valid UTF-8. Source files are UTF-8. len, get
+;   and fold read a string by byte (#string_bytes).
 
 "hello world!"        ; type: string                   [#simple_strings]
 `say "hi" and 'bye'`  ; ' and " need no escapes        [#fancy_string_syntax]
 `hello ${name}`       ; name is a parameter            [#fancy_string_parameters]
 `hello world!`        ; type: [-> string], not string  [#fancy_string_is_function]
-"日本"                ; type: string; two chars        [#utf8_strings]
+"日本"                ; type: string; two chars, six bytes  [#utf8_strings]
 
 ;; escapes #escapes
 ; - #escape_list A backslash starts an escape. Simple strings, fancy strings

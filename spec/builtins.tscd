@@ -676,7 +676,7 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;     the same value, a NaN as a NaN.
 ;   why: one number syntax for code and input, and what a program
 ;   writes, it can read. Every character a number accepts is ASCII, so a
-;   position in it is the same in bytes and in chars (#open_list_operations)
+;   position in it is the same in bytes and in chars (#string_bytes)
 ; - #to_string to_string turns a value into display text, the text a program
 ;   shows its users. It is the method of the prelude trait ToString,
 ;   declared as:
@@ -814,7 +814,7 @@ value_of [4]                        ; type: [-> usize]; given, not called       
     ; error: list has no arguments, so it needs [T]; the annotation does not count (#settled_by_arguments)  [#empty_list]
 
 ;; get #get
-(get <Value C> <Value usize>) -> [Option T]  ; C is a [List T] or an [Array T N]
+(get <Value C> <Value usize>) -> [Option T]  ; C is a [List T], an [Array T N] or a string
 ; - #get_returns_option get returns (Option.Some [T] value = x) when x
 ;   is the item at the index, and (Option.None [T]) when the index is
 ;   out of range.
@@ -828,11 +828,22 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;         get : [C usize -> [Option T]])
 ;     (impl [forall T] [Get [List T] T] ...)
 ;     (impl [forall T (N : usize)] [Get [Array T N] T] ...)
+;     (impl [Get string u8] ...)
 ;   So for a list, get is a [[List T] usize -> [Option T]]. T is Get's
 ;   output (#trait_inputs), settled by the container's type.
 ;   why: lists and arrays share one name, generic code can read either,
 ;   and a program's own containers can implement Get too, as they can
 ;   Unbox (#unbox)
+; - #string_bytes get, len (#len) and fold (#fold) read a string by byte: its
+;   items are its UTF-8 bytes (#utf8_strings), each a u8. So the index of an
+;   item, and a string's length, count bytes, not chars. No operation
+;   replaces or adds a byte: string implements none of the traits of push,
+;   set, filter, map and zip.
+;   why: every read then has one view of a string, and no operation can make
+;   a string that is not UTF-8. A program can still split a string on ASCII
+;   whitespace by its bytes, which is correct in UTF-8
+;   why?: finding a byte, or counting them, takes the same time however long
+;   the string is; finding a char means reading every char before it
 ; - #get_only_runtime_read get is the only read that takes an index known
 ;   only at run time.
 ;   Whether lists and arrays should also have a read that panics, or one
@@ -846,9 +857,13 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (get (array 4 5 6) 2)          ; returns: (Option.Some [i32] value = 6)           [#get_trait]
 get [List i32]                 ; type: [[List i32] usize -> [Option i32]]         [#get_trait]
 (define read = get)            ; error: nothing settles C; write get [C]          [#get_trait]
+(get "héllo" 1)                ; returns: (Option.Some [u8] value = 195); é is two bytes, 195 and 169  [#string_bytes]
+(get "héllo" 6)                ; returns: (Option.None [u8]): the string is 6 bytes long               [#string_bytes]
+(fold "ab" 0_u32 {fn |sum : u32 byte : u8 -> u32| (+ sum (as [u32] byte))})  ; returns: 195            [#string_bytes]
+(map "ab" to_string [u8])      ; error: string has no MapItems impl               [#string_bytes]
 
 ;; len, push and filter #len_push_filter
-(len <Value C>) -> usize  ; C is a [List T] or an [Array T N]
+(len <Value C>) -> usize  ; C is a [List T], an [Array T N] or a string
 (push <Value [List T]> <Value T>) -> [List T]
 (filter <Value [List T]> <Value [T -> bool]>) -> [List T]
 ; - #provisional_list_operations The operations on lists are these three,
@@ -856,7 +871,8 @@ get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       
 ;   is provisional; the open questions settle it for good
 ;   (#open_list_operations).
 ; - #len len returns how many items a list or an array holds, as a usize.
-;   For an [Array T N], that is (value_of [N]) (#value_of).
+;   For an [Array T N], that is (value_of [N]) (#value_of). For a string, it
+;   is the number of bytes (#string_bytes).
 ; - #push push returns a list of the given list's items, in order, then the
 ;   new item. The given list is unchanged (#bindings_immutable).
 ; - #filter filter calls keep on each item, in order, and returns a list of
@@ -871,6 +887,7 @@ get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       
 ;         filter : [C [T -> bool] -> C])
 ;     (impl [forall T] [Len [List T]] ...)
 ;     (impl [forall T (N : usize)] [Len [Array T N]] ...)
+;     (impl [Len string] ...)
 ;     (impl [forall T] [Push [List T] T] ...)
 ;     (impl [forall T] [Filter [List T] T] ...)
 ;   push and filter give a container of the type they take, and an array's
@@ -882,6 +899,7 @@ get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       
 (let numbers : [List i32] = (list 1 2 3))
 (len numbers)                  ; returns: 3                                       [#len]
 (len (array 4 5))              ; returns: 2; the N of [Array i32 2]               [#len]
+(len "日本")                   ; returns: 6; two chars of three bytes each        [#string_bytes]
 (push numbers 4)               ; returns: (list 1 2 3 4)                          [#push]
 numbers                        ; returns: (list 1 2 3); unchanged                 [#push]
 (push (list [u8]) 7)           ; error: T is u8 from the list but i32 from 7; write 7_u8  [#len_push_filter_traits]
@@ -892,7 +910,7 @@ numbers                        ; returns: (list 1 2 3); unchanged               
         (if (< i n) (recur i = (+ i 2_u32) out = (push out i)) out))})
 (evens 7)                      ; returns: (list 0 2 4 6); a loop builds a list with push  [#push]
 (define is_empty = {fn [forall C with [Len C]] |c : C -> bool| (== (len c) 0_usize)})
-(is_empty (list [u8]))         ; returns: true; C may be any type with Len        [#len_push_filter_traits]
+(is_empty "")                  ; returns: true; C may be any type with Len        [#len_push_filter_traits]
 
 ;; array #array_builtin
 (array <Value T>...) -> [Array T N]
@@ -1057,6 +1075,7 @@ numbers                        ; returns: (list 1 2 3); unchanged               
 (set rgb 5 64_u8)       ; returns: (Option.None [Array u8 3])   [#set]
 (set (list 1 2 3) 0 9)  ; returns: (Option.Some [List i32] value = (list 9 2 3))  [#set]
 set [List i32]          ; type: [[List i32] usize i32 -> [Option [List i32]]]     [#set]
+(set "abc" 0 65_u8)     ; error: string has no SetItem impl    [#string_bytes]
 (set_at [0] rgb 0_u8)   ; returns: (array 0 128 0)              [#set_at]
 rgb                     ; returns: (array 255 128 0); unchanged  [#set_returns_new_array]
 
@@ -1097,6 +1116,7 @@ rgb                     ; returns: (array 255 128 0); unchanged  [#set_returns_n
 ;     N]] ...)
 ;     (impl [forall T] [Fold [List T] T] ...)
 ;     (impl [forall T (N : usize)] [Fold [Array T N] T] ...)
+;     (impl [Fold string u8] ...)
 ;     (impl [forall A B C] [Zip [List A] [List B] [A B -> C] [List C]] ...)
 ;     (impl [forall A B C (N : usize)] [Zip [Array A N] [Array B N] [A B ->
 ;     C] [Array C N]] ...)
@@ -1277,9 +1297,9 @@ rgb                     ; returns: (array 255 128 0); unchanged  [#set_returns_n
 ;   struct or enum.
 ; - #open_list_operations Which list operations exist for good, in place of
 ;   the provisional set (#provisional_list_operations)? contains and the
-;   like would need a bound. Does get work on strings or maps? On a string,
-;   do len and get count UTF-8 bytes or chars (#utf8_strings)? Counting
-;   chars makes both take time proportional to the string's length.
+;   like would need a bound. Does get work on maps? Is a string also read by
+;   char, beside its bytes (#string_bytes)? That takes time proportional to
+;   the string's length.
 ; - #open_signaling_nan When is a signaling NaN detected (#nan_comparison):
 ;   in every build, and on loading one or only on using it?
 ; - #open_float_total_order Should floats get a total order, so they can be
