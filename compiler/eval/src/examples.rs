@@ -15,11 +15,11 @@ use check::ir::{Expr, ExprKind};
 use check::mono::Program;
 use check::resolve::{ItemId, Owner};
 use syntax::examples::{Example, OutcomeKind, read_examples};
-use syntax::token::{FancyPart, TokenKind};
-use syntax::{FileId, Project, SourceMap, Span};
+use syntax::{Project, SourceMap, Span};
 
 use crate::fail::Failure;
 use crate::interp::Interp;
+use crate::layout::same_tokens;
 use crate::text;
 use crate::value::Value;
 
@@ -329,60 +329,5 @@ fn do_items(program: &Program, item: ItemId) -> Vec<&Expr> {
         }) => xs.iter().collect(),
         Some(e) => vec![e],
         None => Vec::new(),
-    }
-}
-
-/// Whether two texts hold the same tokens, so the spaces between tokens do
-/// not count (`#returns_as_text`). Text that does not lex is compared with
-/// each run of whitespace made one space.
-pub fn same_tokens(a: &str, b: &str) -> bool {
-    let lex = |t: &str| -> Option<Vec<TokenKind>> {
-        let mut diags = Vec::new();
-        let lexed = syntax::lexer::lex(FileId(0), t, &mut diags);
-        // a fancy string's parameters hold spans, which differ with the
-        // spaces before them
-        let blank = Span::new(FileId(0), 0, 0);
-        let kind = |k: TokenKind| match k {
-            TokenKind::Fancy(parts) => TokenKind::Fancy(
-                parts
-                    .into_iter()
-                    .map(|p| match p {
-                        FancyPart::Param(n, _) => FancyPart::Param(n, blank),
-                        p => p,
-                    })
-                    .collect(),
-            ),
-            k => k,
-        };
-        (diags.is_empty() && lexed.comments.is_empty())
-            .then(|| lexed.tokens.into_iter().map(|t| kind(t.kind)).collect())
-    };
-    match (lex(a), lex(b)) {
-        (Some(x), Some(y)) => x == y,
-        _ => {
-            let words = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
-            words(a) == words(b)
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::same_tokens;
-
-    #[test]
-    fn spaces_between_tokens_do_not_count() {
-        // #returns_as_text
-        assert!(same_tokens("(list 1 2)", "(list 1  2 )"));
-        assert!(same_tokens(
-            "(Option.Some [Point]\n    value = (Point x = 1 y = 2))",
-            "(Option.Some [Point] value = (Point x = 1 y = 2))"
-        ));
-        assert!(!same_tokens("(list 1 2)", "(list 1 3)"));
-        assert!(!same_tokens("9", "8"));
-        assert!(!same_tokens("\"a b\"", "\"a  b\""));
-        assert!(same_tokens("nan", "nan"));
-        assert!(!same_tokens("0.0", "-0.0"));
-        assert!(same_tokens("(list `a${x}`)", "(list  `a${x}`)"));
     }
 }

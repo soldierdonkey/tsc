@@ -10,6 +10,7 @@
 mod common;
 
 use common::run_main;
+use syntax::{FileId, Span};
 
 /// The items the examples use, from the spec.
 const ITEMS: &str = "
@@ -37,15 +38,17 @@ const ITEMS: &str = "
 (define show_all = {fn [forall T] |xs : [List T] -> Unit| (debug xs)})
 ";
 
-/// What `(debug expr)` writes, without its newline.
+/// What `(debug expr)` writes, without its newline. The text read back from
+/// its tokens is laid out the same (`#canonical_layout`).
 #[track_caller]
 fn text(expr: &str) -> String {
     let r = run_main(ITEMS, &format!("(debug {expr})"));
     r.ok();
-    r.err
-        .strip_suffix('\n')
-        .expect("debug ends its line")
-        .to_string()
+    let t = r.err.strip_suffix('\n').expect("debug ends its line");
+    let nowhere = Span::new(FileId(0), 0, 0);
+    let again = eval::layout::lay_out(t, nowhere).unwrap();
+    assert_eq!(again.as_deref(), Ok(t));
+    t.to_string()
 }
 
 /// What `(print expr)` prints, without its newline, for an expr that gives
@@ -216,6 +219,38 @@ fn layout() {
     assert_eq!(
         r.err,
         "<fn main::main::fn.0 [-> i32] |\n    p = (main::Point x = 1 y = 2)|>\n"
+    );
+}
+
+#[test]
+fn every_text_reads_back_from_its_tokens() {
+    // #canonical_layout: text() lays each text out again from its tokens
+    assert_eq!(
+        text("(list (/ -1.0 0.0) (/ 0.0 0.0) 0.00001)"),
+        "(list -inf nan 1e-05)"
+    );
+    // a closure that captured a closure
+    assert_eq!(
+        text("{keep [[u32 -> u32]] {price 3 10}}"),
+        "<fn main::keep::fetch [[u32 -> u32]] [-> [u32 -> u32]] |
+    x = <fn main::price::total [u32 -> u32] |base = 10 rate = 3|>|>"
+    );
+    // a fn in a field's default (#default_fn_path)
+    let items = "(struct S |run : [-> u8] = {fn |-> u8| 0}|)";
+    let r = run_main(items, "(debug (S))");
+    r.ok();
+    let t = "(main::S\n    run = <fn main::S::run::=fn.0 [-> u8]>)";
+    assert_eq!(r.err, format!("{t}\n"));
+    let nowhere = Span::new(FileId(0), 0, 0);
+    assert_eq!(eval::layout::lay_out(t, nowhere).unwrap(), Ok(t.into()));
+    // functions named by operators
+    assert_eq!(
+        text("(list [[i32 i32 -> bool]] < [i32])"),
+        "(list\n    <fn < [i32 i32 -> bool]>)"
+    );
+    assert_eq!(
+        text("(list [[i32 i32 -> bool]] > [i32])"),
+        "(list\n    <fn std::prelude::> [i32] [i32 i32 -> bool]>)"
     );
 }
 

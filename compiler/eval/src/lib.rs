@@ -14,6 +14,7 @@ mod builtins;
 pub mod examples;
 pub mod fail;
 mod interp;
+pub mod layout;
 pub mod num;
 mod stack;
 pub mod text;

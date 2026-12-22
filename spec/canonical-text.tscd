@@ -300,10 +300,16 @@ Option.Some [u8]
 ;   stays on one line, however long: (list 1 2 3). A form that holds another
 ;   is spread over lines: its head and type arguments on the first line,
 ;   then one item per line, indented and closed as code is (#layout). <fn
-;   ...> counts as a form.
+;   ...> counts as a form. () does not, and neither does a form inside [ ],
+;   which stays on one line.
 ;   why: small values stay compact, with no width to choose
+;   why?: () is a literal (#unit_literal), and [ ] holds type arguments
 ;   - Later: long unchanged stretches of a list may be elided with ... in
 ;     assert_eq's listing (#assert_eq).
+; - #part_is_one_item The text of a part (#magic_per_part) is one item of
+;   the form that holds it, however many words its impl returned, as in
+;   first = 1 / 2.
+;   why?: a part then reads as one value. The forms inside it still spread
 ; - #spread_fn_layout A spread <fn ...> keeps <fn, the path, the type
 ;   arguments and the type on its first line, then one capture per line,
 ;   with the closers stacked at the end of the last line (#closers_stack).
@@ -314,17 +320,27 @@ Option.Some [u8]
 ;   categories (#category_spacing).
 ;   why: < fn ... >, as that spacing gives for two words, reads
 ;   as comparisons
+; - #infinity_spacing -inf (#float_text) is written together too, though -
+;   and inf are two tokens.
+;   why?: it is the text of one value, and an impl may return the text that
+;   canonical_of gave it (#canonical_of_purpose)
 
 (Option.Some [Point] value = (Point x = 1 y = 2))
     ; laid out as:  [#no_line_width]
     ;   (Option.Some [Point]
     ;       value = (Point x = 1 y = 2))
+; a Pair of a Half, whose Canonical impl returns 1 / 2, and a Size, laid
+; out as:
+;   (Pair [Half] [Size]
+;       first = 1 / 2
+;       second = (Size wide = 1))  [#part_is_one_item]
 ; a closure that captured base = 10 and rate = (Rate percent = 3), laid
 ; out as:
 ;   <fn price::fn.0 [u32 -> u32] |
 ;       base = 10
 ;       rate = (Rate percent = 3)|>  [#spread_fn_layout]
 ; <fn is together and > has no space before it  [#fn_text_spacing]
+(list (/ -1.0 0.0))  ; returns: (list -inf)  [#infinity_spacing]
 
 ;;; canonical_of #canonical_of
 (canonical_of <Value T>) -> string
