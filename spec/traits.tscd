@@ -674,25 +674,27 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ;   bounds hold proves the goal. A bound that names another output than the
 ;   one its inputs give does not hold (#lookup_by_inputs). In a generic
 ;   body, a bound that is not proved for the abstract type parameters counts
-;   as one that does not hold. When no impl is left, the goal fails. A goal
-;   that repeats is an error all the same (#goal_stack).
+;   as one that does not hold. So does a bound that needs a goal that
+;   repeats (#goal_stack). When no impl is left, the goal fails.
 ;   why: the overlap check accepts such impls, and it runs the same lookup
 ;   (#bound_overlap_judgment), so a call must be able to find each of them
 ; - #goal_stack A lookup keeps a stack of the goals it is proving. A new
-;   goal whose inputs exactly match those of a goal already on the stack is
-;   an error: the goal depends on itself. Type parameters that are still
-;   abstract count as distinct named types for this comparison. why inputs:
-;   a goal's outputs are unknown while it is on the stack.
+;   goal whose inputs exactly match those of a goal already on the stack
+;   fails: the goal depends on itself. Only the impl that needs it is passed
+;   over, and it is an error when no other impl proves the goal
+;   (#several_headers_match). Type parameters that are still abstract count
+;   as distinct named types for this comparison. why inputs: a goal's
+;   outputs are unknown while it is on the stack.
 ;   Counted as fresh names, no goal would ever repeat. Equal inputs decide
 ;   equal outputs, so they are the same goal
 ;   why: an impl is a proof that needs its bounds proved first, and a
 ;   cycle never reaches an impl without bounds. An impl that vouches for
 ;   itself then never holds, instead of holding for every type and looping
 ;   at run time
-;   why: a failed goal can be cached. Each goal has at most one impl
-;   (#one_impl_per_inputs) and there is no backtracking, so every goal on a
-;   cycle fails from any starting point Letting a repeat succeed when the
-;   cycle follows the structure of a type is a possible later step
+;   why: a failed goal can be cached, unless a repeat of a goal still being
+;   proved made it fail: that goal may yet hold through another impl
+;   (#several_headers_match). Letting a repeat succeed when the cycle
+;   follows the structure of a type is a possible later step
 ;   (#open_structural_cycles). It would only accept more programs.
 ; - #lookup_terminates With these checks (#bounds_must_not_grow,
 ;   #goal_stack), every lookup finishes. No goal in a lookup has bigger
@@ -736,6 +738,12 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 (ping (Crate [u8] item = 1))
     ; error: [Ping [Crate u8]] needs [Pong [Crate u8]], which needs
     ; [Ping [Crate u8]]: the goal repeats  [#goal_stack]
+(trait [Label T] label : [T -> string])
+(impl [forall T with [Ping [Crate T]]] [Label [Crate T]] ...)
+(impl [Label [Crate u8]] ...)
+(label (Crate [u8] item = 1))
+    ; ok: [Ping [Crate u8]] repeats, so the first impl is passed over, and
+    ; the second proves [Label [Crate u8]]  [#goal_stack, #several_headers_match]
 ; with the Marker impls for [List T] and [List Handler], and no Shape impl
 ; for Handler (#coherence):
 (define mark = {fn [forall T with [Marker T]] |_ : T -> Unit| ()})
