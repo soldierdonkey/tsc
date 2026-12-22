@@ -48,7 +48,7 @@ pub struct Dependencies {
     pub module_order: Vec<ModuleId>,
     nodes: Vec<Node>,
     index: HashMap<Node, usize>,
-    /// Each node's uses, sorted by place.
+    /// Each node's uses, sorted by place, then by node.
     edges: Vec<Vec<usize>>,
     /// Each node's place: its module's place in `module_order`, its form's
     /// index in the module, then its entry.
@@ -160,9 +160,11 @@ impl Dependencies {
         let (Some(&f), Some(&t)) = (self.index.get(&from), self.index.get(&to)) else {
             return;
         };
+        // generic code and its instances share a place, so the node tells
+        // them apart
         let place = &self.place;
         let edges = &mut self.edges[f];
-        if let Err(at) = edges.binary_search_by_key(&place[t], |&n| place[n]) {
+        if let Err(at) = edges.binary_search_by_key(&(place[t], t), |&n| (place[n], n)) {
             edges.insert(at, t);
         }
     }

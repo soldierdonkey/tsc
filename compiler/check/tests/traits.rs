@@ -226,6 +226,67 @@ fn each_instance_follows_its_own_impl() {
 }
 
 #[test]
+fn a_mention_does_not_hide_an_instance() {
+    // #method_dependencies: B mentions g, and uses g at V, whose grow is
+    // V's, which reads B
+    let t = typed(
+        "(trait [Grow T] grow : [T -> T])\n\
+         (struct V |x : f64|)\n\
+         (define g = {fn [forall T with [Grow T]] |t : T -> T| (grow t)})\n\
+         (impl [Grow V] grow = {fn |v : V -> V| B})\n\
+         (define B : V = (g (V x = 1.0)))",
+    );
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:5: error (cycle): cycle B -> g -> grow -> B"]
+    );
+}
+
+#[test]
+fn every_instance_of_one_function_is_followed() {
+    // #method_dependencies, #define_order_walk: A uses g at f64 and at V,
+    // and V's grow reads C
+    let t = typed(
+        "(trait [Grow T] grow : [T -> T])\n\
+         (struct V |x : f64|)\n\
+         (define g = {fn [forall T with [Grow T]] |t : T -> T| (grow t)})\n\
+         (impl [Grow f64] grow = {fn |v : f64 -> f64| v})\n\
+         (impl [Grow V] grow = {fn |v : V -> V| (V x = C)})\n\
+         (define A : V = (do (let n = (g 1.0)) (g (V x = n))))\n\
+         (define C : f64 = (+ 1.0 1.0))",
+    );
+    assert_errors(&t, &[]);
+    let order: Vec<&str> =
+        t.c.order
+            .iter()
+            .map(|d| t.c.res.item(*d).name.as_str())
+            .collect();
+    assert_eq!(order, ["g", "C", "A", "main"]);
+    // the same for the method of one generic impl
+    let t = typed(
+        "(trait [Grow T] grow : [T -> T])\n\
+         (struct [Crate T] |item : T|)\n\
+         (struct V |x : f64|)\n\
+         (impl [Grow f64] grow = {fn |v : f64 -> f64| v})\n\
+         (impl [Grow V] grow = {fn |v : V -> V| (V x = C)})\n\
+         (impl [forall T with [Grow T]] [Grow [Crate T]]\n\
+             grow = {fn |c : [Crate T] -> [Crate T]| (Crate [T] item = (grow c.item))})\n\
+         (define A : f64 = (do\n\
+             (let n = (grow (Crate [f64] item = 1.0)))\n\
+             (let v = (grow (Crate [V] item = (V x = n.item))))\n\
+             v.item.x))\n\
+         (define C : f64 = (+ 1.0 1.0))",
+    );
+    assert_errors(&t, &[]);
+    let order: Vec<&str> =
+        t.c.order
+            .iter()
+            .map(|d| t.c.res.item(*d).name.as_str())
+            .collect();
+    assert_eq!(order, ["C", "A", "main"]);
+}
+
+#[test]
 fn a_closure_knows_its_path_and_its_captures() {
     // #function_path, #define_fn_path, #same_name_positions,
     // #default_fn_path, #capture_text
