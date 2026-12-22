@@ -7,6 +7,7 @@
 
 mod common;
 
+use std::io::Write;
 use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -30,7 +31,12 @@ fn reports(text: &str) -> Vec<String> {
     match receive.recv_timeout(LIMIT) {
         Ok(reports) => reports,
         Err(e) => {
-            eprintln!("no answer ({e}) for this program:\n{text}");
+            // not eprintln!, whose text the test harness would hold back and
+            // lose at the exit
+            let _ = writeln!(
+                std::io::stderr(),
+                "no answer ({e}) for this program:\n{text}"
+            );
             std::process::exit(1);
         }
     }
