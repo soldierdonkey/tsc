@@ -745,20 +745,25 @@ pub fn fits(found: &Ty, want: &Ty) -> bool {
 /// solving, not matching. What does not match is left to the caller, which
 /// compares the two types once every parameter is filled in. A parameter
 /// bound twice to different arguments is a conflict, returned as the
-/// parameter, what it was bound to and what it met.
+/// parameter, what it was bound to and what it met. An argument of type Never
+/// fits any parameter (`#never_fits_anywhere`), so it settles none. A type that
+/// holds Never, such as `[List Never]`, is like any other. An error settles
+/// nothing, wherever it is.
 pub fn match_ty(
     pattern: &Ty,
     actual: &Ty,
     vars: &HashSet<ParamId>,
     out: &mut Subst,
 ) -> Result<(), (ParamId, GArg, GArg)> {
+    if matches!(actual, Ty::Never) {
+        return Ok(());
+    }
     match_in(pattern, actual, vars, false, out)
 }
 
-/// Matches a type as [`match_ty`] does, but Never settles a parameter like
-/// any other type. An argument of type Never fits everywhere
-/// (`#never_fits_anywhere`), while the inputs and outputs of an impl must be
-/// the same types (`#lookup_by_inputs`).
+/// Matches a type as [`match_ty`] does, but a Never or an error settles a
+/// parameter like any other type. The inputs and outputs of an impl must be
+/// the same types (`#lookup_by_inputs`), so a Never does not fit any other.
 pub fn match_exact(
     pattern: &Ty,
     actual: &Ty,
@@ -776,14 +781,14 @@ fn match_in(
     out: &mut Subst,
 ) -> Result<(), (ParamId, GArg, GArg)> {
     match (pattern, actual) {
-        (_, Ty::Never | Ty::Error) if !exact => Ok(()),
-        (Ty::Param(p), _) if vars.contains(p) => bind(*p, GArg::Ty(actual.clone()), exact, out),
+        (_, Ty::Error) if !exact => Ok(()),
+        (Ty::Param(p), _) if vars.contains(p) => bind(*p, GArg::Ty(actual.clone()), out),
         (Ty::Adt(a, xs), Ty::Adt(b, ys)) if a == b && xs.len() == ys.len() => {
             for (x, y) in xs.iter().zip(ys) {
                 match (x, y) {
                     (GArg::Ty(x), GArg::Ty(y)) => match_in(x, y, vars, exact, out)?,
                     (GArg::Val(Val::Param(p)), GArg::Val(v)) if vars.contains(p) => {
-                        bind(*p, GArg::Val(v.clone()), exact, out)?
+                        bind(*p, GArg::Val(v.clone()), out)?
                     }
                     _ => {}
                 }
@@ -802,19 +807,11 @@ fn match_in(
     }
 }
 
-fn bind(
-    p: ParamId,
-    value: GArg,
-    exact: bool,
-    out: &mut Subst,
-) -> Result<(), (ParamId, GArg, GArg)> {
+fn bind(p: ParamId, value: GArg, out: &mut Subst) -> Result<(), (ParamId, GArg, GArg)> {
     match out.get(&p) {
         Some(old) if !same_arg(old, &value) => {
-            // an error settles nothing, and neither does Never, unless it
-            // must be the same type
-            if let GArg::Ty(t @ (Ty::Never | Ty::Error)) = old
-                && (t.is_error() || !exact)
-            {
+            // an error settles nothing
+            if let GArg::Ty(Ty::Error) = old {
                 out.insert(p, value);
                 return Ok(());
             }

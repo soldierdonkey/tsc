@@ -8,7 +8,7 @@ evaluator.
 
 - **Area:** `compiler`
 - **Added:** 2026-12-21
-- **Progress:** 6/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 7/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs
 
@@ -22,7 +22,7 @@ Each was reproduced on 2026-12-21, at 79b4e90. Each program is a whole
 | [Growth the depth limit misses](#growth-the-depth-limit-misses) | Fixed: compiling never ended | `compiler/check/src/growth.rs`, `compiler/check/src/mono.rs` |
 | [Lookup stops at the first header](#lookup-stops-at-the-first-header) | Fixed: a valid impl was never found, and `debug` wrote magic without a word | `compiler/check/src/typeck/lookup.rs`, `find_in` |
 | [Variants that can have no value](#variants-that-can-have-no-value) | Fixed: an exhaustive match was refused | `compiler/check/src/typeck/pat.rs` |
-| [Lists of Never](#lists-of-never) | `==` on a `[List Never]` is refused | `compiler/check/src/typeck/lookup.rs`, not yet traced |
+| [Lists of Never](#lists-of-never) | Fixed: `==` on a `[List Never]` was refused | `compiler/check/src/typeck/lookup.rs`, `compiler/check/src/ty.rs` |
 | [Two unclear messages](#two-unclear-messages) | One had no name in it (fixed), one gives advice that cannot work | `compiler/check/src/typeck/call.rs` |
 | [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own) | Fixed: `tsym test` ignored them and said nothing | `compiler/syntax/src/examples.rs` |
 
@@ -136,8 +136,22 @@ is looked at once.
 (define main = {fn |-> Unit| (print (to_string (== (list [Never]) (list [Never]))))})
 ```
 
-"[List Never] has no PartialEq impl", though `Never` implements PartialEq,
-and so a list of it does (`#equality`). `<` is refused in the same way.
+Fixed. It was refused, "[List Never] has no PartialEq impl", though `Never`
+implements PartialEq, and so a list of it does (`#equality`). `<` was refused
+in the same way, and so was every other type that holds Never, such as
+`[Option Never]`. The compiler matched a header with the function that matches a
+parameter's type against an argument's. That one skipped Never at any depth,
+since an argument of type Never fits everywhere (`#never_fits_anywhere`), so T
+stayed open. The same skip had more effects:
+
+- `debug` ignored the Canonical impl of a type that holds Never, and wrote
+  magic without a word.
+- An output that is Never was not settled ("nothing settles Out").
+- An argument whose type holds Never settled nothing: `(count (list [Never]))`,
+  where count takes a `[List T]`, was refused with "nothing settles T".
+
+Now only an argument that is itself a Never settles nothing
+([open](#a-type-parameter-that-only-a-never-could-settle)).
 
 ### Two unclear messages
 
@@ -181,7 +195,7 @@ One commit or a few for each bug, with a test that fails before the fix.
 - [x] [Growth the depth limit misses](#growth-the-depth-limit-misses), and
       update the limit under Checks left for later in `compiler/README.md`.
 - [x] [Lookup stops at the first header](#lookup-stops-at-the-first-header).
-- [ ] [Variants that can have no value](#variants-that-can-have-no-value)
+- [x] [Variants that can have no value](#variants-that-can-have-no-value)
       and [lists of Never](#lists-of-never).
 - [ ] [Two unclear messages](#two-unclear-messages): only the one of `zip`
       and `map` is left.
@@ -194,13 +208,14 @@ One commit or a few for each bug, with a test that fails before the fix.
 
 - `compiler/check/src/typeck/pat.rs`, `compiler/check/src/typeck/lookup.rs`,
   `compiler/check/src/typeck/call.rs`, `compiler/check/src/mono.rs`,
-  `compiler/check/src/growth.rs`
+  `compiler/check/src/growth.rs`, `compiler/check/src/ty.rs`
 - `compiler/eval/src/text.rs`, `compiler/syntax/src/examples.rs`
 - Tests in `compiler/check/tests/`, `compiler/eval/tests/` and
   `compiler/syntax/tests/`
 - `compiler/README.md`
 - `spec/doc-comments.tscd`, `spec/canonical-text.tscd`,
-  `spec/generics.tscd`, `spec/value-parameters.tscd`, `spec/traits.tscd`
+  `spec/generics.tscd`, `spec/value-parameters.tscd`, `spec/traits.tscd`,
+  `spec/expressions.tscd`
 
 ## Open questions
 
@@ -318,6 +333,20 @@ each goal is compared with every goal on the stack.
   since no program gives a wrong result, and it is about speed, not one of
   the bugs here. What a cache may keep depends on the question on repeated
   goals above.
+
+### A type parameter that only a Never could settle
+
+In `(id (panic))` and `(list (panic))`, the only argument that could settle T
+is a Never. It fits every type (`#never_fits_anywhere`), and
+`#settled_by_arguments` does not say whether it settles one. The compiler says
+"nothing settles T; write id [T]".
+
+- [ ] Does an argument of type Never settle a type parameter that nothing else
+  settles? Options: (a) no, so T must be given, as now, and the spec says that
+  such an argument settles nothing; or (b) yes, T is Never then, so
+  `(id (panic))` is a Never. Leaning: (a), since a call that always panics
+  there is rarely meant, and going to (b) later refuses no program that
+  compiles.
 
 ## Notes
 
@@ -441,3 +470,17 @@ each goal is compared with every goal on the stack.
   of types, and past them the type is taken to have one (mirrors `MAX_PARTS`
   in `compiler/check/src/mono.rs`). Only a type that breaks
   `#recursive_groups`, or a very large one, gets there.
+- 2026-12-22, Never in a type: Inferred: it is a type like any other in a
+  header, in an output and inside an argument's type. Only an argument that is
+  itself a Never settles nothing (mirrors `#lookup_by_inputs`,
+  `#never_fits_anywhere`). So two arguments that settle T as Never and as i32
+  are a conflict (`#type_argument_conflicts`).
+- 2026-12-22, programs that now fail: with an impl of its own for
+  `[Crate Never]`, the program on repeated goals compiled, since the generic
+  headers did not match. Now the goal repeats, as it does for a
+  `[Crate Size]`, and is an error until that question is settled
+  (`#goal_stack`). In the same way, an impl for `[List Never]` now overlaps one
+  for `[List T]`, and lookup takes the first (`#no_overlap`).
+- 2026-12-22, arguments whose type holds Never: Inferred: fixed in the step on
+  lists of Never, as a commit of its own, since `(count (list [Never]))` is a
+  list of Never refused for the same reason (mirrors `#settled_by_arguments`).

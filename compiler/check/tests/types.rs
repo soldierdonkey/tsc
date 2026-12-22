@@ -260,6 +260,34 @@ fn a_type_parameter_is_settled_by_the_arguments_only() {
 }
 
 #[test]
+fn a_type_that_holds_never_settles_a_parameter() {
+    // #settled_by_arguments, #type_argument_conflicts: a [List Never] is a
+    // type like any other. Only an argument that is itself a Never fits any
+    // T (#never_fits_anywhere), so it settles none.
+    let t = typed(
+        "(struct [Couple A B] |a : A b : [List B]|)\n\
+         (define count = {fn [forall T] |xs : [List T] -> i32| 7})\n\
+         (define apply = {fn [forall T U] |x : T f : [T -> U] -> U| (f x)})\n\
+         (define pick = {fn [forall T] |d : T xs : [List T] -> T| d})\n\
+         (define a = (count (list [Never])))\n\
+         (define b = (Couple a = 1 b = (list [Never])))\n\
+         (define c = (Couple ..b a = 2))\n\
+         (define d = {fn |-> i32| (apply 1 {fn |x : i32 -> Never| (panic \"\")})})\n\
+         (define e = {fn |-> i32| (pick (panic \"\") (list 1))})\n\
+         (define f = {fn |-> i32| (pick (panic \"\") (list [Never]))})\n\
+         (define g = {fn |-> i32| (pick 5 (list [Never]))})\n\
+         (define h = (Couple.b b))",
+    );
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:11: error (type_mismatch): T is i32 from 5 but Never from (list [Never])"]
+    );
+    assert_eq!(t.ty("b"), "[Couple i32 Never]");
+    assert_eq!(t.ty("c"), "[Couple i32 Never]");
+    assert_eq!(t.ty("h"), "[List Never]");
+}
+
+#[test]
 fn a_generic_constructor_used_as_a_value_needs_its_type_arguments() {
     // #unsettled_type_parameter, #constructor_is_function
     let t = typed(
