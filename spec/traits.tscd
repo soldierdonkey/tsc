@@ -963,7 +963,10 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ; - #open_structural_cycles (later) Should a repeated goal succeed when the
 ;   cycle follows the structure of a type (#goal_stack)? That would let
 ;   hand-written bounds name types that refer to each other. It only turns
-;   errors into valid programs, so it can be done at any time. It needs
+;   errors into valid programs, so it can be done at any time. It has a
+;   cost, though: impls that only a repeat keeps apart
+;   (#several_headers_match) could overlap once such a repeat succeeds
+;   (#no_overlap), and a program with them would become an error. It needs
 ;   these rules with it: only a cycle whose every step goes from a type to
 ;   one of its own components succeeds (a field type, or the parameter of an
 ;   indirection type, #indirection); a supertrait is proved without assuming
