@@ -182,6 +182,8 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
 | Order of a container's comparison | The spec promises nothing about the order in which `==` and `<` on a container call the items' impls, or where they stop. |
 | Items of an impl's text | `#canonical_layout` says that the text an impl returns is split into items as code is, so `name = value` is one item. |
 | `min` and `max` of zeros | On a float type, `min` and `max` take `-0.0` as less than `0.0`, whatever the order of the arguments (`#min_max_clamp`). `==`, `<`, `clamp` and the containers' own `min` and `max` do not change. |
+| `clamp` of a NaN with reversed bounds | `#clamp`: when `b > c`, it panics with `bad_bounds`, even when `a` is a NaN, as the evaluator does. |
+| Text that does not lex | The spec says nothing about how `assert_eq` compares two texts that do not lex outside doc examples. Only a broken impl gets there. |
 | Where the wide integer lives | A new module, `compiler/eval/src/bigint.rs`, held in a new `Value::Big` variant. `syntax`'s `BigUint` is left as it is. |
 | Canonical impls of the containers | Stay `intrinsic`: the walk is needed for magic anyway. |
 | Reaching a part's impl | Monomorphization walks the parts of each type that canonical text is taken of, makes the instance of every program `Canonical` impl it finds, and records it in a new `Program.canonical_impls: HashMap<Ty, InstId>`. `text.rs` looks each part's type up there before falling back to magic. In milestone 3 this gives way to mono writing the walk as IR, one text function per type, shared by the evaluator and `codegen`. |
@@ -268,17 +270,6 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
 - [ ] **d. Chars.** How does a program read a string by char? The author
   may add `as_chars`, giving a string's chars as a list, beside the
   reads by byte. (deferred 2026-12-21)
-
-### Canonical text
-
-- [ ] **e. Text that does not lex.** Outside doc examples, how does
-  `assert_eq` compare two texts that do not lex, which only a broken
-  `Canonical` impl returns (`#failing_text_as_returned`)? The spec ignores
-  the spaces between tokens, and such text has no tokens. The evaluator
-  makes each run of whitespace one space, then compares. Options: say
-  nothing in the spec, or add a sentence to `#failing_text_as_returned`,
-  either with the evaluator's rule or comparing the text exactly. Leaning:
-  say nothing, since only a broken impl gets there. It blocks no step.
 
 ## Notes
 
@@ -509,3 +500,9 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
     (mirrors [Decisions](#decisions), The widest numbers and Deferred parts).
   - Inferred: the test asserts the exact number of examples (mirrors
     `the_example_programs_pass` in `compiler/eval/tests/doc_examples.rs`).
+- 2026-12-21, last questions: `#clamp` said both that reversed bounds panic
+  and that any NaN gives nan. The panic wins: reversed bounds are a bug in
+  the caller, whatever the value is. The spec stays silent on comparing
+  texts that do not lex. The author confirmed the reasons of
+  `#failing_text_as_returned`, `#method_text`, `#builtin_function_text`,
+  `#push_reuses_buffer` and `#min_max_clamp`, now `why:` lines.

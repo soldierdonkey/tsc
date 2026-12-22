@@ -260,7 +260,7 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;     <fn m::Couple.first [u8] [string] [[m::Couple u8 string] -> u8]>
 ;     <fn m::Employee [string u32 string f64 -> m::Employee]>
 ;     <fn Option.Some [i32] [i32 -> [Option i32]]>
-;   why?: at [1] and at [2] return different items, so their text must
+;   why: at [1] and at [2] return different items, so their text must
 ;   differ (#canonical_follows_equality)
 ; - #method_text A trait's method used as a value is its path, then the
 ;   trait's type arguments as one group, then those of the method's own
@@ -272,7 +272,7 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;   A method of the prelude always has the prelude's path (#prelude_module),
 ;   whether its impl is the prelude's or a program's, and whether or not its
 ;   body is intrinsic (#intrinsic).
-;   why?: one rule then covers every trait's method, and rewriting a body of
+;   why: one rule then covers every trait's method, and rewriting a body of
 ;   the prelude changes no text
 ; - #text_describes_value The text describes the value, not the name it was
 ;   reached through:
@@ -364,7 +364,7 @@ Option.Some [u8]
 ;   (Couple 1 2 with no closing bracket, is written exactly as the impl
 ;   returned it, not laid out. In a form that holds it, it is one item and
 ;   counts as a word, not as a form (#no_line_width).
-;   why?: whoever debugs the value still sees its text, where a panic
+;   why: whoever debugs the value still sees its text, where a panic
 ;   would hide it
 ; - #spread_fn_layout A spread <fn ...> keeps <fn, the path, the type
 ;   arguments and the type on its first line, then one capture per line,

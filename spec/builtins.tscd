@@ -413,7 +413,7 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   why: one name for every ordered type, floats included, and generic
 ;   code bounded on PartialOrd gets them with no other bound. One NaN rule
 ;   then covers all three
-;   why?: the result of min or max then does not depend on the order of its
+;   why: the result of min or max then does not depend on the order of its
 ;   arguments, even for 0.0 and -0.0, which behave differently (#float_text)
 ;   why not Ord: floats do not implement it, and a name belongs to one
 ;   trait's method, so floats would need names of their own
@@ -884,7 +884,7 @@ get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       
 ; - #push_reuses_buffer When the list given to push is not used again
 ;   (#memory), the new item is written into its buffer, whose capacity
 ;   doubles when it is full, as a big value's does (#big_values_on_heap).
-;   why?: pushing in a loop is the normal way to build a list, so a program
+;   why: pushing in a loop is the normal way to build a list, so a program
 ;   must be able to rely on it taking linear time overall. The big types
 ;   already make the same promise
 ; - #filter filter calls keep on each item, in order, and returns a list of
