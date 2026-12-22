@@ -535,9 +535,12 @@ impl<'a> Checker<'a> {
                     if named.has_error() || got.has_error() || ty::same_arg(&named, got) {
                         continue;
                     }
-                    let free = free_params(std::slice::from_ref(&named));
-                    let nobody_gave = !free.is_disjoint(&open.failed);
+                    // as the message shows it, so before what lookup found
+                    // is filled in
+                    let nobody_gave =
+                        !free_params(std::slice::from_ref(given)).is_disjoint(&open.failed);
                     // what is missing is reported as such
+                    let free = free_params(std::slice::from_ref(&named));
                     if !nobody_gave && open.missing.iter().any(|p| free.contains(p)) {
                         continue;
                     }

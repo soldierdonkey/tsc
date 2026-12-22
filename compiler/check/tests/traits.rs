@@ -352,6 +352,38 @@ fn an_output_beside_a_missing_value_is_reported() {
 }
 
 #[test]
+fn an_output_that_nobody_gave_is_not_as_given() {
+    // #bounds_proved_at_call: U is i32 by the first place it stands in, so V
+    // stays open. The bound names it, not a type argument, also where another
+    // parameter is missing
+    let t = typed(
+        "(struct [P3 A B C] |a : A b : B c : C|)
+(struct [P4 A B C (N : usize)] |a : A b : B c : C|)
+(trait [Tri T Out] given T)
+(trait [Quad T Out] given T)
+(impl [Tri u8 [P3 i32 string bool]])
+(impl [Quad u8 [P4 i32 string bool 3]])
+(define tri = {fn [forall T U V with [Tri T [P3 U U V]]] |x : T -> Unit| ()})
+(define quad = {fn [forall T U V (N : usize) with [Quad T [P4 U U V (+ N 1)]]] |x : T -> Unit| ()})
+(define a = (tri 1_u8))
+(define b = tri [u8])
+(define c = quad [u8])
+(define d = tri [u8] [i32] [bool])",
+    );
+    let tri = "but the impl [Tri u8 [P3 i32 string bool]] gives [P3 i32 string bool]";
+    let in_bound = format!("Out is [P3 i32 i32 V] in the bound [Tri u8 [P3 i32 i32 V]], {tri}");
+    assert_eq!(
+        t.reports,
+        [
+            format!("src/main.tsc:9: error (type_mismatch): {in_bound}"),
+            format!("src/main.tsc:10: error (type_mismatch): {in_bound}"),
+            "src/main.tsc:11: error (type_mismatch): Out is [P4 i32 i32 V (+ 1 N)] in the bound [Quad u8 [P4 i32 i32 V (+ 1 N)]], but the impl [Quad u8 [P4 i32 string bool 3]] gives [P4 i32 string bool 3]".to_string(),
+            format!("src/main.tsc:12: error (type_mismatch): Out is [P3 i32 i32 bool] as given, {tri}"),
+        ]
+    );
+}
+
+#[test]
 fn a_value_that_a_bound_settles_does_not_hide_a_failing_bound() {
     // #bounds_proved_at_call: N is (max 3 (+ 1 M)) here, which is an error
     // too (#nested_expressions_flatten), but not one that is checked yet
