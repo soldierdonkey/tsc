@@ -527,6 +527,16 @@
 ;                     (#output_and_failure)
 ;   An outcome is about the item that ends on its line, except error: and
 ;   warning:, which go on the line where the form they are about starts.
+;   A comment on a line of its own that starts with an outcome word is an
+;   error, unless it continues a prints: (#prints_check). The outcome goes
+;   at the end of the item's line instead. Any other comment on a line of
+;   its own is ordinary, one that looks like name : T included. The
+;   outcomes of the spec's own examples may sit on any line
+;   (#example_outcomes).
+;   why: an outcome on a line of its own is almost always a mistake, and it
+;   makes a test pass that checks nothing
+;   why?: an ordinary comment, such as ; note : see below, can look like
+;   name : T
 ; - #outcome_placement Where outcomes may go:
 ;   - returns: and panics: go only on the last item of an example main:,
 ;     and never together.
@@ -665,6 +675,15 @@
 ;:   (halve 5)  ; returns: 2
 (define halve = {fn |n : u32 -> u32| (/ n 2_u32)})
     ; error: returns: may only be on the last item  [#outcome_placement]
+;: Squares a number.
+;: param n: the number to square
+;: returns: n times n
+;: example main:
+;:   ; a square of side 4
+;:   (squared 4)
+;:   ; returns: 16
+(define squared = {fn |n : u32 -> u32| (* n n)})
+    ; error: the example's returns: is on a line of its own  [#outcome_words]
 ;: Prints the start-up banner.
 ;: returns: ()
 ;: example main compile:

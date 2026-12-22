@@ -8,7 +8,7 @@ evaluator.
 
 - **Area:** `compiler`
 - **Added:** 2026-12-21
-- **Progress:** 1/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 2/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs
 
@@ -24,7 +24,7 @@ Each was reproduced on 2026-12-21, at 79b4e90. Each program is a whole
 | [Variants that can have no value](#variants-that-can-have-no-value) | An exhaustive match is refused | `compiler/check/src/typeck/pat.rs` |
 | [Lists of Never](#lists-of-never) | `==` on a `[List Never]` is refused | `compiler/check/src/typeck/lookup.rs`, not yet traced |
 | [Two unclear messages](#two-unclear-messages) | One has no name in it, one gives advice that cannot work | `compiler/check/src/mono.rs`, `compiler/check/src/typeck/call.rs` |
-| [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own) | `tsym test` ignores them and says nothing | `compiler/syntax/src/examples.rs` |
+| [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own) | Fixed: `tsym test` ignored them and said nothing | `compiler/syntax/src/examples.rs` |
 
 ### A list pattern that is no catch-all
 
@@ -142,11 +142,11 @@ impl is missing, and the message should say that.
 ;:   ; returns: 5
 ```
 
-The example passes, whatever `twice` gives. By `#outcome_words` only a
-trailing comment states an outcome, so `tsym test` follows the spec. But
-the mistake is easy to make and hides a test that checks nothing: three of
-the repo's own tests had it. So it becomes an error
-([Decisions](#decisions)).
+Fixed. The example passed, whatever `twice` gives. By `#outcome_words`
+only a trailing comment states an outcome, so `tsym test` followed the
+spec. But the mistake is easy to make and hides a test that checks nothing:
+three of the repo's own tests had it. So it is an error now
+([Decisions](#decisions)), reported at the comment's line.
 
 ## Decisions
 
@@ -169,7 +169,7 @@ One commit or a few for each bug, with a test that fails before the fix.
 - [ ] [Variants that can have no value](#variants-that-can-have-no-value)
       and [lists of Never](#lists-of-never).
 - [ ] [Two unclear messages](#two-unclear-messages).
-- [ ] [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own),
+- [x] [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own),
       as [Decisions](#decisions) has it, with the spec.
 - [ ] Delete this todo with its `docs/TODO.md` row and its row in the
       roadmap.
@@ -197,3 +197,6 @@ None.
   warning, an outcome of the item above, and nothing, as before. Chose the
   error: such a comment is almost always a mistake, and it makes a test
   pass that checks nothing.
+- 2026-12-21, `name : T` on a line of its own: Inferred: it stays an
+  ordinary comment, since one such as `; note : see below` looks like it.
+  Only the six words that end in `:` are reported.

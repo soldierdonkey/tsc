@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use eval::TestReport;
 use syntax::ast::ItemKind;
-use syntax::examples::{OutcomeKind, read_examples};
+use syntax::examples::read_examples;
 use syntax::{Project, load_project};
 
 fn examples_dir() -> PathBuf {
@@ -44,17 +44,6 @@ fn every_prelude_trait_has_an_example() {
         .find(|m| syntax::prelude::is_prelude(&m.path))
         .expect("the prelude");
     let examples = read_examples(prelude, &project.sources.file(prelude.file).text);
-    // an outcome on a comment line of its own states nothing
-    // (#outcome_words), so its example would check nothing
-    for ex in &examples {
-        let checked = ex.outcomes.iter().any(|o| {
-            matches!(
-                o.kind,
-                OutcomeKind::Returns(_) | OutcomeKind::Prints(_) | OutcomeKind::Panics(_)
-            )
-        });
-        assert!(checked, "line {}: no outcome", ex.lines.start + 1);
-    }
     let mut traits = 0;
     for item in &prelude.items {
         let ItemKind::Trait {
@@ -205,6 +194,14 @@ const SPEC_DOCS: &str = r#";: The first few primes.
 ;:   (halve 4)  ; returns: 2
 ;:   (halve 5)  ; returns: 2
 (define halve = {fn |n : u32 -> u32| (/ n 2_u32)})
+;: Squares a number.
+;: param n: the number to square
+;: returns: n times n
+;: example main:
+;:   ; a square of side 4
+;:   (squared 4)
+;:   ; returns: 16
+(define squared = {fn |n : u32 -> u32| (* n n)})
 ;: Prints the start-up banner.
 ;: returns: ()
 ;: example main compile:
@@ -228,8 +225,8 @@ fn line_of(what: &str) -> usize {
 
 #[test]
 fn the_spec_examples_pass_or_fail_as_stated() {
-    // #doc_examples, #example_kinds, #outcome_placement, #errors_stated,
-    // #example_checking, #prints_check, #type_outcomes
+    // #doc_examples, #example_kinds, #outcome_words, #outcome_placement,
+    // #errors_stated, #example_checking, #prints_check, #type_outcomes
     let report = test_text(SPEC_DOCS);
     let failing: Vec<usize> = report
         .examples
@@ -238,7 +235,7 @@ fn the_spec_examples_pass_or_fail_as_stated() {
         .map(|e| e.failures.len())
         .collect();
     assert_eq!(report.passed(), 17, "{}", report.render());
-    assert_eq!(failing.len(), 4, "{}", report.render());
+    assert_eq!(failing.len(), 5, "{}", report.render());
     let text = report.render();
     // inc_twice: an error no error: states (#errors_stated)
     assert!(
@@ -264,6 +261,14 @@ fn the_spec_examples_pass_or_fail_as_stated() {
         )),
         "{text}"
     );
+    // squared: an outcome on a line of its own (#outcome_words)
+    assert!(
+        text.contains(&format!(
+            "src/main.tsc:{}: error (doc): returns: states nothing on a line of its own",
+            line_of("; returns: 16")
+        )),
+        "{text}"
+    );
     // hide_banner: an example that never runs cannot check prints:
     assert!(
         text.contains(&format!(
@@ -272,7 +277,7 @@ fn the_spec_examples_pass_or_fail_as_stated() {
         )),
         "{text}"
     );
-    assert!(text.ends_with("17 passed, 4 failed\n"), "{text}");
+    assert!(text.ends_with("17 passed, 5 failed\n"), "{text}");
 }
 
 /// The report of the doc examples of one module held in memory.
@@ -322,6 +327,45 @@ fn outputs_values_and_panics_are_checked() {
     // #example_fn_path: a closure in an example's main
     let r = report(&format!(
         ";: Closes.\n;: example main:\n;:   {{fn |n : u8 -> u8| n}}  ; returns: <fn main::main::fn.0 [u8 -> u8]>\n{ONE}"
+    ));
+    assert_eq!(r, "1 passed, 0 failed\n");
+}
+
+#[test]
+fn an_outcome_on_a_line_of_its_own_fails_the_example() {
+    // #outcome_words: whether or not the outcome is right, and whether or
+    // not the example runs
+    for (entry, code, outcome) in [
+        ("example main:", "(uno)", "returns: 5"),
+        ("example main:", "(uno)", "returns: 1"),
+        ("example main:", "(uno)", "type: u32"),
+        ("example main:", "(print \"a\")", "prints: b"),
+        ("example main:", "(uno)", "error: arity"),
+        ("example main:", "(uno)", "warning: debug_use"),
+        ("example main:", "(uno)", "panics: explicit"),
+        ("example main compile:", "(uno)", "type: string"),
+        (
+            "example:",
+            "(define main = {fn |-> Unit| (print \"a\")})",
+            "prints: b",
+        ),
+        ("example compile:", "(define dos = (uno))", "type: string"),
+    ] {
+        let r = report(&format!(
+            ";: Ones.\n;: {entry}\n;:   {code}\n;:   ; {outcome}\n{ONE}"
+        ));
+        let word = outcome.split(' ').next().unwrap();
+        assert_eq!(
+            r,
+            format!(
+                "src/main.tsc:4: error (doc): {word} states nothing on a line of its own; \
+                 put it at the end of the item's line\n0 passed, 1 failed\n"
+            )
+        );
+    }
+    // an ordinary comment does not, even one that looks like name : T
+    let r = report(&format!(
+        ";: Ones.\n;: example main:\n;:   ; note : see below\n;:   (uno)  ; returns: 1\n{ONE}"
     ));
     assert_eq!(r, "1 passed, 0 failed\n");
 }

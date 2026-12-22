@@ -486,7 +486,7 @@ the freeze at the latest.
 | [3](#3-compiler) | `#open_float_from_integer` | Whether an integer literal can take a float type |
 | [3](#3-compiler) | `#open_number_literals` | How far a written type reaches, and literals too large for an i64 |
 | [3](#3-compiler) | `#open_size_type_widths` | Size type literals and the target's width, 16-bit targets, the width in code |
-| [3](#3-compiler) | [compiler-older-bugs](todo/compiler-older-bugs.md) | Older bugs in the front end, and an outcome on a line of its own in a doc example |
+| [3](#3-compiler) | [compiler-older-bugs](todo/compiler-older-bugs.md) | Older bugs in the front end |
 | [3](#3-compiler) | [lints-memory-lints](todo/lints-memory-lints.md) | When a value is used again, writing in place, and the memory lints |
 | [4](#4-macros) | `#open_macros`, [macros-macro-tokens](todo/macros-macro-tokens.md), [macros-definition-expansion](todo/macros-definition-expansion.md) | Macros: their tokens, what they run, and when |
 | [4](#4-macros) | `#open_empty_struct` | Structs with no fields |

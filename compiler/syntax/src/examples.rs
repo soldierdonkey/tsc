@@ -157,6 +157,12 @@ const ENTRY_WORDS: [(&str, bool); 10] = [
     ("law", false),
 ];
 
+/// The words that start an outcome (`#outcome_words`). The `name : T` form
+/// has none.
+const OUTCOME_WORDS: [&str; 6] = [
+    "returns:", "type:", "prints:", "warning:", "error:", "panics:",
+];
+
 /// Every doc example of a module, in source order: its module doc's
 /// (`#module_doc_contents`), then each doc's, the docs in place included
 /// (`#doc_in_place`).
@@ -350,8 +356,24 @@ impl Reader<'_> {
                         ls.push(rest);
                     }
                     open = Some((o, semi, colon, line + 1));
-                } else {
-                    open = None;
+                    continue;
+                }
+                open = None;
+                // #outcome_words: on a line of its own, an outcome would be
+                // about no item. name : T is not looked for, since an
+                // ordinary comment may look like it.
+                let t = c.text.trim();
+                if let Some(word) = OUTCOME_WORDS.iter().find(|w| t.starts_with(**w)) {
+                    let lead = c.text.len() - c.text.trim_start().len();
+                    let start = c.span.start as usize + 1 + lead;
+                    ex.outcome_errors.push(Diagnostic::error(
+                        category::DOC,
+                        Span::new(c.span.file, start, start + t.len()),
+                        format!(
+                            "{word} states nothing on a line of its own; \
+                             put it at the end of the item's line"
+                        ),
+                    ));
                 }
                 continue;
             }
@@ -739,6 +761,107 @@ mod tests {
                 "in an example:, panics: goes only on the define of main, which comes last"
             ]
         );
+    }
+
+    #[test]
+    fn outcomes_on_a_line_of_their_own() {
+        // #outcome_words: an error, at the comment's own line, in every kind
+        // of example
+        let errors = |ex: &Example, text: &str| -> Vec<(usize, String)> {
+            ex.outcome_errors
+                .iter()
+                .map(|d| {
+                    assert_eq!(d.category, category::DOC);
+                    let line = line_index(&line_starts(text), d.span.start as usize);
+                    (line + 1, d.message.clone())
+                })
+                .collect()
+        };
+        let message = |word: &str| {
+            format!(
+                "{word} states nothing on a line of its own; put it at the end of the item's line"
+            )
+        };
+        let main = "(define main = {fn |-> Unit| ()})";
+        for (entry, code) in [
+            ("example main:", "(twice 2)"),
+            ("example main compile:", "(twice 2)"),
+            ("example:", main),
+            ("example compile:", main),
+        ] {
+            for outcome in [
+                "returns: 5",
+                "type: [",
+                "prints: 5",
+                "warning: debug_use",
+                "error: arity, twice takes one argument",
+                "panics: explicit; returns: 5",
+            ] {
+                let word = outcome.split(' ').next().unwrap();
+                // after the item, and before it
+                let after = format!(
+                    ";: Twice.\n;: {entry}\n;:   {code}\n;:   ; {outcome}\n(define twice = 1)\n"
+                );
+                let before = format!(
+                    ";: Twice.\n;: {entry}\n;:   ;{outcome}\n;:   {code}\n(define twice = 1)\n"
+                );
+                for (text, line) in [(&after, 4), (&before, 3)] {
+                    let ex = &examples(text)[0];
+                    assert_eq!(errors(ex, text), [(line, message(word))], "{text}");
+                    assert!(ex.outcomes.is_empty(), "{text}");
+                }
+            }
+        }
+        // inside an item, and below a prints: that it does not continue
+        let text = "\
+;: Adds.
+;: example main:
+;:   (print (add 1
+;:       ; returns: 3
+;:       2))  ; prints: 3
+;:            ; prints: 4
+;:            ;       : 5
+(define add = 1)
+";
+        let ex = &examples(text)[0];
+        assert_eq!(
+            errors(ex, text),
+            [(4, message("returns:")), (6, message("prints:"))]
+        );
+        assert_eq!(ex.outcomes.len(), 1);
+        let OutcomeKind::Prints(lines) = &ex.outcomes[0].kind else {
+            panic!("a prints:")
+        };
+        assert_eq!(lines, &["3"]);
+    }
+
+    #[test]
+    fn comments_on_a_line_of_their_own() {
+        // #outcome_words: ordinary ones are allowed, one that looks like
+        // name : T included; #prints_check: so are the lines that continue a
+        // prints:, whatever the output, and one that is out of line is an
+        // ordinary comment
+        let text = "\
+;: Counts.
+;: example main:
+;:   ; an ordinary comment
+;:   ; note : see below
+;:   ; what it returns: 5
+;:   ; a remark; returns: 5
+;:   ; returns 5
+;:   (count 3)  ; prints: returns: 1
+;:              ;       : error: 2
+;:              ;       : prints: 3
+;:             ;       : panics: 4
+(define count = 1)
+";
+        let ex = &examples(text)[0];
+        assert!(ex.outcome_errors.is_empty(), "{:?}", ex.outcome_errors);
+        assert_eq!(ex.outcomes.len(), 1);
+        let OutcomeKind::Prints(lines) = &ex.outcomes[0].kind else {
+            panic!("a prints:")
+        };
+        assert_eq!(lines, &["returns: 1", "error: 2", "prints: 3"]);
     }
 
     #[test]
