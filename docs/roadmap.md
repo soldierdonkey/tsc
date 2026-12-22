@@ -150,10 +150,16 @@ Native code through LLVM, linked into `tsym`.
     monomorphization, to LLVM IR, in program mode.
   - The runtime, emitted by `codegen` as LLVM IR: counted allocation,
     freeing without recursion, panics, the stack check, the I/O operations
-    of milestone 2, and canonical text for every type
-    (`#canonical_of_magic`), which `debug` writes and doc examples compare.
-    It calls the system's C library for memory and output. Parts of it can
-    move into the prelude later.
+    of milestone 2. It calls the system's C library for memory and output.
+    Parts of it can move into the prelude later.
+  - Canonical text for every type (`#canonical_of_magic`), which `debug`
+    writes and doc examples compare, as IR that monomorphization writes:
+    one text function per type, which calls a program's `Canonical` impl
+    or builds magic's form from its parts' functions. The evaluator and
+    `codegen` both run it, in place of the table of `Canonical` instances
+    that the evaluator walks from milestone 1
+    ([builtins-prelude-gaps](todo/builtins-prelude-gaps.md)), so there is
+    one walk.
   - The JIT, for `tsym test` and `tsym run`.
   - `tsym build`: optimized for the target, an object file written by
     LLVM, linked by the system's `cc` with the C library. On macOS that is
@@ -267,6 +273,9 @@ questions that shape every library API settled before the library grows.
     [builtins-prelude-gaps](todo/builtins-prelude-gaps.md):
     - The list operations for good (`#open_list_operations`), in place of
       the provisional set of milestone 1.
+    - Reading a string by char, perhaps with `as_chars`, beside the reads
+      by byte of milestone 1 (deferred in
+      [builtins-prelude-gaps, d](todo/builtins-prelude-gaps.md#list-operations)).
     - The text of `to_string` for the containers (`#open_to_string_text`).
     - The bound on a map's keys, and whether `Map` stays in the prelude
       (`#open_map`). Until then, a `Map` whose keys or values are a
@@ -545,3 +554,9 @@ the freeze at the latest.
 - 2026-12-13, ids: the seven spec questions that had none got ids and
   rows. The old todo "Literal handling and arithmetic in general" was
   deleted, as `#open_number_literals` covers it.
+- 2026-12-21, the prelude's gaps resolved: milestone 3 writes canonical
+  text as IR, one text function per type, shared by the evaluator and
+  `codegen`, in place of the evaluator's table of milestone 1, so there
+  are not two walks to keep in agreement. Reading a string by char, left
+  open in the todo, goes to milestone 5 with the list operations for
+  good, since the todo ends with milestone 1.

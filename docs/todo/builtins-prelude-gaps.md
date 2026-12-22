@@ -14,7 +14,7 @@ questions (`#open_list_operations` for good, `#open_to_string_text`,
 
 - **Area:** `builtins`
 - **Added:** 2026-12-11
-- **Progress:** 0/7 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 1/7 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The gaps
 
@@ -205,7 +205,7 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
 
 ## Steps
 
-- [ ] Settle the [open questions](#open-questions) (`/resolve`).
+- [x] Settle the [open questions](#open-questions) (`/resolve`).
 - [ ] [Containers of a program's types](#containers-of-a-programs-types):
       write the impls in TSC, drop `built_in_only` where they no longer
       need it, add a test project that compares a `[List Point]`, and
