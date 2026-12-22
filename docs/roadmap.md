@@ -444,9 +444,11 @@ file.
   defaults (`#open_function_defaults`), which changes which function types
   are equal, so it cannot wait past 1.0, and whether an arm that can never
   apply warns (`#open_unreachable_arm`), since lint names are public once
-  released. Deferred past 1.0 by name: the
-  questions whose answers only let more programs compile
-  ([open questions](#open-questions)).
+  released, and whether a repeated goal may succeed for recursive types
+  (`#open_structural_cycles`), since impls that only a repeat keeps apart
+  could then overlap. Deferred past 1.0 by name: the questions whose
+  answers only let more programs compile ([open
+  questions](#open-questions)).
 - **Self-hosting is optional.** It needs the language to be good at
   writing compilers. And until the freeze, every language change would be
   made in two compilers. Decide after the freeze whether it is worth it.
@@ -515,10 +517,10 @@ the freeze at the latest.
 | [10](#10-spec-freeze-and-self-hosting) | `#open_long_identifier` | The name and limit of `long_identifier` |
 | [10](#10-spec-freeze-and-self-hosting) | `#open_function_defaults` | Whether a function value keeps its defaults |
 | [10](#10-spec-freeze-and-self-hosting) | `#open_unreachable_arm` | Whether an arm that can never apply warns |
+| [10](#10-spec-freeze-and-self-hosting) | `#open_structural_cycles` | Whether a repeated goal that follows a type's structure succeeds |
 | [Beside](#beside-the-milestones) | `#open_diagnostic_wording` | The wording of errors and warnings |
 | [Beside](#beside-the-milestones) | `#open_linting`, in part | Each lint's message, and compiler or linter |
 | Past 1.0 | `#open_inference_sugar` | Sugar that lets the arguments settle less |
-| Past 1.0 | `#open_structural_cycles` | Repeated goals that follow a type's structure |
 | Past 1.0 | `#open_value_kinds` | More kinds of value parameter |
 | Past 1.0 | `#open_bound_branches` | Branches chosen by whether a bound holds |
 | Past 1.0 | `#open_generic_function_values` | Passing a generic function without its type arguments |
@@ -574,3 +576,6 @@ the freeze at the latest.
   that its work did not cause, are a todo of their own. It is in
   milestone 3, since most of them are in the front end, which the compiler
   keeps.
+- 2026-12-22, repeated goals: `#open_structural_cycles` moves from past 1.0
+  to milestone 10. Since a repeat fails only the impl that needs it, letting
+  one succeed could make two impls overlap, so it could break a program.

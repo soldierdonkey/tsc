@@ -695,7 +695,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ;   proved made it fail: that goal may yet hold through another impl
 ;   (#several_headers_match). Letting a repeat succeed when the cycle
 ;   follows the structure of a type is a possible later step
-;   (#open_structural_cycles). It would only accept more programs.
+;   (#open_structural_cycles).
 ; - #lookup_terminates With these checks (#bounds_must_not_grow,
 ;   #goal_stack), every lookup finishes. No goal in a lookup has bigger
 ;   inputs than the starting goal, and a goal's inputs are built only from
@@ -988,16 +988,16 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ; - #open_structural_cycles (later) Should a repeated goal succeed when the
 ;   cycle follows the structure of a type (#goal_stack)? That would let
 ;   hand-written bounds name types that refer to each other. It only turns
-;   errors into valid programs, so it can be done at any time. It has a
-;   cost, though: impls that only a repeat keeps apart
-;   (#several_headers_match) could overlap once such a repeat succeeds
-;   (#no_overlap), and a program with them would become an error. It needs
-;   these rules with it: only a cycle whose every step goes from a type to
-;   one of its own components succeeds (a field type, or the parameter of an
-;   indirection type, #indirection); a supertrait is proved without assuming
-;   the impl's own header; a bound equal to its own header is an error; and
-;   there are still no associated types. Without them, an impl could vouch
-;   for itself, and a supertrait could be implied with no impl behind it.
+;   errors into valid programs, with one exception: impls that only a repeat
+;   keeps apart (#several_headers_match) could overlap once such a repeat
+;   succeeds (#no_overlap), and a program with them would become an error.
+;   It needs these rules with it: only a cycle whose every step goes from a
+;   type to one of its own components succeeds (a field type, or the
+;   parameter of an indirection type, #indirection); a supertrait is proved
+;   without assuming the impl's own header; a bound equal to its own header
+;   is an error; and there are still no associated types. Without them, an
+;   impl could vouch for itself, and a supertrait could be implied with no
+;   impl behind it.
 ;   That the first of these rules is enough is an argument, not a proof.
 ;   This alone would not let an automatic impl (#open_automatic_impls) take
 ;   a bound for each field. A field bound such as [Eq [Box [Tree T]]] is
