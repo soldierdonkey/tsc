@@ -224,6 +224,19 @@ fn a_wildcard_between_two_rests_of_an_array() {
 }
 
 #[test]
+fn a_match_on_long_lists_must_be_exhaustive() {
+    // #exhaustive_match: in a list of 3 the second item is also the second
+    // from the end, and in a longer one it is not. No arm of a has b.
+    let t = typed(
+        "(define b : [List bool] = (list true false true true))\n\
+         (define a = (match b (list) => 0 (list _) => 1 (list _ _) => 2 (list _ true ..) => 3 (list .. false _) => 4))\n\
+         (define c = (match b (list) => 0 (list _) => 1 (list _ true ..) => 2 (list .. false _) => 3 (list _ false ..) => 4))\n\
+         (define d = (match b (list) => 0 (list _) => 1 (list _ true ..) => 2 (list .. _ _) => 3))",
+    );
+    assert_errors(&t, &["2 match"]);
+}
+
+#[test]
 fn a_match_on_a_recursive_type_is_checked() {
     // #exhaustive_match: only the parts a pattern looks into are taken
     // apart, so the check ends. Void has no value, so f's match leaves none

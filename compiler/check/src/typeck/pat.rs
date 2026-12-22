@@ -521,18 +521,22 @@ fn ctors(c: &mut Checker, t: &Ty, rows: &[Vec<Sp>]) -> Option<Vec<Vec<Ty>>> {
             )
         }
         Ty::Adt(Adt::List, args) => {
-            // lengths 0 to L, then every length past L, where L is the
-            // longest pattern
+            // lengths 0 to L, then every length past L. L is the most items
+            // at the start of a pattern plus the most at the end of one, so
+            // that past L no item is looked at from both sides
             let item = args[0].as_ty().cloned()?;
-            let l = rows
-                .iter()
-                .filter_map(|r| match &r[0] {
-                    Sp::Seq(a, b, _) => Some(a.len() + b.len()),
-                    _ => None,
-                })
-                .max()
-                .unwrap_or(0);
-            Some((0..=l + 1).map(|n| vec![item.clone(); n]).collect())
+            let (mut start, mut end) = (0, 0);
+            for r in rows {
+                if let Sp::Seq(a, b, _) = &r[0] {
+                    start = start.max(a.len());
+                    end = end.max(b.len());
+                }
+            }
+            Some(
+                (0..=start + end + 1)
+                    .map(|n| vec![item.clone(); n])
+                    .collect(),
+            )
         }
         Ty::Adt(Adt::Array, args) => {
             let item = args[0].as_ty().cloned()?;

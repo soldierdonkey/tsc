@@ -8,7 +8,7 @@ evaluator.
 
 - **Area:** `compiler`
 - **Added:** 2026-12-21
-- **Progress:** 2/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 3/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs
 
@@ -17,7 +17,7 @@ Each was reproduced on 2026-12-21, at 79b4e90. Each program is a whole
 
 | Bug | What happens | Where |
 | --- | --- | --- |
-| [A list pattern that is no catch-all](#a-list-pattern-that-is-no-catch-all) | A match that is not exhaustive compiles, then crashes the interpreter | `compiler/check/src/typeck/pat.rs`, `simplify` |
+| [A list pattern that is no catch-all](#a-list-pattern-that-is-no-catch-all) | Fixed: a match that is not exhaustive compiled, then crashed the interpreter | `compiler/check/src/typeck/pat.rs`, `simplify` |
 | [The text of a closure over a generic fn](#the-text-of-a-closure-over-a-generic-fn) | The interpreter crashes | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs` |
 | [Growth the depth limit misses](#growth-the-depth-limit-misses) | Compiling never ends | `compiler/check/src/mono.rs`, `depth` |
 | [Lookup stops at the first header](#lookup-stops-at-the-first-header) | A valid impl is never found, and `debug` writes magic without a word | `compiler/check/src/typeck/lookup.rs`, `find_in` |
@@ -33,12 +33,17 @@ Each was reproduced on 2026-12-21, at 79b4e90. Each program is a whole
 (define main = {fn |-> Unit| (print (to_string (f (list [i32]))))})
 ```
 
-It compiles, then stops with "tsc interpreter bug: no arm of a match
-applies". The pattern needs one item, so the empty list has no arm, and
-`#exhaustive_match` makes the match an error. `simplify` drops the
-wildcards between two `..`, and their number with them. Likely fix: keep
-them in the prefix, so the least length counts. `(list)` together with
-`(list .. _ ..)` must stay exhaustive.
+Fixed. It compiled, then stopped with "tsc interpreter bug: no arm of a
+match applies". The pattern needs one item, so the empty list has no arm,
+and `#exhaustive_match` makes the match an error. `simplify` dropped the
+wildcards between two `..`, and their number with them. Now it keeps them
+in the prefix, so the least length counts. `(list)` together with
+`(list .. _ ..)` is still exhaustive.
+
+The same check also tried too few lengths of list. Arms that look at both
+ends, such as `(list _ true ..)` and `(list .. false _)`, can meet at one
+item in a short list and miss each other in a longer one, so it now tries
+lists long enough for both ends.
 
 ### The text of a closure over a generic fn
 
@@ -161,7 +166,7 @@ Settled on 2026-12-21. Change them here if the plan changes.
 One commit or a few for each bug, with a test that fails before the fix.
 
 - [x] Settle the open question on outcomes.
-- [ ] [A list pattern that is no catch-all](#a-list-pattern-that-is-no-catch-all).
+- [x] [A list pattern that is no catch-all](#a-list-pattern-that-is-no-catch-all).
 - [ ] [The text of a closure over a generic fn](#the-text-of-a-closure-over-a-generic-fn).
 - [ ] [Growth the depth limit misses](#growth-the-depth-limit-misses), and
       update the limit under Checks left for later in `compiler/README.md`.
@@ -203,3 +208,11 @@ None.
 - 2026-12-22, outcomes after several semicolons: `;; returns: 5` was still
   ignored, on a line of its own and at the end of one; now it is read as
   `; returns: 5` is (`#comment_levels`).
+- 2026-12-22, a list pattern that is no catch-all: the check also tried too
+  few lengths, so it accepted a match whose arms look at both ends of a
+  list. Inferred: fixed in the same step, since it is the same crash from
+  the same check (mirrors `#exhaustive_match`).
+- 2026-12-22, patterns other than `_` between two `..`: Inferred: such an
+  arm still covers nothing, so a match such as `(list)`,
+  `(list .. true ..)`, `(list .. false ..)` is refused though exhaustive.
+  It is a limit in `compiler/README.md` (mirrors the interval limit there).
