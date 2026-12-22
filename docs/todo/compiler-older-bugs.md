@@ -8,7 +8,7 @@ evaluator.
 
 - **Area:** `compiler`
 - **Added:** 2026-12-21
-- **Progress:** 9/11 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 10/11 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs
 
@@ -25,8 +25,8 @@ whole `src/main.tsc`. The first four matter most.
 | [Variants that can have no value](#variants-that-can-have-no-value) | Fixed: an exhaustive match was refused | `compiler/check/src/typeck/pat.rs` |
 | [Lists of Never](#lists-of-never) | Fixed: `==` on a `[List Never]` was refused | `compiler/check/src/typeck/lookup.rs`, `compiler/check/src/ty.rs` |
 | [Two unclear messages](#two-unclear-messages) | Fixed: one had no name in it, one gave advice that cannot work | `compiler/check/src/typeck/lookup.rs`, `compiler/check/src/typeck/call.rs`, `compiler/check/src/typeck/expr.rs` |
-| [A generic fn that calls itself at other types](#a-generic-fn-that-calls-itself-at-other-types) | The wrong copy runs, and the interpreter crashes | `compiler/check/src/typeck/expr.rs`, `fn_def`; `compiler/check/src/mono.rs`; `compiler/eval/src/interp.rs` |
-| [A generic fn that calls itself with its own output](#a-generic-fn-that-calls-itself-with-its-own-output) | A valid call is refused | `compiler/check/src/typeck/lookup.rs`, `settle_outputs` |
+| [A generic fn that calls itself at other types](#a-generic-fn-that-calls-itself-at-other-types) | Fixed: the wrong copy ran, which crashed the interpreter or gave a wrong result | `compiler/check/src/typeck/expr.rs`, `fn_literal`; `compiler/check/src/mono.rs`; `compiler/eval/src/interp.rs` |
+| [A generic fn that calls itself with its own output](#a-generic-fn-that-calls-itself-with-its-own-output) | Fixed: a valid call was refused | `compiler/check/src/typeck/call.rs`, `apart` |
 | [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own) | Fixed: `tsym test` ignored them and said nothing | `compiler/syntax/src/examples.rs` |
 
 ### A list pattern that is no catch-all
@@ -198,24 +198,34 @@ Without one, the message names the missing impl.
 (define main = {fn |-> Unit| (f [u8] [string] 1 "x" 1_u32)})
 ```
 
-It stops with "tsc interpreter bug: a value does not have the type its text is
-made from". It should print "x" in quotes, as it does when the body calls `f`
+Fixed. It stopped with "tsc interpreter bug: a value does not have the type its
+text is made from". It prints "x" in quotes, as it did when the body called `f`
 in place of `go`. Inside a generic fn, its own name is the generic fn, and each
 call fills its type parameters (`#fn_name_per_call`,
-`#type_parameters_per_call`). The compiler runs the copy it is in instead, so
-`a` has the wrong type at the second call. Compiled code would read a value of
-one type as another.
+`#type_parameters_per_call`). The compiler ran the copy it was in instead, so
+`a` had the wrong type at the second call.
 
-It also refuses `(go [B] [A] b a (- n 1_u32))`, "go takes no type arguments",
-though `#type_argument_order` allows it. A let-bound generic fn has both faults
-too.
+It did not always crash. This printed `3`, and prints `4` now:
 
-The checker binds the name as a local that is not generic (`fn_def` in
-`compiler/check/src/typeck/expr.rs`), so a call of it keeps no type arguments,
-and the interpreter gives it the running copy. Likely fix: each call by the
-fn's own name makes an instance, as a call of a generic let does. The growth
-check settles the type arguments of such a call again, since the IR lacks them
-(`own_name` in `compiler/check/src/growth.rs`), and can read them then.
+```
+(define f = {fn go [forall (N : usize) (M : usize)]
+    |a : [Array u8 N] b : [Array u8 M] n : u32 -> Unit|
+    (if (== n 0_u32) (debug (value_of [N])) (go b a (- n 1_u32)))})
+(define main = {fn |-> Unit| (f (fill [3] 1_u8) (fill [4] 1_u8) 1_u32)})
+```
+
+A method that a bound picks was also the wrong one, without a word.
+
+It also refused `(go [B] [A] b a (- n 1_u32))`, "go takes no type arguments",
+though `#type_argument_order` allows it. A let-bound generic fn and a method had
+both faults too.
+
+The checker bound the name as a local that is not generic, so a call of it kept
+no type arguments, and the interpreter gave it the running copy. Now the name is
+generic, and each use of it is an instance of the define or the method, or a
+copy of the let (`own_instance` and `fill_lets` in
+`compiler/check/src/mono.rs`). The growth check reads the type arguments of such
+a use, where it had to settle them again before.
 
 ### A generic fn that calls itself with its own output
 
@@ -228,17 +238,21 @@ check settles the type arguments of such a call again, since the IR lacks them
 (define main = {fn |-> Unit| (g (W inner = 1_u8) 3)})
 ```
 
-It is refused, "nothing settles U; write g [W U] [U]". The argument settles T
-as `[W U]`, with the caller's U, and the bound then settles the callee's U
-(`#settled_by_arguments`, `#lookup_by_inputs`). With both type arguments
-written, it compiles and prints `(main::W [u8] inner = 1)`, and so does a call
-of another generic fn with the same signature.
+Fixed. It was refused, "nothing settles U; write g [W U] [U]". The argument
+settles T as `[W U]`, with the caller's U, and the bound then settles the
+callee's U (`#settled_by_arguments`, `#lookup_by_inputs`). It prints
+`(main::W [u8] inner = 1)`, as it did with both type arguments written, or in a
+call of another generic fn with the same signature.
 
-The two U are one parameter to the compiler, since a call of a fn inside itself
-does not rename the callee's parameters apart. So `settle_outputs` in
-`compiler/check/src/typeck/lookup.rs` takes the U in `[Open [W U] U]` for one
-that is still open, and does not look the goal up. A call by the fn's own name,
-as in the bug above, will have the same fault once it settles type arguments.
+The two U were one parameter to the compiler, since a call of a fn inside itself
+did not rename the callee's parameters apart. So `settle_outputs` in
+`compiler/check/src/typeck/lookup.rs` took the U in `[Open [W U] U]` for one
+that was still open, and did not look the goal up. Now a callee whose parameters
+are in scope at the call gets others of the same names first (`apart` in
+`compiler/check/src/typeck/call.rs`), also when it is used as a value.
+
+A trait's own body of a method had the same fault when it called that method,
+since the method's parameters include the trait's, which are in scope there.
 
 ### Outcomes on a line of their own
 
@@ -288,7 +302,7 @@ One commit or a few for each bug, with a test that fails before the fix.
       as [Decisions](#decisions) has it, with the spec.
 - [x] A repeated goal fails only the impl that needs it, as
       [Decisions](#decisions) has it, with the spec.
-- [ ] A generic fn that calls itself, [at other
+- [x] A generic fn that calls itself, [at other
       types](#a-generic-fn-that-calls-itself-at-other-types) and [with its own
       output](#a-generic-fn-that-calls-itself-with-its-own-output).
 - [ ] Once the [open question](#open-questions) is settled, delete this todo
@@ -584,3 +598,26 @@ it makes the Label impls overlap.
   sentences that said it breaks nothing were corrected with it. Inferred: "so
   it can be done at any time" leaves `#open_structural_cycles` too, since it
   rested on one of them.
+- 2026-12-22, a generic fn's own name: Inferred: it is the generic fn, so each
+  use of it fills the type parameters, some or all of them or by names too
+  (mirrors `#type_parameters_per_call`, `#omitted_type_arguments`,
+  `#names_known_at_call`). `#fn_name_per_call` says so now, with an example.
+- 2026-12-22, a fn with no forall list of its own, inside a generic fn or in a
+  generic impl: Inferred: a call by its own name keeps the types around it, as
+  before (mirrors `#forall_list`).
+- 2026-12-22, a method's own name: Inferred: it is that impl's fn, or the
+  trait's own body, and no impl is looked up (mirrors `#fn_name_binding`).
+- 2026-12-22, the text of a generic fn's own name: Inferred: with type arguments
+  it is written as the copy at them, and captured without them as the generic fn
+  (mirrors `#function_text_form`, `#generic_fn_text`).
+- 2026-12-22, a generic fn's own name used as a value with no type arguments,
+  though its bounds would settle them: still refused, as for a let-bound generic
+  fn, which is a bug in
+  [compiler-front-end-bugs](compiler-front-end-bugs.md).
+- 2026-12-22, calls of a let-bound generic fn with some type arguments, or with
+  named arguments: Inferred: fixed in this step, in a commit of its own, since a
+  fn's own name is called by the same code (mirrors `apply` for a define). They
+  are ticked in [compiler-front-end-bugs](compiler-front-end-bugs.md).
+- 2026-12-22, a method called in its trait's own body, at types that hold its
+  output: Inferred: fixed with the bug of a generic fn that does so, as it has
+  the same cause (mirrors `#auto_body_checked_once`).

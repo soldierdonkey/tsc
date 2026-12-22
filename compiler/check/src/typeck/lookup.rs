@@ -643,16 +643,17 @@ impl<'a> Checker<'a> {
         format!("{by} gives {}", self.show_arg(&found.outputs[k]))
     }
 
+    /// The type and value parameters of the code being checked.
+    pub(super) fn params_in_scope(&self) -> HashSet<ParamId> {
+        let generics = self.cx.generics.iter();
+        generics.flat_map(|args| free_params(args)).collect()
+    }
+
     /// A goal as lookup sees it: an output that nothing gives is `_`, as in
     /// `#lookup_by_inputs`. Such an output holds a parameter in `open`, or one
     /// that is not in scope, as an impl's.
     fn show_lookup(&self, g: &Goal, open: &HashSet<ParamId>) -> String {
-        let scope: HashSet<ParamId> = self
-            .cx
-            .generics
-            .iter()
-            .flat_map(|args| free_params(args))
-            .collect();
+        let scope = self.params_in_scope();
         let n = self.inputs_of(g.tr).min(g.args.len());
         let mut s = format!("[{}", ty::trait_name(g.tr, self));
         for (i, a) in g.args.iter().enumerate() {

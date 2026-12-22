@@ -371,6 +371,30 @@ fn a_generic_fns_own_name_is_checked_like_its_define() {
 }
 
 #[test]
+fn a_call_of_a_fn_in_itself_names_the_bound_that_fails() {
+    // #type_parameters_per_call, #bounds_proved_at_call: in k, the T of the
+    // call is the caller's U, for which nothing is known
+    let t = typed(
+        "(trait [Open T Out] given T open : [T -> Out])
+(define g = {fn [forall T U with [Open T U]] |x : T -> Unit| (g (list x))})
+(define k = {fn [forall T U with [Open T U]] |x : T -> Unit| (k (open x))})
+(define l = {fn go [forall T U with [Open T U]] |x : T -> Unit| (do
+    (let m = go [U])
+    (let n = l [U])
+    ())})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:2: error (impl): no [Open [List T] _] bound",
+            "src/main.tsc:3: error (impl): no [Open U _] bound",
+            "src/main.tsc:5: error (impl): no [Open U _] bound",
+            "src/main.tsc:6: error (impl): no [Open U _] bound",
+        ]
+    );
+}
+
+#[test]
 fn a_type_argument_is_a_type_and_a_name_is_a_value() {
     // #type_arguments_in_calls
     let t = typed(

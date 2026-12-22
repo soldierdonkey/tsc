@@ -350,6 +350,30 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// A callee's type with type parameters of its own. In a call of a generic
+    /// fn inside itself, its parameters are also in scope, where they stand for
+    /// what the caller was given (`#type_parameters_per_call`). Those of the
+    /// call are other ones, which nothing has settled yet. They keep their
+    /// names, for messages.
+    pub(super) fn apart(&mut self, f: FnTy) -> FnTy {
+        if f.forall.is_empty()
+            || self
+                .params_in_scope()
+                .is_disjoint(&f.forall.iter().copied().collect())
+        {
+            return f;
+        }
+        let new: Vec<ParamId> = f
+            .forall
+            .iter()
+            .map(|p| {
+                let info = self.params.get(*p).clone();
+                self.params.add(info.name, info.kind)
+            })
+            .collect();
+        ty::rename_params(&f, &new)
+    }
+
     /// The type arguments written after a name, by its forall list's kinds
     /// (`#type_argument_order`, `#omitted_type_arguments`).
     pub(super) fn given_targs(
@@ -591,6 +615,7 @@ impl<'a> Checker<'a> {
             } => (sig.clone(), params.clone(), *names_known, false, false),
             _ => unreachable!(),
         };
+        let sig = self.apart(sig);
         if sig.output.is_error() && params.is_empty() && !matches!(target, Target::Value { .. }) {
             self.error(
                 category::TYPE,

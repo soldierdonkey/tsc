@@ -670,7 +670,7 @@ pub fn same_arg(a: &GArg, b: &GArg) -> bool {
 }
 
 /// A generic function type with its forall list renamed to `to`.
-fn rename_params(f: &FnTy, to: &[ParamId]) -> FnTy {
+pub fn rename_params(f: &FnTy, to: &[ParamId]) -> FnTy {
     let mut s = Subst::new();
     for (from, to) in f.forall.iter().zip(to) {
         s.insert(*from, GArg::Ty(Ty::Param(*to)));

@@ -726,6 +726,7 @@ impl<'a> Checker<'a> {
         targs: &'a [ast::Type],
         span: Span,
     ) -> ir::Expr {
+        let f = &self.apart(f.clone());
         let Some(given) = self.given_targs(&f.forall, targs, what, span) else {
             return ir::Expr::error(span);
         };
@@ -785,6 +786,7 @@ impl<'a> Checker<'a> {
         targs: &'a [ast::Type],
         span: Span,
     ) -> ir::Expr {
+        let f = &self.apart(f.clone());
         let Some(given) = self.given_targs(&f.forall, targs, what, span) else {
             return ir::Expr::error(span);
         };

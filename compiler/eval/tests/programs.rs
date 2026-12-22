@@ -524,6 +524,86 @@ fn a_generic_fns_own_name_as_a_value() {
     }
 }
 
+#[test]
+fn a_generic_fn_calls_itself_with_its_own_output() {
+    // #type_parameters_per_call, #settled_by_arguments, #lookup_by_inputs: in
+    // the call, T is a type with the caller's U in it, and lookup then gives
+    // the U of the call
+    let open = "(struct [W T] |inner : T|)
+        (trait [Open T Out] given T open : [T -> Out])
+        (impl [forall T] [Open [W T] T] open = {fn |w : [W T] -> T| w.inner})";
+    let define = |name: &str, call: &str| {
+        format!(
+            "{open}
+            (define g = {{fn {name}[forall T U with [Open T U]] |x : T n : i32 -> Unit|
+                (if (== n 0) (debug x) ({call} (W inner = (open x)) (- n 1)))}})"
+        )
+    };
+    let once = "(g (W inner = 1_u8) 3)";
+    let one = "(main::W [u8] inner = 1)\n";
+    for (items, body, want) in [
+        // by the define's name, by the fn's own, and with T given
+        (define("", "g"), once, one),
+        (define("go ", "go"), once, one),
+        (define("", "g [[W U]]"), once, one),
+        (define("go ", "go [[W U]]"), once, one),
+        // as a value
+        (
+            format!(
+                "{open}
+                (define run = {{fn [forall T] |f : [T i32 -> Unit] x : T n : i32 -> Unit| (f x n)}})
+                (define g = {{fn [forall T U with [Open T U]] |x : T n : i32 -> Unit|
+                    (if (== n 0) (debug x) (run g [[W U]] (W inner = (open x)) (- n 1)))}})"
+            ),
+            once,
+            one,
+        ),
+        // a let's, called and as a value
+        (
+            open.into(),
+            "(do
+                (let g = {fn go [forall T U with [Open T U]] |x : T n : i32 -> U|
+                    (if (== n 0) (open x) (do
+                        (let h = go [[W U]])
+                        (if (== n 1)
+                            (h (W inner = (open x)) 0)
+                            (go (W inner = (open x)) (- n 1)))))})
+                (debug (g (W inner = 1_u8) 3)))",
+            "1\n",
+        ),
+        // two outputs that trade places
+        (
+            format!(
+                "{open}
+                (define g = {{fn [forall A B U V with [Open A U] [Open B V]]
+                    |a : A b : B n : i32 -> Unit|
+                    (if (== n 0)
+                        (do (debug a) (debug b))
+                        (g (W inner = (open b)) (W inner = (open a)) (- n 1)))}})"
+            ),
+            "(g (W inner = 'c') (W inner = 1_u8) 3)",
+            "(main::W [u8] inner = 1)\n(main::W [char] inner = 'c')\n",
+        ),
+        // a method that its trait's own body calls: the parameters are the
+        // trait's
+        (
+            "(struct [W T] |inner : T|)
+             (trait [Op T Out] given T
+                 op : [T -> Out]
+                 loops = {fn |x : T n : i32 -> Unit|
+                     (if (== n 0) (debug (op x)) (loops (W inner = (op x)) (- n 1)))})
+             (impl [forall T] [Op [W T] T] op = {fn |w : [W T] -> T| w.inner})"
+                .into(),
+            "(loops (W inner = 1_u8) 2)",
+            "1\n",
+        ),
+    ] {
+        let r = run_main(&items, body);
+        r.ok();
+        assert_eq!(r.err, want, "{items}\n{body}");
+    }
+}
+
 /// A program whose main prints with 12 generic lets, each calling the one
 /// before.
 fn chain_of_lets() -> String {
