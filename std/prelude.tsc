@@ -1055,10 +1055,24 @@
 ;: source (#as_widens). Never fails.
 ;: type To: the target type
 ;: type From: the source type
+;: example main:
+;:   (as [f64] 0.1_f32)  ; returns: 0.10000000149011612
+;: example main:
+;:   (as [i256] -5_i8)  ; returns: -5
+;: example main:
+;:   (as [i256] 18446744073709551615_u64)  ; returns: 18446744073709551615
+;: example main:
+;:   (let tenfold = {fn [forall T with [Multiply T] [Widen T u8]] |x : T -> T|
+;:       (* x (as [T] 10_u8))})
+;:   (tenfold 7_u128)  ; returns: 70
 (trait [Widen To From]
     ;: Returns a value as the wider type.
     ;: param 1: the value
     ;: returns: the same value, as a To
+    ;: example main:
+    ;:   (as [i64] 5)  ; type: i64; returns: 5
+    ;: example main:
+    ;:   (as [u32] 'A')  ; returns: 65
     as : [From -> To])
 ; the identity of every numerical type (#widen_impls)
 (impl [Widen u8 u8] as = intrinsic)
@@ -1206,11 +1220,27 @@
 ;: exactly (#try_as).
 ;: type To: the target type
 ;: type From: the source type
+;: example main:
+;:   (try_as [i32] 2.0)  ; returns: (Option.Some [i32] value = 2)
+;: example main:
+;:   (try_as [f64] 9007199254740993_i64)  ; returns: (Option.None [f64])
+;: example main:
+;:   (try_as [u128] -1_i128)  ; returns: (Option.None [u128])
+;: example main:
+;:   (try_as [f64] 340282366920938463463374607431768211456_u256)  ; returns: (Option.Some [f64] value = 3.402823669209385e+38)
+;: example main:
+;:   (try_as [char] 0xD800_u32)  ; returns: (Option.None [char])
 (trait [TryAs To From]
     ;: Returns a value as another type, if that type holds it exactly.
     ;: param 1: the value
     ;: returns: Option.Some with the same value as a To, or Option.None when
     ;: no To is equal to it
+    ;: example main:
+    ;:   (try_as [u8] 200)  ; returns: (Option.Some [u8] value = 200)
+    ;: example main:
+    ;:   (try_as [u8] 300)  ; returns: (Option.None [u8])
+    ;: example main:
+    ;:   (try_as [i32] 2.5)  ; returns: (Option.None [i32])
     try_as : [From -> [Option To]])
 ; from u8
 (impl [TryAs u8 u8] try_as = intrinsic)
@@ -1639,10 +1669,20 @@
 ;: overflow (#wrap).
 ;: type To: the target type, not a big type
 ;: type From: the source type
+;: example main:
+;:   (wrap [i8] 200)  ; returns: -56
+;: example main:
+;:   (wrap [u128] -1)  ; returns: 340282366920938463463374607431768211455
+;: example main:
+;:   (wrap [i128] 340282366920938463463374607431768211455_u256)  ; returns: -1
 (trait [Wrap To From]
     ;: Returns a value wrapped into the target type.
     ;: param 1: the value
     ;: returns: the To equal to the value modulo 2 to the power of To's width
+    ;: example main:
+    ;:   (wrap [u8] 300)  ; returns: 44
+    ;: example main:
+    ;:   (wrap [u8] -1)  ; returns: 255
     wrap : [From -> To])
 ; from u8
 (impl [Wrap u8 u8] wrap = intrinsic)
@@ -1887,12 +1927,28 @@
 
 ;: Reads a value from text (#parse).
 ;: type T: the type read
+;: example main:
+;:   (parse [u32] "")  ; returns: (Result.Error [u32] [ParseError] error = (ParseError.Empty))
+;: example main:
+;:   (parse [u8] "300")  ; returns: (Result.Error [u8] [ParseError] error = (ParseError.OutOfRange))
+;: example main:
+;:   (parse [u128] "340282366920938463463374607431768211455")  ; returns: (Result.Ok [u128] [ParseError] value = 340282366920938463463374607431768211455)
+;: example main:
+;:   (parse [i32] "-0x1_F")  ; returns: (Result.Ok [i32] [ParseError] value = -31)
+;: example main:
+;:   (parse [f64] "1e-05")  ; returns: (Result.Ok [f64] [ParseError] value = 1e-05)
+;: example main:
+;:   (parse [char] "éa")  ; returns: (Result.Error [char] [ParseError] error = (ParseError.Invalid at = 1))
 (trait [Parse T]
     ;: Reads a string as a value, in the syntax of a literal with no suffix.
     ;: param 1: the text
     ;: returns: Result.Ok with the value
     ;: errors: a ParseError, when the text is empty, holds a character that
     ;: cannot be read, or gives a value out of the type's range
+    ;: example main:
+    ;:   (parse [u32] "42")  ; returns: (Result.Ok [u32] [ParseError] value = 42)
+    ;: example main:
+    ;:   (parse [u32] "4x")  ; returns: (Result.Error [u32] [ParseError] error = (ParseError.Invalid at = 1))
     parse : [string -> [Result T ParseError]])
 (impl [Parse u8] parse = intrinsic)
 (impl [Parse u16] parse = intrinsic)
@@ -1921,10 +1977,23 @@
 
 ;: Display text: the text a program shows its users.
 ;: type T: the type shown
+;: example main:
+;:   (list (to_string 100000.0) (to_string 1e16) (to_string -0.0))  ; returns: (list "100000.0" "1e+16" "-0.0")
+;: example main:
+;:   (to_string (pow 10_u256 40))  ; returns: "10000000000000000000000000000000000000000"
+;: example:
+;:   (struct Metres |n : i32|)
+;:   (impl [ToString Metres]
+;:       to_string = {fn |m : Metres -> string| (`${n} m` (to_string m.n))})
+;:   (define main = {fn |-> Unit| (print (to_string (Metres n = 5)))})  ; prints: 5 m
 (trait [ToString T]
     ;: Returns a value's display text.
     ;: param 1: the value
     ;: returns: its text
+    ;: example main:
+    ;:   (to_string 5_u8)  ; returns: "5"
+    ;: example main:
+    ;:   (to_string 'c')  ; returns: "c"
     to_string : [T -> string])
 (impl [ToString u8] to_string = intrinsic)
 (impl [ToString u16] to_string = intrinsic)
@@ -1955,10 +2024,27 @@
 ;: type T: the type written
 ;: law: values equal by the type's Eq give the same text, and unequal values
 ;: different text (#canonical_follows_equality)
+;: example main:
+;:   (print (canonical (Option.Some (list 1 2))))  ; prints: (Option.Some [List i32]
+;:                                                 ;       :     value = (list 1 2))
+;: example main:
+;:   (canonical max [i32])  ; returns: "<fn std::prelude::max [i32] [i32 i32 -> i32]>"
+;: example:
+;:   (struct Half |n : i32|)
+;:   (impl [Canonical Half]
+;:       canonical = {fn |h : Half -> string| (`${n}/2` (to_string h.n))})
+;:   (define main = {fn |-> Unit| (do
+;:       (print (canonical (Half n = 1)))
+;:       (print (canonical (list (Half n = 1)))))})  ; prints: 1/2
+;:                                                   ;       : (list 1 / 2)
 (trait [Canonical T]
     ;: Returns a value's canonical text.
     ;: param 1: the value
     ;: returns: its text, which reads like the code that builds it
+    ;: example main:
+    ;:   (canonical 5_u8)  ; returns: "5"
+    ;: example main:
+    ;:   (canonical "hi")  ; returns: "\"hi\""
     canonical : [T -> string])
 ; function types have built-in impls, which no header can name
 ; (#function_canonical_impl)
