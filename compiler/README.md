@@ -171,7 +171,7 @@ checked.
   first when defines are ordered, as if prepended (`#prelude_module`,
   `#define_order_walk`). Its own doc examples are not the project's:
   `tsym test` leaves them out, and `cargo test` runs them.
-- An intrinsic `==`, `<` or `clamp` on a container that holds a program's
+- An intrinsic `==` or `<` on a container that holds a program's
   own struct or enum, such as a `[List Point]`, is not supported yet: the
   intrinsic cannot call the item's own impl. It stops with "not supported
   by the interpreter yet".

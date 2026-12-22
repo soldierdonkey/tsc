@@ -544,21 +544,11 @@
     min = intrinsic
     max = intrinsic
     clamp = intrinsic)
-(impl [forall T with [PartialOrd T]] [PartialOrd [List T]]
-    < = intrinsic
-    clamp = intrinsic)
-(impl [forall T (N : usize) with [PartialOrd T]] [PartialOrd [Array T N]]
-    < = intrinsic
-    clamp = intrinsic)
-(impl [forall T with [PartialOrd T]] [PartialOrd [Option T]]
-    < = intrinsic
-    clamp = intrinsic)
-(impl [forall A B with [PartialOrd A] [PartialOrd B]] [PartialOrd [Pair A B]]
-    < = intrinsic
-    clamp = intrinsic)
-(impl [forall T with [PartialOrd T]] [PartialOrd [Box T]]
-    < = intrinsic
-    clamp = intrinsic)
+(impl [forall T with [PartialOrd T]] [PartialOrd [List T]] < = intrinsic)
+(impl [forall T (N : usize) with [PartialOrd T]] [PartialOrd [Array T N]] < = intrinsic)
+(impl [forall T with [PartialOrd T]] [PartialOrd [Option T]] < = intrinsic)
+(impl [forall A B with [PartialOrd A] [PartialOrd B]] [PartialOrd [Pair A B]] < = intrinsic)
+(impl [forall T with [PartialOrd T]] [PartialOrd [Box T]] < = intrinsic)
 
 ;: A total order: every two values are ordered.
 ;: type T: the type compared

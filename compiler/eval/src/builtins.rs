@@ -509,11 +509,7 @@ impl Interp<'_> {
                     _ => bug("min or max of values that are not numbers"),
                 }
             }
-            Op::Clamp => {
-                let t = arg_ty(targs, 0);
-                built_in_only(t, span)?;
-                clamp(t, x(), args.get(1), args.get(2), span)?
-            }
+            Op::Clamp => clamp(x(), args.get(1), args.get(2), span)?,
             // #boolean_logic: eager, so both operands are already values
             // (#eager_logic)
             Op::Not => Value::Bool(!bool_of(x())),
@@ -697,9 +693,10 @@ impl Interp<'_> {
     }
 }
 
-/// `(clamp a b c)` (`#clamp`).
-fn clamp(t: &Ty, a: &Value, b: &Value, c: &Value, span: Span) -> Result<Value, Failure> {
-    if compare(t, b, c) == Some(Ordering::Greater) {
+/// `(clamp a b c)` on the floats, where a NaN in any argument gives nan
+/// (`#clamp`, `#min_max_clamp`). Every other type runs PartialOrd's own body.
+fn clamp(a: &Value, b: &Value, c: &Value, span: Span) -> Result<Value, Failure> {
+    if ordering(b, c) == Some(Ordering::Greater) {
         let show = |v: &Value| text_of(v);
         return Err(Failure::panic(
             kind::BAD_BOUNDS,
@@ -720,9 +717,9 @@ fn clamp(t: &Ty, a: &Value, b: &Value, c: &Value, span: Span) -> Result<Value, F
             _ => Value::F64(f64::NAN),
         });
     }
-    Ok(if compare(t, a, b) == Some(Ordering::Less) {
+    Ok(if ordering(a, b) == Some(Ordering::Less) {
         b.clone()
-    } else if compare(t, a, c) == Some(Ordering::Greater) {
+    } else if ordering(a, c) == Some(Ordering::Greater) {
         c.clone()
     } else {
         a.clone()

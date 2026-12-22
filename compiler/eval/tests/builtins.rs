@@ -185,6 +185,37 @@ fn min_max_clamp_on_every_ordered_type() {
 }
 
 #[test]
+fn clamp_on_containers() {
+    // #clamp: the containers run PartialOrd's own body too
+    same("", "(clamp (list 5) (list 1) (list 3))", "(list 3)");
+    same(
+        "",
+        "(clamp (array 0 9) (array 1 2) (array 3 4))",
+        "(array 1 2)",
+    );
+    same(
+        "",
+        "(clamp (Pair 2 \"b\") (Pair 1 \"z\") (Pair 2 \"c\"))",
+        "(Pair 2 \"b\")",
+    );
+    same(
+        "",
+        "(clamp (Option.None [i32]) (Option.Some value = 1) (Option.Some value = 3))",
+        "(Option.Some value = 1)",
+    );
+    same("", "(clamp (box 7) (box 1) (box 3))", "(box 3)");
+    // #panic_kind: the panic is the prelude's, so its line is too
+    let r = run_main("", "(debug (clamp (list 2) (list 9) (list 1)))");
+    r.panics("bad_bounds");
+    let f = r.failure.unwrap();
+    assert!(
+        f.starts_with("std/prelude.tsc:")
+            && f.ends_with(": panic (bad_bounds): low is greater than high"),
+        "{f}"
+    );
+}
+
+#[test]
 fn comparison() {
     // #comparison_operand_types, #equality, #ordered_types
     assert_eq!(shown("", "(== 2 2)"), "true");
