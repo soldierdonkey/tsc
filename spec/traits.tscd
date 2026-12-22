@@ -688,6 +688,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ;   outputs are unknown while it is on the stack.
 ;   Counted as fresh names, no goal would ever repeat. Equal inputs decide
 ;   equal outputs, so they are the same goal
+;   why?: if a repeat ended the whole lookup, the order in which the impls
+;   are tried would decide whether the goal holds
 ;   why: an impl is a proof that needs its bounds proved first, and a
 ;   cycle never reaches an impl without bounds. An impl that vouches for
 ;   itself then never holds, instead of holding for every type and looping

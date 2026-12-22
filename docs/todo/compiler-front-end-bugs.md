@@ -436,9 +436,9 @@ type with the parameters filled in.
 
 ## Notes
 
-- 2026-12-22, starting point: found by the steps and reviews of the todo on the
-  front end's older bugs, each older than that work. The owner chose a todo of
-  its own for them, with their programs written here.
+- 2026-12-22, starting point: found while fixing the older bugs of the front
+  end, whose todo is closed and deleted. Each is older than that work. The owner
+  chose a todo of its own for them, with their programs written here.
 - 2026-12-22, a `recur` whose value is dropped: `(do (recur 5) 7)` in a fn with
   two parameters was taken for a bug of the same kind as [a generic fn whose
   value is dropped](#a-generic-fn-whose-value-is-dropped). It is none: a recur
@@ -449,8 +449,8 @@ type with the parameters filled in.
 - 2026-12-22, the text of a fn whose type holds a generic one: Inferred: it has
   the names of the fn's own literal (mirrors `#text_describes_value`,
   `#generic_fn_text`).
-- 2026-12-22, calls of a let-bound generic fn: Inferred: fixed in the todo on
-  the older bugs, since a generic fn's own name is called by the same code
-  (mirrors `apply` for a define). A wrong argument is now reported with the
+- 2026-12-22, calls of a let-bound generic fn: Inferred: fixed with the older
+  bugs, since a generic fn's own name is called by the same code (mirrors
+  `apply` for a define). A wrong argument is now reported with the
   parameter's name, as for a define: "expected a u8 for x", not "for argument 1
   of f".

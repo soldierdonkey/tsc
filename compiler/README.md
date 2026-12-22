@@ -147,9 +147,12 @@ the order check of `#bounds_settle_outputs`, `#recursive_groups`,
 `#redundant_value_parameters`, `#subtraction_needs_bound` in a signature,
 `#sum_overflow`, `#private_in_public`, and every lint and warning. Where two
 impls overlap, lookup takes the first whose bounds hold, so a generic body and
-its copy may use different ones, and such a program may crash. An impl that
-breaks `#bounds_must_not_grow` can also make compiling never end, as lookup then
-goes from each bound to a bigger one. Growth that shows only in a copy
+its copy may use different ones, and such a program may crash. The overlap
+check, once built, has to prove the bounds of each impl as goals of their own,
+with no goal on the stack yet (`#goal_stack`): an impl whose bound holds only
+through the other impl overlaps it, whichever comes first. An impl that breaks
+`#bounds_must_not_grow` can also make compiling never end, as lookup then goes
+from each bound to a bigger one. Growth that shows only in a copy
 (`#no_growing_recursion`), as through a method that only a bound proves, is
 found by a limit while the copies are made: more than 64 steps on a chain of
 copies of one method, each at bigger types than the one before, or type
@@ -162,11 +165,13 @@ facts of `#facts_in_scope` are chained as difference constraints, without the
 intervals, so a fact only an interval proves is not proved. The check of
 `#exhaustive_match` counts no arm with a pattern other than `_` between two
 `..`, nor, for an array of a generic length, one with an item other than `_`, so
-a match that only such arms make exhaustive is refused. For a match, a type is
-taken to have a value (`#uninhabited`) if finding out takes more than 4096 parts
-of types, so an exhaustive match on such a type may be refused. Of the rules of
-docs, only example entries are read: `#doc_summary`, `#entry_order`,
-`#doc_needs` and `#code_spans` are not checked.
+a match that only such arms make exhaustive is refused. A match with no arm that
+matches everything can take a time exponential in the size of its patterns: one
+on a list of lists, with seven arms that look at each end, takes 15 s in a
+release build. For a match, a type is taken to have a value (`#uninhabited`) if
+finding out takes more than 4096 parts of types, so an exhaustive match on such
+a type may be refused. Of the rules of docs, only example entries are read:
+`#doc_summary`, `#entry_order`, `#doc_needs` and `#code_spans` are not checked.
 
 ### The evaluator
 

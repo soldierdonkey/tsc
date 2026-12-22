@@ -488,7 +488,6 @@ the freeze at the latest.
 | [3](#3-compiler) | `#open_float_from_integer` | Whether an integer literal can take a float type |
 | [3](#3-compiler) | `#open_number_literals` | How far a written type reaches, and literals too large for an i64 |
 | [3](#3-compiler) | `#open_size_type_widths` | Size type literals and the target's width, 16-bit targets, the width in code |
-| [3](#3-compiler) | [compiler-older-bugs](todo/compiler-older-bugs.md) | Older bugs in the front end |
 | [3](#3-compiler) | [compiler-front-end-bugs](todo/compiler-front-end-bugs.md) | More bugs in the front end, and where a pattern reports a nested value argument |
 | [3](#3-compiler) | [compiler-slow-lookups](todo/compiler-slow-lookups.md) | How far slow impl lookups are made fast |
 | [3](#3-compiler) | [lints-memory-lints](todo/lints-memory-lints.md) | When a value is used again, writing in place, and the memory lints |
@@ -579,3 +578,9 @@ the freeze at the latest.
 - 2026-12-22, repeated goals: `#open_structural_cycles` moves from past 1.0
   to milestone 10. Since a repeat fails only the impl that needs it, letting
   one succeed could make two impls overlap, so it could break a program.
+- 2026-12-22, older bugs done: they are fixed, and their todo is closed and
+  deleted. Fixing them brought up more bugs in the front end, and slow impl
+  lookups. Each is a todo of its own in milestone 3
+  ([compiler-front-end-bugs](todo/compiler-front-end-bugs.md),
+  [compiler-slow-lookups](todo/compiler-slow-lookups.md)), since both are mostly
+  in code that the compiler keeps.
