@@ -840,10 +840,14 @@
 
 ;: Flips every bit.
 ;: type T: an integer type
+;: example main:
+;:   (bit_not 0_u128)  ; returns: 340282366920938463463374607431768211455
 (trait [BitNot T]
     ;: Flips every bit.
     ;: param 1: the value
     ;: returns: the value with every bit flipped
+    ;: example main:
+    ;:   (bit_not 0b00001100_u8)  ; returns: 243
     bit_not : [T -> T])
 (impl [BitNot u8] bit_not = intrinsic)
 (impl [BitNot u16] bit_not = intrinsic)
@@ -863,11 +867,15 @@
 
 ;: Ands the bits of two values.
 ;: type T: an integer type
+;: example main:
+;:   (bit_and -1_i256 255_i256)  ; returns: 255
 (trait [BitAnd T]
     ;: Ands the bits of two values.
     ;: param 1: the first value
     ;: param 2: the second value
     ;: returns: the bits set in both
+    ;: example main:
+    ;:   (bit_and 0b1100 0b1010)  ; returns: 8
     bit_and : [T T -> T])
 (impl [BitAnd u8] bit_and = intrinsic)
 (impl [BitAnd u16] bit_and = intrinsic)
@@ -893,6 +901,8 @@
     ;: param 1: the first value
     ;: param 2: the second value
     ;: returns: the bits set in either
+    ;: example main:
+    ;:   (bit_or 0b1100 0b1010)  ; returns: 14
     bit_or : [T T -> T])
 (impl [BitOr u8] bit_or = intrinsic)
 (impl [BitOr u16] bit_or = intrinsic)
@@ -918,6 +928,8 @@
     ;: param 1: the first value
     ;: param 2: the second value
     ;: returns: the bits set in exactly one
+    ;: example main:
+    ;:   (bit_xor 0b1100 0b1010)  ; returns: 6
     bit_xor : [T T -> T])
 (impl [BitXor u8] bit_xor = intrinsic)
 (impl [BitXor u16] bit_xor = intrinsic)
@@ -938,6 +950,14 @@
 
 ;: Shifts bits left.
 ;: type T: an integer type
+;: example main:
+;:   (shl 200_u8)  ; returns: 144
+;: example main:
+;:   (shl 1_i128 127)  ; returns: -170141183460469231731687303715884105728
+;: example main:
+;:   (shl 1_u256 200)  ; returns: 1606938044258990275541962092341162602522202993782792835301376
+;: example main:
+;:   (shl 1_u128 128)  ; panics: overflow; warning: constant_overflow
 (trait [Shl T]
     ;: Shifts bits left.
     ;: param 1: the value
@@ -945,6 +965,12 @@
     ;: default 2: shifts by one bit
     ;: returns: the shifted value; bits shifted out of a fixed-size type are dropped
     ;: panics: overflow, when the shift is the type's width or more
+    ;: example main:
+    ;:   (shl 12_u8 2)  ; returns: 48
+    ;: example main:
+    ;:   (shl 12_u8)  ; returns: 24
+    ;: example main:
+    ;:   (shl 1_u8 8)  ; panics: overflow; warning: constant_overflow
     shl : [T u32 = _ -> T])
 (impl [Shl u8] shl = intrinsic)
 (impl [Shl u16] shl = intrinsic)
@@ -965,6 +991,10 @@
 
 ;: Shifts bits right, copying the sign bit on a signed type.
 ;: type T: an integer type
+;: example main:
+;:   (shr 249_u8)  ; returns: 124
+;: example main:
+;:   (shr -1_i256 255)  ; returns: -1
 (trait [Shr T]
     ;: Shifts bits right, copying the sign bit on a signed type.
     ;: param 1: the value
@@ -972,6 +1002,12 @@
     ;: default 2: shifts by one bit
     ;: returns: the shifted value
     ;: panics: overflow, when the shift is the type's width or more
+    ;: example main:
+    ;:   (shr 12_u8 2)  ; returns: 3
+    ;: example main:
+    ;:   (shr -7)  ; returns: -4
+    ;: example main:
+    ;:   (shr 1_u8 8)  ; panics: overflow; warning: constant_overflow
     shr : [T u32 = _ -> T])
 (impl [Shr u8] shr = intrinsic)
 (impl [Shr u16] shr = intrinsic)
@@ -992,6 +1028,9 @@
 
 ;: The bitwise traits in one bound. A type opts in with an impl of its own.
 ;: type T: an integer type
+;: example main:
+;:   (let clear_lowest = {fn [forall T with [Bits T]] |x : T -> T| (shl (shr x))})
+;:   (Pair (clear_lowest 7_u8) (clear_lowest -7_i256))  ; returns: (Pair [u8] [i256] first = 6 second = -8)
 (trait [Bits T] with [BitNot T] [BitAnd T] [BitOr T] [BitXor T]
     [Shl T] [Shr T])
 (impl [Bits u8])
