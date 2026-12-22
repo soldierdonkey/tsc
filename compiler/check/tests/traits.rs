@@ -205,6 +205,179 @@ fn a_goal_no_impl_proves_is_an_error() {
 }
 
 #[test]
+fn an_output_no_impl_gives_is_a_missing_impl() {
+    // #bounds_proved_at_call, #bounds_settle_outputs: no type argument can
+    // help, so the report is on the bound that fails, once for each
+    let t = typed(
+        "(trait [Open T Out] given T open : [T -> Out])
+(trait [Shut T Out] given T shut : [T -> Out])
+(impl [Open u8 string] open = {fn |x : u8 -> string| \"u\"})
+(impl [forall T U with [Open T U]] [Open [List T] U] open = {fn |xs : [List T] -> U| (panic \"\")})
+(impl [Shut string bool] shut = {fn |x : string -> bool| true})
+(define chain = {fn [forall T U V with [Open T U] [Shut U V]] |x : T -> V| (shut (open x))})
+(define both = {fn [forall T U V with [Open T U] [Shut T V]] |x : T -> Unit| ()})
+(define a = (open 5))
+(define b = (open (list 5)))
+(define c = open [i32])
+(define d = (chain 5))
+(define e = (both 5))
+(define f = (chain 5_u8))
+(define g = (open [[List i32]] [string] (list 5)))
+(define h = {fn |-> i32| (+ (open 5) 1)})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:8: error (impl): i32 has no Open impl",
+            "src/main.tsc:9: error (impl): i32 has no Open impl",
+            "src/main.tsc:10: error (impl): i32 has no Open impl",
+            "src/main.tsc:11: error (impl): i32 has no Open impl",
+            "src/main.tsc:12: error (impl): i32 has no Open impl",
+            "src/main.tsc:12: error (impl): i32 has no Shut impl",
+            "src/main.tsc:14: error (impl): i32 has no Open impl",
+            "src/main.tsc:15: error (impl): i32 has no Open impl"
+        ]
+    );
+    assert_eq!(t.ty("f"), "bool");
+}
+
+#[test]
+fn an_output_says_why_its_bound_fails() {
+    // #lookup_by_inputs, #goal_stack, #bound_facts
+    let t = typed(
+        "(struct [Dial (N : usize)] |n : usize|)
+(struct [Crate T] |item : T|)
+(trait [Open T Out] given T open : [T -> Out])
+(trait [Shut T Out] given T shut : [T -> Out])
+(impl [Open u8 string] open = {fn |x : u8 -> string| \"u\"})
+(impl [forall (N : usize) with [Le N 7]] [Open [Dial N] string] open = {fn |d : [Dial N] -> string| \"low\"})
+(impl [forall T U with [Shut [Crate T] U]] [Open [Crate T] U] open = {fn |c : [Crate T] -> U| (shut c)})
+(impl [forall T U with [Open [Crate T] U]] [Shut [Crate T] U] shut = {fn |c : [Crate T] -> U| (open c)})
+(define part = {fn [forall T U with [Open T [List U]]] |x : T -> Unit| ()})
+(define a = (open (Dial [9] n = 1)))
+(define b = {fn [forall (N : usize)] |d : [Dial N] -> Unit| (do (open d) ())})
+(define c = (open (Crate item = 1)))
+(define d = (part 5_u8))
+(define e = part [u8])",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:10: error (impl): [Le 9 7] does not hold",
+            "src/main.tsc:11: error (impl): [Le N 7] is not proved",
+            "src/main.tsc:12: error (impl): the goal [Open [Crate i32] _] repeats: it depends on itself",
+            "src/main.tsc:13: error (type_mismatch): Out is [List U] in the bound [Open u8 [List U]], but the impl [Open u8 string] gives string",
+            "src/main.tsc:14: error (type_mismatch): Out is [List U] in the bound [Open u8 [List U]], but the impl [Open u8 string] gives string"
+        ]
+    );
+}
+
+#[test]
+fn a_missing_bound_leaves_an_open_output_blank() {
+    // #bounds_permit_calls, #lookup_by_inputs: an output that nothing gives
+    // is `_`, also when the function calls itself
+    let t = typed(
+        "(trait [Mix L R Out] given L R mix : [L R -> Out])
+(define a = {fn [forall T U] |x : T y : U -> Unit| (do (mix x y) ())})
+(define b = {fn [forall T] |x : T -> Unit| (do (mix (list x) 1) ())})
+(define c = {fn [forall T U] |x : T y : U -> i32| (mix [T] [U] [i32] x y)})
+(define d = {fn [forall T] |x : T -> Unit| (do (map x to_string [u8]) ())})
+(define e = {fn [forall S T U with [Mix S T U]] |x : S y : T -> Unit| (e y x)})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:2: error (impl): no [Mix T U _] bound",
+            "src/main.tsc:3: error (impl): no [Mix [List T] i32 _] bound",
+            "src/main.tsc:4: error (impl): no [Mix T U i32] bound",
+            "src/main.tsc:5: error (impl): no [MapItems T [u8 -> string] _] bound",
+            "src/main.tsc:6: error (impl): no [Mix T S _] bound"
+        ]
+    );
+}
+
+#[test]
+fn what_only_a_type_argument_settles_is_still_asked_for() {
+    // #unsettled_type_parameter: only what a type argument can settle, and a
+    // bound that fails is reported next to it
+    let t = typed(
+        "(trait [Open T Out] given T open : [T -> Out])
+(impl [Open u8 string] open = {fn |x : u8 -> string| \"\"})
+(define names = {fn [forall T U X with [Open T U]] |x : T -> Unit| ()})
+(define late = {fn [forall T X U with [Open T U]] |x : T -> Unit| ()})
+(define within = {fn [forall T U (M : usize) with [Open T U] [Lt M 4]] |x : T -> Unit| ()})
+(define a = (names 5_u8))
+(define b = (names 5))
+(define c = (late 5))
+(define d = names [i32])
+(define e = open)
+(define f = (within 5_u8))",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:6: error (type): nothing settles X; write names [u8] [string] [X]",
+            "src/main.tsc:7: error (type): nothing settles X; write names [i32] [U] [X]",
+            "src/main.tsc:7: error (impl): i32 has no Open impl",
+            "src/main.tsc:8: error (type): nothing settles X; write late [i32] [X]",
+            "src/main.tsc:8: error (impl): i32 has no Open impl",
+            "src/main.tsc:9: error (impl): i32 has no Open impl",
+            "src/main.tsc:10: error (type): nothing settles T or Out; write open [T] [Out]",
+            "src/main.tsc:11: error (type): nothing settles M; write within [u8] [string] [M]"
+        ]
+    );
+}
+
+#[test]
+fn an_output_beside_a_missing_value_is_reported() {
+    // #bounds_proved_at_call: N is missing and P is not. By
+    // #bound_value_arguments the bound itself is an error, which is not
+    // checked yet, so a use must not pass without a report
+    let t = typed(
+        "(struct [Tag (N : usize) P] |p : P|)
+(trait [Open T Out] given T open : [T -> Out])
+(impl [Open u8 string] open = {fn |x : u8 -> string| \"\"})
+(define tag = {fn [forall T (N : usize) P with [Open T [Tag (+ N 1) P]]] |x : T -> Unit| ()})
+(define a = tag [u8])
+(define b = (tag 5_u8))",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:5: error (type_mismatch): Out is [Tag (+ 1 N) P] in the bound [Open u8 [Tag (+ 1 N) P]], but the impl [Open u8 string] gives string",
+            "src/main.tsc:6: error (type): nothing settles N; write tag [u8] [N]",
+            "src/main.tsc:6: error (type_mismatch): Out is [Tag (+ 1 N) P] in the bound [Open u8 [Tag (+ 1 N) P]], but the impl [Open u8 string] gives string"
+        ]
+    );
+}
+
+#[test]
+fn a_value_that_a_bound_settles_does_not_hide_a_failing_bound() {
+    // #bounds_proved_at_call: N is (max 3 (+ 1 M)) here, which is an error
+    // too (#nested_expressions_flatten), but not one that is checked yet
+    let t = typed(
+        "(struct [W T] |inner : T|)
+(struct [V T] |inner : T|)
+(trait [Leng T (N : usize)] given T)
+(trait [Show T] show : [T -> string])
+(trait [Open T Out] given T open : [T -> Out])
+(impl [forall T (N : usize) with [Leng T N]] [Leng [W T] (+ N 1)])
+(impl [forall T (N : usize) with [Leng T N]] [Leng [V T] (max N 3)])
+(define shown = {fn [forall T (N : usize) with [Leng T N] [Show T]] |x : T -> Unit| ()})
+(define opened = {fn [forall T (N : usize) U with [Leng T N] [Open T U]] |x : T -> Unit| ()})
+(define a = {fn [forall T (M : usize) with [Leng T M]] |x : [V [W T]] -> Unit| (shown x)})
+(define b = {fn [forall T (M : usize) with [Leng T M]] |x : [V [W T]] -> Unit| (opened x)})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:10: error (impl): no [Show [V [W T]]] bound",
+            "src/main.tsc:11: error (impl): no [Open [V [W T]] _] bound"
+        ]
+    );
+}
+
+#[test]
 fn a_bound_that_names_another_output_does_not_hold() {
     // #several_headers_match, #lookup_by_inputs: the output keeps the impls
     // apart, whichever comes first
@@ -256,12 +429,13 @@ fn a_bound_that_names_another_output_does_not_hold() {
 (define c = (both (W inner = 1_u8)))"
     ));
     assert_eq!(t.ty("a"), "i32");
-    assert_eq!(t.reports.len(), 2, "{:?}", t.reports);
     assert_eq!(
-        t.reports[0],
-        "src/main.tsc:12: error (impl): Out is string in the bound [Shut u8 string], but the impl [Shut u8 i32] gives i32"
+        t.reports,
+        [
+            "src/main.tsc:12: error (impl): Out is string in the bound [Shut u8 string], but the impl [Shut u8 i32] gives i32",
+            "src/main.tsc:13: error (impl): Out is string in the bound [Shut u8 string], but the impl [Shut u8 i32] gives i32"
+        ]
     );
-    assert!(t.reports[1].starts_with("src/main.tsc:13: error"));
 }
 
 #[test]
@@ -274,13 +448,16 @@ fn an_output_that_is_an_error_type_is_not_compared() {
 (define f = {fn [forall T with [Conv T Missing i32]] |x : T -> i32| 1})
 (define a = (f 1))
 (define g = {fn [forall T with [Open T i32]] |x : T -> i32| 1})
-(define h = {fn [forall T with [Open T Absent]] |x : T -> i32| (g x)})",
+(define h = {fn [forall T with [Open T Absent]] |x : T -> i32| (g x)})
+(define i = {fn [forall T U with [Open T [List U]]] |x : T -> i32| 1})
+(define j = {fn [forall T with [Open T Absent]] |x : T -> i32| (i x)})",
     );
     assert_eq!(
         t.reports,
         [
             "src/main.tsc:3: error (name): Missing is not bound",
-            "src/main.tsc:6: error (name): Absent is not bound"
+            "src/main.tsc:6: error (name): Absent is not bound",
+            "src/main.tsc:8: error (name): Absent is not bound"
         ]
     );
 }

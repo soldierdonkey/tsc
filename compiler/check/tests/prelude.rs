@@ -177,12 +177,24 @@ fn list_operations_are_prelude_methods() {
             "src/main.tsc:5: error (impl): string has no Filter impl",
         ],
     );
-    // #string_bytes; and #zip: a list and an array have no impl
-    let t = typed(
+    // #string_bytes; and #zip: a list and an array have no impl. The impl is
+    // missing, so no type argument for Out is asked for
+    reports(
         "(define a = (map \"ab\" to_string [u8]))\n\
-         (define b = (zip (list 1) (array 1) + [i32]))",
+         (define b = (zip (list 1) (array 1) + [i32]))\n\
+         (define c = (zip (array 1 2 3) (array 4 5) + [i32]))\n\
+         (define d = map [string] [[u8 -> string]])\n\
+         (define e = (unbox 5))\n\
+         (define f = (map \"ab\" to_string))",
+        &[
+            "src/main.tsc:1: error (impl): no MapItems impl takes string and [u8 -> string]",
+            "src/main.tsc:2: error (impl): no Zip impl takes [List i32] and [Array i32 1] and [i32 i32 -> i32]",
+            "src/main.tsc:3: error (impl): no Zip impl takes [Array i32 3] and [Array i32 2] and [i32 i32 -> i32]",
+            "src/main.tsc:4: error (impl): no MapItems impl takes string and [u8 -> string]",
+            "src/main.tsc:5: error (impl): i32 has no Unbox impl",
+            "src/main.tsc:6: error (type): nothing settles T; write to_string [T]",
+        ],
     );
-    assert_eq!(t.errors, ["1 type", "2 type"]);
 }
 
 #[test]

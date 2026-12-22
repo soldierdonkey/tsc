@@ -736,15 +736,13 @@ impl<'a> Checker<'a> {
             .copied()
             .filter(|p| !s.contains_key(p))
             .collect();
-        if !f.forall.is_empty() {
-            self.settle_by_bounds(&f.bounds, &mut s, &vars, span);
+        let open = self.settle_by_bounds(&f.bounds, &mut s, &vars);
+        let proved = self.prove_at_use(&f.bounds, &s, &open, span);
+        if !open.is_empty() && (!proved || !open.failed.is_empty()) {
+            // reported, and no type argument makes it a value
+            return ir::Expr::error(span);
         }
-        let left: Vec<_> = f
-            .forall
-            .iter()
-            .copied()
-            .filter(|p| !s.contains_key(p))
-            .collect();
+        let left = open.missing;
         let targs: Vec<GArg> = f
             .forall
             .iter()
@@ -755,10 +753,6 @@ impl<'a> Checker<'a> {
             })
             .collect();
         let ty = if left.is_empty() {
-            for b in &f.bounds {
-                let g = b.subst(&s);
-                self.prove(&g, span);
-            }
             Ty::func(
                 f.params.iter().map(|p| p.subst(&s)).collect(),
                 f.output.subst(&s),

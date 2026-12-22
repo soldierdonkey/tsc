@@ -12,6 +12,7 @@ use syntax::ast::{self, Arg, ExprKind as AstExpr};
 use syntax::diag::category;
 
 use super::expr::{FnMaker, a, builtin_adt, ctor_ty, param_arg};
+use super::lookup::Open;
 use super::{Checker, SigParam, name_text};
 use crate::builtins::{BuiltinId, BuiltinKind};
 use crate::ir::{self, Callee, ExprKind as E, FnRef};
@@ -357,15 +358,45 @@ impl<'a> Checker<'a> {
     }
 
     /// Settles the outputs of bounds whose inputs are known, in order
-    /// (`#bounds_settle_outputs`, `#lookup_by_inputs`).
+    /// (`#bounds_settle_outputs`, `#lookup_by_inputs`), and gives what is
+    /// still open of `vars`.
     pub(super) fn settle_by_bounds(
-        &mut self,
+        &self,
         bounds: &[Goal],
         s: &mut Subst,
         vars: &[ParamId],
-        _span: Span,
-    ) {
-        self.solver().settle_outputs(bounds, s, vars);
+    ) -> Open {
+        let failed = self.solver().settle_outputs(bounds, s, vars);
+        let missing = vars
+            .iter()
+            .copied()
+            .filter(|p| !s.contains_key(p) && !failed.contains(p))
+            .collect();
+        Open { missing, failed }
+    }
+
+    /// The message for type parameters that a type argument must give
+    /// (`#unsettled_type_parameter`). What to write ends at the last of them,
+    /// since bounds settle what follows (`#omitted_type_arguments`).
+    fn unsettled_message(
+        &self,
+        text: &str,
+        forall: &[ParamId],
+        s: &Subst,
+        missing: &[ParamId],
+    ) -> String {
+        let name = |p: &ParamId| self.params.get(*p).name.clone();
+        let names: Vec<String> = missing.iter().map(name).collect();
+        let last = forall.iter().rposition(|p| missing.contains(p));
+        let mut w = text.to_string();
+        for p in &forall[..last.map_or(0, |i| i + 1)] {
+            w.push(' ');
+            w.push_str(&match s.get(p) {
+                Some(g) => ty::bracketed(self.show_arg(g)),
+                None => format!("[{}]", name(p)),
+            });
+        }
+        format!("nothing settles {}; write {w}", names.join(" or "))
     }
 
     /// Binds a call's or a recur's arguments to parameters, by position
@@ -653,42 +684,39 @@ impl<'a> Checker<'a> {
             }
             v
         });
-        // outputs settled by lookup (#lookup_by_inputs)
-        self.settle_by_bounds(&sig.bounds, &mut s, &vars, span);
-        let left: Vec<ParamId> = vars
-            .iter()
-            .copied()
-            .filter(|p| !s.contains_key(p))
-            .collect();
-        let arg_error = irs.iter().any(|(_, v, _)| v.ty.has_error());
-        if !left.is_empty() && (arg_error || bind_failed) {
-            for p in left {
-                s.insert(p, GArg::Ty(Ty::Error));
+        // an argument whose type holds a value argument that cannot be one
+        // expression (#nested_expressions_flatten) is reported already. One
+        // that a bound settles below is not
+        let nested = s.values().any(|g| match g {
+            GArg::Ty(t) => {
+                let mut bad = false;
+                t.walk(&mut |x| {
+                    if let Ty::Adt(_, args) = x {
+                        bad |= args
+                            .iter()
+                            .any(|a| matches!(a, GArg::Val(v) if !v.is_flat()));
+                    }
+                });
+                bad
             }
-        } else if !left.is_empty() {
-            let names: Vec<String> = left
-                .iter()
-                .map(|p| self.params.get(*p).name.clone())
-                .collect();
+            GArg::Val(v) => !v.is_flat(),
+        });
+        // outputs settled by lookup (#lookup_by_inputs)
+        let open = self.settle_by_bounds(&sig.bounds, &mut s, &vars);
+        let arg_error = irs.iter().any(|(_, v, _)| v.ty.has_error());
+        let explained = !open.is_empty() && (arg_error || bind_failed);
+        if !explained && !open.missing.is_empty() {
             let message = if fieldless {
                 format!("{text} needs its type argument")
             } else {
-                let mut w = text.to_string();
-                for p in &sig.forall {
-                    match s.get(p) {
-                        Some(g) => {
-                            w.push(' ');
-                            w.push_str(&ty::bracketed(self.show_arg(g)));
-                        }
-                        None => w.push_str(&format!(" [{}]", self.params.get(*p).name)),
-                    }
-                }
-                format!("nothing settles {}; write {w}", names.join(" or "))
+                self.unsettled_message(text, &sig.forall, &s, &open.missing)
             };
             self.error(category::TYPE, span, message);
-            for p in left {
-                s.insert(p, GArg::Ty(Ty::Error));
-            }
+        }
+        // the bounds are proved at what is known, without the error types
+        let known = s.clone();
+        for p in open.missing.iter().chain(&open.failed) {
+            s.insert(*p, GArg::Ty(Ty::Error));
         }
         // every argument fits its parameter
         let mut out_args = Vec::new();
@@ -704,29 +732,8 @@ impl<'a> Checker<'a> {
             out_args.push((pi, v));
         }
         // the bounds, at the settled types (#bounds_proved_at_call)
-        let nested = s.values().any(|g| match g {
-            GArg::Ty(t) => {
-                let mut bad = false;
-                t.walk(&mut |x| {
-                    if let Ty::Adt(_, args) = x {
-                        bad |= args
-                            .iter()
-                            .any(|a| matches!(a, GArg::Val(v) if !v.is_flat()));
-                    }
-                });
-                bad
-            }
-            GArg::Val(v) => !v.is_flat(),
-        });
-        if !nested
-            && !s
-                .values()
-                .any(|g| matches!(g, GArg::Ty(t) if t.has_error()))
-        {
-            for b in &sig.bounds {
-                let g = b.subst(&s);
-                self.prove(&g, span);
-            }
+        if !nested && !explained && !known.values().any(GArg::has_error) {
+            self.prove_at_use(&sig.bounds, &known, &open, span);
         }
         // a call whose arguments do not bind has no type to go on with
         let malformed = self.diags[before..]

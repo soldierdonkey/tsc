@@ -57,6 +57,27 @@ pub enum LookupErr {
     },
 }
 
+/// The type parameters that nothing settled where a function is used.
+#[derive(Default)]
+pub struct Open {
+    /// A type argument must give these (`#unsettled_type_parameter`), in the
+    /// order of the forall list.
+    pub missing: Vec<ParamId>,
+    /// Outputs of a bound that fails, or whose inputs hold such an output, so
+    /// no type argument can help.
+    pub failed: HashSet<ParamId>,
+}
+
+impl Open {
+    pub fn is_empty(&self) -> bool {
+        self.missing.is_empty() && self.failed.is_empty()
+    }
+
+    fn all(&self) -> HashSet<ParamId> {
+        self.missing.iter().chain(&self.failed).copied().collect()
+    }
+}
+
 pub struct Solver<'t> {
     pub traits: &'t HashMap<ItemId, TraitInfo>,
     pub impls: &'t [ImplInfo],
@@ -257,8 +278,15 @@ impl Solver<'_> {
     }
 
     /// Settles the outputs of bounds whose inputs are known, in order
-    /// (`#bounds_settle_outputs`, `#lookup_by_inputs`).
-    pub fn settle_outputs(&self, bounds: &[Goal], s: &mut Subst, vars: &[ParamId]) {
+    /// (`#bounds_settle_outputs`, `#lookup_by_inputs`). Returns the outputs
+    /// that stay open because a bound fails: [`Open::failed`].
+    pub fn settle_outputs(
+        &self,
+        bounds: &[Goal],
+        s: &mut Subst,
+        vars: &[ParamId],
+    ) -> HashSet<ParamId> {
+        let mut failed: HashSet<ParamId> = HashSet::new();
         for b in bounds {
             let unsettled: HashSet<ParamId> = vars
                 .iter()
@@ -266,32 +294,32 @@ impl Solver<'_> {
                 .filter(|p| !s.contains_key(p))
                 .collect();
             if unsettled.is_empty() {
-                return;
+                break;
             }
             let g = b.subst(s);
-            let n = inputs_of(self.traits, g.tr);
-            let mut free = HashSet::new();
-            for a in &g.args[..n.min(g.args.len())] {
-                a.free_params(&mut free);
-            }
-            if free.iter().any(|p| unsettled.contains(p)) {
+            let n = inputs_of(self.traits, g.tr).min(g.args.len());
+            let free = free_params(&g.args[..n]);
+            let known = free.is_disjoint(&unsettled);
+            if !known && free.is_disjoint(&failed) {
                 continue;
             }
-            let Ok(found) = self.find(&g) else {
-                continue;
-            };
-            for (pattern, actual) in g.args[n..].iter().zip(&found.outputs) {
-                match (pattern, actual) {
-                    (GArg::Ty(p), GArg::Ty(t)) => {
-                        let _ = ty::match_exact(p, t, &unsettled, s);
-                    }
-                    (GArg::Val(Val::Param(p)), GArg::Val(v)) if unsettled.contains(p) => {
-                        s.insert(*p, GArg::Val(v.clone()));
-                    }
-                    _ => {}
+            if known && let Ok(found) = self.find(&g) {
+                for (p, o) in g.args[n..].iter().zip(&found.outputs) {
+                    let _ = match_arg(p, o, &unsettled, s);
                 }
             }
+            // No type argument can make right what an output names and the
+            // bound did not settle. Matched with itself, an output binds just
+            // those: a value parameter in an expression is not one
+            let mut named = Subst::new();
+            for p in &g.args[n..] {
+                let _ = match_arg(p, p, &unsettled, &mut named);
+            }
+            failed.extend(named.into_keys().filter(|p| !s.contains_key(p)));
         }
+        // a later bound may have settled one
+        failed.retain(|p| !s.contains_key(p));
+        failed
     }
 
     /// Whether `x < y` (`lt`) or `x <= y` follows from the facts in scope
@@ -409,6 +437,14 @@ impl Solver<'_> {
     }
 }
 
+fn free_params(args: &[GArg]) -> HashSet<ParamId> {
+    let mut free = HashSet::new();
+    for a in args {
+        a.free_params(&mut free);
+    }
+    free
+}
+
 /// Matches an argument of a header or a bound against a goal's, or against
 /// what lookup found, binding `vars`. Never is a type like any other here
 /// (`#lookup_by_inputs`). An error is a parameter bound twice to different
@@ -458,16 +494,60 @@ impl<'a> Checker<'a> {
     /// (`#bounds_proved_at_call`). An output the goal already has must be
     /// the one the impl gives (`#type_argument_conflicts`).
     pub(super) fn prove(&mut self, g: &Goal, span: Span) -> bool {
+        self.prove_open(g, &Open::default(), span)
+    }
+
+    /// Proves a function's bounds where it is used, at the type arguments
+    /// `s` (`#bounds_proved_at_call`). `s` has nothing for a parameter that is
+    /// open. A bound that takes one as an input is left out, since what left
+    /// it open is reported.
+    pub(super) fn prove_at_use(
+        &mut self,
+        bounds: &[Goal],
+        s: &Subst,
+        open: &Open,
+        span: Span,
+    ) -> bool {
+        let vars = open.all();
+        let mut proved = true;
+        for b in bounds {
+            let g = b.subst(s);
+            let n = self.inputs_of(g.tr).min(g.args.len());
+            if free_params(&g.args[..n]).is_disjoint(&vars) {
+                proved &= self.prove_open(&g, open, span);
+            }
+        }
+        proved
+    }
+
+    /// Proves a goal as [`Checker::prove`] does. An output may hold open
+    /// parameters, which take what lookup finds.
+    fn prove_open(&mut self, g: &Goal, open: &Open, span: Span) -> bool {
         let n = self.inputs_of(g.tr).min(g.args.len());
+        let vars = open.all();
         match self.solver().find(g) {
             Ok(found) => {
                 for (k, (given, got)) in g.args[n..].iter().zip(&found.outputs).enumerate() {
+                    let mut m = Subst::new();
+                    let _ = match_arg(given, got, &vars, &mut m);
+                    let named = given.subst(&m);
                     // an error is reported where it is
-                    if given.has_error() || got.has_error() || ty::same_arg(given, got) {
+                    if named.has_error() || got.has_error() || ty::same_arg(&named, got) {
                         continue;
                     }
+                    let free = free_params(std::slice::from_ref(&named));
+                    let nobody_gave = !free.is_disjoint(&open.failed);
+                    // what is missing is reported as such
+                    if !nobody_gave && open.missing.iter().any(|p| free.contains(p)) {
+                        continue;
+                    }
+                    let place = if nobody_gave {
+                        format!("in the bound {}", self.show_goal(g))
+                    } else {
+                        "as given".into()
+                    };
                     let message = format!(
-                        "{} is {} as given, but {}",
+                        "{} is {} {place}, but {}",
                         self.output_name(g.tr, k),
                         self.show_arg(given),
                         self.gives(g, k, &found)
@@ -479,10 +559,10 @@ impl<'a> Checker<'a> {
             }
             Err(e) => {
                 let message = match e {
-                    LookupErr::NoImpl(h) => self.no_impl_message(&h),
+                    LookupErr::NoImpl(h) => self.no_impl_message(&h, &vars),
                     LookupErr::Repeat(h) => format!(
                         "the goal {} repeats: it depends on itself",
-                        self.show_goal(&h)
+                        self.show_lookup(&h, &vars)
                     ),
                     LookupErr::NotProved(h) => {
                         let concrete = h.args.iter().all(|a| matches!(a, GArg::Val(Val::Nat(_))));
@@ -538,11 +618,31 @@ impl<'a> Checker<'a> {
         format!("{by} gives {}", self.show_arg(&found.outputs[k]))
     }
 
-    fn no_impl_message(&self, h: &Goal) -> String {
-        let mut free = HashSet::new();
-        for a in &h.args {
-            a.free_params(&mut free);
+    /// A goal as lookup sees it: an output that nothing gives is `_`, as in
+    /// `#lookup_by_inputs`. Such an output holds a parameter in `open`, or one
+    /// that is not in scope, as an impl's.
+    fn show_lookup(&self, g: &Goal, open: &HashSet<ParamId>) -> String {
+        let scope: HashSet<ParamId> = self
+            .cx
+            .generics
+            .iter()
+            .flat_map(|args| free_params(args))
+            .collect();
+        let n = self.inputs_of(g.tr).min(g.args.len());
+        let mut s = format!("[{}", ty::trait_name(g.tr, self));
+        for (i, a) in g.args.iter().enumerate() {
+            let given = i < n
+                || free_params(std::slice::from_ref(a))
+                    .iter()
+                    .all(|p| scope.contains(p) && !open.contains(p));
+            s.push(' ');
+            s.push_str(&if given { self.show_arg(a) } else { "_".into() });
         }
+        s.push(']');
+        s
+    }
+
+    fn no_impl_message(&self, h: &Goal, open: &HashSet<ParamId>) -> String {
         // #functions_not_comparable
         if let (TraitRef::Item(t), Some(GArg::Ty(Ty::Fn(_)))) = (h.tr, h.args.first())
             && Some(t) == self.res.prelude_item("PartialEq")
@@ -550,8 +650,8 @@ impl<'a> Checker<'a> {
             return "functions cannot be compared".into();
         }
         let n = self.inputs_of(h.tr);
-        if !free.is_empty() {
-            return format!("no {} bound", self.show_goal(h));
+        if !free_params(&h.args[..n]).is_empty() {
+            return format!("no {} bound", self.show_lookup(h, open));
         }
         let tname = ty::trait_name(h.tr, self);
         if n == 1 {

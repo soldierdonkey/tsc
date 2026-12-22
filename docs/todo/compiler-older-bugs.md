@@ -23,7 +23,7 @@ Each was reproduced on 2026-12-21, at 79b4e90. Each program is a whole
 | [Lookup stops at the first header](#lookup-stops-at-the-first-header) | Fixed: a valid impl was never found, and `debug` wrote magic without a word | `compiler/check/src/typeck/lookup.rs`, `find_in` |
 | [Variants that can have no value](#variants-that-can-have-no-value) | Fixed: an exhaustive match was refused | `compiler/check/src/typeck/pat.rs` |
 | [Lists of Never](#lists-of-never) | Fixed: `==` on a `[List Never]` was refused | `compiler/check/src/typeck/lookup.rs`, `compiler/check/src/ty.rs` |
-| [Two unclear messages](#two-unclear-messages) | One had no name in it (fixed), one gives advice that cannot work | `compiler/check/src/typeck/call.rs` |
+| [Two unclear messages](#two-unclear-messages) | Fixed: one had no name in it, one gave advice that cannot work | `compiler/check/src/typeck/lookup.rs`, `compiler/check/src/typeck/call.rs` |
 | [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own) | Fixed: `tsym test` ignored them and said nothing | `compiler/syntax/src/examples.rs` |
 
 ### A list pattern that is no catch-all
@@ -159,9 +159,21 @@ Fixed: a method that grows was reported without its name, "error (type):
 calls itself at ever bigger types", since an impl has none. The step on
 growth the depth limit misses gave it one.
 
-`(zip (list 1) (array 1) + [i32])` and `(map "ab" to_string [u8])` say
-"nothing settles Out; write zip ... [Out]". No type argument can help: the
-impl is missing, and the message should say that.
+```
+(define a = (map "ab" to_string [u8]))
+(define b = (zip (list 1) (array 1) + [i32]))
+```
+
+Fixed. They said "nothing settles Out; write map ... [Out]", but no type
+argument can help: the impl is missing. Every output that lookup did not find
+had this message, whatever the reason. A bound that failed was passed over
+when it should settle an output, and the open output then kept all the bounds
+from being proved, which is where the reason is reported. Now a type parameter
+that is open because a bound fails is told apart from one that a type argument
+must give, and every bound whose inputs are known is proved
+(`#bounds_proved_at_call`). So they say "no MapItems impl takes string and
+[u8 -> string]" and "no Zip impl takes [List i32] and [Array i32 1] and
+[i32 i32 -> i32]".
 
 ### Outcomes on a line of their own
 
@@ -484,3 +496,24 @@ is a Never. It fits every type (`#never_fits_anywhere`), and
 - 2026-12-22, arguments whose type holds Never: Inferred: fixed in the step on
   lists of Never, as a commit of its own, since `(count (list [Never]))` is a
   list of Never refused for the same reason (mirrors `#settled_by_arguments`).
+- 2026-12-22, an output left open by a bound that fails: Inferred: the report
+  is why the bound fails, and a type argument is asked for only where one can
+  help (mirrors the examples of `#string_bytes` and `#zip`, and
+  `#bounds_proved_at_call`).
+- 2026-12-22, a call with such an output and a type parameter that is
+  missing: Inferred: one report for each, since every bound whose inputs are
+  known is proved (mirrors `apply` in `compiler/check/src/typeck/call.rs`,
+  which reports each bound that fails). A generic function used as a value is
+  reported for the bound only, since it can be no value then (mirrors
+  `settled` in `compiler/check/src/typeck/expr.rs`).
+- 2026-12-22, an output that nothing gives, in a message: Inferred: written
+  `_`, and one that is given or known as it is (mirrors `#lookup_by_inputs`,
+  "[Mix Circle Square _]").
+- 2026-12-22, the type arguments that a message says to write: Inferred: they
+  end at the last one that is missing, since bounds settle the ones after it
+  (mirrors the example of `#fill`, and `#omitted_type_arguments`).
+- 2026-12-22, a value argument that a bound settles and that cannot be one
+  expression: the bounds of such a call were not proved, so one that failed
+  showed only where a copy was made, or not at all. Inferred: they are proved
+  (mirrors `#bounds_proved_at_call`). That the value itself is an error
+  (`#nested_expressions_flatten`) is still not checked there.
