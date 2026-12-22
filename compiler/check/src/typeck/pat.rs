@@ -583,6 +583,11 @@ fn useful(c: &mut Checker, rows: &[Vec<Sp>], tys: &[Ty]) -> bool {
     if rows.is_empty() {
         return true;
     }
+    // a row of wildcards matches every value, so there is nothing to split.
+    // Without this, long list patterns take seconds even before a last _
+    if rows.iter().any(|r| r.iter().all(|x| matches!(x, Sp::Wild))) {
+        return false;
+    }
     // a column that no row looks into decides nothing if its type has a
     // value, and taking a recursive type apart there would never end
     if rows.iter().all(|r| matches!(r[0], Sp::Wild)) {

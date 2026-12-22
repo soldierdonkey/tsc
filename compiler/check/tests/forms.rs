@@ -237,6 +237,24 @@ fn a_match_on_long_lists_must_be_exhaustive() {
 }
 
 #[test]
+fn a_match_with_a_catch_all_is_checked_at_once() {
+    // #exhaustive_match: the last arm matches every list, so the check need
+    // not split the others, whose combinations take more than a minute.
+    let mut arms = String::new();
+    for k in 0..6 {
+        let skip = "_ ".repeat(k);
+        let skip_end = " _".repeat(k);
+        arms += &format!("(list {skip}(list true ..) ..) => 1 ");
+        arms += &format!("(list .. (list .. true){skip_end}) => 2 ");
+    }
+    let t = typed(&format!(
+        "(define l : [List [List bool]] = (list (list true)))\n\
+         (define a = (match l {arms}_ => 0))"
+    ));
+    assert_errors(&t, &[]);
+}
+
+#[test]
 fn a_match_on_a_recursive_type_is_checked() {
     // #exhaustive_match: only the parts a pattern looks into are taken
     // apart, so the check ends. Void has no value, so f's match leaves none

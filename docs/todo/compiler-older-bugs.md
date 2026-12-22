@@ -216,3 +216,7 @@ None.
   arm still covers nothing, so a match such as `(list)`,
   `(list .. true ..)`, `(list .. false ..)` is refused though exhaustive.
   It is a limit in `compiler/README.md` (mirrors the interval limit there).
+- 2026-12-22, the time to check a match: with the longer lists, a match on
+  nested lists could take seconds, even with a last `_` arm. The check now
+  stops as soon as an arm left matches everything. It gives the same answer
+  as before.
