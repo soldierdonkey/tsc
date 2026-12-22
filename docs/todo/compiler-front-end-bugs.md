@@ -440,7 +440,8 @@ type with the parameters filled in.
   value is dropped](#a-generic-fn-whose-value-is-dropped). It is none: a recur
   may leave out trailing parameters, which keep their values
   (`#recur_arguments`), and outside tail position it only warns
-  (`#recur_not_tail`). No lint is built yet.
+  (`#recur_not_tail`), as does the i32 that is dropped (`#do_discards`). No lint
+  is built yet.
 - 2026-12-22, the text of a fn whose type holds a generic one: Inferred: it has
   the names of the fn's own literal (mirrors `#text_describes_value`,
   `#generic_fn_text`).
