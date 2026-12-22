@@ -63,7 +63,8 @@ pub struct Data {
 /// So a loop that grows a list takes linear time overall
 /// (`#push_reuses_buffer`).
 ///
-/// An item that holds the list it is pushed to, as `kids` in
+/// Temporary choice (The evaluator, in compiler/README.md): an item that
+/// holds the list it is pushed to, as `kids` in
 /// `(push kids (Node kids = kids))`, ends up in the buffer it refers to, so
 /// that buffer is never freed. No program can see it: each list still sees
 /// only the items before its own end, so every value is finite. Finding the

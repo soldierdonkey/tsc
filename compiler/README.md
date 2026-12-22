@@ -165,6 +165,10 @@ entries are read: `#doc_summary`, `#entry_order`, `#doc_needs` and
 - `set` and `set_at` copy every item each time, whether or not the old list
   or array is used again. When an update writes in place is open
   ([lints-memory-lints](../docs/todo/lints-memory-lints.md)).
+- A list pushed into itself, as a part of the item, is never freed: after
+  `(push kids (Node kids = kids))` the item sits in the buffer it refers to.
+  `#acyclic_values` says that reference counting never leaks. No value
+  differs, but the program keeps the memory until it ends.
 - No signaling NaN can arise, since no operation makes one, so nothing
   checks for one (`#nan_comparison`).
 - A value too deep to write as text panics with kind `stack_overflow`.
