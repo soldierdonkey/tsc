@@ -772,8 +772,8 @@
     ;: param 1: the value
     ;: param 2: how many bits to shift by
     ;: default 2: shifts by one bit
-    ;: panics: overflow, when the shift is the type's width or more
     ;: returns: the shifted value; bits shifted out of a fixed-size type are dropped
+    ;: panics: overflow, when the shift is the type's width or more
     shl : [T u32 = _ -> T])
 (impl [Shl u8] shl = intrinsic)
 (impl [Shl u16] shl = intrinsic)
@@ -799,8 +799,8 @@
     ;: param 1: the value
     ;: param 2: how many bits to shift by
     ;: default 2: shifts by one bit
-    ;: panics: overflow, when the shift is the type's width or more
     ;: returns: the shifted value
+    ;: panics: overflow, when the shift is the type's width or more
     shr : [T u32 = _ -> T])
 (impl [Shr u8] shr = intrinsic)
 (impl [Shr u16] shr = intrinsic)
