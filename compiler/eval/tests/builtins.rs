@@ -171,6 +171,39 @@ fn min_max_with_nan() {
 }
 
 #[test]
+fn min_max_of_zeros() {
+    // #min_max_clamp: -0.0 is less than 0.0, in either order. == cannot
+    // tell them apart, but their text and 1 divided by them can
+    for t in ["f32", "f64"] {
+        for (call, zero, inverse) in [
+            ("min 0.0 -0.0", "-0.0", "-inf"),
+            ("min -0.0 0.0", "-0.0", "-inf"),
+            ("min -0.0 -0.0", "-0.0", "-inf"),
+            ("min 0.0 0.0", "0.0", "inf"),
+            ("max 0.0 -0.0", "0.0", "inf"),
+            ("max -0.0 0.0", "0.0", "inf"),
+            ("max 0.0 0.0", "0.0", "inf"),
+            ("max -0.0 -0.0", "-0.0", "-inf"),
+        ] {
+            let call = format!("({})", call.replace(".0", &format!(".0_{t}")));
+            assert_eq!(shown("", &call), zero, "{call}");
+            let divided = format!("(/ 1.0_{t} {call})");
+            assert_eq!(shown("", &divided), inverse, "{divided}");
+        }
+    }
+    // equal values other than zeros
+    assert_eq!(shown("", "(min -1.5 -1.5)"), "-1.5");
+    assert_eq!(shown("", "(max 1.5 1.5)"), "1.5");
+    // only min and max order them: == and < do not, so neither do clamp
+    // (#clamp) and a container's own min and max
+    assert_eq!(shown("", "(== 0.0 -0.0)"), "true");
+    assert_eq!(shown("", "(< -0.0 0.0)"), "false");
+    assert_eq!(shown("", "(clamp -0.0 0.0 1.0)"), "-0.0");
+    assert_eq!(shown("", "(clamp 0.0 -1.0 -0.0)"), "0.0");
+    same("", "(min (list 0.0) (list -0.0))", "(list 0.0)");
+}
+
+#[test]
 fn min_max_clamp_on_every_ordered_type() {
     // #min_max_clamp: PartialOrd's own bodies, built from <
     assert_eq!(shown("", "(min \"b\" \"a\")"), "a");

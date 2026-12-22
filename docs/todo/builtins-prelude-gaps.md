@@ -181,6 +181,7 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
 | Text that fails its check | Outside doc examples, text that `#canonical_text_checks` would refuse is written as the impl returned it. No longer a temporary choice: the spec says so. |
 | Order of a container's comparison | The spec promises nothing about the order in which `==` and `<` on a container call the items' impls, or where they stop. |
 | Items of an impl's text | `#canonical_layout` says that the text an impl returns is split into items as code is, so `name = value` is one item. |
+| `min` and `max` of zeros | On a float type, `min` and `max` take `-0.0` as less than `0.0`, whatever the order of the arguments (`#min_max_clamp`). `==`, `<`, `clamp` and the containers' own `min` and `max` do not change. |
 | Where the wide integer lives | A new module, `compiler/eval/src/bigint.rs`, held in a new `Value::Big` variant. `syntax`'s `BigUint` is left as it is. |
 | Canonical impls of the containers | Stay `intrinsic`: the walk is needed for magic anyway. |
 | Reaching a part's impl | Monomorphization walks the parts of each type that canonical text is taken of, makes the instance of every program `Canonical` impl it finds, and records it in a new `Program.canonical_impls: HashMap<Ty, InstId>`. `text.rs` looks each part's type up there before falling back to magic. In milestone 3 this gives way to mono writing the walk as IR, one text function per type, shared by the evaluator and `codegen`. |
@@ -484,3 +485,8 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
     `#builtin_canonical_impls`, whose text the compiler writes).
   - Inferred: text that fails its check, inside a form, is one item and does
     not spread the form (mirrors `node` in `compiler/eval/src/text.rs`).
+- 2026-12-21, `min` and `max` of zeros: the spec said nothing of 0.0 and
+  -0.0, and the evaluator gave the first argument. Considered keeping that,
+  and taking -0.0 as less than 0.0, as the minimum and maximum of IEEE
+  754-2019 do. The author chose the order. The spec's reason for it, in
+  `#min_max_clamp`, is a `why?:` to confirm.

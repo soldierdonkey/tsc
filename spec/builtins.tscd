@@ -407,10 +407,14 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ; - #min_max_clamp min, max and clamp are auto-implemented methods of
 ;   PartialOrd, built from <. The float types replace all three: a NaN in
 ;   any argument gives nan, whatever its position, as the minimum and
-;   maximum of IEEE 754-2019 do.
+;   maximum of IEEE 754-2019 do. As those do, min and max of a float type
+;   also take -0.0 as less than 0.0, whatever their positions, although ==
+;   calls the two equal and < does not order them.
 ;   why: one name for every ordered type, floats included, and generic
 ;   code bounded on PartialOrd gets them with no other bound. One NaN rule
 ;   then covers all three
+;   why?: the result of min or max then does not depend on the order of its
+;   arguments, even for 0.0 and -0.0, which behave differently (#float_text)
 ;   why not Ord: floats do not implement it, and a name belongs to one
 ;   trait's method, so floats would need names of their own
 ;   - Cost: on a partial order the bodies built from < are lopsided:
@@ -486,6 +490,8 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (min "b" "a")    ; returns: "a"                    [#min_max_clamp]
 (min nan 1.0)    ; returns: nan                    [#min_max_clamp]
 (max 1.0 nan)    ; returns: nan                    [#min_max_clamp]
+(min 0.0 -0.0)   ; returns: -0.0                   [#min_max_clamp]
+(max -0.0 0.0)   ; returns: 0.0; == calls them equal  [#min_max_clamp]
 (clamp 15 0 10)  ; returns: 10                     [#clamp]
 (clamp -5 0 10)  ; returns: 0                      [#clamp]
 (clamp 5 0 10)   ; returns: 5                      [#clamp]

@@ -379,14 +379,17 @@ macro_rules! float_pow {
     }};
 }
 
-/// min or max with a NaN gives nan, in either order (`#min_max_clamp`).
-/// The float impls run this; every other type runs PartialOrd's own
-/// bodies.
+/// min or max with a NaN gives nan, and -0.0 is less than 0.0, in either
+/// order (`#min_max_clamp`). The float impls run this; every other type
+/// runs PartialOrd's own bodies.
 macro_rules! float_min_max {
     ($x:expr, $y:expr, $min:expr) => {{
         let (x, y) = ($x, $y);
         if x.is_nan() || y.is_nan() {
             x + y
+        } else if x == y {
+            // only the sign tells 0.0 from -0.0; other equal values are the same
+            if x.is_sign_negative() == $min { x } else { y }
         } else if $min {
             if y < x { y } else { x }
         } else if y > x {

@@ -652,17 +652,23 @@
     ;: Returns the smaller of two values (#min_max_clamp).
     ;: param a: the first value
     ;: param b: the second value
-    ;: returns: b if it is less than a, and a otherwise
+    ;: returns: b if it is less than a, and a otherwise; on a float type,
+    ;: nan if either is a NaN, and -0.0 is less than 0.0
     ;: example main:
     ;:   (min 3 8)  ; returns: 3
+    ;: example main:
+    ;:   (list (min 0.0 -0.0) (min -0.0 0.0))  ; returns: (list -0.0 -0.0)
     min = {fn |a : T b : T -> T| (if (< b a) b a)}
 
-    ;: Returns the larger of two values.
+    ;: Returns the larger of two values (#min_max_clamp).
     ;: param a: the first value
     ;: param b: the second value
-    ;: returns: a if b is less than it, and b otherwise
+    ;: returns: a if b is less than it, and b otherwise; on a float type,
+    ;: nan if either is a NaN, and -0.0 is less than 0.0
     ;: example main:
     ;:   (max 3 8)  ; returns: 8
+    ;: example main:
+    ;:   (list (max 0.0 -0.0) (max -0.0 0.0))  ; returns: (list 0.0 0.0)
     max = {fn |a : T b : T -> T| (if (< b a) a b)}
 
     ;: Keeps a value between two bounds (#clamp).
@@ -701,7 +707,8 @@
 (impl [PartialOrd string] < = intrinsic)
 (impl [PartialOrd Unit] < = intrinsic)
 (impl [PartialOrd Never] < = intrinsic)
-; a NaN in any argument of min, max or clamp gives nan (#min_max_clamp)
+; a NaN in any argument of min, max or clamp gives nan, and min and max take
+; -0.0 as less than 0.0 (#min_max_clamp)
 (impl [PartialOrd f32]
     < = intrinsic
     min = intrinsic
