@@ -709,8 +709,9 @@ impl Interp<'_> {
     }
 }
 
-/// `(clamp a b c)` on the floats, where a NaN in any argument gives nan
-/// (`#clamp`, `#min_max_clamp`). Every other type runs PartialOrd's own body.
+/// `(clamp a b c)` on the floats, where a NaN in any argument gives nan,
+/// unless b > c, which panics even when a is a NaN (`#clamp`,
+/// `#min_max_clamp`). Every other type runs PartialOrd's own body.
 fn clamp(a: &Value, b: &Value, c: &Value, span: Span) -> Result<Value, Failure> {
     if ordering(b, c) == Some(Ordering::Greater) {
         let show = |v: &Value| text_of(v);

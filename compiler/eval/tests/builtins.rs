@@ -156,8 +156,44 @@ fn clamp() {
         panic_kind("", "(print (to_string (clamp 5 10 0)))"),
         Some("bad_bounds")
     );
-    assert_eq!(shown("", "(clamp 5.0 (/ 0.0 0.0) 10.0)"), "nan");
-    assert_eq!(shown("", "(clamp (/ 0.0 0.0) 0.0 10.0)"), "nan");
+}
+
+#[test]
+fn clamp_with_nan() {
+    // #clamp: reversed bounds panic even when the value is a NaN; otherwise
+    // a NaN in any place gives nan, and one as a bound never panics
+    for t in ["f32", "f64"] {
+        let call = |a: &str, b: &str, c: &str| {
+            let arg = |x: &str| match x {
+                "nan" => format!("(/ 0.0_{t} 0.0_{t})"),
+                _ => format!("{x}_{t}"),
+            };
+            format!("(clamp {} {} {})", arg(a), arg(b), arg(c))
+        };
+        for a in ["nan", "7.0"] {
+            let reversed = call(a, "10.0", "5.0");
+            assert_eq!(
+                panic_kind("", &format!("(print (to_string {reversed}))")),
+                Some("bad_bounds"),
+                "{reversed}"
+            );
+        }
+        for (a, b, c) in [
+            ("nan", "5.0", "10.0"),
+            ("nan", "5.0", "5.0"),
+            ("7.0", "nan", "10.0"),
+            ("7.0", "nan", "5.0"),
+            ("7.0", "5.0", "nan"),
+            ("7.0", "10.0", "nan"),
+            ("7.0", "nan", "nan"),
+            ("nan", "nan", "5.0"),
+            ("nan", "10.0", "nan"),
+            ("nan", "nan", "nan"),
+        ] {
+            let call = call(a, b, c);
+            assert_eq!(shown("", &call), "nan", "{call}");
+        }
+    }
 }
 
 #[test]

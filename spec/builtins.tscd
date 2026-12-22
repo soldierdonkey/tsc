@@ -407,9 +407,10 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ; - #min_max_clamp min, max and clamp are auto-implemented methods of
 ;   PartialOrd, built from <. The float types replace all three: a NaN in
 ;   any argument gives nan, whatever its position, as the minimum and
-;   maximum of IEEE 754-2019 do. As those do, min and max of a float type
-;   also take -0.0 as less than 0.0, whatever their positions, although ==
-;   calls the two equal and < does not order them.
+;   maximum of IEEE 754-2019 do, unless clamp panics for its bounds
+;   (#clamp). As those do, min and max of a float type also take -0.0 as
+;   less than 0.0, whatever their positions, although == calls the two
+;   equal and < does not order them.
 ;   why: one name for every ordered type, floats included, and generic
 ;   code bounded on PartialOrd gets them with no other bound. One NaN rule
 ;   then covers all three
@@ -420,11 +421,12 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   - Cost: on a partial order the bodies built from < are lopsided:
 ;     (min nan 1.0) and (min 1.0 nan) would differ. Floats replace them,
 ;     and a program's own partial order must too.
-; - #clamp (clamp a b c) returns b if a < b, c if a > c, and a otherwise.
-;   When b > c, it panics with kind bad_bounds. When any of a, b and c is a
-;   NaN, it returns nan, since every ordering with a NaN is false
-;   (#nan_comparison) and the check against b > c does not see it.
-;   why: b > c is a bug in the caller, and no answer would mean anything
+; - #clamp When b > c, (clamp a b c) panics with kind bad_bounds, even when
+;   a is a NaN. Otherwise it returns b if a < b, c if a > c, and a if
+;   neither, but on a float type a NaN in any of the three gives nan. A NaN
+;   as b or c never panics, since b > c is then false (#nan_comparison).
+;   why: b > c is a bug in the caller, whatever a is, and no answer would
+;   mean anything
 ; - #bineq bineq compares the binary representations of two values: the
 ;   integers, the floats, bool and char. (bineq 0.0 -0.0) is false and
 ;   (bineq nan nan) is true, where == gives true and false. ubig and ibig
@@ -497,6 +499,7 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (clamp 5 0 10)   ; returns: 5                      [#clamp]
 (clamp 5 10 0)   ; panics: bad_bounds, 10 > 0      [#clamp]
 (clamp 5.0 (/ 0.0 0.0) 10.0)  ; returns: nan       [#clamp]
+(clamp nan 10.0 5.0)  ; panics: bad_bounds, 10.0 > 5.0  [#clamp]
 
 ;;; boolean logic #boolean_logic
 (not a)    ; logical not

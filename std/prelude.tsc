@@ -676,12 +676,14 @@
     ;: param low: the lower bound
     ;: param high: the upper bound
     ;: returns: low if a is less than it, high if a is greater, and a
-    ;: otherwise
-    ;: panics: bad_bounds, when low is greater than high
+    ;: otherwise; on a float type, nan if any of the three is a NaN
+    ;: panics: bad_bounds, when low is greater than high, even if a is a NaN
     ;: example main:
     ;:   (clamp 15 0 10)  ; returns: 10
     ;: example main:
     ;:   (clamp 5 10 0)  ; panics: bad_bounds
+    ;: example main:
+    ;:   (clamp (/ 0.0 0.0) 10.0 5.0)  ; panics: bad_bounds
     clamp = {fn |a : T low : T high : T -> T|
         (if (< high low)
             (panic "low is greater than high" kind = bad_bounds)  ; (#panic_kind)
@@ -707,8 +709,9 @@
 (impl [PartialOrd string] < = intrinsic)
 (impl [PartialOrd Unit] < = intrinsic)
 (impl [PartialOrd Never] < = intrinsic)
-; a NaN in any argument of min, max or clamp gives nan, and min and max take
-; -0.0 as less than 0.0 (#min_max_clamp)
+; a NaN in any argument of min, max or clamp gives nan, unless clamp panics
+; for its bounds (#clamp), and min and max take -0.0 as less than 0.0
+; (#min_max_clamp)
 (impl [PartialOrd f32]
     < = intrinsic
     min = intrinsic
