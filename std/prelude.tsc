@@ -2091,18 +2091,35 @@
     ;: param 2: the index, from 0
     ;: returns: Option.Some with the item, or Option.None when the index is
     ;: out of range
+    ;: example main:
+    ;:   (get (list 4 5 6) 1)  ; returns: (Option.Some [i32] value = 5)
+    ;: example main:
+    ;:   (get (list 4 5 6) 3)  ; returns: (Option.None [i32])
     get : [C usize -> [Option T]])
 (impl [forall T] [Get [List T] T] get = intrinsic)
 (impl [forall T (N : usize)] [Get [Array T N] T] get = intrinsic)
 ; a string's items are its UTF-8 bytes (#string_bytes)
+;: The bytes of a string, not its chars.
+;: example main:
+;:   (get "héllo" 1)  ; returns: (Option.Some [u8] value = 195)
+;: example main:
+;:   (get "héllo" 6)  ; returns: (Option.None [u8])
 (impl [Get string u8] get = intrinsic)
 
 ;: Counts the items of a container.
 ;: type C: the container
+;: example main:
+;:   (len (list [i32]))  ; returns: 0
+;: example main:
+;:   (len (array 4 5))  ; returns: 2
 (trait [Len C]
     ;: Returns how many items a container holds.
     ;: param 1: the container
     ;: returns: the number of its items; for a string, of its UTF-8 bytes
+    ;: example main:
+    ;:   (len (list 4 5 6))  ; returns: 3
+    ;: example main:
+    ;:   (len "日本")  ; returns: 6
     len : [C -> usize])
 (impl [forall T] [Len [List T]] len = intrinsic)
 (impl [forall T (N : usize)] [Len [Array T N]]
@@ -2112,17 +2129,27 @@
 ;: Adds an item at the end of a container.
 ;: type C: the container
 ;: type T: the type of its items, decided by C
+;: example main:
+;:   (let xs = (list 1))
+;:   (list (push xs 2) (push xs 3) xs)  ; returns: (list (list 1 2) (list 1 3) (list 1))
 (trait [Push C T] given C
     ;: Returns a container with one more item, after the others.
     ;: param 1: the container, which is unchanged
     ;: param 2: the item
     ;: returns: the container's items, then the new one
+    ;: example main:
+    ;:   (push (list 1 2) 3)  ; returns: (list 1 2 3)
     push : [C T -> C])
 (impl [forall T] [Push [List T] T] push = intrinsic)
 
 ;: Replaces an item at an index known at run time.
 ;: type C: the container
 ;: type T: the type of its items, decided by C
+;: example main:
+;:   (let xs = (array 1 2))
+;:   (match (set xs 1 9)
+;:       (Option.Some ys) => (list ys xs)
+;:       (Option.None)    => (list xs))  ; returns: (list (array 1 9) (array 1 2))
 (trait [SetItem C T] given C
     ;: Returns a container with the item at an index replaced.
     ;: param 1: the container, which is unchanged
@@ -2130,6 +2157,10 @@
     ;: param 3: the new item
     ;: returns: Option.Some with the new container, or Option.None when the
     ;: index is out of range
+    ;: example main:
+    ;:   (set (list 1 2 3) 0 9)  ; returns: (Option.Some [List i32] value = (list 9 2 3))
+    ;: example main:
+    ;:   (set (list 1 2 3) 3 9)  ; returns: (Option.None [List i32])
     set : [C usize T -> [Option C]])
 (impl [forall T] [SetItem [List T] T] set = intrinsic)
 (impl [forall T (N : usize)] [SetItem [Array T N] T] set = intrinsic)
@@ -2142,6 +2173,10 @@
     ;: param 1: the container
     ;: param 2: the function, called on each item, in order
     ;: returns: a container of the items kept, in the same order
+    ;: example main:
+    ;:   (filter (list 1 2 3 4) {fn |n : i32 -> bool| (> n 2)})  ; returns: (list 3 4)
+    ;: example main:
+    ;:   (filter (list 1 2) {fn |n : i32 -> bool| (> n 2)})  ; returns: (list [i32])
     filter : [C [T -> bool] -> C])
 (impl [forall T] [Filter [List T] T]
     filter = {fn |xs : [List T] keep : [T -> bool] -> [List T]|
@@ -2155,11 +2190,17 @@
 ;: type C: the container
 ;: type F: the function
 ;: type Out: the container of results, decided by C and F
+;: example main:
+;:   (map (list [i32]) to_string [i32])  ; returns: (list [string])
 (trait [MapItems C F Out] given C F
     ;: Returns the results of a function on each item, in order.
     ;: param 1: the container
     ;: param 2: the function
     ;: returns: the results, in a container of the same shape
+    ;: example main:
+    ;:   (map (list 1 2) to_string [i32])  ; returns: (list "1" "2")
+    ;: example main:
+    ;:   (map (array 1 2 3) {fn |n : i32 -> i32| (* n 10)})  ; returns: (array 10 20 30)
     map : [C F -> Out])
 (impl [forall T U] [MapItems [List T] [T -> U] [List U]]
     map = {fn |xs : [List T] f : [T -> U] -> [List U]|
@@ -2172,6 +2213,10 @@
 ;: Combines the items of a container into one value.
 ;: type C: the container
 ;: type T: the type of its items, decided by C
+;: example main:
+;:   (fold (list [i32]) 7 + [i32])  ; returns: 7
+;: example main:
+;:   (fold (array 1 2 3) 10 - [i32])  ; returns: 4
 (trait [Fold C T] given C
     ;: Calls a step on the value so far and each item, in order.
     ;: type U: the type of the value
@@ -2180,6 +2225,10 @@
     ;: param 3: the step
     ;: returns: the last result, or the starting value when there are no
     ;: items
+    ;: example main:
+    ;:   (fold (list 1 2 3) 0 + [i32])  ; returns: 6
+    ;: example main:
+    ;:   (fold (list "a" "b" "c") "" + [string])  ; returns: "abc"
     fold : [[forall U] C U [U T -> U] -> U])
 (impl [forall T] [Fold [List T] T]
     fold = {fn [forall U] |xs : [List T] init : U step : [U T -> U] -> U|
@@ -2189,6 +2238,9 @@
                 (Option.None)   => acc))})
 (impl [forall T (N : usize)] [Fold [Array T N] T] fold = intrinsic)
 ; a string's items are its UTF-8 bytes (#string_bytes)
+;: The step takes each byte of the string.
+;: example main:
+;:   (fold "ab" 0_u32 {fn |sum : u32 byte : u8 -> u32| (+ sum (as [u32] byte))})  ; returns: 195
 (impl [Fold string u8]
     fold = {fn [forall U] |s : string init : U step : [U u8 -> U] -> U|
         (loop |i : usize = 0 acc : U = init -> U|
@@ -2201,12 +2253,18 @@
 ;: type B: the second container
 ;: type F: the function
 ;: type Out: the container of results, decided by A, B and F
+;: example main:
+;:   (zip (list 1 2 3) (list 10 20) + [i32])  ; returns: (list 11 22)
+;: example main:
+;:   (zip (list 1) (list "a") Pair [i32] [string])  ; returns: (list (Pair [i32] [string] first = 1 second = "a"))
 (trait [Zip A B F Out] given A B F
     ;: Returns the results of a function on each pair of items, in order.
     ;: param 1: the first container
     ;: param 2: the second container
     ;: param 3: the function
     ;: returns: the results; for two lists, as many as the shorter has items
+    ;: example main:
+    ;:   (zip (array 1 2 3) (array 4 5 6) + [i32])  ; returns: (array 5 7 9)
     zip : [A B F -> Out])
 ; two lists stop at the end of the shorter (#zip)
 (impl [forall A B C] [Zip [List A] [List B] [A B -> C] [List C]]
@@ -2221,9 +2279,15 @@
 ;: Takes the value out of a box, or out of any container of one value.
 ;: type B: the container
 ;: type T: the type of the value inside, decided by B
+;: example:
+;:   (struct [Jar T] |item : T|)
+;:   (impl [forall T] [Unbox [Jar T] T] unbox = {fn |j : [Jar T] -> T| j.item})
+;:   (define main = {fn |-> Unit| (print (unbox (Jar item = "jam")))})  ; prints: jam
 (trait [Unbox B T] given B
     ;: Returns the value inside.
     ;: param 1: the container
     ;: returns: its value; anything in it on the heap is shared, not copied
+    ;: example main:
+    ;:   (unbox (box 5))  ; returns: 5
     unbox : [B -> T])
 (impl [forall T] [Unbox [Box T] T] unbox = intrinsic)
