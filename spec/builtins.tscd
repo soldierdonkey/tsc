@@ -842,7 +842,7 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 ;   why: every read then has one view of a string, and no operation can make
 ;   a string that is not UTF-8. A program can still split a string on ASCII
 ;   whitespace by its bytes, which is correct in UTF-8
-;   why?: finding a byte, or counting them, takes the same time however long
+;   why: finding a byte, or counting them, takes the same time however long
 ;   the string is; finding a char means reading every char before it
 ; - #get_only_runtime_read get is the only read that takes an index known
 ;   only at run time.
@@ -1100,7 +1100,7 @@ rgb                     ; returns: (array 255 128 0); unchanged  [#set_returns_n
 ;   arguments, as f gives pairs.
 ;   why: an f covers pairs and every other way to combine two items, so
 ;   zip needs no second form
-;   why?: a list's type does not hold its length, so two lists cannot be
+;   why: a list's type does not hold its length, so two lists cannot be
 ;   checked when the program compiles. A program that needs equal lengths
 ;   compares them first, with len
 ; - #map_fold_zip_traits They are the methods of prelude traits, declared,

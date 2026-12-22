@@ -202,7 +202,7 @@
 ;   these are the impls of what any function of that type in the program
 ;   captures (#capture_text). A doc example with a returns: takes the text
 ;   of its last item (#returns_as_text).
-;   why?: the text runs these impls as a call would, so the defines they
+;   why: the text runs these impls as a call would, so the defines they
 ;   read must be evaluated first
 
 (define SOME_NUMBER : u32 = (+ [u32] 2 5))  ; returns: (); SOME_NUMBER is global           [#define_binds_globally]

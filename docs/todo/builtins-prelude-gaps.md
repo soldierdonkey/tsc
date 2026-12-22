@@ -14,7 +14,7 @@ questions (`#open_list_operations` for good, `#open_to_string_text`,
 
 - **Area:** `builtins`
 - **Added:** 2026-12-11
-- **Progress:** 5/7 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 5/8 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The gaps
 
@@ -172,7 +172,14 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
 | List trait names | `Len`, `Push`, `SetItem` and `Filter`, so `Set` stays free for a set type, as `MapItems` keeps `Map` free (`#map_fold_zip_traits`). |
 | List operation bodies | `len`, `push` and `set` on lists are `intrinsic`. `filter`, and the list impls of `fold`, `map` and `zip`, are TSC on top of `get`, `push` and `recur`. `len` on arrays is TSC on top of `value_of`. |
 | Strings | Strings are read by byte: `[Len string]`, `[Get string u8]` and `[Fold string u8]`, counting UTF-8 bytes (`#utf8_strings`). `push`, `set`, `filter`, `map` and `zip` stay lists only, so no operation can make a string that is not UTF-8. |
-| Marking them provisional | Their spec entry has one line: "This set is provisional; `#open_list_operations` settles it for good." |
+| Marking them provisional | Their spec entry has one line: "This set is provisional; the open questions settle it for good (`#open_list_operations`)." The id is in parentheses, as `#references` asks. |
+| The cost of `push` | The spec promises it, in a rule beside `#push`: when the list is not used again, `push` writes the item into the list's own buffer, whose capacity doubles when it is full, as `#big_values_on_heap` says for the big types. |
+| The string `canonical` returns | A call of `canonical` on a program's own type gives the string its impl returned, exactly. Text is laid out (`#canonical_layout`) only where the compiler writes it: `debug`, `assert_eq`, a `returns:` value, `canonical_of`, and an impl's text as a part of another value's. The check of `#canonical_text_checks` stays on every string an impl returns. |
+| Brackets of a type argument | In canonical text, a type argument that is itself an applied type or a function type is written in single brackets, `(Option.Some [List i32] value = ...)`, as the spec's examples and code write it (`#one_argument_per_bracket`). The groups of a function's text that can hold several types stay as they are (`#function_text_form`). |
+| Text of a prelude method | A prelude trait's method used as a value always has its path and its type arguments, `<fn std::prelude::max [i32] [i32 i32 -> i32]>`, however its body is written, `+` included. `#builtin_function_text` and the examples that write `<fn + ...>` change. |
+| Text that fails its check | Outside doc examples, text that `#canonical_text_checks` would refuse is written as the impl returned it. No longer a temporary choice: the spec says so. |
+| Order of a container's comparison | The spec promises nothing about the order in which `==` and `<` on a container call the items' impls, or where they stop. |
+| Items of an impl's text | `#canonical_layout` says that the text an impl returns is split into items as code is, so `name = value` is one item. |
 | Where the wide integer lives | A new module, `compiler/eval/src/bigint.rs`, held in a new `Value::Big` variant. `syntax`'s `BigUint` is left as it is. |
 | Canonical impls of the containers | Stay `intrinsic`: the walk is needed for magic anyway. |
 | Reaching a part's impl | Monomorphization walks the parts of each type that canonical text is taken of, makes the instance of every program `Canonical` impl it finds, and records it in a new `Program.canonical_impls: HashMap<Ty, InstId>`. `text.rs` looks each part's type up there before falling back to magic. In milestone 3 this gives way to mono writing the walk as IR, one text function per type, shared by the evaluator and `codegen`. |
@@ -226,6 +233,11 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
       `set` from `compiler/check/src/builtins.rs` and
       `compiler/check/src/prelude.rs` to its trait, and update the
       evaluator and the extension's word lists (AGENTS.md, rule 3).
+- [ ] Build the answers of 2026-12-21 in [Decisions](#decisions): the cost
+      of `push`, the string `canonical` returns, the brackets of a type
+      argument, the text of a prelude method, text that fails its check,
+      and the items of an impl's text, each in the spec and the evaluator
+      together.
 - [ ] [Doc examples](#doc-examples): give each prelude trait at least one
       doc example, and `cargo test` passes.
 - [ ] Mark milestone 1 done in `docs/roadmap.md`, and delete this todo
@@ -252,69 +264,6 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
 - [ ] **d. Chars.** How does a program read a string by char? The author
   may add `as_chars`, giving a string's chars as a list, beside the
   reads by byte. (deferred 2026-12-21)
-
-### The cost of push
-
-- [ ] Does the spec promise that `push` writes into the list's own buffer
-  when the list is not used again? Without a promise, a loop that builds a
-  list with `push`, as `map` and `filter` do, may take quadratic time in a
-  correct compiler. Options: (1) yes, in a rule beside `#push`, in the words
-  `#big_values_on_heap` has for the big types: the item goes into the
-  buffer, whose capacity doubles when it is full; (2) say nothing until
-  milestone 3 defines "used again"
-  ([lints-memory-lints](lints-memory-lints.md)). Leaning: (1), since a loop
-  that grows one value should take linear time for a list too, and that
-  definition will then cover both rules. It blocks no step: the evaluator
-  takes linear time either way, by its own choice (`Items` in
-  `compiler/eval/src/value.rs`).
-
-### Text of a prelude method
-
-- [ ] What is the canonical text of a prelude trait's method used as a
-  value? `#builtin_function_text` says a built-in function has no path
-  (`<fn + [u32 u32 -> u32]>`) and a trait's method has its path, and a
-  prelude method is both. Today it depends on how the method's body is
-  written: an intrinsic one has no path, as `+ [u32]` and `== [i32]`, and
-  one in TSC has it, as `<fn std::prelude::max [i32] [i32 i32 -> i32]>`.
-  Writing the containers' `==` and `<` in TSC moved them to the second
-  form. Options: (1) no path and no type arguments, for every prelude
-  method; (2) the path and the type arguments, for every one, `+`
-  included; (3) as today. Leaning: (1), since the spec writes `+` so,
-  `#full_paths` gives built-in names no path, and how a body is written
-  stays hidden. Now one method can have both forms: `fold` has its path on
-  a list and none on an array. It blocks no step; the change is
-  in `compiler/eval/src/text.rs`.
-
-### The string canonical returns
-
-- [ ] Does `(canonical r)`, on a program's own type, give the string its
-  impl returned, or that string laid out again? It shows only when a
-  program prints the string or compares it with `==`. Options: (1) laid
-  out, since `#canonical_layout` lays text out "whatever spacing an impl
-  returns", and generic code then gets the same text at `Ratio` as at
-  `[List Ratio]`; (2) as returned, since it is an ordinary method call.
-  Leaning: (1), which is built. It blocks no step: (2) is a small change
-  in `compiler/eval/src/interp.rs`, and the check of
-  `#canonical_text_checks` stays.
-
-### Text that fails its check
-
-- [ ] What does text that `#canonical_text_checks` would refuse look like
-  outside doc examples, where nothing checks it? It may not lex, so it
-  cannot always be laid out. Options: (1) as the impl returned it; (2) a
-  panic; (3) laid out as far as its tokens go. Leaning: (1), since the
-  spec makes the check only while examples run. It is built, as a
-  temporary choice in `compiler/README.md`. It blocks no step.
-
-### Order of a container's comparison
-
-- [ ] Does the spec promise that a container's `==` and `<` call the
-  items' own impls in order, and stop at the first two that differ? The
-  prelude's bodies do. It shows only when an item's impl prints or
-  panics. Options: (1) the spec says nothing; (2) `#equality` and
-  `#ordered_types` say so. Leaning: (1), since nothing depends on it, and
-  a promise would rule out comparing the lengths first once lists have
-  `len`. It blocks no step.
 
 ## Notes
 
@@ -470,3 +419,23 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
     arrays, a temporary choice in `compiler/README.md`).
   - Inferred: no doc examples for the new traits yet (mirrors
     [doc examples](#doc-examples), which come last).
+- 2026-12-21, the cost of `push`: considered promising that `push` reuses
+  the list's buffer when the list is not used again, and saying nothing
+  until milestone 3 defines "used again". Chose the promise: building a list
+  in a loop is the normal way to make one, so a program must be able to rely
+  on it taking linear time, and `#big_values_on_heap` already makes the same
+  promise with the same term.
+- 2026-12-21, the string `canonical` returns: considered the string laid out
+  again, so a value has one text however it is taken, and the string exactly
+  as the impl returned it. Chose the string as returned: the author, "a
+  string is always treated as a string".
+- 2026-12-21, quick questions: the text of a prelude method always has a
+  path, over never having one and depending on the body. Single brackets,
+  text that fails its check, and the order of a container's comparison are
+  as recommended.
+  The spec also says how an impl's text is split into items, and the
+  provisional line keeps its id in parentheses. The author confirmed the
+  reasons of `#no_line_width`, `#part_is_one_item`, `#infinity_spacing`,
+  `#text_dependencies`, `#zip` and `#string_bytes`, now `why:` lines.
+- 2026-12-21, a new step: the answers above change what is built, so they
+  get a step of their own, before the doc examples that depend on them.
