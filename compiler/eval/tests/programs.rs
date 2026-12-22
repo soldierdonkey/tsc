@@ -767,6 +767,23 @@ fn calls_at_other_types_that_do_not_grow() {
                  (if (== n 0_u32) (go a.inner n) (go a (- n 1_u32)))})
          (define main = {fn |-> Unit| (go (W inner = (W inner = 1_u8)) 3_u32)})");
     assert_eq!(r.ok(), "u8\n");
+    // the entries of one impl are functions of their own: a calls b at a
+    // bigger type, and b calls neither
+    let r = run("(trait [E A] a : [A u32 -> u32] b : [A -> u32])
+         (impl [forall T] [E [List T]]
+             a = {fn |x : [List T] n : u32 -> u32|
+                 (if (== n 0_u32) (b (list x)) (a x (- n 1_u32)))}
+             b = {fn |x : [List T] -> u32| 3_u32})
+         (define main = {fn |-> Unit| (print (to_string (a (list 1_u8) 2_u32)))})");
+    assert_eq!(r.ok(), "3\n");
+    // so are the defaults of one struct: a's builds an S that fills in only b
+    let r = run("(struct [S T] |
+             a : [-> u32] = {fn |-> u32| (do
+                 (let s = (S [[List T]] a = {fn |-> u32| 1_u32}))
+                 (s.b))}
+             b : [-> u32] = {fn |-> u32| 2_u32}|)
+         (define main = {fn |-> Unit| (do (let s = (S [u8])) (print (to_string (s.a))))})");
+    assert_eq!(r.ok(), "2\n");
 }
 
 #[test]
