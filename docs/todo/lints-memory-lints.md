@@ -34,8 +34,8 @@ Settled on 2026-12-11. Change them here if the plan changes.
 ## Steps
 
 - [ ] Settle the [open questions](#open-questions) (`/resolve`).
-- [ ] Spec: define "used again" in `#memory`, and make `#box_reuse` and
-      `#big_values_on_heap` cite it.
+- [ ] Spec: define "used again" in `#memory`, and make `#box_reuse`,
+      `#big_values_on_heap` and `#push_reuses_buffer` cite it.
 - [ ] Spec: add the inline reuse rule to `#memory`, with examples, and a
       line pointing to it from `#copying_fields` and
       `#set_returns_new_array`.
@@ -65,7 +65,7 @@ Settled on 2026-12-11. Change them here if the plan changes.
 - `spec/lints.tscd` (`#lint_command_form`, `#lints`, `#lint_subsets`,
   `#debug_use`)
 - `spec/declarations.tscd` (`#copying_fields`)
-- `spec/builtins.tscd` (`#set_returns_new_array`)
+- `spec/builtins.tscd` (`#set_returns_new_array`, `#push_reuses_buffer`)
 - `spec/types.tscd` (`#big_values_on_heap`, `#large_array`)
 - `compiler/check/src/` (the last-use analysis and the lints)
 - `compiler/syntax/src/diag.rs` (warnings)
@@ -225,8 +225,9 @@ or building the copy after the source's last use.
 ## Spec changes
 
 - `#memory` gains a rule defining "used again" (working id `used_again`).
-  `#box_reuse` "When a box is not used again" and `#big_values_on_heap`
-  "When an operand is not used again (#memory)" cite it
+  `#box_reuse` "When a box is not used again", `#big_values_on_heap`
+  "When an operand is not used again (#memory)" and `#push_reuses_buffer`
+  "When the list given to push is not used again (#memory)" cite it
   ([why](#the-three-pieces-share-one-todo)).
 - `#memory` gains the inline reuse rule (working id `inline_reuse`), after
   `#box_reuse`
@@ -297,9 +298,9 @@ strong binds every compiler; one that is too weak makes the rule useless.
   copy, for `large_copy`? `#function_value_size` says a function value
   refers to the values it keeps alive, which suggests it is not.
 - [ ] **k. Big types and List.** Does `missed_reuse` later cover a big
-  number operand (`#big_values_on_heap`) or a List update whose buffer
-  reuse is blocked by a later use? Leaning: yes, by the same definition,
-  once List updates exist.
+  number operand (`#big_values_on_heap`) or the list given to `push`
+  (`#push_reuses_buffer`) whose buffer reuse is blocked by a later use?
+  Leaning: yes, by the same definition.
 
 ## Constraints
 

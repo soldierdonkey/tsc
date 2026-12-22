@@ -60,9 +60,8 @@ pub struct Data {
 /// own items. When that slot is taken, by an earlier push to the same list,
 /// or there is none, the items are copied into a buffer with twice the room.
 ///
-/// So a loop that grows a list takes linear time overall, as one that grows
-/// a big value does (`#big_values_on_heap`). This is the evaluator's own
-/// choice: the spec does not say what a push costs.
+/// So a loop that grows a list takes linear time overall
+/// (`#push_reuses_buffer`).
 ///
 /// An item that holds the list it is pushed to, as `kids` in
 /// `(push kids (Node kids = kids))`, ends up in the buffer it refers to, so

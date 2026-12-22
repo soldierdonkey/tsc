@@ -875,6 +875,12 @@ get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       
 ;   is the number of bytes (#string_bytes).
 ; - #push push returns a list of the given list's items, in order, then the
 ;   new item. The given list is unchanged (#bindings_immutable).
+; - #push_reuses_buffer When the list given to push is not used again
+;   (#memory), the new item is written into its buffer, whose capacity
+;   doubles when it is full, as a big value's does (#big_values_on_heap).
+;   why?: pushing in a loop is the normal way to build a list, so a program
+;   must be able to rely on it taking linear time overall. The big types
+;   already make the same promise
 ; - #filter filter calls keep on each item, in order, and returns a list of
 ;   the items for which it returns true, in the same order.
 ; - #len_push_filter_traits They are the methods of prelude traits, declared,
@@ -908,7 +914,7 @@ numbers                        ; returns: (list 1 2 3); unchanged               
 (define evens = {fn |n : u32 -> [List u32]|
     (loop |i : u32 = 0 out : [List u32] = (list [u32]) -> [List u32]|
         (if (< i n) (recur i = (+ i 2_u32) out = (push out i)) out))})
-(evens 7)                      ; returns: (list 0 2 4 6); a loop builds a list with push  [#push]
+(evens 7)                      ; returns: (list 0 2 4 6); each push reuses out's buffer  [#push_reuses_buffer]
 (define is_empty = {fn [forall C with [Len C]] |c : C -> bool| (== (len c) 0_usize)})
 (is_empty "")                  ; returns: true; C may be any type with Len        [#len_push_filter_traits]
 
