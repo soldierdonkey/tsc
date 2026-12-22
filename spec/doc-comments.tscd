@@ -535,7 +535,7 @@
 ;   (#example_outcomes).
 ;   why: an outcome on a line of its own is almost always a mistake, and it
 ;   makes a test pass that checks nothing
-;   why?: an ordinary comment, such as ; note : see below, can look like
+;   why: an ordinary comment, such as ; note : see below, can look like
 ;   name : T
 ; - #outcome_placement Where outcomes may go:
 ;   - returns: and panics: go only on the last item of an example main:,
