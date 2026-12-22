@@ -1910,7 +1910,7 @@
     ;: param 1: the first container
     ;: param 2: the second container
     ;: param 3: the function
-    ;: returns: the results
+    ;: returns: the results; for two lists, as many as the shorter has items
     zip : [A B F -> Out])
 ; two lists stop at the end of the shorter (#zip)
 (impl [forall A B C] [Zip [List A] [List B] [A B -> C] [List C]]
