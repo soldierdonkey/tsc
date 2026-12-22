@@ -255,8 +255,11 @@ only the place of the fix is open.
   Inferred: fixed in the step on the text of a closure over a generic fn,
   as a commit of its own, since the text of a closure in such a let needs
   it (mirrors `#monomorphization`). A generic fn that grows through nested
-  generic lets is now reported, where it could run before
-  (`#no_growing_recursion`).
+  generic lets, which is an error (`#no_growing_recursion`), could run
+  before. Now it is reported if one type nests deeper at each call. If a
+  value argument grows, or it calls itself at two bigger types, compiling
+  does not end, as without the lets. The step on growth the depth limit
+  misses fixes that, and tests both through nested generic lets.
 - 2026-12-22, the group of a captured generic fn: Inferred: none for its own
   forall list, since a group is for a generic it was made in, and its type
   arguments belong to its calls (mirrors `#function_text_form`,
