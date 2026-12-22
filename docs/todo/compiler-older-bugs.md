@@ -1,0 +1,197 @@
+# compiler-older-bugs
+
+Fix the bugs that the work on the prelude's gaps found in the compiler's
+front end and in `tsym test`, but did not cause. The worst one accepts a
+match that is not exhaustive (`#exhaustive_match`). All but the last are in
+`compiler/check`, which the compiler keeps, so they would outlive the
+evaluator.
+
+- **Area:** `compiler`
+- **Added:** 2026-12-21
+- **Progress:** 0/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+
+## The bugs
+
+Each was reproduced on 2026-12-21, at 79b4e90. Each program is a whole
+`src/main.tsc`. The first four matter most.
+
+| Bug | What happens | Where |
+| --- | --- | --- |
+| [A list pattern that is no catch-all](#a-list-pattern-that-is-no-catch-all) | A match that is not exhaustive compiles, then crashes the interpreter | `compiler/check/src/typeck/pat.rs`, `simplify` |
+| [The text of a closure over a generic fn](#the-text-of-a-closure-over-a-generic-fn) | The interpreter crashes | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs` |
+| [Growth the depth limit misses](#growth-the-depth-limit-misses) | Compiling never ends | `compiler/check/src/mono.rs`, `depth` |
+| [Lookup stops at the first header](#lookup-stops-at-the-first-header) | A valid impl is never found, and `debug` writes magic without a word | `compiler/check/src/typeck/lookup.rs`, `find_in` |
+| [Variants that can have no value](#variants-that-can-have-no-value) | An exhaustive match is refused | `compiler/check/src/typeck/pat.rs` |
+| [Lists of Never](#lists-of-never) | `==` on a `[List Never]` is refused | `compiler/check/src/typeck/lookup.rs`, not yet traced |
+| [Two unclear messages](#two-unclear-messages) | One has no name in it, one gives advice that cannot work | `compiler/check/src/mono.rs`, `compiler/check/src/typeck/call.rs` |
+| [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own) | `tsym test` ignores them and says nothing | `compiler/syntax/src/examples.rs` |
+
+### A list pattern that is no catch-all
+
+```
+(define f = {fn |l : [List i32] -> i32| (match l (list .. _ ..) => 1)})
+(define main = {fn |-> Unit| (print (to_string (f (list [i32]))))})
+```
+
+It compiles, then stops with "tsc interpreter bug: no arm of a match
+applies". The pattern needs one item, so the empty list has no arm, and
+`#exhaustive_match` makes the match an error. `simplify` drops the
+wildcards between two `..`, and their number with them. Likely fix: keep
+them in the prefix, so the least length counts. `(list)` together with
+`(list .. _ ..)` must stay exhaustive.
+
+### The text of a closure over a generic fn
+
+```
+(define main = {fn |-> Unit| (do
+    (let id = {fn [forall T] |x : T -> T| x})
+    (debug {fn |n : u8 -> u8| (id [u8] n)}))})
+```
+
+It stops with "tsc interpreter bug: a type parameter is left after
+monomorphization". The closure captured `id`, whose type is generic, and
+the text of a function writes its captures (`#capture_text`).
+
+### Growth the depth limit misses
+
+```
+(define g = {fn [forall (I : usize)] |-> Unit| (g [(+ I 1)])})
+(define main = {fn |-> Unit| (g [1])})
+```
+
+`#no_growing_recursion` makes it an error, but compiling never ends:
+`depth` counts a value argument as 1, however large. The same happens to a
+method, and to a type that doubles at each call, as here, where it takes
+2^40 parts to reach the limit of 40:
+
+```
+(trait [Grow A] grow : [[forall U] A U -> Unit])
+(impl [Grow u8]
+    grow = {fn [forall U] |a : u8 u : U -> Unit|
+        (if false (grow a {fn |x : U -> U| x}) ())})
+(define main = {fn |-> Unit| (grow 1_u8 2)})
+```
+
+Likely fix: the check the spec describes, the graph of `#recursive_groups`
+built from calls. `mono.rs` already has it for the definitions of types
+whose text is taken. It would replace the limit, which also refuses valid
+programs that nest types more than 40 deep.
+
+### Lookup stops at the first header
+
+```
+(struct Size |n : i32|)
+(struct [W T] |inner : T|)
+(impl [forall T with [Canonical T]] [Canonical [W T]]
+    canonical = {fn |w : [W T] -> string| "generic"})
+(impl [Canonical [W Size]]
+    canonical = {fn |w : [W Size] -> string| "its own"})
+(define main = {fn |-> Unit| (debug (W inner = (Size n = 1)))})
+```
+
+`debug` should write the text of the second impl. It writes magic, and
+`canonical` in its place is an error, "Size has no Canonical impl". The two
+impls do not overlap, since `Size` has no `Canonical` impl, so the bound of
+the first cannot hold (`#no_overlap`). `find_in` takes the first impl whose
+header matches, and gives up when its bounds fail. It should go on to the
+others.
+
+### Variants that can have no value
+
+```
+(define f = {fn |r : [Result i32 Never] -> i32| (match r (Result.Ok value = x) => x)})
+(define main = {fn |-> Unit| (print (to_string (f (Result.Ok [i32] [Never] value = 1))))})
+```
+
+It is refused: "some [Result i32 Never] values have no arm". `Never` has no
+value (`#never_has_no_value`), so no `Result.Error` can exist, and an arm
+applies to every possible value (`#exhaustive_match`). What can have a
+value is what `#uninhabited` says. The check is only too strict here: it
+accepts nothing it should not.
+
+### Lists of Never
+
+```
+(define main = {fn |-> Unit| (print (to_string (== (list [Never]) (list [Never]))))})
+```
+
+"[List Never] has no PartialEq impl", though `Never` implements PartialEq,
+and so a list of it does (`#equality`). `<` is refused in the same way.
+
+### Two unclear messages
+
+A method that grows is reported without its name, "error (type):  calls
+itself at ever bigger types", since an impl has none. The last part of the
+method's path would do:
+
+```
+(trait [Grow A] grow : [A -> Unit])
+(impl [forall T] [Grow [List T]] grow = {fn |a : [List T] -> Unit| (grow (list a))})
+(define main = {fn |-> Unit| (grow (list 1))})
+```
+
+`(zip (list 1) (array 1) + [i32])` and `(map "ab" to_string [u8])` say
+"nothing settles Out; write zip ... [Out]". No type argument can help: the
+impl is missing, and the message should say that.
+
+### Outcomes on a line of their own
+
+```
+;: example main:
+;:   (twice 2)
+;:   ; returns: 5
+```
+
+The example passes, whatever `twice` gives. By `#outcome_words` only a
+trailing comment states an outcome, so `tsym test` follows the spec. But
+the mistake is easy to make and hides a test that checks nothing: three of
+the repo's own tests had it. What to do is [open](#open-questions).
+
+## Decisions
+
+None yet.
+
+## Steps
+
+One commit or a few for each bug, with a test that fails before the fix.
+
+- [ ] Settle the [open question](#open-questions) (`/resolve`).
+- [ ] [A list pattern that is no catch-all](#a-list-pattern-that-is-no-catch-all).
+- [ ] [The text of a closure over a generic fn](#the-text-of-a-closure-over-a-generic-fn).
+- [ ] [Growth the depth limit misses](#growth-the-depth-limit-misses), and
+      update the limit under Checks left for later in `compiler/README.md`.
+- [ ] [Lookup stops at the first header](#lookup-stops-at-the-first-header).
+- [ ] [Variants that can have no value](#variants-that-can-have-no-value)
+      and [lists of Never](#lists-of-never).
+- [ ] [Two unclear messages](#two-unclear-messages).
+- [ ] [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own),
+      as the open question settles it, with the spec.
+- [ ] Delete this todo with its `docs/TODO.md` row and its row in the
+      roadmap.
+
+## Files
+
+- `compiler/check/src/typeck/pat.rs`, `compiler/check/src/typeck/lookup.rs`,
+  `compiler/check/src/typeck/call.rs`, `compiler/check/src/mono.rs`
+- `compiler/eval/src/text.rs`, `compiler/syntax/src/examples.rs`
+- Tests in `compiler/check/tests/`, `compiler/eval/tests/` and
+  `compiler/syntax/tests/`
+- `compiler/README.md`
+- `spec/doc-comments.tscd`, if outcomes on a line of their own change
+
+## Open questions
+
+### Outcomes
+
+- [ ] What should happen to a comment on a line of its own in an example
+  that starts with an outcome word? Options: (1) an error that says to put
+  it at the end of the item's line; (2) a warning; (3) it states an outcome
+  of the item above; (4) nothing, as today. Leaning: (1), since such a
+  comment is almost always a mistake, and it makes a test pass that checks
+  nothing. It changes `#outcome_words`.
+
+## Notes
+
+- 2026-12-21, starting point: found by the reviews of the todo that closed
+  milestone 1, each older than that work. The first one was also offered as
+  a session of its own, so check whether it is fixed already.

@@ -13,6 +13,7 @@ Progress = done steps / total steps in the todo file (rough).
 | Lift module structure restrictions (sibling imports, file beside directory, ...) | 2026-12-06 | 0/4 | [todo/programs-module-structure.md](todo/programs-module-structure.md) |
 | Generate the prelude's regular impl lists with a script | 2026-12-11 | 0/5 | [todo/builtins-prelude-generator.md](todo/builtins-prelude-generator.md) |
 | Design the memory lints (missed_reuse, large_copy) and in-place inline copies | 2026-12-11 | 0/10 | [todo/lints-memory-lints.md](todo/lints-memory-lints.md) |
+| Fix the older bugs in the front end and `tsym test` that milestone 1's reviews found | 2026-12-21 | 0/9 | [todo/compiler-older-bugs.md](todo/compiler-older-bugs.md) |
 
 <!--
 Row template (copy below the header row):
