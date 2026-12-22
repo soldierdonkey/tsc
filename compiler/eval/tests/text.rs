@@ -630,11 +630,6 @@ fn an_impls_text_is_laid_out_again() {
         format!("{}{}", r.out, r.err)
     };
     assert_eq!(write("\"( Ratio   1 )\"", "(debug t)"), "(Ratio 1)\n");
-    // canonical's own string is laid out too
-    assert_eq!(
-        write("\"( Ratio   1 )\"", "(print (canonical t))"),
-        "(Ratio 1)\n"
-    );
     assert_eq!(write("\"1/2\"", "(debug t)"), "1 / 2\n");
     assert_eq!(
         write("\"1/2\"", "(debug (list t t))"),
@@ -651,6 +646,53 @@ fn an_impls_text_is_laid_out_again() {
     );
     assert_eq!(write("\"\"", "(debug t)"), "\n");
     assert_eq!(write("\"\"", "(debug (list t t))"), "(list)\n");
+}
+
+#[test]
+fn canonical_gives_the_impls_own_string() {
+    // #canonical_call: a string is left as the impl returned it, and laid
+    // out only where the compiler writes it
+    let (own, laid) = ("( a   1 )", "(a 1)");
+    let items = returning(&format!("\"{own}\""));
+    for (expr, want) in [
+        ("(canonical t)", own.to_string()),
+        // in a generic body
+        ("(shown t)", own.to_string()),
+        // an impl that calls canonical on a part
+        ("(canonical (Holds inner = t))", format!("holds {own}")),
+        ("(shown (Holds inner = t))", format!("holds {own}")),
+        // a list's impl is built in, so the compiler writes it
+        ("(canonical (list t))", format!("(list\n    {laid})")),
+        ("(shown (list t))", format!("(list\n    {laid})")),
+        ("(canonical_of (list t))", format!("(list\n    {laid})")),
+    ] {
+        let r = run_main(&items, &format!("(print {expr})"));
+        assert_eq!(r.ok(), format!("{want}\n"), "{expr}");
+    }
+    for (expr, want) in [
+        ("(debug t)", laid.to_string()),
+        ("(debug (Holds inner = t))", format!("holds {laid}")),
+        // canonical as a value
+        (
+            "(debug (map (list t) canonical [Item]))",
+            format!("(list \"{own}\")"),
+        ),
+    ] {
+        let r = run_main(&items, expr);
+        r.ok();
+        assert_eq!(r.err, format!("{want}\n"), "{expr}");
+    }
+    // the spec's Half
+    let items = "(struct Half |n : i32|)
+        (impl [Canonical Half]
+            canonical = {fn |h : Half -> string| (`${n}/2` (to_string h.n))})
+        (define half : Half = (Half n = 1))";
+    let r = run_main(
+        items,
+        "(do (print (canonical half)) (print (canonical (list half))) (debug half))",
+    );
+    assert_eq!(r.ok(), "1/2\n(list 1 / 2)\n");
+    assert_eq!(r.err, "1 / 2\n");
 }
 
 #[test]

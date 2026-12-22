@@ -10,8 +10,8 @@
 //! A part whose type has a program's own Canonical impl is written by it
 //! (`#magic_per_part`): the evaluator calls the instance that
 //! monomorphization recorded in `Program::canonical_impls`, and lays the
-//! string it returns out with the rest. Every other type is written in
-//! magic's form (`#magic`), which the built-in impls share
+//! string it returns out with the rest (`#canonical_call`). Every other type
+//! is written in magic's form (`#magic`), which the built-in impls share
 //! (`#builtin_canonical_impls`).
 //!
 //! Text is built recursively, checking the stack at each level, so a value

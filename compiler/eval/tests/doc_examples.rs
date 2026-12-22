@@ -517,6 +517,22 @@ fn a_canonical_impls_text_is_checked() {
 }
 
 #[test]
+fn a_returns_compares_the_string_canonical_gave() {
+    // #canonical_call: the text of a string is one token, whose spaces count
+    let text = "\"( a   1 )\"";
+    let passed = example(
+        &["(canonical (Item n = 1))  ; returns: \"( a   1 )\""],
+        text,
+    );
+    assert_eq!(passed, "1 passed, 0 failed\n");
+    let failed = example(&["(canonical (Item n = 1))  ; returns: \"(a 1)\""], text);
+    assert!(failed.ends_with("0 passed, 1 failed\n"), "{failed}");
+    // the text of an Item is laid out, so its spaces do not
+    let passed = example(&["(Item n = 1)  ; returns: (a 1)"], text);
+    assert_eq!(passed, "1 passed, 0 failed\n");
+}
+
+#[test]
 fn each_failure_of_the_check_says_why() {
     // #canonical_text_checks: the text lexes, holds no comment, and closes
     // what it opens

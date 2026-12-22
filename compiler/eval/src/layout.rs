@@ -282,8 +282,8 @@ pub fn read(source: &str, span: Span) -> Result<Result<Text, String>, Failure> {
     Ok(Ok(Text(pieces.into_iter().map(|(p, _)| p).collect())))
 }
 
-/// The string an impl returned, laid out, or why it fails the check of
-/// `#canonical_text_checks`.
+/// A string laid out from its tokens, or why it fails the check of
+/// `#canonical_text_checks`. Only tests use it, to read a text back.
 pub fn lay_out(source: &str, span: Span) -> Result<Result<String, String>, Failure> {
     match read(source, span)? {
         Ok(t) => write(&t, span).map(Ok),

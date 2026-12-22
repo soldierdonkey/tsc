@@ -200,7 +200,8 @@ impl<'a> Interp<'a> {
             .map_err(fail)
     }
 
-    /// The string a program's own Canonical impl returns for `v`, laid out.
+    /// The string a program's own Canonical impl returns for `v`, as it
+    /// returned it (`#canonical_call`).
     pub(crate) fn canonical_impl(
         &mut self,
         id: InstId,
@@ -216,24 +217,18 @@ impl<'a> Interp<'a> {
         }
     }
 
-    /// What the Canonical impl `id` returned, laid out from its tokens,
-    /// whatever spacing the impl gave it (`#canonical_layout`). While
-    /// examples run, text that cannot be is a failure
+    /// Checks what the Canonical impl `id` returned, while examples run
     /// (`#canonical_text_checks`).
-    ///
-    /// Temporary choice (The evaluator, in compiler/README.md): outside
-    /// examples, such text is left as the impl returned it.
-    fn laid_out(&self, id: InstId, v: Value, span: Span) -> R<Value> {
+    fn check_text(&self, id: InstId, v: &Value, span: Span) -> R<()> {
         let Some(s) = v.as_str() else {
             bug("a Canonical impl returned no string")
         };
-        match layout::lay_out(s, span)? {
-            Ok(t) => Ok(Value::str(t)),
-            Err(why) if self.checks_texts => Err(Flow::Fail(Failure::Text {
+        match layout::read(s, span)? {
+            Ok(_) => Ok(()),
+            Err(why) => Err(Flow::Fail(Failure::Text {
                 message: format!("{why}, in the text {}", quoted(s.chars(), '"')),
                 span: self.program.instance(id).def.span,
             })),
-            Err(_) => Ok(v),
         }
     }
 
@@ -608,8 +603,8 @@ impl<'a> Interp<'a> {
                 let program = self.program;
                 let def = &program.instance(*id).def;
                 let v = self.call_fn(def, Me::Inst(*id), &[], slots, span)?;
-                if self.canonical.contains(id) {
-                    return self.laid_out(*id, v, span);
+                if self.checks_texts && self.canonical.contains(id) {
+                    self.check_text(*id, &v, span)?;
                 }
                 Ok(v)
             }

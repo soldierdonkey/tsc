@@ -8,10 +8,20 @@
 ; - A type chooses its canonical text by implementing the prelude trait
 ;   Canonical (#prelude), declared as:
 ;     (trait [Canonical T] canonical : [T -> string])
-;   Each impl returns its finished text, and the compiler lays it out again
-;   from its tokens (#canonical_layout).
+;   Each impl returns its finished text. Where the compiler writes the
+;   value, it lays that text out from its tokens (#canonical_layout).
 ;   why: no new types, and the easiest to write by hand. The copying it
 ;   costs matters little where the main users are tests
+; - #canonical_call A call of canonical gives the string that the impl
+;   returned, exactly, whatever its spacing. So does canonical used as a
+;   value, or called in a generic body. Text is laid out only where the
+;   compiler writes it: by debug (#debug), assert_eq (#assert_eq), a
+;   returns: (#returns_as_text), canonical_of (#canonical_of) and the
+;   built-in impls (#builtin_canonical_impls), each with the parts it
+;   writes. So an impl that calls canonical on a part gets that part's own
+;   string, while (canonical (list x)) runs the list's built-in impl, which
+;   lays x's text out in the list's.
+;   why: a string is always treated as a string
 ; - #magic A type with no Canonical impl gets magic stringification, or
 ;   magic: canonical text that the compiler builds from the value's
 ;   structure, as for values and functions (#value_text, #function_text).
@@ -78,6 +88,12 @@
 (struct Size |wide : i32|)
 (canonical 5)                    ; returns: "5"; i32's built-in impl                   [#builtin_canonical_impls]
 (canonical (list 1 2))           ; returns: "(list 1 2)"                               [#builtin_canonical_impls]
+(struct Half |n : i32|)
+(impl [Canonical Half]
+    canonical = {fn |h : Half -> string| (`${n}/2` (to_string h.n))})
+(canonical (Half n = 1))         ; returns: "1/2"; the impl's own string               [#canonical_call]
+(canonical (list (Half n = 1)))  ; returns: "(list 1 / 2)"; the list's impl writes it  [#canonical_call]
+(debug (Half n = 1))             ; writes 1 / 2; laid out                              [#canonical_call]
 (canonical (Size wide = 1))      ; error: Size has no Canonical impl; magic is not one  [#magic]
 (debug (Size wide = 1))          ; writes (Size wide = 1); warning: magic_string       [#magic_string]
 (debug (list (Size wide = 1)))   ; warning: magic_string; the list's impl needs Size's  [#builtin_canonical_impls]
@@ -291,11 +307,12 @@ Option.Some [u8]
 {price 3 10}     ; returns: <fn price::total [u32 -> u32] |base = 10 rate = 3|>  [#capture_text]
 
 ;;; layout #canonical_layout
-; - The compiler lays canonical text out itself, from its tokens,
-;   whatever spacing an impl returns. So the text is the same on every
-;   compiler, and so is assert_eq's listing (#assert_eq). Equality ignores
-;   the spaces between tokens (#returns_as_text), so layout only changes how
-;   the text looks.
+; - The compiler lays out the canonical text it writes, from its tokens,
+;   whatever spacing an impl returned. A string that canonical returns to a
+;   program is left as it is (#canonical_call). So what debug writes is the
+;   same on every compiler, and so is assert_eq's listing (#assert_eq).
+;   Equality ignores the spaces between tokens (#returns_as_text), so
+;   layout only changes how the text looks.
 ; - #no_line_width There is no line width. A form that holds no other form
 ;   stays on one line, however long: (list 1 2 3). A form that holds another
 ;   is spread over lines: its head and type arguments on the first line,
