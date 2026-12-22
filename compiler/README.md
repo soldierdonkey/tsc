@@ -162,6 +162,9 @@ entries are read: `#doc_summary`, `#entry_order`, `#doc_needs` and
 - Only lists, arrays and strings panic with kind `out_of_memory` when they
   cannot grow. Every other allocation still stops the process when it
   fails.
+- `set` and `set_at` copy every item each time, whether or not the old list
+  or array is used again. When an update writes in place is open
+  ([lints-memory-lints](../docs/todo/lints-memory-lints.md)).
 - No signaling NaN can arise, since no operation makes one, so nothing
   checks for one (`#nan_comparison`).
 - A value too deep to write as text panics with kind `stack_overflow`.

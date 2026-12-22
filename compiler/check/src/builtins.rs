@@ -203,7 +203,6 @@ pub static BUILTINS: &[Builtin] = &[
     func("drop"),
     func("split"),
     func("at"),
-    func("set"),
     func("set_at"),
     // #builtin_special_forms
     special("print"),
@@ -254,6 +253,7 @@ pub static BUILTINS: &[Builtin] = &[
     intrinsic_op("to_string"),
     intrinsic_op("canonical"),
     intrinsic_op("get"),
+    intrinsic_op("set"),
     intrinsic_op("map"),
     intrinsic_op("fold"),
     intrinsic_op("zip"),

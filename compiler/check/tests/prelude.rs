@@ -125,6 +125,29 @@ fn bounds_on_the_bundles() {
 }
 
 #[test]
+fn list_operations_are_prelude_methods() {
+    // #set: a trait's method, so C is its first type argument
+    reports(
+        "(define a = set [Array u8 3])\n\
+         (define b = set [List u8] [u8])\n\
+         (define c = (set (array 1 2) 0 9))\n\
+         (struct SetItem |n : u8|)\n\
+         (define set = 1)",
+        &[
+            "src/main.tsc:4: error (name): SetItem is already bound, in the prelude",
+            "src/main.tsc:5: error (name): set is already bound, as SetItem's method in the prelude",
+        ],
+    );
+    reports(
+        "(define a = (set \"ab\" 0 65_u8))\n(define b = set)",
+        &[
+            "src/main.tsc:1: error (impl): string has no SetItem impl",
+            "src/main.tsc:2: error (type): nothing settles C or T; write set [C] [T]",
+        ],
+    );
+}
+
+#[test]
 fn functions_still_cannot_be_compared() {
     // #functions_not_comparable
     reports(

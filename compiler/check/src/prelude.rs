@@ -50,7 +50,6 @@ impl Sigs {
                 sigs: HashMap::new(),
             },
         };
-        let usize_t = Ty::Num(NumType::Usize);
         // #boolean_logic: plain functions on bool (#logic_not_methods)
         b.add("not", plain(vec![Ty::Bool], Ty::Bool));
         for op in ["and", "or", "xor"] {
@@ -75,7 +74,7 @@ impl Sigs {
                 "build",
                 generic(
                     vec![n, t],
-                    vec![Ty::func(vec![usize_t.clone()], tt.clone())],
+                    vec![Ty::func(vec![Ty::Num(NumType::Usize)], tt.clone())],
                     Ty::array(tt, nv),
                 ),
             );
@@ -162,7 +161,7 @@ impl Sigs {
             };
             b.add(op, generic(vec![n, m, t], vec![Ty::array(tt, sum)], output));
         }
-        // #at_set_set_at
+        // #at_set_set_at: at and set_at; set is SetItem's method
         {
             let lt = |iv: &Val, nv: &Val| Goal {
                 tr: TraitRef::Lt,
@@ -180,17 +179,6 @@ impl Sigs {
                     optional: 0,
                     output: tt,
                 },
-            );
-            let (t, tt) = b.param("T");
-            let (n, nv) = b.vparam("N");
-            let arr = Ty::array(tt.clone(), nv);
-            b.add(
-                "set",
-                generic(
-                    vec![t, n],
-                    vec![arr.clone(), usize_t.clone(), tt],
-                    Ty::option(arr),
-                ),
             );
             let (i, iv) = b.vparam("I");
             let (t, tt) = b.param("T");

@@ -6,8 +6,8 @@
 ; a body only the compiler can give is intrinsic (#intrinsic).
 (export Add Subtract Multiply Divide Remainder Pow PowFloat Abs Neg Zero One
     Num Scale PartialEq Eq PartialOrd Ord BinEq BitNot BitAnd BitOr BitXor
-    Shl Shr Bits Widen TryAs Wrap Parse ToString Canonical Get MapItems Fold
-    Zip Unbox)
+    Shl Shr Bits Widen TryAs Wrap Parse ToString Canonical Get SetItem
+    MapItems Fold Zip Unbox)
 
 ; arithmetic (#arithmetic_traits)
 
@@ -1783,7 +1783,7 @@
 (impl [forall T E with [Canonical T] [Canonical E]] [Canonical [Result T E]] canonical = intrinsic)
 (impl [forall T with [Canonical T]] [Canonical [Box T]] canonical = intrinsic)
 
-; containers (#get_trait, #map_fold_zip_traits, #unbox)
+; containers (#get_trait, #set, #map_fold_zip_traits, #unbox)
 
 ;: Reads an item at an index known at run time.
 ;: type C: the container
@@ -1797,6 +1797,20 @@
     get : [C usize -> [Option T]])
 (impl [forall T] [Get [List T] T] get = intrinsic)
 (impl [forall T (N : usize)] [Get [Array T N] T] get = intrinsic)
+
+;: Replaces an item at an index known at run time.
+;: type C: the container
+;: type T: the type of its items, decided by C
+(trait [SetItem C T] given C
+    ;: Returns a container with the item at an index replaced.
+    ;: param 1: the container, which is unchanged
+    ;: param 2: the index, from 0
+    ;: param 3: the new item
+    ;: returns: Option.Some with the new container, or Option.None when the
+    ;: index is out of range
+    set : [C usize T -> [Option C]])
+(impl [forall T] [SetItem [List T] T] set = intrinsic)
+(impl [forall T (N : usize)] [SetItem [Array T N] T] set = intrinsic)
 
 ;: Calls a function on each item, keeping the container's shape.
 ;: type C: the container

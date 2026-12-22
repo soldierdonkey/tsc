@@ -997,6 +997,59 @@ fn at_set_set_at() {
     assert_eq!(r.ok(), "true\n");
 }
 
+/// A usize past every index, which no usize literal can be
+/// (`#size_types_checked_at_32`).
+const LARGEST: &str = "(wrap [usize] 18446744073709551615_u64)";
+
+#[test]
+fn set_on_lists() {
+    // #set, #set_returns_new_array
+    let numbers = "(define numbers : [List i32] = (list 1 2 3))";
+    let past = format!("(set numbers {LARGEST} 9)");
+    for (expr, want) in [
+        (
+            "(set numbers 0 9)",
+            "(Option.Some [List i32] value = (list 9 2 3))",
+        ),
+        (
+            "(set numbers 2 9)",
+            "(Option.Some [List i32] value = (list 1 2 9))",
+        ),
+        ("(set numbers 3 9)", "(Option.None [List i32])"),
+        (&past, "(Option.None [List i32])"),
+        ("(set (list [i32]) 0 9)", "(Option.None [List i32])"),
+        // with its type arguments written, C first
+        (
+            "(set [List i32] numbers 1 9)",
+            "(Option.Some [List i32] value = (list 1 9 3))",
+        ),
+        (
+            "(set [Array u8 2] [u8] (array 1_u8 2_u8) 1 9)",
+            "(Option.Some [Array u8 2] value = (array [u8] 1 9))",
+        ),
+    ] {
+        same(numbers, expr, want);
+    }
+    // the old list is unchanged
+    let r = run_main(
+        numbers,
+        "(do (let changed = (set numbers 0 9)) (print (to_string (== numbers (list 1 2 3)))))",
+    );
+    assert_eq!(r.ok(), "true\n");
+    // generic code can replace an item of either
+    let first = "(define with_first = {fn [forall C T with [SetItem C T]] |c : C x : T -> [Option C]| (set c 0 x)})";
+    same(
+        first,
+        "(with_first (list 1 2) 9)",
+        "(Option.Some [List i32] value = (list 9 2))",
+    );
+    same(
+        first,
+        "(with_first (array 1 2) 9)",
+        "(Option.Some [Array i32 2] value = (array 9 2))",
+    );
+}
+
 #[test]
 fn map_fold_zip() {
     // #map_items, #fold, #zip

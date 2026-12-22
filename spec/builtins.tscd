@@ -977,7 +977,7 @@ get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       
 
 ;; at, set and set_at #at_set_set_at
 (at [I] <Value [Array T N]>) -> T
-(set <Value [Array T N]> <Value usize> <Value T>) -> [Option [Array T N]]
+(set <Value C> <Value usize> <Value T>) -> [Option C]  ; C is a [List T] or an [Array T N]
 (set_at [I] <Value [Array T N]> <Value T>) -> [Array T N]
 ; - #at at returns item I, where I is a value argument. Its type is
 ;   [[forall (I : usize) T (N : usize) with [Lt I N]] [Array T N] -> T].
@@ -985,26 +985,35 @@ get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       
 ;   never fails. It reads at an index that is a value parameter, which a
 ;   literal index (#array_literal_indexing) cannot be.
 ; - #set_returns_new_array Values are immutable (#bindings_immutable), so
-;   set and set_at return a new array: the same items, with the one at the
-;   index replaced.
-; - #set set takes an index known only at run time. It returns the new array
-;   in Option.Some, or Option.None when the index is out of range, as get
-;   does (#get). Its type is
-;   [[forall T (N : usize)] [Array T N] usize T -> [Option [Array T N]]].
+;   set and set_at return a new array, or a new list for set on a list: the
+;   same items, with the one at the index replaced.
+; - #set set takes an index known only at run time. It returns the new list
+;   or array in Option.Some, or Option.None when the index is out of range,
+;   as get does (#get). It is the method of the prelude trait SetItem,
+;   declared, with its impls, as:
+;     (trait [SetItem C T] given C
+;         set : [C usize T -> [Option C]])
+;     (impl [forall T] [SetItem [List T] T] ...)
+;     (impl [forall T (N : usize)] [SetItem [Array T N] T] ...)
+;   So for an array, set is a [[Array T N] usize T -> [Option [Array T N]]].
+;   The trait is not named Set, which stays free for the type of a set.
+;   why: one name on lists and arrays, as get has (#get_trait)
 ; - #set_at set_at takes its index as a value argument, under [Lt I N], so
 ;   it never fails. Its type is [[forall (I : usize) T (N : usize) with [Lt
 ;   I N]] [Array T N] T -> [Array T N]].
 ; - None of them panics.
 
 (let rgb = (array [u8] 255 128 0))
-(at [1] rgb)           ; returns: 128                        [#at]
-(at [3] rgb)           ; error: [Lt 3 3] does not hold       [#at]
+(at [1] rgb)            ; returns: 128                        [#at]
+(at [3] rgb)            ; error: [Lt 3 3] does not hold       [#at]
 {fn [forall T (I : usize) (N : usize) with [Lt I N]] |a : [Array T N] -> T| (at [I] a)}
     ; ok: the bound is in scope  [#at]
-(set rgb 2 64_u8)      ; returns: (Option.Some [Array u8 3] value = (array 255 128 64))  [#set]
-(set rgb 5 64_u8)      ; returns: (Option.None [Array u8 3])   [#set]
-(set_at [0] rgb 0_u8)  ; returns: (array 0 128 0)              [#set_at]
-rgb                    ; returns: (array 255 128 0); unchanged  [#set_returns_new_array]
+(set rgb 2 64_u8)       ; returns: (Option.Some [Array u8 3] value = (array 255 128 64))  [#set]
+(set rgb 5 64_u8)       ; returns: (Option.None [Array u8 3])   [#set]
+(set (list 1 2 3) 0 9)  ; returns: (Option.Some [List i32] value = (list 9 2 3))  [#set]
+set [List i32]          ; type: [[List i32] usize i32 -> [Option [List i32]]]     [#set]
+(set_at [0] rgb 0_u8)   ; returns: (array 0 128 0)              [#set_at]
+rgb                     ; returns: (array 255 128 0); unchanged  [#set_returns_new_array]
 
 ;; map, fold and zip #map_fold_zip
 (map <Value C> <Value F>) -> Out

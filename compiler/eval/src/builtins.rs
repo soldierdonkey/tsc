@@ -581,7 +581,8 @@ impl Interp<'_> {
                 None => bug("at past the end of an array"),
             },
             Op::Set => {
-                // #set: Option.None when the index is out of range
+                // #set, on a list or an array: Option.None when the index is
+                // out of range
                 let xs = items(x());
                 match usize::try_from(int(args.get(1))) {
                     Ok(i) if i < xs.len() => Value::some(replaced(xs, i, args.get(2), span)?),
@@ -975,13 +976,15 @@ fn slice(xs: &[Slot], span: Span) -> Result<Value, Failure> {
     Ok(Value::items(v))
 }
 
-/// A new array with item `i` replaced (`#set_returns_new_array`).
+/// A new list or array with item `i` replaced (`#set_returns_new_array`).
+/// Temporary choice (The evaluator, in compiler/README.md): it copies every
+/// item, whether or not the old list or array is used again.
 fn replaced(xs: &[Slot], i: usize, x: &Value, span: Span) -> Result<Value, Failure> {
     let mut v = vec(xs.len(), span)?;
     v.extend(xs.iter().map(|x| Value::clone(x)));
     match v.get_mut(i) {
         Some(slot) => *slot = x.clone(),
-        None => bug("set_at past the end of an array"),
+        None => bug("set or set_at past the end of a list or array"),
     }
     Ok(Value::items(v))
 }

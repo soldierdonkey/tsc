@@ -175,6 +175,10 @@ fn functions() {
     // #text_describes_value, #builtin_function_text
     assert_eq!(text("sum_u32"), "<fn + [u32 u32 -> u32]>");
     assert_eq!(
+        text("set [Array i32 3]"),
+        "<fn set [[Array i32 3] usize i32 -> [Option [Array i32 3]]]>"
+    );
+    assert_eq!(
         text("Employee.dept"),
         "<fn main::Employee.dept [main::Employee -> string]>"
     );
