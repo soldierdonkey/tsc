@@ -255,6 +255,11 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;   An argument never settles a value parameter through an expression
 ;   (#value_parameters_in_generics): 4 against (+ N 1) is solving, not
 ;   matching. The call gives N instead, as in (f [3] xs).
+;   An argument of type Never settles no type parameter, though it fits
+;   every type (#never_fits_anywhere). When nothing else settles T, the
+;   call gives it, as in (list [i32] (panic)).
+;   why: a call that always panics there is rarely meant, and the error is
+;   reported where the problem is
 ; - #unsettled_type_parameter A type parameter that neither the arguments
 ;   nor a functional dependency (#trait_inputs) can settle must be given.
 ;   That covers a parameter that appears only in the output type, as in
@@ -338,6 +343,11 @@ Option.Some [i32]            ; type: [i32 -> [Option i32]]                      
 (as x)                       ; error: nothing settles To                                   [#unsettled_type_parameter]
 (parse [u32] "42")           ; T is given: the argument cannot settle it                   [#unsettled_type_parameter]
 (parse "42")                 ; error: nothing settles T                                    [#unsettled_type_parameter]
+(list (panic))               ; error: nothing settles T; a Never settles nothing           [#settled_by_arguments]
+(identity (panic))           ; error: nothing settles T, for the same reason               [#settled_by_arguments]
+(identity [i32] (panic))     ; type: i32; T is given                                       [#settled_by_arguments]
+(list 1 (panic))             ; type: [List i32]; the 1 settles T                           [#settled_by_arguments]
+(identity (list [Never]))    ; type: [List Never]; only a bare Never settles nothing       [#settled_by_arguments]
 
 ;;; open questions #open_generics
 ; - #open_generic_function_values May a generic function be passed

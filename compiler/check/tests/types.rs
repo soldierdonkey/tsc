@@ -288,6 +288,29 @@ fn a_type_that_holds_never_settles_a_parameter() {
 }
 
 #[test]
+fn an_argument_of_type_never_settles_no_parameter() {
+    // #settled_by_arguments: T is given, or another argument settles it
+    let t = typed(
+        "(define identity = {fn [forall T] |x : T -> T| x})\n\
+         (define a = {fn |-> i32| (identity (panic))})\n\
+         (define b = {fn |-> [List i32]| (list (panic))})\n\
+         (define c = {fn |-> i32| (identity [i32] (panic))})\n\
+         (define d = {fn |-> [List i32]| (list [i32] (panic))})\n\
+         (define e = {fn |-> [List i32]| (list 1 (panic))})\n\
+         (define f = {fn |-> [List i32]| (list (panic) 1)})\n\
+         (define g = (identity (list [Never])))",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:2: error (type): nothing settles T; write identity [T]",
+            "src/main.tsc:3: error (type): nothing settles T; write (list [T] ...)",
+        ]
+    );
+    assert_eq!(t.ty("g"), "[List Never]");
+}
+
+#[test]
 fn a_generic_constructor_used_as_a_value_needs_its_type_arguments() {
     // #unsettled_type_parameter, #constructor_is_function
     let t = typed(
