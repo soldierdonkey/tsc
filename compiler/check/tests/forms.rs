@@ -453,6 +453,33 @@ fn a_let_bound_generic_fn_is_instantiated_where_it_is_used() {
 }
 
 #[test]
+fn an_annotated_generic_fn_keeps_its_own_type() {
+    // #let, #generic_fn_text: the annotation is checked, but the type
+    // parameters keep the names of the literal, here in a message
+    let t = typed(
+        "(define f = {fn |-> u8| (do
+            (let id : [[forall T] T -> T] = {fn [forall U] |x : U -> U| x})
+            (let s : string = (id \"s\"))
+            (let g = id)
+            (id x = 1_u8))})",
+    );
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:4: error (type): nothing settles U; write id [U]"]
+    );
+    // one that does not fit is an error, whatever the uses are
+    let t = typed(
+        "(define f = {fn |-> u8| (do
+            (let id : u8 = {fn [forall U] |x : U -> U| x})
+            (id [u8] 1))})
+         (define g = {fn |-> u8| (do
+            (let id : [[forall T] T -> u8] = {fn [forall U] |x : U -> U| x})
+            (id [u8] 1))})",
+    );
+    assert_errors(&t, &["2 type_mismatch", "5 type_mismatch"]);
+}
+
+#[test]
 fn a_ditto_arm_and_its_guard_read_the_shared_locals() {
     // #ditto_shares_value, #ditto_same_bindings: the shared value reads the
     // target arm's locals, so the ditto arm's pattern binds them, and its

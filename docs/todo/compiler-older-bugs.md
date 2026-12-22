@@ -265,6 +265,10 @@ only the place of the fix is open.
   names its author gave its type parameters, and a value parameter its kind
   (mirrors `#generic_function_type`, `#value_parameter_syntax`). Error
   messages write such a type the same way.
+- 2026-12-22, a generic let with a type annotation: Inferred: the
+  annotation is checked, but the let keeps the type of its fn literal, so
+  the names are the literal's there too, in text and in messages (mirrors
+  `#generic_fn_text`, `#text_describes_value`).
 - 2026-12-22, a trait in such a type's bounds: Inferred: a program's trait
   has its full path, and a prelude trait none (mirrors `#full_paths`).
 - 2026-12-22, a generic fn's own name, captured by a fn inside it: Inferred:

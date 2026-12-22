@@ -863,6 +863,38 @@ fn a_captured_generic_fn_is_written() {
     r = (main::Ratio num = 1 den = 2)
     x = 1|>",
         ),
+        // the names are its author's, whatever a let's annotation calls them,
+        // and its own name has the same ones
+        (
+            "(do
+                (let id : [[forall T] T u32 -> [-> T]] = {fn go [forall U] |x : U n : u32 -> [-> U]|
+                    {fn |-> U| ({go x n})}})
+                (debug {fn |n : u8 -> [-> u8]| {id [u8] n 1}}))"
+                .into(),
+            "<fn main::main::fn.0 [u8 -> [-> u8]] |
+    id = <fn main::main::go [[forall U] U u32 -> [-> U]]>|>",
+        ),
+        (
+            "(do
+                (let id : [[forall T] T u32 -> [-> T]] = {fn go [forall U] |x : U n : u32 -> [-> U]|
+                    {fn |-> U| ({go x n})}})
+                (debug {id [u8] 1 2}))"
+                .into(),
+            "<fn main::main::go::fn.0 [u8] [-> u8] |
+    go = <fn main::main::go [[forall U] U u32 -> [-> U]]>
+    n = 2
+    x = 1|>",
+        ),
+        (
+            "(do
+                (let first : [[forall A (M : usize) with [Area A] [Canonical A]] A [Array u8 M] -> A] =
+                    {fn [forall T (N : usize) with [Area T] [Canonical T]]
+                        |x : T xs : [Array u8 N] -> T| x})
+                (debug {fn |n : u8 -> u8| (first n (array 1_u8 2_u8))}))"
+                .into(),
+            "<fn main::main::fn.1 [u8 -> u8] |
+    first = <fn main::main::fn.0 [[forall T (N : usize) with [main::Area T] [Canonical T]] T [Array u8 N] -> T]>|>",
+        ),
         (
             "(debug {later [List u8] [i32] (list 1_u8) 2})".into(),
             "<fn main::later::fn.0 [[List u8]] [i32] [-> i32] |

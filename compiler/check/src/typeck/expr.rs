@@ -947,7 +947,13 @@ impl<'a> Checker<'a> {
         if let Some(w) = &want {
             self.coerce(&v, w, "the let's annotation");
         }
-        let ty = want.clone().unwrap_or_else(|| v.ty.clone());
+        // A generic fn keeps the type its literal gives it. The annotation's
+        // may name the type parameters otherwise, and the fn's text has the
+        // names its author gave them (#generic_fn_text)
+        let ty = match want {
+            Some(w) if !generic_literal => w,
+            _ => v.ty.clone(),
+        };
         let mut local = None;
         if let Binder::Name(id) = binder
             && let Some(&l) = self.res.binders.get(&id.span)
