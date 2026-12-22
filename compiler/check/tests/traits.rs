@@ -383,6 +383,104 @@ fn an_output_that_nobody_gave_is_not_as_given() {
     );
 }
 
+/// Types whose use gives a value argument that cannot be one expression
+/// (`#nested_expressions_flatten`), which only a call's result is checked for
+/// yet, and a function with an output to settle.
+const NESTED: &str = "(trait [Open T Out] given T open : [T -> Out])
+(impl [Open u8 bool] open = {fn |x : u8 -> bool| true})
+(struct [Bx (N : usize)] |xs : [Array u8 (+ N 1)]|)
+(define app = {fn [forall (N : usize) (M : usize)] |a : [Array u8 N] b : [Array u8 M] -> [Array u8 (+ N M)]| (append a b)})
+(define opened = {fn [forall F U with [Open F U]] |f : F -> Unit| ()})
+";
+
+#[test]
+fn an_output_that_fails_is_reported_whatever_the_argument_is() {
+    // #bounds_proved_at_call: also if nothing calls f, where no copy is made
+    let array = "[Open [Array u8 (+ 1 (max 3 M))] _]";
+    let cases = [
+        ("|b : [Bx (max M 3)] -> Unit| (do (open b.xs) ())", array),
+        (
+            "|b : [Bx (max M 3)] -> Unit| (do (let q = (open b.xs)) (+ q \"a\") ())",
+            array,
+        ),
+        (
+            "|b : [Bx (max M 3)] -> Unit| (match b (Bx xs = q) => (do (open q) ()))",
+            array,
+        ),
+        (
+            "|b : [Bx (max M 3)] -> Unit| (opened app [(max M 3)] [1])",
+            "[Open [[Array u8 (max 3 M)] [Array u8 1] -> [Array u8 (+ 1 (max 3 M))]] _]",
+        ),
+        (
+            "|b : [Bx (max M 3)] -> Unit| (do (zip b.xs (list 1) + [i32]) ())",
+            "[Zip [Array u8 (+ 1 (max 3 M))] [List i32] [i32 i32 -> i32] _]",
+        ),
+    ];
+    let call = "(define main = {fn |-> Unit|
+    (f [2] (Bx [3] xs = (array 1_u8 2_u8 3_u8 4_u8)))})";
+    for (body, bound) in cases {
+        for main in ["", call] {
+            let t = typed(&format!(
+                "{NESTED}(define f = {{fn [forall (M : usize)] {body}}})\n{main}"
+            ));
+            let want = format!("src/main.tsc:6: error (impl): no {bound} bound");
+            assert_eq!(t.reports, [want], "{body} {main}");
+        }
+    }
+}
+
+#[test]
+fn a_result_that_is_reported_is_not_reported_again() {
+    // #nested_expressions_flatten: one error for a value, not one for each
+    // use of it
+    let t = typed(&format!(
+        "{NESTED}(define f = {{fn [forall (N : usize) (M : usize)] |a : [Array u8 (max N 3)] b : [Array u8 M] -> bool| (do
+    (let z = (append a b))
+    (let y = (open z))
+    (opened z)
+    (+ y 1)
+    z)}})"
+    ));
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:7: error (type): (+ M (max 3 N)) cannot be one expression"]
+    );
+}
+
+#[test]
+fn an_output_that_no_bound_reports_is_reported() {
+    // #unsettled_type_parameter: P is open when [Shut P V] is read, and known
+    // after it. What keeps V open is hidden by N, which is missing
+    let q = "{fn [forall T X P (N : usize) V with [Quad T [P4 X X P (+ N 1)]] [Shut P V] [Open T P]] |x : T -> Unit| ()}";
+    let t = typed(&format!(
+        "(struct [P4 A B C (N : usize)] |a : A b : B c : C|)
+(trait [Quad T Out] given T)
+(trait [Open T Out] given T)
+(trait [Shut T Out] given T)
+(impl [Quad u8 [P4 i32 string bool 3]])
+(impl [Open u8 bool])
+(impl [Shut bool i64])
+(define q = {q})
+(define a = q [u8])
+(define b = (q 5_u8))
+(define c = {{fn |-> Unit| (do
+    (let q = {q})
+    (let d = q [u8])
+    ())}})"
+    ));
+    let v = "error (type): nothing settles V; write q [u8] [i32] [bool] [N] [V]";
+    assert_eq!(
+        t.reports,
+        [
+            format!("src/main.tsc:9: {v}"),
+            "src/main.tsc:10: error (type): nothing settles N; write q [u8] [i32] [bool] [N]"
+                .to_string(),
+            format!("src/main.tsc:10: {v}"),
+            format!("src/main.tsc:13: {v}"),
+        ]
+    );
+}
+
 #[test]
 fn a_value_that_a_bound_settles_does_not_hide_a_failing_bound() {
     // #bounds_proved_at_call: N is (max 3 (+ 1 M)) here, which is an error

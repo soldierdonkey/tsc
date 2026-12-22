@@ -501,8 +501,15 @@ impl<'a> Checker<'a> {
     /// `s` (`#bounds_proved_at_call`). `s` has nothing for a parameter that is
     /// open. A bound that takes one as an input is left out, since what left
     /// it open is reported.
+    ///
+    /// Gives false when a bound fails or meets an error type. A failed output
+    /// becomes an error type, which keeps every later use of it quiet, so one
+    /// that no bound gave a report for gets one here. What is missing is left
+    /// to the caller.
     pub(super) fn prove_at_use(
         &mut self,
+        what: &str,
+        forall: &[ParamId],
         bounds: &[Goal],
         s: &Subst,
         open: &Open,
@@ -517,22 +524,38 @@ impl<'a> Checker<'a> {
                 proved &= self.prove_open(&g, open, span);
             }
         }
+        if proved && !open.failed.is_empty() {
+            let failed: Vec<ParamId> = forall
+                .iter()
+                .copied()
+                .filter(|p| open.failed.contains(p))
+                .collect();
+            let message = self.unsettled_message(what, forall, s, &failed);
+            self.error(category::TYPE, span, message);
+            return false;
+        }
         proved
     }
 
     /// Proves a goal as [`Checker::prove`] does. An output may hold open
-    /// parameters, which take what lookup finds.
+    /// parameters, which take what lookup finds. One that meets an error type
+    /// is not proved, and has no report here.
     fn prove_open(&mut self, g: &Goal, open: &Open, span: Span) -> bool {
         let n = self.inputs_of(g.tr).min(g.args.len());
         let vars = open.all();
         match self.solver().find(g) {
             Ok(found) => {
+                let mut proved = true;
                 for (k, (given, got)) in g.args[n..].iter().zip(&found.outputs).enumerate() {
                     let mut m = Subst::new();
                     let _ = match_arg(given, got, &vars, &mut m);
                     let named = given.subst(&m);
                     // an error is reported where it is
-                    if named.has_error() || got.has_error() || ty::same_arg(&named, got) {
+                    if named.has_error() || got.has_error() {
+                        proved = false;
+                        continue;
+                    }
+                    if ty::same_arg(&named, got) {
                         continue;
                     }
                     // as the message shows it, so before what lookup found
@@ -558,7 +581,7 @@ impl<'a> Checker<'a> {
                     self.error(category::TYPE_MISMATCH, span, message);
                     return false;
                 }
-                true
+                proved
             }
             Err(e) => {
                 let message = match e {

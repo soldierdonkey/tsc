@@ -529,6 +529,16 @@ is a Never. It fits every type (`#never_fits_anywhere`), and
   showed only where a copy was made, or not at all. Inferred: they are proved
   (mirrors `#bounds_proved_at_call`). That the value itself is an error
   (`#nested_expressions_flatten`) is still not checked there.
+- 2026-12-22, an output that a failing bound leaves open: it becomes an error
+  type, which keeps later uses quiet, so it always has a report. The bounds of
+  a call were skipped when an argument's type held a value argument that
+  cannot be one expression, and with a field, a pattern's binding or a function
+  used as a value nothing else was reported, so the program ran. Inferred: they
+  are proved when such an output is open, and an output that no bound reports
+  is asked for (mirrors `#unsettled_type_parameter`). A call whose result cannot
+  be one expression has an error type, so its uses are not reported again
+  (mirrors a call whose arguments do not bind, in
+  `compiler/check/src/typeck/call.rs`).
 - 2026-12-22, a let-bound generic fn given some type arguments: Inferred: its
   bounds settle the outputs they can, as for a define's fn (mirrors
   `func_value` in `compiler/check/src/typeck/expr.rs`,

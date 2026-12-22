@@ -737,8 +737,8 @@ impl<'a> Checker<'a> {
             .filter(|p| !s.contains_key(p))
             .collect();
         let open = self.settle_by_bounds(&f.bounds, &mut s, &vars);
-        let proved = self.prove_at_use(&f.bounds, &s, &open, span);
-        if !open.is_empty() && (!proved || !open.failed.is_empty()) {
+        let proved = self.prove_at_use(what, &f.forall, &f.bounds, &s, &open, span);
+        if !open.is_empty() && !proved {
             // reported, and no type argument makes it a value
             return ir::Expr::error(span);
         }
@@ -790,10 +790,10 @@ impl<'a> Checker<'a> {
         let vars = &f.forall[given.len()..];
         let mut s: Subst = f.forall.iter().copied().zip(given).collect();
         let open = self.settle_by_bounds(&f.bounds, &mut s, vars);
-        let proved = self.prove_at_use(&f.bounds, &s, &open, span);
+        let proved = self.prove_at_use(what, &f.forall, &f.bounds, &s, &open, span);
         if !open.is_empty() {
             // a bound that fails is reported
-            if proved && open.failed.is_empty() {
+            if proved {
                 let message = self.unsettled_message(what, &f.forall, &s, &open.missing);
                 self.error(category::TYPE, span, message);
             }

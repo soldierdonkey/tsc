@@ -684,9 +684,11 @@ impl<'a> Checker<'a> {
             }
             v
         });
-        // an argument whose type holds a value argument that cannot be one
-        // expression (#nested_expressions_flatten) is reported already. One
-        // that a bound settles below is not
+        // whether an argument's type holds a value argument that cannot be
+        // one expression (#nested_expressions_flatten). Nothing has reported
+        // it: a call's result has an error type then, so this is from a field,
+        // a pattern's binding or a function used as a value, where it is not
+        // checked yet
         let nested = s.values().any(|g| match g {
             GArg::Ty(t) => {
                 let mut bad = false;
@@ -731,20 +733,24 @@ impl<'a> Checker<'a> {
             }
             out_args.push((pi, v));
         }
-        // the bounds, at the settled types (#bounds_proved_at_call)
-        if !nested && !explained && !known.values().any(GArg::has_error) {
-            self.prove_at_use(&sig.bounds, &known, &open, span);
+        // the bounds, at the settled types (#bounds_proved_at_call). Only an
+        // error type, which has a report, lets a failed output go without one
+        let provable = !nested || !open.failed.is_empty();
+        if provable && !explained && !known.values().any(GArg::has_error) {
+            self.prove_at_use(text, &sig.forall, &sig.bounds, &known, &open, span);
         }
         // a call whose arguments do not bind has no type to go on with
         let malformed = self.diags[before..]
             .iter()
             .any(|d| d.category == category::ARITY);
-        let output = if malformed {
+        let mut output = if malformed {
             Ty::Error
         } else {
             sig.output.subst(&s)
         };
-        self.check_flat(&output, span);
+        if !self.check_flat(&output, span) {
+            output = Ty::Error;
+        }
         let targs_out: Vec<GArg> = sig
             .forall
             .iter()
@@ -791,8 +797,8 @@ impl<'a> Checker<'a> {
     }
 
     /// Reports a value argument that filling in parameters left nested
-    /// (`#nested_expressions_flatten`).
-    pub(super) fn check_flat(&mut self, t: &Ty, span: Span) {
+    /// (`#nested_expressions_flatten`). Gives whether there is none.
+    fn check_flat(&mut self, t: &Ty, span: Span) -> bool {
         let mut bad = None;
         t.walk(&mut |x| {
             if let Ty::Adt(_, args) = x {
@@ -805,14 +811,16 @@ impl<'a> Checker<'a> {
                 }
             }
         });
-        if let Some(v) = bad {
-            let shown = self.show_arg(&GArg::Val(v));
-            self.error(
-                category::TYPE,
-                span,
-                format!("{shown} cannot be one expression"),
-            );
-        }
+        let Some(v) = bad else {
+            return true;
+        };
+        let shown = self.show_arg(&GArg::Val(v));
+        self.error(
+            category::TYPE,
+            span,
+            format!("{shown} cannot be one expression"),
+        );
+        false
     }
 
     /// `(list ...)` and `(array ...)` (`#list_builtin`, `#array_builtin`).
