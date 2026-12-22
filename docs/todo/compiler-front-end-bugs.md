@@ -1,10 +1,9 @@
 # compiler-front-end-bugs
 
-Fix the bugs that the work on [compiler-older-bugs](compiler-older-bugs.md)
-found in the compiler's front end, but did not cause. The worst ones crash
-valid programs, or give two different functions one text
-(`#function_text_form`). Nearly all are in `compiler/check`, which the compiler
-keeps, so they would outlive the evaluator.
+Fix the bugs that the work on the older bugs of the compiler's front end
+found, but did not cause. The worst ones crash valid programs, or give two
+different functions one text (`#function_text_form`). Nearly all are in
+`compiler/check`, which the compiler keeps, so they would outlive the evaluator.
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
@@ -433,9 +432,9 @@ type with the parameters filled in.
 
 ## Notes
 
-- 2026-12-22, starting point: found by the steps and reviews of
-  [compiler-older-bugs](compiler-older-bugs.md), each older than that work. The
-  owner chose a todo of its own for them, with their programs written here.
+- 2026-12-22, starting point: found by the steps and reviews of the todo on the
+  front end's older bugs, each older than that work. The owner chose a todo of
+  its own for them, with their programs written here.
 - 2026-12-22, a `recur` whose value is dropped: `(do (recur 5) 7)` in a fn with
   two parameters was taken for a bug of the same kind as [a generic fn whose
   value is dropped](#a-generic-fn-whose-value-is-dropped). It is none: a recur

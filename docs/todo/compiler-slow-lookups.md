@@ -188,9 +188,9 @@ Settled on 2026-12-22. Change them here if the plan changes.
 
 ## Notes
 
-- 2026-12-22, starting point: found in
-  [compiler-older-bugs](compiler-older-bugs.md). The first case and the last
-  are older than that todo. The second came with `#several_headers_match`, and
+- 2026-12-22, starting point: found by the todo on the front end's older bugs,
+  which let lookup try several impls. The first case and the last are older
+  than that todo. The second came with `#several_headers_match`, and
   the third and fourth with the rule that a repeat fails only the impl that
   needs it. Before, the first repeat ended the lookup, so those were quick, but
   were refused or, with `debug`, wrote magic. The owner chose a todo of its
