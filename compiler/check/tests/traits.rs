@@ -677,24 +677,91 @@ fn an_output_may_be_never() {
 }
 
 #[test]
-fn a_goal_that_repeats_ends_the_lookup() {
-    // #goal_stack: an error, though the last impl has no bounds to prove
-    let t = typed(
-        "(struct [Crate T] |item : T|)
+fn a_goal_that_repeats_fails_only_the_impl_that_needs_it() {
+    // #goal_stack, #several_headers_match: Size has no Canonical impl, so
+    // the impl on the cycle does not hold, and the order does not matter
+    let own = "(impl [Ping [Crate Size]] ping = {fn |c : [Crate Size] -> string| \"its own\"})\n";
+    let cycle = "(impl [forall T with [Pong [Crate T]]] [Ping [Crate T]] ping = {fn |c : [Crate T] -> string| \"\"})\n";
+    let itself = "(impl [forall T with [Ping [Crate T]] [Canonical T]] [Ping [Crate T]] ping = {fn |c : [Crate T] -> string| \"\"})\n";
+    for impls in [[cycle, own], [own, cycle], [itself, own], [own, itself]] {
+        let t = typed(&format!(
+            "(struct [Crate T] |item : T|)
 (struct Size |n : i32|)
 (trait [Ping T] ping : [T -> string])
 (trait [Pong T] pong : [T -> string])
-(impl [forall T with [Pong [Crate T]]] [Ping [Crate T]] ping = {fn |c : [Crate T] -> string| \"\"})
-(impl [forall T with [Ping [Crate T]] [Canonical T]] [Pong [Crate T]] pong = {fn |c : [Crate T] -> string| \"\"})
-(impl [Ping [Crate Size]] ping = {fn |c : [Crate Size] -> string| \"its own\"})
+{}(impl [forall T with [Ping [Crate T]] [Canonical T]] [Pong [Crate T]] pong = {{fn |c : [Crate T] -> string| \"\"}})
 (define a = (ping (Crate item = (Size n = 1))))",
-    );
-    assert_eq!(
-        t.reports,
-        [
-            "src/main.tsc:8: error (impl): the goal [Ping [Crate Size]] repeats: it depends on itself"
-        ]
-    );
+            impls.concat()
+        ));
+        assert_errors(&t, &[]);
+        assert_eq!(t.ty("a"), "string");
+    }
+    // the output is the one of the impl that holds
+    let own = "(impl [Ping [Crate Size] i32] ping = {fn |c : [Crate Size] -> i32| c.item.n})\n";
+    let cycle = "(impl [forall T U with [Pong [Crate T] U]] [Ping [Crate T] U] ping = {fn |c : [Crate T] -> U| (pong c)})\n";
+    for impls in [[cycle, own], [own, cycle]] {
+        let t = typed(&format!(
+            "(struct [Crate T] |item : T|)
+(struct Size |n : i32|)
+(trait [Ping T Out] given T ping : [T -> Out])
+(trait [Pong T Out] given T pong : [T -> Out])
+{}(impl [forall T U with [Ping [Crate T] U] [Canonical T]] [Pong [Crate T] U] pong = {{fn |c : [Crate T] -> U| (ping c)}})
+(define a = (ping (Crate item = (Size n = 1))))",
+            impls.concat()
+        ));
+        assert_errors(&t, &[]);
+        assert_eq!(t.ty("a"), "i32");
+    }
+}
+
+#[test]
+fn a_goal_that_repeats_with_no_impl_left_is_an_error() {
+    // #goal_stack, #several_headers_match, #bounds_proved_at_call: the
+    // report is on the first impl whose header matches
+    let own = "(impl [Ping [Crate Size]] ping = {fn |c : [Crate Size] -> string| \"its own\"})\n";
+    let cycle = "(impl [forall T with [Pong [Crate T]]] [Ping [Crate T]] ping = {fn |c : [Crate T] -> string| \"\"})\n";
+    for impls in [[cycle, own], [own, cycle]] {
+        let t = typed(&format!(
+            "(struct [Crate T] |item : T|)
+(struct Size |n : i32|)
+(trait [Ping T] ping : [T -> string])
+(trait [Pong T] pong : [T -> string])
+{}(impl [forall T with [Ping [Crate T]] [Canonical T]] [Pong [Crate T]] pong = {{fn |c : [Crate T] -> string| \"\"}})
+(define a = (ping (Crate item = 1)))",
+            impls.concat()
+        ));
+        assert_eq!(
+            t.reports,
+            [
+                "src/main.tsc:8: error (impl): the goal [Ping [Crate i32]] repeats: it depends on itself"
+            ]
+        );
+    }
+    // the other impl may lack a bound of its own
+    let cycle = "(impl [forall T with [Ping [Crate T]]] [Label [Crate T]] label = {fn |c : [Crate T] -> string| \"\"})\n";
+    let plain = "(impl [forall T with [Canonical T]] [Label [Crate T]] label = {fn |c : [Crate T] -> string| \"\"})\n";
+    for (impls, why) in [
+        (
+            [cycle, plain],
+            "the goal [Ping [Crate Size]] repeats: it depends on itself",
+        ),
+        ([plain, cycle], "Size has no Canonical impl"),
+    ] {
+        let t = typed(&format!(
+            "(struct [Crate T] |item : T|)
+(struct Size |n : i32|)
+(trait [Ping T] ping : [T -> string])
+(trait [Pong T] pong : [T -> string])
+(trait [Label T] label : [T -> string])
+(impl [forall T with [Pong [Crate T]]] [Ping [Crate T]] ping = {{fn |c : [Crate T] -> string| \"\"}})
+(impl [forall T with [Ping [Crate T]]] [Pong [Crate T]] pong = {{fn |c : [Crate T] -> string| \"\"}})
+{}(define a = (label (Crate item = 1)))
+(define b = {{fn [forall T with [Canonical T]] |c : [Crate T] -> string| (label c)}})
+(define c = (label (Crate item = (Size n = 1))))",
+            impls.concat()
+        ));
+        assert_eq!(t.reports, [format!("src/main.tsc:12: error (impl): {why}")]);
+    }
 }
 
 #[test]

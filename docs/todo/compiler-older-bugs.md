@@ -8,7 +8,7 @@ evaluator.
 
 - **Area:** `compiler`
 - **Added:** 2026-12-21
-- **Progress:** 8/10 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 9/10 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs
 
@@ -108,8 +108,8 @@ Fixed. `debug` should write the text of the second impl. It wrote magic, and
 impls do not overlap, since `Size` has no `Canonical` impl, so the bound of
 the first cannot hold (`#no_overlap`). `find_in` took the first impl whose
 header matches, and gave up when its bounds failed. Now it goes on to the
-others (`#several_headers_match`). Only a goal that repeats still ends the
-lookup ([decided](#decisions): only the impl that needs it fails).
+others (`#several_headers_match`). A goal that repeats fails only the impl
+that needs it, too (`#goal_stack`).
 
 ### Variants that can have no value
 
@@ -225,7 +225,7 @@ One commit or a few for each bug, with a test that fails before the fix.
 - [x] [Two unclear messages](#two-unclear-messages).
 - [x] [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own),
       as [Decisions](#decisions) has it, with the spec.
-- [ ] A repeated goal fails only the impl that needs it, as
+- [x] A repeated goal fails only the impl that needs it, as
       [Decisions](#decisions) has it, with the spec.
 - [ ] Delete this todo with its `docs/TODO.md` row and its row in the
       roadmap.
@@ -304,6 +304,33 @@ affected.
   of an impl that exists. Leaning: (a), since the warning is about an impl that
   may be added, and here none can.
 
+A repeated goal can keep two impls apart as well (`#goal_stack`). Then every
+goal on the chain has an impl, so this chain does not end at a goal with no
+impl either.
+
+- [ ] What does the warning say of two impls that only a repeated goal keeps
+  apart? Options: (a) the chain ends at the goal that repeats, and the message
+  says so; or (b) such impls do not warn. Leaning: (a), since one more impl for
+  a goal on the cycle would make them overlap.
+
+### What a repeat that succeeds would change
+
+`#open_structural_cycles` asks whether a repeated goal may succeed when the
+cycle follows the structure of a type. It says that this "only turns errors
+into valid programs", and `#goal_stack` that it "would only accept more
+programs". But now an impl that needs a repeated goal is passed over, and
+another one is used. If the repeat succeeded, both would hold and overlap
+(`#no_overlap`), so a valid program would become an error. For a trait with one
+input this cannot happen while `#bounds_must_not_grow` stands: such a cycle
+goes through an indirection, where the goal shrinks, and nothing may grow it
+back. It could if that rule is relaxed, which `#open_structural_cycles`
+considers.
+
+- [ ] Does the spec say so? Options: (a) no, both entries stay as they are; or
+  (b) `#open_structural_cycles` adds that such a change could make impls overlap
+  that only a repeat keeps apart. Leaning: (b), so that whoever settles that
+  question knows the cost.
+
 ### Lookups that take too long
 
 A lookup proves the same goal again each time it meets it. With two bounds
@@ -312,6 +339,34 @@ their second bound, the time doubles with each level of the type: 16 levels
 take 4 s and 7 s. The first is older than this todo, and the second is new
 with `#several_headers_match`. A type 200 deep behind a bound takes 6 s, since
 each goal is compared with every goal on the stack.
+
+Since a repeated goal fails only the impl that needs it (`#goal_stack`), two
+more kinds of valid program are slow. Before, the first repeat ended the lookup,
+so these were quick, but were refused or, with `debug`, wrote magic. With the
+impl that holds written first, both are still quick.
+
+- The time doubles with each level of the type when one of two impls for it
+  always meets a repeat, and both need the goal one level down:
+
+  | Levels | 8 | 10 | 12 | 14 | 16 |
+  | --- | --- | --- | --- | --- | --- |
+  | Seconds | 0.1 | 0.2 | 0.7 | 2.8 | 10 |
+
+- With n traits, each with an impl for `[C T]` bounded by each of the others,
+  the time grows by a factor of about n with each trait, since lookup walks
+  every path that visits no goal twice. When no other impl holds, the program
+  is an error, and reporting it takes about half as long:
+
+  | Traits | 6 | 7 | 8 | 9 | 10 |
+  | --- | --- | --- | --- | --- | --- |
+  | Seconds | 0.1 | 0.2 | 0.9 | 7 | over 60 |
+
+All times here are of a debug build. A release build is about nine times as
+fast: 1.1 s for 16 levels, 0.8 s for 9 traits and 8 s for 10. A cache as in the
+[decision](#decisions) helps the first kind, not the second, where every
+failure comes from a repeat of a goal still being proved. Collecting the goals
+that can be reached, then marking those that hold until nothing changes, would
+help both.
 
 - [ ] Where is it made faster, as with a cache: (a) in a step of this todo,
   before the last one; (b) in a todo of its own; or (c) not now? Leaning: (b),
@@ -421,8 +476,8 @@ is a Never. It fits every type (`#never_fits_anywhere`), and
   bounds fail is passed over (mirrors `#no_overlap`,
   `#bounds_separate_impls`). In a generic body, a bound that is not proved for
   its abstract type parameters counts as failed (mirrors
-  `#bounds_permit_calls`). A repeated goal stays an error of the whole
-  lookup, as `#goal_stack` says, until its question is settled.
+  `#bounds_permit_calls`). A repeated goal ended the whole lookup until its
+  question was settled; see the note on a repeated goal.
 - 2026-12-22, a bound that names an output: lookup took an impl though its
   bound named another output than the one found, as `[Open T i32]` does where
   T opens to a string, and the program crashed. Inferred: such a bound does
@@ -460,12 +515,11 @@ is a Never. It fits every type (`#never_fits_anywhere`), and
   itself a Never settles nothing (mirrors `#lookup_by_inputs`,
   `#never_fits_anywhere`). So two arguments that settle T as Never and as i32
   are a conflict (`#type_argument_conflicts`).
-- 2026-12-22, programs that now fail: with an impl of its own for
-  `[Crate Never]`, the program on repeated goals compiled, since the generic
-  headers did not match. Now the goal repeats, as it does for a
-  `[Crate Size]`, and is an error until that question is settled
-  (`#goal_stack`). In the same way, an impl for `[List Never]` now overlaps one
-  for `[List T]`, and lookup takes the first (`#no_overlap`).
+- 2026-12-22, a program that now fails: an impl for `[List Never]` now overlaps
+  one for `[List T]`, and lookup takes the first (`#no_overlap`). A program with
+  an impl of its own for `[Crate Never]`, beside generic ones whose goal
+  repeats, failed too, until the step on repeated goals. It compiles again
+  (`#goal_stack`).
 - 2026-12-22, arguments whose type holds Never: Inferred: fixed in the step on
   lists of Never, as a commit of its own, since `(count (list [Never]))` is a
   list of Never refused for the same reason (mirrors `#settled_by_arguments`).
@@ -513,6 +567,16 @@ is a Never. It fits every type (`#never_fits_anywhere`), and
   only accepts more programs: before, `(ping (Crate item = (Size n = 1)))`
   was refused or printed "its own", depending on that order, and `debug`
   wrote magic without a word.
+- 2026-12-22, a repeated goal that no other impl proves: Inferred: the report
+  stays that of the first impl whose header matches, be it a repeat or not
+  (mirrors the note on a goal that no impl proves). `debug` on a type whose
+  Canonical goal repeats still writes magic (mirrors `#magic`, "A type with no
+  Canonical impl").
+- 2026-12-22, a repeated goal and overlap: Inferred: the overlap check, when it
+  is built, proves the bounds of each impl as goals of their own, with an empty
+  stack (mirrors `#bound_overlap_judgment`, "it is the same lookup a call in
+  that module would run"). So an impl whose bound holds only through the other
+  impl overlaps it. Before, that depended on the order of the impls.
 - 2026-12-22: the owner confirmed the rules and reasons added to
   `#generic_fn_text`, `#no_growing_recursion`, `#several_headers_match` and
   `#exhaustive_match`.

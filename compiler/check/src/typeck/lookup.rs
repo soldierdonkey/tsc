@@ -2,8 +2,8 @@
 //! (`#bounds_prove_in_body`), or by an impl whose header matches the goal's
 //! inputs, a program's or the prelude's (`#prelude`), and whose bounds hold
 //! (`#lookup_by_inputs`, `#several_headers_match`). A goal that repeats on
-//! the way is an error (`#goal_stack`). Lt and Le are decided from the facts
-//! in scope (`#bound_facts`).
+//! the way fails, and with it the impl that needs it (`#goal_stack`). Lt and
+//! Le are decided from the facts in scope (`#bound_facts`).
 //!
 //! Monomorphization runs the same lookup with no bounds in scope, on
 //! concrete types, to find the impl each method call runs.
@@ -42,7 +42,8 @@ pub struct Found {
 pub enum LookupErr {
     /// No impl has these inputs.
     NoImpl(Goal),
-    /// The goal depends on itself (`#goal_stack`).
+    /// The goal is already being proved, so it depends on itself
+    /// (`#goal_stack`).
     Repeat(Goal),
     /// Lt or Le does not hold, or is not proved.
     NotProved(Goal),
@@ -205,7 +206,8 @@ impl Solver<'_> {
     /// Proves a goal by an impl whose header matches its first `n`
     /// arguments, the inputs. The headers of several may match, with bounds
     /// that keep them apart, so an impl whose bounds fail is passed over
-    /// (`#several_headers_match`). When none is left, the first one's
+    /// (`#several_headers_match`). A goal that repeats fails only the impl
+    /// that needs it (`#goal_stack`). When none is left, the first one's
     /// failure is given. Two impls that both hold overlap (`#no_overlap`),
     /// which is not checked yet: the first is taken.
     fn by_impl(&self, g: &Goal, n: usize, stack: &mut Vec<Goal>) -> Result<Found, LookupErr> {
@@ -233,9 +235,6 @@ impl Solver<'_> {
                         proof: Proof::Impl { index, subst: m },
                     });
                 }
-                // a goal that repeats is an error (#goal_stack), so it ends
-                // the whole lookup, though another impl might hold
-                Err(e @ LookupErr::Repeat(_)) => return Err(e),
                 Err(e) => {
                     failed.get_or_insert(e);
                 }

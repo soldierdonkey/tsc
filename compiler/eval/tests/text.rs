@@ -732,6 +732,45 @@ fn a_part_has_the_impl_whose_bounds_hold() {
 }
 
 #[test]
+fn a_part_has_its_own_impl_when_a_goal_repeats() {
+    // #goal_stack, #magic_per_part: the goal of the impl on the cycle
+    // repeats, and the other one still writes the part
+    let own = "(impl [Canonical [Crate Size]]
+        canonical = {fn |c : [Crate Size] -> string| \"its own\"})\n";
+    let cycle = "(impl [forall T with [Pong [Crate T]]] [Canonical [Crate T]]
+        canonical = {fn |c : [Crate T] -> string| \"cycle\"})\n";
+    let magic = "(main::Crate [main::Size]\n    item = (main::Size n = 1))\n";
+    for (impls, whole, part) in [
+        ([cycle, own], "its own\n", "(list its own)\n"),
+        ([own, cycle], "its own\n", "(list its own)\n"),
+        // with no impl left it is magic (#magic)
+        (
+            [cycle, ""],
+            magic,
+            "(list\n    (main::Crate [main::Size]\n        item = (main::Size n = 1)))\n",
+        ),
+    ] {
+        let items = format!(
+            "(struct [Crate T] |item : T|)
+             (struct Size |n : i32|)
+             (trait [Pong T] pong : [T -> string])
+             {}
+             (impl [forall T with [Canonical [Crate T]] [Canonical T]] [Pong [Crate T]]
+                 pong = {{fn |c : [Crate T] -> string| \"cycle\"}})",
+            impls.concat()
+        );
+        for (body, err) in [
+            ("(debug (Crate item = (Size n = 1)))", whole),
+            ("(debug (list (Crate item = (Size n = 1))))", part),
+        ] {
+            let r = run_main(&items, body);
+            r.ok();
+            assert_eq!(r.err, err, "{body}");
+        }
+    }
+}
+
+#[test]
 fn a_part_has_the_impl_whose_bounds_name_its_output() {
     // #several_headers_match, #lookup_by_inputs, #magic_per_part
     let number = "(impl [forall T with [Open T i32]] [Canonical [W T]]

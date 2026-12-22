@@ -925,3 +925,70 @@ fn an_output_may_keep_two_impls_apart() {
     ));
     assert_eq!(r.ok(), "s size\n");
 }
+
+#[test]
+fn a_repeated_goal_leaves_the_other_impls() {
+    // #goal_stack, #several_headers_match: each cycle fails only the impl
+    // that needs it, in either order of the two impls
+    let own = "(impl [Ping [Crate Size]] ping = {fn |c : [Crate Size] -> string| \"its own\"})";
+    let cycle = "(impl [forall T with [Pong [Crate T]]] [Ping [Crate T]]
+             ping = {fn |c : [Crate T] -> string| \"cycle\"})";
+    for impls in [[cycle, own], [own, cycle]] {
+        let r = run(&format!(
+            "(struct [Crate T] |item : T|)
+             (struct Size |n : i32|)
+             (trait [Ping T] ping : [T -> string])
+             (trait [Pong T] pong : [T -> string])
+             {}
+             (impl [forall T with [Ping [Crate T]] [Canonical T]] [Pong [Crate T]]
+                 pong = {{fn |c : [Crate T] -> string| \"cycle\"}})
+             (define main = {{fn |-> Unit| (print (ping (Crate item = (Size n = 1))))}})",
+            impls.concat()
+        ));
+        assert_eq!(r.ok(), "its own\n");
+    }
+    // [B2 [C Size]] fails while [A [C Size]] is being proved, and holds on
+    // its own, so a cache of failed goals must not keep that failure
+    let own = "(impl [A [C Size]] a = {fn |c : [C Size] -> string| \"its own\"})";
+    let cycle = "(impl [forall T with [B1 [C T]]] [A [C T]]
+             a = {fn |c : [C T] -> string| \"cycle\"})";
+    for impls in [[cycle, own], [own, cycle]] {
+        let r = run(&format!(
+            "(struct [C T] |item : T|)
+             (struct Size |n : i32|)
+             (trait [None T])
+             (trait [A T] a : [T -> string])
+             (trait [B1 T])
+             (trait [B2 T] b2 : [T -> string])
+             {}
+             (impl [forall T with [B2 [C T]] [None T]] [B1 [C T]])
+             (impl [forall T with [A [C T]]] [B2 [C T]]
+                 b2 = {{fn |c : [C T] -> string| (+ \"b2 over \" (a c))}})
+             (define main = {{fn |-> Unit| (do
+                 (print (a (C item = (Size n = 1))))
+                 (print (b2 (C item = (Size n = 1)))))}})",
+            impls.concat()
+        ));
+        assert_eq!(r.ok(), "its own\nb2 over its own\n");
+    }
+    // the spec's example: no impl of Ping or Pong ever holds
+    let own = "(impl [Label [Crate u8]] label = {fn |c : [Crate u8] -> string| \"its own\"})";
+    let cycle = "(impl [forall T with [Ping [Crate T]]] [Label [Crate T]]
+             label = {fn |c : [Crate T] -> string| \"cycle\"})";
+    for impls in [[cycle, own], [own, cycle]] {
+        let r = run(&format!(
+            "(struct [Crate T] |item : T|)
+             (trait [Ping T] ping : [T -> string])
+             (trait [Pong T] pong : [T -> string])
+             (trait [Label T] label : [T -> string])
+             (impl [forall T with [Pong [Crate T]]] [Ping [Crate T]]
+                 ping = {{fn |c : [Crate T] -> string| \"cycle\"}})
+             (impl [forall T with [Ping [Crate T]]] [Pong [Crate T]]
+                 pong = {{fn |c : [Crate T] -> string| \"cycle\"}})
+             {}
+             (define main = {{fn |-> Unit| (print (label (Crate [u8] item = 1)))}})",
+            impls.concat()
+        ));
+        assert_eq!(r.ok(), "its own\n");
+    }
+}
