@@ -361,23 +361,41 @@ fn an_outcome_on_a_line_of_its_own_fails_the_example() {
         ),
         ("example compile:", "(define dos = (uno))", "type: string"),
     ] {
-        let r = report(&format!(
-            ";: Ones.\n;: {entry}\n;:   {code}\n;:   ; {outcome}\n{ONE}"
-        ));
-        let word = outcome.split(' ').next().unwrap();
-        assert_eq!(
-            r,
-            format!(
-                "src/main.tsc:4: error (doc): {word} states nothing on a line of its own; \
-                 put it at the end of the item's line\n0 passed, 1 failed\n"
-            )
-        );
+        // however many semicolons start the comment (#comment_levels)
+        for semis in [";", ";;"] {
+            let r = report(&format!(
+                ";: Ones.\n;: {entry}\n;:   {code}\n;:   {semis} {outcome}\n{ONE}"
+            ));
+            let word = outcome.split(' ').next().unwrap();
+            assert_eq!(
+                r,
+                format!(
+                    "src/main.tsc:4: error (doc): {word} states nothing on a line of its own; \
+                     put it at the end of the item's line\n0 passed, 1 failed\n"
+                )
+            );
+        }
     }
     // an ordinary comment does not, even one that looks like name : T
     let r = report(&format!(
         ";: Ones.\n;: example main:\n;:   ; note : see below\n;:   (uno)  ; returns: 1\n{ONE}"
     ));
     assert_eq!(r, "1 passed, 0 failed\n");
+}
+
+#[test]
+fn an_outcome_after_several_semicolons_is_checked() {
+    // #comment_levels: as after one semicolon
+    for semis in [";", ";;", ";;;"] {
+        let r = report(&format!(
+            ";: Ones.\n;: example main:\n;:   (uno)  {semis} returns: 5\n\
+             ;: example main:\n;:   (uno)  {semis} returns: 1\n{ONE}"
+        ));
+        assert_eq!(
+            r,
+            "src/main.tsc:3: returns:\n--- left\n+++ right\n-5\n+1\n1 passed, 1 failed\n"
+        );
+    }
 }
 
 #[test]

@@ -344,6 +344,11 @@ impl Reader<'_> {
             if c.kind != CommentKind::Plain {
                 continue;
             }
+            // the text after all its semicolons, and where it starts in the
+            // file (#comment_levels)
+            let text = c.text.trim_start_matches(';');
+            let semis = c.text.len() - text.len();
+            let text_start = c.span.start as usize + 1 + semis;
             if !c.trailing {
                 // #prints_check: ; in the column of the ; and : in the
                 // column of the : of prints:
@@ -362,10 +367,9 @@ impl Reader<'_> {
                 // #outcome_words: on a line of its own, an outcome would be
                 // about no item. name : T is not looked for, since an
                 // ordinary comment may look like it.
-                let t = c.text.trim();
+                let t = text.trim();
                 if let Some(word) = OUTCOME_WORDS.iter().find(|w| t.starts_with(**w)) {
-                    let lead = c.text.len() - c.text.trim_start().len();
-                    let start = c.span.start as usize + 1 + lead;
+                    let start = text_start + text.len() - text.trim_start().len();
                     ex.outcome_errors.push(Diagnostic::error(
                         category::DOC,
                         Span::new(c.span.file, start, start + t.len()),
@@ -378,8 +382,7 @@ impl Reader<'_> {
                 continue;
             }
             open = None;
-            let text_start = c.span.start as usize + 1;
-            let parts = split_outcomes(&c.text);
+            let parts = split_outcomes(text);
             for (k, (at, part)) in parts.iter().enumerate() {
                 let lead = part.len() - part.trim_start().len();
                 let part_text = part.trim();
@@ -396,7 +399,8 @@ impl Reader<'_> {
                 if let OutcomeKind::Prints(_) = kind {
                     let colon = c.column as usize
                         + 1
-                        + c.text[..at + lead].chars().count()
+                        + semis
+                        + text[..at + lead].chars().count()
                         + "prints".len();
                     open = Some((ex.outcomes.len(), c.column, colon, c.line + 1));
                 }
@@ -586,11 +590,13 @@ fn char_literal_len(t: &str) -> usize {
 }
 
 /// The output line a continuation of prints: gives: its text has a `:` at
-/// char `colon`, after spaces only, then a space and the line, or nothing
-/// for an empty line (`#prints_check`).
+/// char `colon`, after more semicolons (`#comment_levels`), if any, and
+/// spaces only, then a space and the line, or nothing for an empty line
+/// (`#prints_check`).
 fn continues(text: &str, colon: usize) -> Option<String> {
-    let mut chars = text.chars();
-    for _ in 0..colon {
+    let after = text.trim_start_matches(';');
+    let mut chars = after.chars();
+    for _ in 0..colon.checked_sub(text.len() - after.len())? {
         if chars.next()? != ' ' {
             return None;
         }
@@ -812,6 +818,23 @@ mod tests {
                 }
             }
         }
+        // after any number of semicolons (#comment_levels); the span starts
+        // at the outcome word
+        for semis in [";;", ";;;", ";;;;;"] {
+            for space in ["", " ", "   "] {
+                let text = format!(
+                    ";: Twice.\n;: example main:\n;:   (twice 2)\n;:   {semis}{space}returns: 5\n(define twice = 1)\n"
+                );
+                let ex = &examples(&text)[0];
+                assert_eq!(errors(ex, &text), [(4, message("returns:"))], "{text}");
+                let span = ex.outcome_errors[0].span;
+                assert_eq!(
+                    &text[span.start as usize..span.end as usize],
+                    "returns: 5",
+                    "{text}"
+                );
+            }
+        }
         // inside an item, and below a prints: that it does not continue
         let text = "\
 ;: Adds.
@@ -836,6 +859,100 @@ mod tests {
     }
 
     #[test]
+    fn outcomes_after_several_semicolons() {
+        // #comment_levels, #outcome_words: a trailing comment states the same
+        // outcomes however many semicolons start it, each at its own span
+        let stated = |text: &str| -> Vec<(&'static str, String)> {
+            let ex = &examples(text)[0];
+            assert!(ex.outcome_errors.is_empty(), "{:?}", ex.outcome_errors);
+            ex.outcomes
+                .iter()
+                .map(|o| {
+                    let span = o.span.start as usize..o.span.end as usize;
+                    (o.kind.word(), text[span].to_string())
+                })
+                .collect()
+        };
+        for semis in [";", ";;", ";;;", ";;;;;"] {
+            for space in ["", " ", "   "] {
+                let text = format!(
+                    ";: Ones.\n;: example main:\n\
+                     ;:   (uno)  {semis}{space}type: [List u32]; a : u32\n\
+                     ;:   (uno)  {semis}{space}returns: \"x;y\"; prints: 5\n(define uno = 1)\n"
+                );
+                assert_eq!(
+                    stated(&text),
+                    [
+                        ("type:", "type: [List u32]".to_string()),
+                        ("name : T", "a : u32".to_string()),
+                        ("returns:", "returns: \"x;y\"".to_string()),
+                        ("prints:", "prints: 5".to_string()),
+                    ],
+                    "{text}"
+                );
+            }
+        }
+        // ordinary: a ; after a space starts no level, and ;;: and ;;! start
+        // no outcome word
+        for comment in [
+            "; ; returns: 5",
+            ";;: returns: 5",
+            ";;! returns: 5",
+            ";;",
+            ";; a remark; returns: 5",
+        ] {
+            let text =
+                format!(";: Ones.\n;: example main:\n;:   (uno)  {comment}\n(define uno = 1)\n");
+            assert_eq!(stated(&text), [], "{text}");
+        }
+    }
+
+    #[test]
+    fn prints_after_several_semicolons() {
+        // #prints_check, #comment_levels: the first ; of each comment is in
+        // one column, and each : in the column of the : of prints:, however
+        // many semicolons start either comment
+        let printed = |text: &str| -> Vec<String> {
+            let ex = &examples(text)[0];
+            assert!(ex.outcome_errors.is_empty(), "{:?}", ex.outcome_errors);
+            ex.outcomes
+                .iter()
+                .find_map(|o| match &o.kind {
+                    OutcomeKind::Prints(lines) => Some(lines.clone()),
+                    _ => None,
+                })
+                .expect("a prints:")
+        };
+        let text = "\
+;: Counts.
+;: example main:
+;:   (count 3)  ;; prints: 3
+;:              ;;       : 2
+;:              ;        :
+;:              ;;;      : returns: 1
+;:              ;;       : ; 0
+(define count = 1)
+";
+        assert_eq!(printed(text), ["3", "2", "", "returns: 1", "; 0"]);
+        let text = "\
+;: Counts.
+;: example main:
+;:   (count \"é\")  ; type: Unit; prints: 3
+;:                ;;                  : 2
+(define count = 1)
+";
+        assert_eq!(printed(text), ["3", "2"]);
+        // out of line: the second ; under the first, and the : one to the
+        // left, where it would be after one semicolon
+        for next in [";:             ;;       : 2", ";:              ;;      : 2"] {
+            let text = format!(
+                ";: Counts.\n;: example main:\n;:   (count 3)  ;; prints: 3\n{next}\n(define count = 1)\n"
+            );
+            assert_eq!(printed(&text), ["3"], "{text}");
+        }
+    }
+
+    #[test]
     fn comments_on_a_line_of_their_own() {
         // #outcome_words: ordinary ones are allowed, one that looks like
         // name : T included; #prints_check: so are the lines that continue a
@@ -849,6 +966,10 @@ mod tests {
 ;:   ; what it returns: 5
 ;:   ; a remark; returns: 5
 ;:   ; returns 5
+;:   ;; a remark; returns: 5
+;:   ; ; returns: 5
+;:   ;;: returns: 5
+;:   ;;! returns: 5
 ;:   (count 3)  ; prints: returns: 1
 ;:              ;       : error: 2
 ;:              ;       : prints: 3

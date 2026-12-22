@@ -200,3 +200,6 @@ None.
 - 2026-12-21, `name : T` on a line of its own: Inferred: it stays an
   ordinary comment, since one such as `; note : see below` looks like it.
   Only the six words that end in `:` are reported.
+- 2026-12-22, outcomes after several semicolons: `;; returns: 5` was still
+  ignored, on a line of its own and at the end of one; now it is read as
+  `; returns: 5` is (`#comment_levels`).

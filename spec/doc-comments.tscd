@@ -513,9 +513,10 @@
 ;   Declarations in an example take no doc, and missing_doc (#missing_doc)
 ;   is not shown for them.
 ; - #outcome_words A trailing comment on a line of an example states
-;   outcomes when it starts with an outcome word. Any other trailing comment
-;   is ordinary, and is not checked. One comment may state several outcomes,
-;   separated by ;.
+;   outcomes when it starts with an outcome word, after any number of
+;   semicolons (#comment_levels). Any other trailing comment is ordinary,
+;   and is not checked. One comment may state several outcomes, separated
+;   by ;.
 ;     returns: X      the item evaluates to X (#returns_as_text)
 ;     type: T         the item has type T
 ;     name : T        the item binds name with type T
@@ -564,9 +565,9 @@
 ;   why: the expected side is text, so the value is turned into text too
 ; - #prints_check prints: X checks all of the item's output, one line of
 ;   output per line of the outcome. The first line follows prints:. Each
-;   further line is a comment of its own on the next line: its ; sits in the
-;   column of the ; that starts the comment with prints:, and a : sits in
-;   the column of the : of prints:. A space and the line of output follow
+;   further line is a comment of its own on the next line: its first ; sits
+;   in the column of the first ; of the comment with prints:, and a : sits
+;   in the column of the : of prints:. A space and the line of output follow
 ;   the :, and a : alone is an empty line. The item must write exactly these
 ;   lines, in order. Output from an item with no prints: is not checked, and
 ;   neither is what debug writes to standard error (#debug).
