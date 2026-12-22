@@ -265,6 +265,27 @@ fn a_bound_that_names_another_output_does_not_hold() {
 }
 
 #[test]
+fn an_output_that_is_an_error_type_is_not_compared() {
+    // an error in a bound is reported where it is, and not again at a call:
+    // by an input that is an error, and by the output of a bound in scope
+    let t = typed(
+        "(trait [Conv L R Out] given L R conv : [L R -> Out])
+(trait [Open T Out] given T open : [T -> Out])
+(define f = {fn [forall T with [Conv T Missing i32]] |x : T -> i32| 1})
+(define a = (f 1))
+(define g = {fn [forall T with [Open T i32]] |x : T -> i32| 1})
+(define h = {fn [forall T with [Open T Absent]] |x : T -> i32| (g x)})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:3: error (name): Missing is not bound",
+            "src/main.tsc:6: error (name): Absent is not bound"
+        ]
+    );
+}
+
+#[test]
 fn a_bound_compares_never_and_value_outputs() {
     // #lookup_by_inputs, #normal_form: Never is a type like any other here,
     // and a value argument is compared in its normal form

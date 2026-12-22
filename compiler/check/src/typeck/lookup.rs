@@ -463,7 +463,8 @@ impl<'a> Checker<'a> {
         match self.solver().find(g) {
             Ok(found) => {
                 for (k, (given, got)) in g.args[n..].iter().zip(&found.outputs).enumerate() {
-                    if given.has_error() || ty::same_arg(given, got) {
+                    // an error is reported where it is
+                    if given.has_error() || got.has_error() || ty::same_arg(given, got) {
                         continue;
                     }
                     let message = format!(
