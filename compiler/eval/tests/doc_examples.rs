@@ -375,3 +375,78 @@ fn examples_in_other_modules_and_of_every_kind() {
         "{r}"
     );
 }
+
+/// A struct whose Canonical impl reduces it (`#canonical_of`), and main.
+const RATIO: &str = "(struct Ratio |num : i32 den : i32|)
+(define half = {fn |r : Ratio -> Ratio| (Ratio num = (/ r.num 2) den = (/ r.den 2))})
+(impl [Canonical Ratio] canonical = {fn |r : Ratio -> string| (canonical_of (half r))})
+(define main = {fn |-> Unit| ()})
+";
+
+#[test]
+fn returns_uses_the_values_own_impl() {
+    // #returns_as_text: the value's impl, or its parts', apart from spaces
+    let r = report(&format!(
+        ";:: Ratios.\n;:: example main:\n;::   (Ratio num = 2 den = 4)  ; returns: ( main::Ratio num=1 den = 2 )\n\
+         ;:: example main:\n;::   (list (Ratio num = 2 den = 4))  ; returns: (list (main::Ratio num = 1 den = 2))\n\
+         ;:: example main:\n;::   (Ratio num = 2 den = 4)  ; returns: (main::Ratio num = 2 den = 4)\n{RATIO}"
+    ));
+    assert_eq!(
+        r,
+        "src/main.tsc:7: returns:\n--- left\n+++ right\n-(main::Ratio num = 2 den = 4)\n\
+         +(main::Ratio num = 1 den = 2)\n2 passed, 1 failed\n"
+    );
+}
+
+#[test]
+fn a_returns_evaluates_what_its_impl_reads() {
+    // #text_dependencies, #example_define_order: only the impl reads NAME,
+    // so an example with no returns: does not use it
+    let items = "(struct Item |n : i32|)
+(define NAME : string = (panic \"no name\"))
+(impl [Canonical Item] canonical = {fn |i : Item -> string| NAME})
+(define main = {fn |-> Unit| ()})
+";
+    let r = report(&format!(
+        ";:: Items.\n;:: example main:\n;::   (Item n = 1)\n\
+         ;:: example main:\n;::   (Item n = 1)  ; returns: x\n{items}"
+    ));
+    assert_eq!(
+        r,
+        "src/main.tsc:4: a define this example uses failed before its first line\n\
+         src/main.tsc:7: panic (explicit): no name\n1 passed, 1 failed\n"
+    );
+    let r = report(&format!(
+        ";:: Items.\n;:: example main:\n;::   (list (Item n = 1))  ; returns: (list in)\n{}",
+        items.replace("(panic \"no name\")", "(+ \"i\" \"n\")")
+    ));
+    assert_eq!(r, "1 passed, 0 failed\n");
+}
+
+#[test]
+fn an_impl_may_print_or_panic() {
+    // #prints_check: what the impl prints for a returns: is no item's output.
+    // #canonical_and_magic: a panic in it fails the example
+    let items = "(struct Item |n : i32|)
+(impl [Canonical Item] canonical = {fn |i : Item -> string| (do (print \"text\")
+    (if (== i.n 0) (panic \"no text\") \"item\"))})
+(define show = {fn |i : Item -> Item| (do (print \"shown\") i)})
+(define main = {fn |-> Unit| ()})
+";
+    let r = report(&format!(
+        ";:: Items.\n;:: example main:\n;::   (show (Item n = 1))  ; prints: shown\n;::     ; returns: item\n{items}"
+    ));
+    assert_eq!(r, "1 passed, 0 failed\n");
+    let r = report(&format!(
+        ";:: Items.\n;:: example main:\n;::   (Item n = 0)  ; returns: item\n\
+         ;:: example main:\n;::   (debug (Item n = 0))\n\
+         ;:: example main:\n;::   (debug (Item n = 0))  ; panics: explicit\n{items}"
+    ));
+    assert_eq!(
+        r,
+        "src/main.tsc:3: returns: the value cannot be written as text\n\
+         src/main.tsc:10: panic (explicit): no text\n\
+         src/main.tsc:5: the example stopped with a panic no panics: states\n\
+         src/main.tsc:10: panic (explicit): no text\n1 passed, 2 failed\n"
+    );
+}

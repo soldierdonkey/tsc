@@ -224,6 +224,18 @@ fn run(
         },
     };
     marks.push(capture.len());
+    // #returns_as_text: the last item's value as text, which may run its
+    // type's own Canonical impl. What that prints is no item's output.
+    let returns = ex
+        .outcomes
+        .iter()
+        .any(|o| matches!(o.kind, OutcomeKind::Returns(_)));
+    let returned = match (&result, items.last()) {
+        (Ok(v), Some(item)) if returns => {
+            Some(text::canonical(&mut interp, v, &item.ty, false, item.span))
+        }
+        _ => None,
+    };
     drop(interp);
 
     // the line each item ends on; an example:'s one item is its main
@@ -265,14 +277,13 @@ fn run(
             }
             OutcomeKind::Returns(want) => {
                 // #returns_as_text
-                let Ok(v) = &result else { continue };
-                let Some(item) = items.last() else { continue };
-                match text::canonical(program, v, &item.ty, item.span) {
-                    Ok(got) if same_tokens(want, &got) => {}
+                let Some(got) = &returned else { continue };
+                match got {
+                    Ok(got) if same_tokens(want, got) => {}
                     Ok(got) => failures.push(format!(
                         "{}: returns:\n{}",
                         line(o.span),
-                        text::listing(want, &got)
+                        text::listing(want, got)
                     )),
                     Err(f) => failures.push(format!(
                         "{}: returns: the value cannot be written as text\n{}",

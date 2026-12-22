@@ -1,7 +1,7 @@
 //! The evaluator: runs the typed IR of a monomorphized program
 //! (`#monomorphization`), and reads nothing else.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::rc::Rc;
 
@@ -19,6 +19,7 @@ use syntax::token::FancyPart;
 use crate::bigint::BigInt;
 use crate::builtins::Op;
 use crate::fail::{Failure, kind};
+use crate::layout;
 use crate::num::Num;
 use crate::stack;
 use crate::value::{Func, Value, equal};
@@ -116,6 +117,8 @@ pub struct Interp<'a> {
     pub(crate) out: &'a mut dyn Write,
     pub(crate) err: &'a mut dyn Write,
     pub(crate) ops: Vec<Op>,
+    /// The instances that are a program's own Canonical impls.
+    canonical: HashSet<InstId>,
 }
 
 impl<'a> Interp<'a> {
@@ -126,6 +129,7 @@ impl<'a> Interp<'a> {
             out,
             err,
             ops: BUILTINS.iter().map(|b| Op::of(b.name)).collect(),
+            canonical: program.canonical_impls.values().copied().collect(),
         }
     }
 
@@ -181,6 +185,37 @@ impl<'a> Interp<'a> {
     pub fn call(&mut self, inst: InstId, span: Span) -> Result<Value, Failure> {
         self.apply_ref(&FnRef::Instance(inst), Vec::new(), span)
             .map_err(fail)
+    }
+
+    /// The string a program's own Canonical impl returns for `v`, laid out.
+    pub(crate) fn canonical_impl(
+        &mut self,
+        id: InstId,
+        v: &Value,
+        span: Span,
+    ) -> Result<String, Failure> {
+        let s = self
+            .apply_ref(&FnRef::Instance(id), vec![Some(v.clone())], span)
+            .map_err(fail)?;
+        match s.as_str() {
+            Some(s) => Ok(s.to_string()),
+            None => bug("a Canonical impl returned no string"),
+        }
+    }
+
+    /// What a Canonical impl returned, laid out from its tokens, whatever
+    /// spacing the impl gave it (`#canonical_layout`).
+    ///
+    /// Temporary choice (The evaluator, in compiler/README.md): text that
+    /// fails `#canonical_text_checks` is left as the impl returned it.
+    fn laid_out(&self, v: Value, span: Span) -> R<Value> {
+        let Some(s) = v.as_str() else {
+            bug("a Canonical impl returned no string")
+        };
+        Ok(match layout::lay_out(s, span)? {
+            Ok(t) => Value::str(t),
+            Err(_) => v,
+        })
     }
 
     // ---- expressions ----
@@ -553,7 +588,11 @@ impl<'a> Interp<'a> {
             FnRef::Instance(id) => {
                 let program = self.program;
                 let def = &program.instance(*id).def;
-                self.call_fn(def, Me::Inst(*id), &[], slots, span)
+                let v = self.call_fn(def, Me::Inst(*id), &[], slots, span)?;
+                if self.canonical.contains(id) {
+                    return self.laid_out(v, span);
+                }
+                Ok(v)
             }
             FnRef::Builtin { id, targs } => {
                 let op = self.ops[id.0 as usize];

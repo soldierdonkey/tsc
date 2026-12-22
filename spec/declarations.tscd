@@ -195,6 +195,15 @@
 ;   would tie any define that calls a method, such as +, into a cycle
 ;   through any impl of it that reads the define, though no run can go
 ;   that way
+; - #text_dependencies Code that takes canonical text of a value
+;   (#canonical_text) uses each Canonical impl that can write it: that of
+;   the value's type or, where magic or a built-in impl writes the value,
+;   those of its parts (#magic_per_part). For a part that is a function,
+;   these are the impls of what any function of that type in the program
+;   captures (#capture_text). A doc example with a returns: takes the text
+;   of its last item (#returns_as_text).
+;   why?: the text runs these impls as a call would, so the defines they
+;   read must be evaluated first
 
 (define SOME_NUMBER : u32 = (+ [u32] 2 5))  ; returns: (); SOME_NUMBER is global           [#define_binds_globally]
 (do (define X : u32 = 1) X)                 ; error: define only appears at the top level  [#top_level_only]
@@ -222,6 +231,10 @@
 (impl [Add Vec2]
     + = {fn |a : Vec2 b : Vec2 -> Vec2| (Vec2 x = (+ a.x ORIGIN.x) y = (+ a.y SHIFTED.y))})
     ; error: cycle SHIFTED -> + -> SHIFTED, through this impl; ORIGIN's + is f64's, so no cycle  [#method_dependencies]
+(struct Metre |n : f64|)
+(define UNIT : string = (do (debug (list (Metre n = 1.0))) "m"))
+(impl [Canonical Metre] canonical = {fn |m : Metre -> string| UNIT})
+    ; error: cycle UNIT -> canonical -> UNIT; the list's text runs this impl  [#text_dependencies]
 ; as a whole program:
 (define banner : string = (do (print "starting") "hi"))
 (define unused : u32 = (do (print "unused") 1_u32))

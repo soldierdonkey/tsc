@@ -48,6 +48,13 @@ impl Checked {
 /// dependency pass through monomorphization (`#method_dependencies`), so
 /// cycles are checked last.
 pub fn check(project: &Project) -> Checked {
+    check_with(project, None)
+}
+
+/// [`check`], for a doc example with a `returns:`: `returned` is its hidden
+/// main, by module and index, whose last item is turned into canonical text
+/// (`#returns_as_text`).
+pub(crate) fn check_with(project: &Project, returned: Option<(ModuleId, usize)>) -> Checked {
     let res = resolve(project);
     let mut deps = Dependencies::new(project, &res);
     let typed = typeck::check(project, &res);
@@ -57,7 +64,8 @@ pub fn check(project: &Project) -> Checked {
     let program = if diagnostics.iter().any(Diagnostic::is_error) {
         None
     } else {
-        let p = mono::monomorphize(&typed, &res, &mut deps);
+        let returned = returned.and_then(|at| res.item_of.get(&at).copied());
+        let p = mono::monomorphize(&typed, &res, &mut deps, returned);
         diagnostics.extend(p.diagnostics.iter().cloned());
         Some(p)
     };

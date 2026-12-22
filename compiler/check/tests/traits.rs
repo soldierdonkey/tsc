@@ -196,12 +196,7 @@ fn a_container_comparison_is_followed_into_its_items_impl() {
          (impl [PartialEq P] == = {fn |a : P b : P -> bool| B})",
     );
     assert_errors(&t, &[]);
-    let order: Vec<&str> =
-        t.c.order
-            .iter()
-            .map(|d| t.c.res.item(*d).name.as_str())
-            .collect();
-    assert_eq!(order, ["B", "A", "main"]);
+    assert_eq!(order(&t), ["B", "A", "main"]);
 }
 
 #[test]
@@ -217,12 +212,7 @@ fn each_instance_follows_its_own_impl() {
          (define B : V = (g (V x = 1.0)))",
     );
     assert_errors(&t, &[]);
-    let order: Vec<&str> =
-        t.c.order
-            .iter()
-            .map(|d| t.c.res.item(*d).name.as_str())
-            .collect();
-    assert_eq!(order, ["g", "A", "B", "main"]);
+    assert_eq!(order(&t), ["g", "A", "B", "main"]);
 }
 
 #[test]
@@ -256,12 +246,7 @@ fn every_instance_of_one_function_is_followed() {
          (define C : f64 = (+ 1.0 1.0))",
     );
     assert_errors(&t, &[]);
-    let order: Vec<&str> =
-        t.c.order
-            .iter()
-            .map(|d| t.c.res.item(*d).name.as_str())
-            .collect();
-    assert_eq!(order, ["g", "C", "A", "main"]);
+    assert_eq!(order(&t), ["g", "C", "A", "main"]);
     // the same for the method of one generic impl
     let t = typed(
         "(trait [Grow T] grow : [T -> T])\n\
@@ -278,12 +263,104 @@ fn every_instance_of_one_function_is_followed() {
          (define C : f64 = (+ 1.0 1.0))",
     );
     assert_errors(&t, &[]);
-    let order: Vec<&str> =
-        t.c.order
-            .iter()
-            .map(|d| t.c.res.item(*d).name.as_str())
-            .collect();
-    assert_eq!(order, ["C", "A", "main"]);
+    assert_eq!(order(&t), ["C", "A", "main"]);
+}
+
+/// The names of a checked program's defines, in the order they are
+/// evaluated.
+fn order(t: &common::Typed) -> Vec<&str> {
+    t.c.order
+        .iter()
+        .map(|d| t.c.res.item(*d).name.as_str())
+        .collect()
+}
+
+/// A Metre whose impl reads UNIT, and a define UNIT with the given value.
+fn metre(unit: &str) -> common::Typed {
+    typed(&format!(
+        "(struct Metre |n : f64|)\n\
+         (define UNIT : string = {unit})\n\
+         (impl [Canonical Metre] canonical = {{fn |m : Metre -> string| UNIT}})\n\
+         (define show = {{fn [forall T] |x : T -> Unit| (debug (list x))}})\n\
+         (define closed = {{fn |m : Metre -> [-> f64]| {{fn |-> f64| m.n}}}})"
+    ))
+}
+
+#[test]
+fn canonical_text_uses_the_impls_that_write_it() {
+    // #text_dependencies: of the value, of a part (the spec's example), in
+    // a generic function, and of what a function captured
+    let cycle = ["src/main.tsc:2: error (cycle): cycle UNIT -> canonical -> UNIT"];
+    for body in [
+        "(debug (Metre n = 1.0))",
+        "(debug (list (Metre n = 1.0)))",
+        "(assert_eq (Metre n = 1.0) (Metre n = 1.0))",
+        "(debug {closed (Metre n = 1.0)})",
+    ] {
+        let t = metre(&format!("(do {body} \"m\")"));
+        assert_eq!(t.reports, cycle, "{body}");
+    }
+    let t = metre("(do (show (Metre n = 1.0)) \"m\")");
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:2: error (cycle): cycle UNIT -> show -> canonical -> UNIT"]
+    );
+    let t = metre("(canonical_of (list (Metre n = 1.0)))");
+    assert_eq!(t.reports, cycle);
+    // no cycle: canonical_of ignores the value's own impl
+    // (#canonical_of_magic), and a function never turned into text runs no
+    // impl of its captures
+    for unit in [
+        "(canonical_of (Metre n = 1.0))",
+        "(do (let f = {closed (Metre n = 1.0)}) \"m\")",
+        "(do (show 1.0) \"m\")",
+    ] {
+        assert_errors(&metre(unit), &[]);
+    }
+}
+
+#[test]
+fn an_impls_defines_come_before_the_text_it_writes() {
+    // #text_dependencies, #define_order_walk: A's text needs Inner's impl,
+    // which only Outer's impl reaches, and that reads LATER
+    let t = typed(
+        "(struct Inner |n : i32|)\n\
+         (struct Outer |n : i32|)\n\
+         (define A : Unit = (debug (box (Outer n = 1))))\n\
+         (define LATER : string = (+ \"in\" \"ner\"))\n\
+         (impl [Canonical Inner] canonical = {fn |i : Inner -> string| LATER})\n\
+         (impl [Canonical Outer] canonical = {fn |o : Outer -> string|\n\
+             (canonical_of (list (Inner n = o.n)))})",
+    );
+    assert_errors(&t, &[]);
+    assert_eq!(order(&t), ["LATER", "A", "main"]);
+}
+
+#[test]
+fn a_type_that_grows_has_no_text() {
+    // #recursive_groups is not checked yet (compiler/README.md), so the walk
+    // over a type's parts stops at a limit
+    let grows = "holds itself at ever bigger types, which would need infinitely many copies";
+    let t = typed(
+        "(enum [Nest T] More |a : [Box [Nest [Pair T T]]] b : [Box [Nest [Pair T T]]]| End)\n\
+         (enum [Deep T] More |a : [Box [Deep [List T]]]| End)\n\
+         (define a : Unit = (debug (Nest.End [i32])))\n\
+         (define b : Unit = (debug (list (Deep.End [i32]))))\n\
+         (define c : Unit = (debug (Deep.End [u8])))",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            format!("src/main.tsc:3: error (type): Nest {grows}"),
+            format!("src/main.tsc:4: error (type): Deep {grows}"),
+        ]
+    );
+    // a type that holds itself at other types, but not at ever bigger ones
+    let t = typed(
+        "(enum [Flip A B] More |a : A next : [Box [Flip B A]]| End)\n\
+         (define a : Unit = (debug (Flip.End [i32] [u8])))",
+    );
+    assert_errors(&t, &[]);
 }
 
 #[test]

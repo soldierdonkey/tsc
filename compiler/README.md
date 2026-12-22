@@ -144,11 +144,12 @@ the order check of `#bounds_settle_outputs`, `#recursive_groups`,
 `#redundant_value_parameters`, `#subtraction_needs_bound` in a signature,
 `#sum_overflow`, `#private_in_public`, and every lint and warning.
 `#no_growing_recursion` is found only by a limit on how deeply
-monomorphization nests types. The facts of `#facts_in_scope` are chained as
-difference constraints, without the intervals, so a fact only an interval
-proves is not proved. Of the rules of docs, only example entries are read:
-`#doc_summary`, `#entry_order`, `#doc_needs` and `#code_spans` are not
-checked.
+monomorphization nests types, and a type that breaks `#recursive_groups`
+only where canonical text is taken of it, by a limit on how much bigger it
+gets. The facts of `#facts_in_scope` are chained as difference constraints,
+without the intervals, so a fact only an interval proves is not proved. Of
+the rules of docs, only example entries are read: `#doc_summary`,
+`#entry_order`, `#doc_needs` and `#code_spans` are not checked.
 
 ### The evaluator
 
@@ -164,6 +165,9 @@ checked.
 - No signaling NaN can arise, since no operation makes one, so nothing
   checks for one (`#nan_comparison`).
 - A value too deep to write as text panics with kind `stack_overflow`.
+- Text that a program's Canonical impl returns, and that
+  `#canonical_text_checks` would refuse, is written as the impl returned
+  it, not laid out. Doc examples do not make that check yet.
 
 ### The prelude
 
@@ -176,9 +180,6 @@ checked.
   and the prelude cannot go through a map's entries in TSC (`#open_map`). It
   stops with "not supported by the interpreter yet". No program can build a
   map yet, so none reaches it.
-- Canonical text never calls a program's own Canonical impl, though a
-  program can write one: its types use magic, as before. So
-  `#canonical_text_checks` has nothing to check yet.
 
 ### Doc examples
 

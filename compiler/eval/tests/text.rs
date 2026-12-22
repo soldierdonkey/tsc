@@ -384,3 +384,359 @@ fn methods() {
         "<fn main::later::fn.0 [main::Meters u32] [-> u32] |\n    m = (main::Meters n = 2)|>\n"
     );
 }
+
+// ---- a program's own Canonical impls (#canonical_and_magic) ----
+
+/// The spec's Ratio (`#canonical_of`), and an impl that returns words with
+/// no form around them.
+const IMPLS: &str = "
+(struct Ratio |num : i32 den : i32|)
+(define gcd = {fn |a : i32 b : i32 -> i32| (if (== b 0) a (gcd b (% a b)))})
+(impl [Canonical Ratio]
+    canonical = {fn |r : Ratio -> string| (do
+        (let g = (gcd r.num r.den))
+        (canonical_of (Ratio num = (/ r.num g) den = (/ r.den g))))})
+(struct Half |n : i32|)
+(impl [Canonical Half] canonical = {fn |h : Half -> string| \"1/2\"})
+(define half : Half = (Half n = 1))
+(define two : Ratio = (Ratio num = 2 den = 4))
+(struct Size |wide : i32|)
+(define size : Size = (Size wide = 1))
+(struct Mix |name : string ratio : Ratio|)
+(enum Shape Dot |at : Ratio| Empty)
+(enum Tree Leaf |r : Ratio| Node |left : [Box Tree] right : [Box Tree]|)
+(struct [Crate T] |item : T|)
+(struct [Holds T] |inner : T|)
+(impl [forall T with [Canonical T]] [Canonical [Holds T]]
+    canonical = {fn |w : [Holds T] -> string| (+ \"holds \" (canonical w.inner))})
+(define show_all = {fn [forall T] |xs : [List T] -> Unit| (debug xs)})
+(define show_some = {fn [forall T with [Canonical T]] |xs : [List T] -> Unit| (debug xs)})
+(define shown = {fn [forall T with [Canonical T]] |x : T -> string| (canonical x)})
+(define keep = {fn [forall T] |x : T -> [-> T]| {fn fetch |-> T| x}})
+";
+
+/// What `body` writes with debug, run as main's body after [`IMPLS`].
+#[track_caller]
+fn debugged(body: &str) -> String {
+    let r = run_main(IMPLS, body);
+    r.ok();
+    r.err
+}
+
+#[test]
+fn a_programs_impl_writes_its_type() {
+    // #canonical_of_magic, #canonical_of_purpose
+    let half = "(main::Ratio num = 1 den = 2)";
+    let r = run_main(
+        IMPLS,
+        "(do (debug two) (print (canonical two)) (print (canonical_of two)) (print (shown two)))",
+    );
+    assert_eq!(
+        r.ok(),
+        format!("{half}\n(main::Ratio num = 2 den = 4)\n{half}\n")
+    );
+    assert_eq!(r.err, format!("{half}\n"));
+    // #generic_canonical_text: the same text in a generic body, with a
+    // bound or without one
+    for show in ["show_all", "show_some"] {
+        assert_eq!(
+            debugged(&format!("({show} [Ratio] (list two))")),
+            format!("(list\n    {half})\n")
+        );
+    }
+    assert_eq!(
+        debugged("(show_all [Size] (list size))"),
+        "(list\n    (main::Size wide = 1))\n"
+    );
+}
+
+#[test]
+fn a_part_is_written_by_its_own_impl() {
+    // #magic_per_part, #builtin_canonical_impls: in magic, in a built-in
+    // impl, and in a container whose type arguments lack impls
+    let half = "(main::Ratio num = 1 den = 2)";
+    for (expr, want) in [
+        (
+            "(Mix name = \"m\" ratio = two)",
+            format!("(main::Mix\n    name = \"m\"\n    ratio = {half})"),
+        ),
+        (
+            "(Shape.Dot at = two)",
+            format!("(main::Shape.Dot\n    at = {half})"),
+        ),
+        ("(list two)", format!("(list\n    {half})")),
+        ("(array two)", format!("(array\n    {half})")),
+        ("(box two)", format!("(box\n    {half})")),
+        (
+            "(Option.Some two)",
+            format!("(Option.Some [main::Ratio]\n    value = {half})"),
+        ),
+        (
+            "(Result.Error [Size] [Ratio] error = two)",
+            format!("(Result.Error [main::Size] [main::Ratio]\n    error = {half})"),
+        ),
+        (
+            "(Pair first = size second = two)",
+            format!(
+                "(Pair [main::Size] [main::Ratio]\n    first = (main::Size wide = 1)\n    second = {half})"
+            ),
+        ),
+        (
+            "(list (list two))",
+            format!("(list\n    (list\n        {half}))"),
+        ),
+        (
+            "(Crate [Ratio] item = two)",
+            format!("(main::Crate [main::Ratio]\n    item = {half})"),
+        ),
+        (
+            "(Tree.Node left = (box (Tree.Leaf r = two)) right = (box (Tree.Leaf r = two)))",
+            format!(
+                "(main::Tree.Node\n    left = (box\n        (main::Tree.Leaf\n            r = {half}))\n    \
+                 right = (box\n        (main::Tree.Leaf\n            r = {half})))"
+            ),
+        ),
+    ] {
+        assert_eq!(debugged(&format!("(debug {expr})")), format!("{want}\n"));
+        // canonical_of ignores the value's own impl only (#canonical_of_magic)
+        let r = run_main(IMPLS, &format!("(print (canonical_of {expr}))"));
+        assert_eq!(r.ok(), format!("{want}\n"));
+    }
+}
+
+#[test]
+fn a_parts_own_type_may_be_the_values() {
+    // #canonical_of_magic: canonical_of on a Tree ignores the impl for the
+    // whole value, and uses it for the trees inside
+    let items = "(enum Tree Leaf Node |left : [Box Tree]|)
+        (impl [Canonical Tree] canonical = {fn |t : Tree -> string| \"tree\"})";
+    let r = run_main(
+        items,
+        "(do (let t = (Tree.Node left = (box (Tree.Leaf))))
+            (debug t) (print (canonical_of t)))",
+    );
+    assert_eq!(r.ok(), "(main::Tree.Node\n    left = (box tree))\n");
+    assert_eq!(r.err, "tree\n");
+}
+
+#[test]
+fn a_generic_impl_needs_its_bounds() {
+    // #builtin_canonical_impls: with no impl for its type argument, a
+    // generic impl is no impl, and the parts still use theirs
+    assert_eq!(
+        debugged("(debug (Holds [Ratio] inner = two))"),
+        "holds (main::Ratio num = 1 den = 2)\n"
+    );
+    assert_eq!(
+        debugged("(debug (Holds [Size] inner = size))"),
+        "(main::Holds [main::Size]\n    inner = (main::Size wide = 1))\n"
+    );
+    assert_eq!(
+        debugged("(debug (Holds [[Pair Half Size]] inner = (Pair first = half second = size)))"),
+        "(main::Holds [[Pair main::Half main::Size]]
+    inner = (Pair [main::Half] [main::Size]
+        first = 1 / 2
+        second = (main::Size wide = 1)))\n"
+    );
+    // a function type has an impl (#function_canonical_impl)
+    assert_eq!(
+        debugged("(debug (Holds [[i32 i32 -> i32]] inner = gcd))"),
+        "holds <fn main::gcd [i32 i32 -> i32]>\n"
+    );
+}
+
+#[test]
+fn an_impl_may_be_reached_only_from_another() {
+    // #magic_per_part: Outer's impl takes the text of an Inner, which no
+    // other code does
+    let items = "(struct Inner |n : i32|)
+        (impl [Canonical Inner] canonical = {fn |i : Inner -> string| \"inner\"})
+        (struct Outer |n : i32|)
+        (impl [Canonical Outer]
+            canonical = {fn |o : Outer -> string| (canonical_of (list (Inner n = o.n)))})";
+    let r = run_main(items, "(debug (Outer n = 1))");
+    r.ok();
+    assert_eq!(r.err, "(list inner)\n");
+}
+
+#[test]
+fn a_captured_value_is_written_by_its_own_impl() {
+    // #capture_text: the function's type does not name the capture's
+    let half = "(main::Ratio num = 1 den = 2)";
+    let items = format!(
+        "{IMPLS}
+        (define made = {{fn |r : Ratio -> [-> i32]| {{fn num |-> i32| r.num}}}})
+        (struct Holder |run : [-> i32]|)"
+    );
+    let captured = format!("<fn main::made::num [-> i32] |\n    r = {half}|>");
+    for (body, want) in [
+        (
+            "(do (let r = two) (debug {fn |-> i32| r.num}))",
+            format!("<fn main::main::fn.0 [-> i32] |\n    r = {half}|>"),
+        ),
+        ("(debug {made two})", captured.clone()),
+        (
+            "(debug (Holder run = {made two}))",
+            format!(
+                "(main::Holder\n    run = {})",
+                captured.replace('\n', "\n    ")
+            ),
+        ),
+        (
+            "(debug {keep [[-> i32]] {made two}})",
+            format!(
+                "<fn main::keep::fetch [[-> i32]] [-> [-> i32]] |\n    x = {}|>",
+                captured.replace('\n', "\n    ")
+            ),
+        ),
+        (
+            "(debug {keep [Ratio] two})",
+            format!("<fn main::keep::fetch [main::Ratio] [-> main::Ratio] |\n    x = {half}|>"),
+        ),
+        (
+            "(do (let r = two)
+                (let pick = {fn [forall T] |x : T -> i32| r.num})
+                (debug pick [u8]))",
+            format!("<fn main::main::fn.0 [u8] [u8 -> i32] |\n    r = {half}|>"),
+        ),
+    ] {
+        let r = run_main(&items, body);
+        r.ok();
+        assert_eq!(r.err, format!("{want}\n"), "{body}");
+    }
+}
+
+/// [`IMPLS`] with a struct Item whose impl returns the string literal
+/// `text`.
+fn returning(text: &str) -> String {
+    format!(
+        "{IMPLS}(struct Item |n : i32|)
+        (impl [Canonical Item] canonical = {{fn |t : Item -> string| {text}}})
+        (struct Duo |a : Item b : Size|)
+        (define t : Item = (Item n = 1))"
+    )
+}
+
+#[test]
+fn an_impls_text_is_laid_out_again() {
+    // #canonical_layout: from its tokens, whatever spacing it returned
+    let write = |text: &str, body: &str| {
+        let r = run_main(&returning(text), body);
+        r.ok();
+        format!("{}{}", r.out, r.err)
+    };
+    assert_eq!(write("\"( Ratio   1 )\"", "(debug t)"), "(Ratio 1)\n");
+    // canonical's own string is laid out too
+    assert_eq!(
+        write("\"( Ratio   1 )\"", "(print (canonical t))"),
+        "(Ratio 1)\n"
+    );
+    assert_eq!(write("\"1/2\"", "(debug t)"), "1 / 2\n");
+    assert_eq!(
+        write("\"1/2\"", "(debug (list t t))"),
+        "(list 1 / 2 1 / 2)\n"
+    );
+    // #part_is_one_item
+    assert_eq!(
+        write("\"1/2\"", "(debug (Duo a = t b = size))"),
+        "(main::Duo\n    a = 1 / 2\n    b = (main::Size wide = 1))\n"
+    );
+    assert_eq!(
+        write("\"(a\\n(b\\n  1)\\n 2)\"", "(debug (Duo a = t b = size))"),
+        "(main::Duo\n    a = (a\n        (b 1)\n        2)\n    b = (main::Size wide = 1))\n"
+    );
+    assert_eq!(write("\"\"", "(debug t)"), "\n");
+    assert_eq!(write("\"\"", "(debug (list t t))"), "(list)\n");
+}
+
+#[test]
+fn the_specs_part_is_one_item() {
+    // the example of #part_is_one_item
+    assert_eq!(
+        debugged("(debug (Pair first = half second = size))"),
+        "(Pair [main::Half] [main::Size]\n    first = 1 / 2\n    second = (main::Size wide = 1))\n"
+    );
+}
+
+#[test]
+fn text_that_fails_its_check_is_left_alone_outside_examples() {
+    // Temporary choice (The evaluator, in compiler/README.md):
+    // #canonical_text_checks holds only while examples run
+    for bad in ["(Couple  1 2", "a ;  b"] {
+        let items = returning(&format!("\"{bad}\""));
+        let r = run_main(
+            &items,
+            "(do (debug t) (debug (list t)) (print (canonical t)))",
+        );
+        assert_eq!(r.ok(), format!("{bad}\n"));
+        assert_eq!(r.err, format!("{bad}\n(list {bad})\n"));
+    }
+}
+
+#[test]
+fn assert_eq_compares_what_the_impls_return() {
+    // #assert_eq, #canonical_follows_equality
+    let r = run_main(
+        IMPLS,
+        "(do (assert_eq (Ratio num = 1 den = 2) two) (assert_eq (list two) (list two)))",
+    );
+    r.ok();
+    // the spaces between tokens do not count (#canonical_layout)
+    let items = "(struct Item |n : i32|)
+        (impl [Canonical Item]
+            canonical = {fn |t : Item -> string| (if (== t.n 1) \"(a  1)\" \"( a 1 )\")})";
+    run_main(items, "(assert_eq (Item n = 1) (Item n = 2))").ok();
+    let r = run_main(
+        IMPLS,
+        "(assert_eq (list two) (list (Ratio num = 2 den = 6)))",
+    );
+    r.panics("assertion");
+    assert!(
+        r.failure.as_deref().unwrap().ends_with(
+            "assertion failed\n--- left\n+++ right\n (list\n\
+             -    (main::Ratio num = 1 den = 2))\n+    (main::Ratio num = 1 den = 3))"
+        ),
+        "{:?}",
+        r.failure
+    );
+}
+
+#[test]
+fn an_impl_that_fails_stops_the_text() {
+    // #canonical_and_magic: a panic is the impl's own, at its line
+    let items = "(struct Item |n : i32|)
+        (impl [Canonical Item] canonical = {fn |t : Item -> string|
+            (panic \"no text\")})";
+    let r = run_main(items, "(debug (list (Item n = 1)))");
+    assert_eq!(
+        r.failure.as_deref(),
+        Some("src/main.tsc:3: panic (explicit): no text")
+    );
+    // #resource_panics: an impl that takes its own value's text never ends
+    let items = "(struct Item |n : i32|)
+        (impl [Canonical Item] canonical = {fn |t : Item -> string| (do (debug t) \"\")})";
+    run_main(items, "(debug (Item n = 1))").panics("stack_overflow");
+}
+
+#[test]
+fn an_impl_in_another_module_writes_its_type() {
+    // #orphan_rule, #full_paths: one text in every module
+    let shapes = "(struct Dot |x : i32|)
+        (impl [Canonical Dot] canonical = {fn |d : Dot -> string| (canonical_of (Dot x = 0))})
+        (define show = {fn |d : Dot -> Unit| (debug d)})
+        (export Dot show)";
+    let main = "(mod geometry::shapes)
+        (define main = {fn |-> Unit| (do
+            (debug (list (shapes::Dot x = 5))) (shapes::show (shapes::Dot x = 5)))})";
+    let r = eval::with_stack(|| {
+        common::run_project(&common::project(&[
+            ("main", main),
+            ("geometry::shapes", shapes),
+        ]))
+    });
+    r.ok();
+    assert_eq!(
+        r.err,
+        "(list\n    (geometry::shapes::Dot x = 0))\n(geometry::shapes::Dot x = 0)\n"
+    );
+}

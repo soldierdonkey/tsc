@@ -133,8 +133,17 @@ pub fn check_example(project: &Project, module: usize, ex: &Example) -> ExampleP
         diagnostics: Vec::new(),
         example: Some(module),
     };
-    let checked = crate::check(&program);
     let mid = ModuleId(module as u32);
+    // the text of a returns: runs the value's Canonical impls, so the
+    // defines they read come first (#example_define_order)
+    let returned = ex
+        .outcomes
+        .iter()
+        .any(|o| matches!(o.kind, OutcomeKind::Returns(_)));
+    let checked = crate::check_with(
+        &program,
+        entry_index.filter(|_| returned).map(|index| (mid, index)),
+    );
     let file = program.modules[module].file;
     let line_of = |s: Span| program.sources.file(s.file).line_index(s.start as usize);
     let end_line = |s: Span| {

@@ -16,6 +16,7 @@ use syntax::token::NumType;
 use crate::bigint::BigInt;
 use crate::fail::{Failure, kind};
 use crate::interp::{Interp, R, bug};
+use crate::layout::same_tokens;
 use crate::num::{self, Num, ParseFail};
 use crate::text;
 use crate::value::{Value, equal};
@@ -648,26 +649,24 @@ impl Interp<'_> {
                 }
                 Value::Unit
             }
-            // #canonical_and_magic, #canonical_of_magic: the built-in
-            // impls' form is magic's. Temporary choice (The prelude, in
-            // compiler/README.md): the parts of a value use
-            // magic too, never a program's own Canonical impl
-            Op::Canonical => {
-                Value::str(text::canonical(self.program, x(), arg_ty(targs, 0), span)?)
-            }
+            // canonical_of ignores the type's own impl (#canonical_of_magic),
+            // and canonical comes here only at a type with a built-in impl,
+            // whose form is magic's (#canonical_and_magic)
+            Op::Canonical => Value::str(text::canonical(self, x(), arg_ty(targs, 0), true, span)?),
             Op::Debug => {
                 // #debug: the text, then a newline, to standard error.
                 // Output that cannot be written is lost, as for print.
-                let t = text::canonical(self.program, x(), arg_ty(targs, 0), span)?;
+                let t = text::canonical(self, x(), arg_ty(targs, 0), false, span)?;
                 let _ = writeln!(self.err, "{t}");
                 Value::Unit
             }
             Op::AssertEq => {
-                // #assert_eq: by canonical text, not by ==
+                // #assert_eq: by canonical text, not by ==. The spaces
+                // between tokens do not count (#canonical_layout).
                 let t = arg_ty(targs, 0);
-                let left = text::canonical(self.program, x(), t, span)?;
-                let right = text::canonical(self.program, args.get(1), t, span)?;
-                if left != right {
+                let left = text::canonical(self, x(), t, false, span)?;
+                let right = text::canonical(self, args.get(1), t, false, span)?;
+                if left != right && !same_tokens(&left, &right) {
                     let mut message = String::from("assertion failed");
                     if let Some(m) = args.opt(2) {
                         message.push_str(": ");

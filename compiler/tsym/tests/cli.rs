@@ -135,6 +135,24 @@ fn containers_of_a_programs_type_are_compared() {
 }
 
 #[test]
+fn a_programs_canonical_impl_writes_its_type() {
+    // #canonical_and_magic: in a struct and in a list, by debug, canonical,
+    // assert_eq and returns:
+    let r = run(&project("canonical_ratio"));
+    assert_eq!(
+        (r.code, r.stdout.as_str()),
+        (0, "(main::Ratio num = 2 den = 3)\n")
+    );
+    assert_eq!(
+        r.stderr,
+        "(main::Recipe\n    name = \"dough\"\n    parts = (list\n        (main::Ratio num = 1 den = 2)))\n\
+         (main::Recipe\n    name = \"dough\"\n    parts = (list\n        (main::Ratio num = 1 den = 4)))\n"
+    );
+    let t = test(&project("canonical_ratio"), &[]);
+    assert_eq!((t.code, t.stdout.as_str()), (0, "2 passed, 0 failed\n"));
+}
+
+#[test]
 fn a_program_that_does_not_compile_exits_with_1() {
     // #open_compile_exit_code: 1 for now
     let r = run(&project("compile_error"));

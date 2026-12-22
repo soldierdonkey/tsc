@@ -1,0 +1,31 @@
+(struct Ratio |num : i32 den : i32|)
+(define gcd = {fn |a : i32 b : i32 -> i32| (if (== b 0) a (gcd b (% a b)))})
+; reduced, so equal ratios have the same text
+(impl [Canonical Ratio]
+    canonical = {fn |r : Ratio -> string|
+        (do
+            (let g = (gcd r.num r.den))
+            (canonical_of (Ratio num = (/ r.num g) den = (/ r.den g))))})
+
+(struct Recipe |name : string parts : [List Ratio]|)
+
+;: Returns a recipe for half as much.
+;: param r: the recipe
+;: returns: r, with its first part halved and no other
+;: example main:
+;:   (halved (Recipe name = "dough" parts = (list (Ratio num = 2 den = 4))))
+;:   ; returns: (main::Recipe name = "dough" parts = (list (main::Ratio num = 1 den = 4)))
+;: example main:
+;:   (assert_eq (Ratio num = 1 den = 2) (Ratio num = 3 den = 6))
+(define halved = {fn |r : Recipe -> Recipe|
+    (match (get r.parts 0)
+        (Option.Some value = p) =>
+            (Recipe ..r parts = (list (Ratio num = p.num den = (* p.den 2))))
+        (Option.None)           => r)})
+
+(define main = {fn |-> Unit|
+    (do
+        (let dough = (Recipe name = "dough" parts = (list (Ratio num = 2 den = 4))))
+        (debug dough)
+        (debug (halved dough))
+        (print (canonical (Ratio num = 10 den = 15))))})

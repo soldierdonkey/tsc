@@ -7,13 +7,12 @@
 //! (`#constructed_value_text`), so each place that makes text passes the
 //! type the typed IR gives it.
 //!
-//! Temporary choice (The prelude, in compiler/README.md):
-//! the text never calls a program's own Canonical impl, though a program
-//! can now write one (`#canonical_and_magic`). A program's own types use
-//! magic (`#magic`), and the built-in types their built-in impls
-//! (`#builtin_canonical_impls`), whose forms are magic's. So canonical_of
-//! gives the same text as canonical on a built-in type, and the checks of
-//! `#canonical_text_checks` have nothing to check yet.
+//! A part whose type has a program's own Canonical impl is written by it
+//! (`#magic_per_part`): the evaluator calls the instance that
+//! monomorphization recorded in `Program::canonical_impls`, and lays the
+//! string it returns out with the rest. Every other type is written in
+//! magic's form (`#magic`), which the built-in impls share
+//! (`#builtin_canonical_impls`).
 //!
 //! Text is built recursively, checking the stack at each level, so a value
 //! too deep to write is a `stack_overflow` panic (`#resource_panics`), not a
@@ -28,17 +27,30 @@ use syntax::Span;
 use syntax::token::FancyPart;
 
 use crate::fail::Failure;
-use crate::interp::bug;
+use crate::interp::{Interp, bug};
 use crate::layout::{self, Text};
 use crate::num;
 use crate::stack;
 use crate::value::{Func, Value};
 
 /// The canonical text of `v`, a value of type `t`, laid out
-/// (`#canonical_layout`). `span` is the form that asked for it, where a
-/// value too deep to write panics.
-pub fn canonical(program: &Program, v: &Value, t: &Ty, span: Span) -> Result<String, Failure> {
-    let text = Writer { program, span }.node(v, t)?;
+/// (`#canonical_layout`). `magic`: the type's own impl is ignored, though not
+/// its parts' (`#canonical_of_magic`). `span` is the form that asked for the
+/// text, where a value too deep to write panics.
+pub(crate) fn canonical(
+    interp: &mut Interp,
+    v: &Value,
+    t: &Ty,
+    magic: bool,
+    span: Span,
+) -> Result<String, Failure> {
+    let program = interp.program;
+    let mut w = Writer {
+        interp,
+        program,
+        span,
+    };
+    let text = if magic { w.magic(v, t)? } else { w.node(v, t)? };
     layout::write(&text, span)
 }
 
@@ -89,13 +101,27 @@ fn groups(program: &Program, args: &[GArg]) -> String {
         .collect()
 }
 
-struct Writer<'p> {
+struct Writer<'w, 'p> {
+    interp: &'w mut Interp<'p>,
     program: &'p Program,
     span: Span,
 }
 
-impl Writer<'_> {
-    fn node(&self, v: &Value, t: &Ty) -> Result<Text, Failure> {
+impl Writer<'_, '_> {
+    /// The text of a value, by its type's own Canonical impl where the
+    /// program has one.
+    fn node(&mut self, v: &Value, t: &Ty) -> Result<Text, Failure> {
+        let Some(&id) = self.program.canonical_impls.get(t) else {
+            return self.magic(v, t);
+        };
+        let s = self.interp.canonical_impl(id, v, self.span)?;
+        // Temporary choice (The evaluator, in compiler/README.md): text that
+        // fails #canonical_text_checks is written as the impl returned it
+        Ok(layout::read(&s, self.span)?.unwrap_or_else(|_| Text::word(s)))
+    }
+
+    /// The text of a value in magic's form, whatever impl its type has.
+    fn magic(&mut self, v: &Value, t: &Ty) -> Result<Text, Failure> {
         if stack::exhausted() {
             return Err(layout::too_deep(self.span));
         }
@@ -137,7 +163,7 @@ impl Writer<'_> {
 
     /// A struct or a variant (`#constructed_value_text`): its full name,
     /// every type argument, then every field by name, in declaration order.
-    fn data(&self, adt: Adt, args: &[GArg], d: &crate::value::Data) -> Result<Text, Failure> {
+    fn data(&mut self, adt: Adt, args: &[GArg], d: &crate::value::Data) -> Result<Text, Failure> {
         let Some(info) = self.program.adts.get(&adt) else {
             bug("a value of an unknown struct or enum")
         };
@@ -165,7 +191,7 @@ impl Writer<'_> {
 
     /// A function value (`#function_text_form`): `<fn`, its path, its type
     /// arguments, its type, then what it captured.
-    fn func(&self, f: &Func, t: &Ty) -> Result<Text, Failure> {
+    fn func(&mut self, f: &Func, t: &Ty) -> Result<Text, Failure> {
         let ty = type_text(self.program, t);
         let head = |path: String, targs: String| format!("{path}{targs} {ty}");
         Ok(match f {
