@@ -291,6 +291,45 @@ fn a_generic_let_settles_outputs_by_its_bounds() {
 }
 
 #[test]
+fn a_generic_let_is_called_like_a_define() {
+    // #omitted_type_arguments, #names_known_at_call: with some of its type
+    // arguments, with named arguments, and with both
+    for (body, want) in [
+        (
+            "(let two = {fn [forall A B] |x : A y : B -> B| y})
+             (print (two [i32] 1 \"x\"))",
+            "x\n",
+        ),
+        (
+            "(let id = {fn [forall U] |x : U n : u8 = 3 -> U| x})
+             (print (to_string (id [u8] x = 1)))",
+            "1\n",
+        ),
+        // the default sees the arguments given, and the captures
+        (
+            "(let k = 7_u8)
+             (let pick = {fn [forall A B] |x : A y : B n : u8 = (+ k 1_u8) -> B| (do
+                 (print (to_string n))
+                 y)})
+             (print (pick [i32] y = \"y\" x = 1))
+             (print (pick y = \"z\" n = 2 x = true))",
+            "8\ny\n2\nz\n",
+        ),
+        // called only in another fn, which captures it
+        (
+            "(let k = 7_u8)
+             (let two = {fn [forall A B] |x : A y : B -> B| (do (print (to_string k)) y)})
+             (let use = {fn |-> string| ({fn |-> string| (two [i32] 1 \"x\")})})
+             (print (use))",
+            "7\nx\n",
+        ),
+    ] {
+        let r = run_main("", &format!("(do {body})"));
+        assert_eq!(r.ok(), want, "{body}");
+    }
+}
+
+#[test]
 fn a_generic_let_is_copied_wherever_it_is() {
     // #monomorphization: each use gets its copy, also one in another copy
     // or in a default

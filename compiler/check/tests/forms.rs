@@ -564,6 +564,30 @@ fn a_let_bound_generic_fn_settles_outputs_by_its_bounds() {
 }
 
 #[test]
+fn a_call_of_a_let_bound_generic_fn_is_checked_like_a_defines() {
+    // #omitted_type_arguments, #type_argument_conflicts,
+    // #names_known_at_call: the same messages, with the parameter's name
+    let t = typed(
+        "(define f = {fn |-> Unit| (do
+    (let two = {fn [forall A B] |x : A y : B -> B| y})
+    (two [u8] [u8] [u8] 1 2)
+    (two [u8] \"a\" 1)
+    (two [u8] [u8] 1)
+    (two [u8] z = 1 x = 1)
+    ())})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:3: error (type): two takes two type arguments",
+            "src/main.tsc:4: error (type_mismatch): expected a u8 for x, found a string",
+            "src/main.tsc:5: error (arity): y has no default",
+            "src/main.tsc:6: error (arity): two has no parameter z",
+        ]
+    );
+}
+
+#[test]
 fn an_annotated_generic_fn_keeps_its_own_type() {
     // #let, #generic_fn_text: the annotation is checked, but the type
     // parameters keep the names of the literal, here in a message

@@ -77,7 +77,7 @@ impl<'a> Checker<'a> {
 
     /// A read of a local: each fn between the read and the binding
     /// captures it (`#closures`).
-    fn use_local(&mut self, l: LocalId) {
+    pub(super) fn use_local(&mut self, l: LocalId) {
         for s in self.cx.fn_scopes.iter_mut().rev() {
             if s.bound.contains(&l) {
                 return;

@@ -184,22 +184,21 @@ impl<'a> Checker<'a> {
         match &v.ty {
             Ty::Fn(f) => {
                 let f = (**f).clone();
-                let (params, names_known, generic) = match &v.kind {
-                    E::Local(l) => match self.locals.get(l) {
-                        Some(info) => match &info.names {
-                            Some(n) => ((**n).clone(), true, info.generic),
-                            None => (anonymous(&f), false, info.generic),
-                        },
-                        None => (anonymous(&f), false, false),
-                    },
-                    _ => (anonymous(&f), false, false),
+                let names = match &v.kind {
+                    E::Local(l) => self.locals.get(l).and_then(|info| info.names.as_ref()),
+                    _ => None,
+                };
+                let (params, names_known) = match names {
+                    Some(n) => ((**n).clone(), true),
+                    None => (anonymous(&f), false),
                 };
                 Some(Target::Value {
                     value: v,
                     sig: f,
                     params,
                     names_known,
-                    generic,
+                    // a generic local never gets here (Checker::callee_target)
+                    generic: false,
                 })
             }
             Ty::Error => None,
@@ -237,6 +236,28 @@ impl<'a> Checker<'a> {
             fieldless: false,
         };
         let t = match nr.res {
+            // its type arguments are settled at the call, as a define's are
+            Res::Local(l) if rest.is_empty() && self.locals.get(&l).is_some_and(|i| i.generic) => {
+                let info = self.locals[&l].clone();
+                let Ty::Fn(f) = &info.ty else {
+                    return Err(());
+                };
+                self.use_local(l);
+                Target::Value {
+                    value: ir::Expr {
+                        kind: E::Local(l),
+                        ty: info.ty.clone(),
+                        span: name.span,
+                    },
+                    sig: (**f).clone(),
+                    params: match &info.names {
+                        Some(n) => (**n).clone(),
+                        None => anonymous(f),
+                    },
+                    names_known: info.names.is_some(),
+                    generic: true,
+                }
+            }
             Res::Local(_) => return Ok(None),
             Res::Item(id) => match self.res.item(id).kind {
                 ItemKind::Define { is_fn: true } if rest.is_empty() => {

@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 0/13 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 1/13 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -27,8 +27,8 @@ are accepted, then valid programs that are refused, then messages.
 | [Nested value arguments from an impl's output](#nested-value-arguments-from-an-impls-output) | Accepted | `typeck/call.rs`, `apply` |
 | [Nested value arguments with no call](#nested-value-arguments-with-no-call) | Accepted, and bounds are not proved | `typeck/call.rs`, `apply` |
 | [Expressions in a bound](#expressions-in-a-bound) | Accepted | `typeck/mod.rs`, `lower_bound` |
-| [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | A valid call is refused | `typeck/expr.rs`, `instantiate_local` |
-| [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | A valid call is refused | `typeck/call.rs`, `value_target` |
+| [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
+| [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [A let-bound generic fn that its bounds settle](#a-let-bound-generic-fn-that-its-bounds-settle) | A valid use is refused | `typeck/expr.rs`, `settled` |
 | [Advice that drops type arguments](#advice-that-drops-type-arguments) | The message gives advice that cannot work | `typeck/expr.rs`, `settled` |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | The message is wrong | `typeck/lookup.rs`, `nobody_gave` |
@@ -280,15 +280,15 @@ does not name the rule either.
     (print (two [i32] 1 "x")))})
 ```
 
-It is refused, "nothing settles B; write two [i32] [B]". It should print `x`:
+Fixed. It was refused, "nothing settles B; write two [i32] [B]". It prints `x`:
 the type arguments that a call writes fill the forall list from the left, and
-the arguments settle the rest (`#omitted_type_arguments`). It does when `two`
-is a define, or with both type arguments written.
+the arguments settle the rest (`#omitted_type_arguments`). It already did when
+`two` was a define, or with both type arguments written.
 
-A callee that is a local with type arguments is checked as a value first, by
+A callee that was a local with type arguments was checked as a value first, by
 `instantiate_local`, which needs all of them settled before the call's
-arguments are seen. Likely fix: give `apply` the type arguments, as for a
-define.
+arguments are seen. Now `callee_target` gives `apply` the type arguments, as
+for a define.
 
 ### Named arguments for a let-bound generic fn
 
@@ -298,13 +298,13 @@ define.
     (print (to_string (id [u8] x = 1))))})
 ```
 
-It is refused, "id's names are not known here, so it binds by position". It
-should print `1`: the names are known for a name bound by let directly to a fn
-literal (`#names_known_at_call`). `(id 1_u8 n = 2)`, with no type arguments, is
-fine, and so is the call above when `id` is a define.
+Fixed. It was refused, "id's names are not known here, so it binds by
+position". It prints `1`: the names are known for a name bound by let directly
+to a fn literal (`#names_known_at_call`). `(id 1_u8 n = 2)`, with no type
+arguments, was fine, and so was the call above when `id` was a define.
 
-The cause is the same as in the bug above. `value_target` knows the names of a
-local only, and by then the callee is an instance of one.
+The cause was the same as in the bug above. `value_target` knows the names of a
+local only, and by then the callee was an instance of one.
 
 ### A let-bound generic fn that its bounds settle
 
@@ -392,7 +392,7 @@ One commit or a few for each, with a test that fails before the fix.
       output](#nested-value-arguments-from-an-impls-output) and [with no
       call](#nested-value-arguments-with-no-call).
 - [ ] [Expressions in a bound](#expressions-in-a-bound).
-- [ ] A call of a let-bound generic fn, with [some type
+- [x] A call of a let-bound generic fn, with [some type
       arguments](#some-type-arguments-for-a-let-bound-generic-fn) and with
       [named arguments](#named-arguments-for-a-let-bound-generic-fn).
 - [ ] [A let-bound generic fn that its bounds
@@ -445,3 +445,8 @@ type with the parameters filled in.
 - 2026-12-22, the text of a fn whose type holds a generic one: Inferred: it has
   the names of the fn's own literal (mirrors `#text_describes_value`,
   `#generic_fn_text`).
+- 2026-12-22, calls of a let-bound generic fn: Inferred: fixed in the todo on
+  the older bugs, since a generic fn's own name is called by the same code
+  (mirrors `apply` for a define). A wrong argument is now reported with the
+  parameter's name, as for a define: "expected a u8 for x", not "for argument 1
+  of f".
