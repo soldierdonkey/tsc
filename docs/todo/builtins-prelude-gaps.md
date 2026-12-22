@@ -14,14 +14,14 @@ questions (`#open_list_operations` for good, `#open_to_string_text`,
 
 - **Area:** `builtins`
 - **Added:** 2026-12-11
-- **Progress:** 5/8 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 6/8 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The gaps
 
 | Gap | What is missing | Where |
 | --- | --- | --- |
 | [Containers of a program's types](#containers-of-a-programs-types) | Closed. Only a `Map` that holds a program's own struct or enum still cannot be compared, until `#open_map` | `std/prelude.tsc`; `compiler/eval/src/builtins.rs`, `built_in_only` |
-| [A program's Canonical impls](#a-programs-canonical-impls) | Closed. Outside doc examples, text that `#canonical_text_checks` would refuse is written as the impl returned it ([open](#text-that-fails-its-check)) | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs`, `compiler/eval/src/layout.rs` |
+| [A program's Canonical impls](#a-programs-canonical-impls) | Closed. Outside doc examples, text that `#canonical_text_checks` would refuse is written as the impl returned it ([Decisions](#decisions)) | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs`, `compiler/eval/src/layout.rs` |
 | [Integers of 128 and 256 bits](#integers-of-128-and-256-bits) | Closed. The evaluator still stops on `ubig`, `ibig`, `f128` and `f256`, until milestone 6 | `compiler/eval/src/value.rs`, `compiler/eval/src/num.rs`, `compiler/eval/src/bigint.rs` |
 | [Provisional list operations](#provisional-list-operations) | Closed. The set for good is milestone 5's (`#open_list_operations`) | the spec, `std/prelude.tsc`, `compiler/check/src/builtins.rs`, `compiler/check/src/prelude.rs`, `compiler/eval/src/builtins.rs` |
 | [Doc examples](#doc-examples) | The prelude has 7 doc examples, so most traits have none | `std/prelude.tsc` |
@@ -177,6 +177,7 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
 | The string `canonical` returns | A call of `canonical` on a program's own type gives the string its impl returned, exactly. Text is laid out (`#canonical_layout`) only where the compiler writes it: `debug`, `assert_eq`, a `returns:` value, `canonical_of`, and an impl's text as a part of another value's. The check of `#canonical_text_checks` stays on every string an impl returns. |
 | Brackets of a type argument | In canonical text, a type argument that is itself an applied type or a function type is written in single brackets, `(Option.Some [List i32] value = ...)`, as the spec's examples and code write it (`#one_argument_per_bracket`). The groups of a function's text that can hold several types stay as they are (`#function_text_form`). |
 | Text of a prelude method | A prelude trait's method used as a value always has its path and its type arguments, `<fn std::prelude::max [i32] [i32 i32 -> i32]>`, however its body is written, `+` included. `#builtin_function_text` and the examples that write `<fn + ...>` change. |
+| Text of a built-in function | A built-in function that is no trait's method, such as `at` or `box`, still has no path, but its type arguments are written, as one group: `<fn at [1 i32 5] [[Array i32 5] -> i32]>` (`#builtin_function_text`). |
 | Text that fails its check | Outside doc examples, text that `#canonical_text_checks` would refuse is written as the impl returned it. No longer a temporary choice: the spec says so. |
 | Order of a container's comparison | The spec promises nothing about the order in which `==` and `<` on a container call the items' impls, or where they stop. |
 | Items of an impl's text | `#canonical_layout` says that the text an impl returns is split into items as code is, so `name = value` is one item. |
@@ -233,11 +234,11 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
       `set` from `compiler/check/src/builtins.rs` and
       `compiler/check/src/prelude.rs` to its trait, and update the
       evaluator and the extension's word lists (AGENTS.md, rule 3).
-- [ ] Build the answers of 2026-12-21 in [Decisions](#decisions): the cost
+- [x] Build the answers of 2026-12-21 in [Decisions](#decisions): the cost
       of `push`, the string `canonical` returns, the brackets of a type
-      argument, the text of a prelude method, text that fails its check,
-      and the items of an impl's text, each in the spec and the evaluator
-      together.
+      argument, the text of a prelude method and of a built-in function,
+      text that fails its check, and the items of an impl's text, each in
+      the spec and the evaluator together.
 - [ ] [Doc examples](#doc-examples): give each prelude trait at least one
       doc example, and `cargo test` passes.
 - [ ] Mark milestone 1 done in `docs/roadmap.md`, and delete this todo
@@ -252,7 +253,9 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
 - `compiler/eval/src/builtins.rs`, `compiler/eval/src/text.rs`,
   `compiler/eval/src/value.rs`, `compiler/eval/src/num.rs`, and new
   `compiler/eval/src/bigint.rs` and `compiler/eval/src/layout.rs`
-- `spec/canonical-text.tscd`, `spec/declarations.tscd`
+- `spec/canonical-text.tscd`, `spec/declarations.tscd`,
+  `spec/programs.tscd`, `spec/conventions.tscd`, `spec/generics.tscd`,
+  `spec/grammar.tscd`
 - `compiler/README.md`, and test projects under `compiler/tsym/tests/`
 - `tools/vscode-tsc/build-grammar.js`
 - `docs/roadmap.md`
@@ -264,6 +267,17 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
 - [ ] **d. Chars.** How does a program read a string by char? The author
   may add `as_chars`, giving a string's chars as a list, beside the
   reads by byte. (deferred 2026-12-21)
+
+### Canonical text
+
+- [ ] **e. Text that does not lex.** Outside doc examples, how does
+  `assert_eq` compare two texts that do not lex, which only a broken
+  `Canonical` impl returns (`#failing_text_as_returned`)? The spec ignores
+  the spaces between tokens, and such text has no tokens. The evaluator
+  makes each run of whitespace one space, then compares. Options: say
+  nothing in the spec, or add a sentence to `#failing_text_as_returned`,
+  either with the evaluator's rule or comparing the text exactly. Leaning:
+  say nothing, since only a broken impl gets there. It blocks no step.
 
 ## Notes
 
@@ -326,8 +340,8 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
     container's `<`, by the items' `<`; if neither is less, the containers are
     unordered (mirrors `#ordered_types`, and the intrinsic it replaces).
   - Inferred: the bodies stop at the first two items that differ (mirrors the
-    intrinsics they replace; [open](#order-of-a-containers-comparison) for the
-    spec).
+    intrinsics they replace; the spec promises nothing, by
+    [Decisions](#decisions)).
   - Inferred: the loops of `List` and `Array` are written out twice, with no
     private helper in the prelude (mirrors `#prelude_impls_written_out`).
   - Inferred: `built_in_only` stays for `Map`'s `==`, though no program can
@@ -439,3 +453,34 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
   `#text_dependencies`, `#zip` and `#string_bytes`, now `why:` lines.
 - 2026-12-21, a new step: the answers above change what is built, so they
   get a step of their own, before the doc examples that depend on them.
+- 2026-12-21, the text of a built-in function: considered leaving out the
+  type arguments of a built-in function that is no trait's method, as
+  before, and writing them as one group. The author chose to write them:
+  without them, `at [1]` and `at [2]` have the same text, though they return
+  different items.
+- 2026-12-21, the answers of 2026-12-21: done. The text of a method had also
+  lost the method's own type arguments (`#method_forall`), for a program's
+  traits too, so `pick [u8] [3]` and `pick [u8] [4]` had one text. The depth
+  limit of `#no_growing_recursion` did not see them either, so a method that
+  grew through one never stopped compiling. The spec gained a `why?:` in
+  `#failing_text_as_returned`, `#method_text`, `#builtin_function_text` and
+  `#push_reuses_buffer` to confirm.
+  - Inferred: a method's own type arguments are a second group, after the
+    trait's, for a program's traits as for the prelude's (mirrors
+    `#function_text_form`, and closures inside such a method, which had it).
+  - Inferred: the type arguments of a built-in function are in the order of
+    its forall list (mirrors a program's generic function, and
+    `value_of [4]`).
+  - Inferred: the spec's own examples write `std::prelude::+` in full, though
+    they belong to no module (mirrors `#prelude_module`).
+  - Inferred: a constructor or an accessor as a function has single brackets
+    too, as `<fn Option.Some [List i32] ...>` (mirrors
+    `#builtin_function_text`, "as code writes it").
+  - Inferred: `unbox [Box u8]`, `<Type Argument>` and the advice in the type
+    pass's messages follow the single form (mirrors
+    `#one_argument_per_bracket`).
+  - Inferred: the string of a built-in impl, as from `(canonical (list t))`,
+    is laid out, with an impl's text inside it (mirrors
+    `#builtin_canonical_impls`, whose text the compiler writes).
+  - Inferred: text that fails its check, inside a form, is one item and does
+    not spread the form (mirrors `node` in `compiler/eval/src/text.rs`).
