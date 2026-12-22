@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use eval::TestReport;
 use syntax::ast::ItemKind;
-use syntax::examples::read_examples;
+use syntax::examples::{OutcomeKind, read_examples};
 use syntax::{Project, load_project};
 
 fn examples_dir() -> PathBuf {
@@ -44,6 +44,16 @@ fn every_prelude_trait_has_an_example() {
         .find(|m| syntax::prelude::is_prelude(&m.path))
         .expect("the prelude");
     let examples = read_examples(prelude, &project.sources.file(prelude.file).text);
+    // an example that states no result passes whatever the prelude does
+    for ex in &examples {
+        let checked = ex.outcomes.iter().any(|o| {
+            matches!(
+                o.kind,
+                OutcomeKind::Returns(_) | OutcomeKind::Prints(_) | OutcomeKind::Panics(_)
+            )
+        });
+        assert!(checked, "line {}: no outcome", ex.lines.start + 1);
+    }
     let mut traits = 0;
     for item in &prelude.items {
         let ItemKind::Trait {
