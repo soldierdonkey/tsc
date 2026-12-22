@@ -8,7 +8,7 @@ evaluator.
 
 - **Area:** `compiler`
 - **Added:** 2026-12-21
-- **Progress:** 0/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 1/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs
 
@@ -145,17 +145,22 @@ impl is missing, and the message should say that.
 The example passes, whatever `twice` gives. By `#outcome_words` only a
 trailing comment states an outcome, so `tsym test` follows the spec. But
 the mistake is easy to make and hides a test that checks nothing: three of
-the repo's own tests had it. What to do is [open](#open-questions).
+the repo's own tests had it. So it becomes an error
+([Decisions](#decisions)).
 
 ## Decisions
 
-None yet.
+Settled on 2026-12-21. Change them here if the plan changes.
+
+| Topic | Decision |
+|-------|----------|
+| Outcomes on a line of their own | In a doc example, a comment on a line of its own that starts with an outcome word is an error, which says to put it at the end of the item's line. `#outcome_words` says so. The lines that continue a `prints:` stay as they are. |
 
 ## Steps
 
 One commit or a few for each bug, with a test that fails before the fix.
 
-- [ ] Settle the [open question](#open-questions) (`/resolve`).
+- [x] Settle the open question on outcomes.
 - [ ] [A list pattern that is no catch-all](#a-list-pattern-that-is-no-catch-all).
 - [ ] [The text of a closure over a generic fn](#the-text-of-a-closure-over-a-generic-fn).
 - [ ] [Growth the depth limit misses](#growth-the-depth-limit-misses), and
@@ -165,7 +170,7 @@ One commit or a few for each bug, with a test that fails before the fix.
       and [lists of Never](#lists-of-never).
 - [ ] [Two unclear messages](#two-unclear-messages).
 - [ ] [Outcomes on a line of their own](#outcomes-on-a-line-of-their-own),
-      as the open question settles it, with the spec.
+      as [Decisions](#decisions) has it, with the spec.
 - [ ] Delete this todo with its `docs/TODO.md` row and its row in the
       roadmap.
 
@@ -177,21 +182,18 @@ One commit or a few for each bug, with a test that fails before the fix.
 - Tests in `compiler/check/tests/`, `compiler/eval/tests/` and
   `compiler/syntax/tests/`
 - `compiler/README.md`
-- `spec/doc-comments.tscd`, if outcomes on a line of their own change
+- `spec/doc-comments.tscd`
 
 ## Open questions
 
-### Outcomes
-
-- [ ] What should happen to a comment on a line of its own in an example
-  that starts with an outcome word? Options: (1) an error that says to put
-  it at the end of the item's line; (2) a warning; (3) it states an outcome
-  of the item above; (4) nothing, as today. Leaning: (1), since such a
-  comment is almost always a mistake, and it makes a test pass that checks
-  nothing. It changes `#outcome_words`.
+None.
 
 ## Notes
 
 - 2026-12-21, starting point: found by the reviews of the todo that closed
   milestone 1, each older than that work. The first one was also offered as
   a session of its own, so check whether it is fixed already.
+- 2026-12-21, outcomes on a line of their own: considered an error, a
+  warning, an outcome of the item above, and nothing, as before. Chose the
+  error: such a comment is almost always a mistake, and it makes a test
+  pass that checks nothing.
