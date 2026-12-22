@@ -473,7 +473,13 @@
 ; - #exhaustive_match A match must be exhaustive: for every possible value
 ;   of type T, some arm applies. A match that is not exhaustive is a
 ;   compile error.
+;   A value that cannot exist needs no arm. So a variant needs none when the
+;   type of one of its fields has no finite value (#uninhabited), as
+;   Result.Error in a [Result i32 Never]. In a generic body a type parameter
+;   counts as having values, whatever a call makes it.
 ;   why?: a match always produces a U, so no value may be left without one
+;   why?: a generic body is checked once, before any call says what its type
+;   parameters are (#checked_once)
 ; - #guards_not_exhaustive An arm with a guard does not count
 ;   toward exhaustiveness.
 ;   why?: its guard may be false, and the compiler cannot know in general
@@ -488,6 +494,12 @@
 (match true
     true  => "yes"
     false => "no")  ; exhaustive without _: bool has two values  [#exhaustive_match]
+{fn |r : [Result i32 Never] -> i32|
+    (match r (Result.Ok value = x) => x)}  ; ok: no Result.Error can exist  [#exhaustive_match]
+{fn [forall T] |r : [Result i32 T] -> i32|
+    (match r (Result.Ok value = x) => x)}
+    ; error: not exhaustive; a T may have values  [#exhaustive_match]
+{fn |x : Never -> i32| (match x)}  ; ok: x has no value, so no arm is needed  [#exhaustive_match]
 (match weapon
     (Weapon.Sword sword = _)               => false
     (Weapon.Bow damage = d) if (> d 10.0)  => true
@@ -699,7 +711,8 @@
 ;   (if true 5 2.5)) would compile while (if true 5 2.5) does not
 ;   (#if_branch_types).
 ; - #open_unreachable_arm Does an arm that can never apply, such as one
-;   after a _ arm, warn?
+;   after a _ arm, or one for a variant that cannot exist
+;   (#exhaustive_match), warn?
 ; - #open_number_literals Refine the number literal rules (#number_literals,
 ;   #literal_types). (todo)
 ;   - Should a written type reach further into an expression than the
