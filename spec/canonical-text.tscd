@@ -247,9 +247,12 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;   text. Two examples may give one path to different code, which is
 ;   harmless, since each is a program of its own (#example_scope)
 ; - #builtin_function_text A built-in function that is no trait's method,
-;   such as not, box or fill (#prelude_contents), has no path, and its type
-;   arguments are not written, except value_of's (#value_of): <fn not [bool
-;   -> bool]>. A field accessor (#struct_field_access) or a constructor
+;   such as not, box or fill (#prelude_contents), has no path. Its type
+;   arguments are one group, in the order of its forall list, as a
+;   program's generic function has:
+;     <fn not [bool -> bool]>
+;     <fn at [1 i32 5] [[Array i32 5] -> i32]>
+;   A field accessor (#struct_field_access) or a constructor
 ;   (#constructor_is_function, #variant_constructor) is written as code
 ;   writes it, with every type argument for a generic struct or enum, each
 ;   in brackets of its own:
@@ -257,6 +260,8 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;     <fn m::Couple.first [u8] [string] [[m::Couple u8 string] -> u8]>
 ;     <fn m::Employee [string u32 string f64 -> m::Employee]>
 ;     <fn Option.Some [i32] [i32 -> [Option i32]]>
+;   why?: at [1] and at [2] return different items, so their text must
+;   differ (#canonical_follows_equality)
 ; - #method_text A trait's method used as a value is its path, then the
 ;   trait's type arguments as one group, then those of the method's own
 ;   forall list (#method_forall), if it has one, as another:
@@ -321,6 +326,8 @@ sum_u32          ; returns: <fn std::prelude::+ [u32] [u32 u32 -> u32]>         
 fold [List i32] [i32] [u64]
     ; returns: <fn std::prelude::fold [[List i32] i32] [u64] [[List i32] u64 [u64 i32 -> u64] -> u64]>  [#method_text]
 not              ; returns: <fn not [bool -> bool]>                               [#builtin_function_text]
+at [1] [i32] [5]
+    ; returns: <fn at [1 i32 5] [[Array i32 5] -> i32]>  [#builtin_function_text]
 Employee.dept    ; returns: <fn Employee.dept [Employee -> string]>               [#builtin_function_text]
 Point            ; returns: <fn Point [i32 i32 -> Point]>                         [#builtin_function_text]
 Option.Some [u8]

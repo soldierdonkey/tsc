@@ -459,6 +459,27 @@ fn a_methods_own_type_arguments_are_a_group() {
 }
 
 #[test]
+fn built_in_functions_have_no_path() {
+    // #builtin_function_text: their type arguments are one group, so two
+    // functions that differ only there have different text
+    for (expr, want) in [
+        ("not", "not [bool -> bool]"),
+        ("and", "and [bool bool -> bool]"),
+        ("box [u8]", "box [u8] [u8 -> [Box u8]]"),
+        (
+            "box [List u8]",
+            "box [[List u8]] [[List u8] -> [Box [List u8]]]",
+        ),
+        ("fill [3] [u8]", "fill [3 u8] [u8 -> [Array u8 3]]"),
+        ("at [1] [i32] [5]", "at [1 i32 5] [[Array i32 5] -> i32]"),
+        ("at [2] [i32] [5]", "at [2 i32 5] [[Array i32 5] -> i32]"),
+        ("value_of [4]", "value_of [4] [-> usize]"),
+    ] {
+        assert_eq!(text(expr), format!("<fn {want}>"), "{expr}");
+    }
+}
+
+#[test]
 fn prelude_methods_have_a_path() {
     // #method_text: whether the body is intrinsic or written in TSC
     for (expr, want) in [

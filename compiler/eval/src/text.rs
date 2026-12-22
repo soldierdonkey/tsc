@@ -216,9 +216,8 @@ impl Writer<'_, '_> {
                             let (of_trait, own) = targs.split_at(targs.len() - own);
                             head(path, path_groups(self.program, [of_trait, own]))
                         } else {
-                            // #builtin_function_text: no path, and no type
-                            // arguments
-                            head(b.name.to_string(), String::new())
+                            // #builtin_function_text: no path
+                            head(b.name.to_string(), path_groups(self.program, [targs]))
                         }
                     }
                     // as code writes it, with every type argument
