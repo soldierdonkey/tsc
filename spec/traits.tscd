@@ -593,8 +593,9 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ;   why: it is the same lookup a call in that module would run, so the
 ;   overlap check and impl lookup never disagree
 ;   Adding an impl can therefore make two other impls overlap. The error
-;   is reported in each module whose search scope holds all three. Impls
-;   that only a missing impl keeps apart warn before that (#latent_overlap).
+;   is reported in each module whose search scope holds all three. Two
+;   impls that an added impl may make overlap warn before that
+;   (#latent_overlap).
 ; - #one_impl_per_inputs Two impls with the same inputs always overlap. So a
 ;   program holds at most one impl for each trait and tuple of input types,
 ;   even across modules.
