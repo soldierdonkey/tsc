@@ -252,7 +252,12 @@ without a word.
   rule `#goal_stack` and corrects its reason for caching: "every goal on a
   cycle fails from any starting point" is then not true, since a goal on the
   cycle may hold through another impl. A failed goal could be cached only if
-  no repeat of a goal still being proved made it fail. Leaning: (a).
+  no repeat of a goal still being proved made it fail. (b) keeps the rule,
+  but that reason also says "there is no backtracking", and these words need
+  a change under (b) too, since lookup now goes from an impl whose bounds fail
+  to the next. What the reason concludes still holds under (b): a repeat ends
+  the whole lookup, so every goal on a cycle fails from any starting point.
+  Leaning: (a).
   `#goal_stack` says that an impl that vouches for itself never holds, so the
   overlap check would accept the program above, and a call must agree with
   it (`#bound_overlap_judgment`). It only turns errors into valid programs. A
