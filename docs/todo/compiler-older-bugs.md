@@ -263,9 +263,10 @@ Settled on 2026-12-21 and 2026-12-22. Change them here if the plan changes.
 | Outcomes on a line of their own | In a doc example, a comment on a line of its own that starts with an outcome word is an error, which says to put it at the end of the item's line. `#outcome_words` says so. The lines that continue a `prints:` stay as they are. |
 | A repeated goal when another impl could hold | A goal that repeats fails only the impl that needs it, and the other impls whose headers match are still tried. It is an error only when none of them proves the goal. `#goal_stack` and `#several_headers_match` say so. A failed goal can be cached unless a repeat of a goal still being proved made it fail. |
 | An argument of type Never | It settles no type parameter, so T must be given in `(id (panic))` and `(list (panic))`, as the compiler does now. `#settled_by_arguments` says so. |
-| Latent overlap when outputs keep two impls apart | Such impls never warn, beside the exception for Lt and Le in `#latent_overlap_warning`: a bound names another output than the one its inputs give, or two bounds name different outputs for the same inputs. |
+| Latent overlap when outputs keep two impls apart | Such impls never warn when the output is named in a bound of one of the two impls themselves: it names another output than the one its inputs give, or two of their bounds name different outputs for the same inputs. Further down a chain they do warn, and the chain may end at the output that differs (`#latent_overlap_warning`, `#latent_overlap_message`). |
 | Latent overlap when only a repeat keeps two impls apart | Such impls do warn. The chain in the warning may end at a goal that repeats, and the warning says that this goal depends on itself (`#latent_overlap_message`). |
-| The cost of a repeat that succeeds | `#open_structural_cycles` says that impls kept apart only by a repeat could overlap once such a repeat succeeds. Its other sentences stay. |
+| The cost of a repeat that succeeds | `#open_structural_cycles` says that it only turns errors into valid programs, except that impls kept apart only by a repeat could overlap once such a repeat succeeds. `#goal_stack` no longer says that it would only accept more programs. |
+| When a repeat that succeeds is settled | By the freeze: the row of `#open_structural_cycles` is under [milestone 10](../roadmap.md#10-spec-freeze-and-self-hosting) of the roadmap. |
 | The type of a match with no arms | Never. `#arm_types` says so. |
 | Bugs found during this todo | The two on a generic fn that calls itself are fixed here, in a step before the last. The others are in [compiler-front-end-bugs](compiler-front-end-bugs.md), crashes and wrong text first. |
 | Slow lookups | They have a todo of their own, [compiler-slow-lookups](compiler-slow-lookups.md). |
@@ -290,8 +291,8 @@ One commit or a few for each bug, with a test that fails before the fix.
 - [ ] A generic fn that calls itself, [at other
       types](#a-generic-fn-that-calls-itself-at-other-types) and [with its own
       output](#a-generic-fn-that-calls-itself-with-its-own-output).
-- [ ] Delete this todo with its `docs/TODO.md` row and its row in the
-      roadmap.
+- [ ] Once the [open question](#open-questions) is settled, delete this todo
+      with its `docs/TODO.md` row and its row in the roadmap.
 
 ## Files
 
@@ -310,20 +311,32 @@ One commit or a few for each bug, with a test that fails before the fix.
 
 ## Open questions
 
-None of them blocks a step above.
+It blocks only the last step, which deletes this file: settle it before then.
 
-### When a repeat that succeeds is settled
+### Lt and Le further down a chain
 
-`#open_structural_cycles` now says that letting a repeated goal succeed could
-make a valid program an error. The [roadmap](../roadmap.md#open-questions) has
-it as deferred past 1.0, but defers only a question that breaks no program. One
-that could is settled by the freeze at the latest.
+`#latent_overlap_warning` says that Lt and Le never keep impls apart in a way
+that warns, since no impl can make them hold, and `#bounds_separate_impls` says
+the same. That is true of the bounds of the two impls themselves. Further down a
+chain it is not, as it was not for outputs:
 
-- [ ] Does its row move? Options: (a) it goes under
-  [milestone 10](../roadmap.md#10-spec-freeze-and-self-hosting), and the freeze
-  settles whether a repeat may ever succeed; or (b) it stays past 1.0, and a
-  later change that breaks such a program needs a new edition. Leaning: (a), by
-  the roadmap's own rule.
+```
+(impl [forall (N : usize) with [Lt 7 N]] [Fits [Dial N]] ...)
+(impl [forall (N : usize) with [Fits [Dial N]]] [Label [Dial N]] ...)
+(impl [Label [Dial 3]] ...)
+```
+
+Only `[Lt 7 3]` keeps the two Label impls apart, so they do not warn. But
+`(impl [Fits [Dial 3]] ...)` may be added. It overlaps no other Fits impl, and
+it makes the Label impls overlap.
+
+- [ ] Do such impls warn? Options: (a) yes, as for outputs: only an Lt or Le in
+  a bound of one of the two impls keeps them apart without a warning, and the
+  chain in `#latent_overlap_message` may also end at an Lt or Le that does not
+  hold; or (b) no, as the spec has it, and its reason is limited to direct
+  bounds. Leaning: (a), since the same impl may be added as for outputs, and
+  one rule then covers both. The lint is not built, so neither changes a
+  program.
 
 ## Notes
 
@@ -524,14 +537,23 @@ that could is settled by the freeze at the latest.
 - 2026-12-22, impls that only outputs keep apart: considered a warning, as for
   any other bound that fails, and none. The owner chose none: the warning is
   about an impl that may be added, and here none can be
-  (`#one_impl_per_inputs`). Where a missing impl keeps such a pair apart as
-  well, Inferred: they do not warn either, since adding it would not make them
-  overlap (mirrors the exception for Lt and Le in `#latent_overlap_warning`).
+  (`#one_impl_per_inputs`). That was limited to direct bounds later; see the
+  note on outputs further down a chain. Where a missing impl keeps such a pair
+  apart as well, Inferred: they do not warn either, since adding it would not
+  make them overlap (mirrors the exception for Lt and Le in
+  `#latent_overlap_warning`).
 - 2026-12-22, impls that only a repeat keeps apart: considered no warning, and
   one whose chain ends at the repeat. The owner chose the second. The reason
   put forward was that one more impl for a goal on the cycle would make them
-  overlap. That is so, but such an impl always overlaps the one on the cycle
-  too, whose bounds then hold. So the spec states the rule without a reason.
+  overlap. That is so in some programs and not in others, and the spec states
+  the rule without a reason. The two Label impls below are for `[Crate T]`,
+  with the bound given, and for `[Crate u8]`; the others are for `[Crate T]`:
+  - Label needs Ping, and Ping and Pong need each other. An added impl for
+    `[Ping [Crate u8]]` makes Pong hold, and so the old Ping impl too. The two
+    Ping impls overlap, so the added one is an error itself.
+  - Label needs Loop, Loop needs Ping, and Ping and Pong need each other. An
+    added impl for `[Loop [Crate u8]]` overlaps nothing, since the old Loop
+    impl still fails by the repeat. It makes only the two Label impls overlap.
 - 2026-12-22, where a missing impl could be written: Inferred: the warning says
   it only for a goal with no impl, not for one that repeats (mirrors
   `#latent_overlap_message`, "where that impl could be written").
@@ -549,3 +571,16 @@ that could is settled by the freeze at the latest.
 - 2026-12-22, slow lookups: considered a step of this todo, a todo of their
   own, and leaving them. The owner chose a todo of their own, since no program
   gives a wrong result. The times and programs are there.
+- 2026-12-22, outputs further down a chain: considered never warning, and
+  limiting that to the bounds of the two impls themselves. The owner chose the
+  second: when an impl's bound needs another impl, and that one fails by an
+  output, an impl may be added in between, and the two then overlap. Inferred:
+  the message says which output the bound names and which one its inputs give,
+  and not where an impl could be added (mirrors the note on where a missing
+  impl could be written).
+- 2026-12-22, when a repeat that succeeds is settled: considered milestone 10,
+  and leaving it past 1.0, where a change that breaks a program needs a new
+  edition. The owner chose milestone 10, by the roadmap's own rule. Two
+  sentences that said it breaks nothing were corrected with it. Inferred: "so
+  it can be done at any time" leaves `#open_structural_cycles` too, since it
+  rested on one of them.
