@@ -27,6 +27,9 @@ pub enum Proof {
     Fact,
     /// A program's impl, by index, with its parameters filled in.
     Impl { index: usize, subst: Subst },
+    /// Canonical's impl for every function type, which no source declares
+    /// (`#function_canonical_impl`).
+    FnCanonical,
 }
 
 #[derive(Clone, Debug)]
@@ -49,6 +52,8 @@ pub struct Solver<'t> {
     pub traits: &'t HashMap<ItemId, TraitInfo>,
     pub impls: &'t [ImplInfo],
     pub scope: &'t [Goal],
+    /// The prelude's Canonical.
+    pub canonical: Option<ItemId>,
 }
 
 pub fn inputs_of(traits: &HashMap<ItemId, TraitInfo>, tr: TraitRef) -> usize {
@@ -104,6 +109,17 @@ impl Solver<'_> {
             }
         }
         match g.tr {
+            // #function_canonical_impl: no header can name every function
+            // type, so the compiler has this impl
+            TraitRef::Item(t)
+                if Some(t) == self.canonical
+                    && matches!(g.args.first(), Some(GArg::Ty(Ty::Fn(_)))) =>
+            {
+                Ok(Found {
+                    outputs: vec![],
+                    proof: Proof::FnCanonical,
+                })
+            }
             TraitRef::Item(_) => {
                 for (index, imp) in self.impls.iter().enumerate() {
                     if imp.header.tr != g.tr {
@@ -304,6 +320,7 @@ impl<'a> Checker<'a> {
             traits: &self.traits,
             impls: &self.impls,
             scope: &self.cx.bounds,
+            canonical: self.res.prelude_item("Canonical"),
         }
     }
 

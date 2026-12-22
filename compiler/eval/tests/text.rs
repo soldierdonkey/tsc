@@ -232,6 +232,32 @@ fn canonical_and_canonical_of() {
 }
 
 #[test]
+fn function_types_have_a_canonical_impl() {
+    // #function_canonical_impl: canonical takes a function, and a function
+    // type meets [Canonical T], in a call's bound and in an impl's
+    assert_eq!(
+        printed("(canonical factorial)"),
+        "<fn main::factorial [u64 -> u64]>"
+    );
+    assert_eq!(
+        printed("(canonical (list factorial))"),
+        "(list\n    <fn main::factorial [u64 -> u64]>)"
+    );
+    let items = format!(
+        "{ITEMS}(define show_some = {{fn [forall T with [Canonical T]] |x : T -> string| (canonical x)}})
+        (define show_item = {{fn [forall T with [Canonical T]] |xs : [List T] -> string| (canonical xs)}})"
+    );
+    let r = run_main(
+        &items,
+        "(do (print (show_some sum_u32)) (print (show_item (list {add_to 1}))))",
+    );
+    assert_eq!(
+        r.ok(),
+        "<fn + [u32 u32 -> u32]>\n(list\n    <fn main::add_to::add [u32 -> u32] |x = 1|>)\n"
+    );
+}
+
+#[test]
 fn debug_writes_to_standard_error() {
     // #debug, #magic_per_part
     let r = run_main(ITEMS, "(do (print \"out\") (debug (Size wide = 1)))");

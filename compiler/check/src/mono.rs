@@ -15,6 +15,7 @@ use std::rc::Rc;
 use syntax::diag::category;
 use syntax::{Diagnostic, Span};
 
+use crate::builtins::intrinsic;
 use crate::deps::{Dependencies, Node};
 use crate::ir::{self, Callee, Expr, ExprKind as E, FnDef, FnRef, InstId, PatKind as P, walk_mut};
 use crate::resolve::{ItemId, ItemKind, LocalId, Owner, Resolution};
@@ -226,6 +227,7 @@ impl Mono<'_> {
             traits: &self.typed.traits,
             impls: &self.typed.impls,
             scope: &[],
+            canonical: self.res.prelude_item("Canonical"),
         };
         let found = match solver.find(&goal) {
             Ok(f) => f,
@@ -235,8 +237,13 @@ impl Mono<'_> {
                 return None;
             }
         };
-        let Proof::Impl { index, subst } = found.proof else {
-            return None;
+        let (index, subst) = match found.proof {
+            Proof::Impl { index, subst } => (index, subst),
+            Proof::FnCanonical => {
+                let id = intrinsic("canonical")?;
+                return Some(FnRef::Builtin { id, targs });
+            }
+            Proof::Scope | Proof::Fact => return None,
         };
         let imp = &self.typed.impls[index];
         let own = targs[n..].to_vec();
