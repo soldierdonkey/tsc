@@ -29,7 +29,7 @@ fn the_preludes_examples_pass() {
     let project = common::project(&[("main", "(define main = {fn |-> Unit| ()})\n")]);
     let report = eval::with_stack(|| eval::test_project(&project, true, &mut std::io::sink()));
     assert_eq!(report.failed(), 0, "{}", report.render());
-    assert_eq!(report.passed(), 58, "{}", report.render());
+    assert_eq!(report.passed(), 80, "{}", report.render());
 }
 
 #[test]

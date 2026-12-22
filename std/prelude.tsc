@@ -468,11 +468,20 @@
 
 ;: Equality. == need not be reflexive: a NaN is not equal to itself.
 ;: type T: the type compared
+;: example main:
+;:   (let nan = (/ 0.0 0.0))
+;:   (list (== nan nan) (!= nan nan))  ; returns: (list false true)
+;: example main:
+;:   (== 0.0 -0.0)  ; returns: true
 (trait [PartialEq T]
     ;: Returns whether two values are equal.
     ;: param 1: the first value
     ;: param 2: the second value
     ;: returns: true if they are equal
+    ;: example main:
+    ;:   (== 2 2)  ; returns: true
+    ;: example main:
+    ;:   (== "a" "b")  ; returns: false
     == : [T T -> bool]
 
     ;: Returns whether two values are not equal.
@@ -510,6 +519,18 @@
 (impl [PartialEq ParseError] == = intrinsic)
 ; the containers compare their items with the items' own == (#equality), in
 ; order, up to the first two that differ
+;: Two lists are equal when they have the same length and equal items.
+;: example main:
+;:   (== (list 1 2) (list 1 2))  ; returns: true
+;: example main:
+;:   (== (list 1 2) (list 1 2 3))  ; returns: false
+;: example main:
+;:   (== (list [i32]) (list [i32]))  ; returns: true
+;: example:
+;:   (struct Tag |id : i32 note : string|)
+;:   (impl [PartialEq Tag] == = {fn |a : Tag b : Tag -> bool| (== a.id b.id)})
+;:   (define main = {fn |-> Unit|
+;:       (print (to_string (== (list (Tag id = 1 note = "old")) (list (Tag id = 1 note = "new")))))})  ; prints: true
 (impl [forall T with [PartialEq T]] [PartialEq [List T]]
     == = {fn |a : [List T] b : [List T] -> bool|
         (loop |i : usize = 0 -> bool|
@@ -549,6 +570,10 @@
 ;: Equality that is reflexive: every value equals itself.
 ;: type T: the type compared
 ;: law: (== a a) is true for every a
+;: example main:
+;:   (let contains = {fn [forall T with [Eq T]] |xs : [List T] x : T -> bool|
+;:       (fold xs false {fn |found : bool y : T -> bool| (or found (== x y))})})
+;:   (contains (list "a" "b") "b")  ; returns: true
 (trait [Eq T] with [PartialEq T])
 (impl [Eq u8])
 (impl [Eq u16])
@@ -583,11 +608,21 @@
 ;: Ordering. Some pairs may be unordered: every comparison with a NaN is
 ;: false (#nan_comparison).
 ;: type T: the type compared
+;: example main:
+;:   (let nan = (/ 0.0 0.0))
+;:   (list (< nan 1.0) (> nan 1.0) (<= nan nan) (>= nan nan))  ; returns: (list false false false false)
+;: example main:
+;:   (let nan = (/ 0.0 0.0))
+;:   (list (min nan 1.0) (max 1.0 nan) (clamp 5.0 nan 10.0))  ; returns: (list nan nan nan)
 (trait [PartialOrd T] with [PartialEq T]
     ;: Returns whether one value is less than another.
     ;: param 1: the first value
     ;: param 2: the second value
     ;: returns: true if the first is less than the second
+    ;: example main:
+    ;:   (< 2 3)  ; returns: true
+    ;: example main:
+    ;:   (< "Z" "a")  ; returns: true
     < : [T T -> bool]
 
     ;: Returns whether one value is greater than another.
@@ -639,6 +674,8 @@
     ;: panics: bad_bounds, when low is greater than high
     ;: example main:
     ;:   (clamp 15 0 10)  ; returns: 10
+    ;: example main:
+    ;:   (clamp 5 10 0)  ; panics: bad_bounds
     clamp = {fn |a : T low : T high : T -> T|
         (if (< high low)
             (panic "low is greater than high" kind = bad_bounds)  ; (#panic_kind)
@@ -686,6 +723,11 @@
     max = intrinsic
     clamp = intrinsic)
 ; the first two items that differ, by ==, decide (#ordered_types)
+;: Lists are in lexicographic order, and a list that ends first is the smaller.
+;: example main:
+;:   (< (list 1 9) (list 2 0))  ; returns: true
+;: example main:
+;:   (< (list 1 2) (list 1 2 0))  ; returns: true
 (impl [forall T with [PartialOrd T]] [PartialOrd [List T]]
     < = {fn |a : [List T] b : [List T] -> bool|
         (loop |i : usize = 0 -> bool|
@@ -703,12 +745,18 @@
                 (Pair (Option.None) (Option.Some _))   => true
                 _                                      => false))})
 ; Option.None is less than every Option.Some (#ordered_enums)
+;: Option.None is less than every Option.Some.
+;: example main:
+;:   (< (Option.None [i32]) (Option.Some -1))  ; returns: true
 (impl [forall T with [PartialOrd T]] [PartialOrd [Option T]]
     < = {fn |a : [Option T] b : [Option T] -> bool|
         (match (Pair a b)
             (Pair (Option.Some x) (Option.Some y)) => (< x y)
             (Pair (Option.None) (Option.Some _))   => true
             _                                      => false)})
+;: The first values decide, and the second ones when the first are equal.
+;: example main:
+;:   (< (Pair 1 "b") (Pair 1 "a"))  ; returns: false
 (impl [forall A B with [PartialOrd A] [PartialOrd B]] [PartialOrd [Pair A B]]
     < = {fn |a : [Pair A B] b : [Pair A B] -> bool|
         (if (== a.first b.first) (< a.second b.second) (< a.first b.first))})
@@ -718,6 +766,10 @@
 ;: A total order: every two values are ordered.
 ;: type T: the type compared
 ;: law: exactly one of (< a b), (== a b) and (< b a) is true for every a and b
+;: example main:
+;:   (let largest = {fn [forall T with [Ord T]] |xs : [List T] least : T -> T|
+;:       (fold xs least max [T])})
+;:   (largest (list "fig" "kiwi" "apple") "")  ; returns: "kiwi"
 (trait [Ord T] with [Eq T] [PartialOrd T])
 (impl [Ord u8])
 (impl [Ord u16])
@@ -753,6 +805,13 @@
     ;: param 1: the first value
     ;: param 2: the second value
     ;: returns: true if their bits are the same; big integers compare by value
+    ;: example main:
+    ;:   (bineq 5 5)  ; returns: true
+    ;: example main:
+    ;:   (bineq 0.0 -0.0)  ; returns: false
+    ;: example main:
+    ;:   (let nan = (/ 0.0 0.0))
+    ;:   (bineq nan nan)  ; returns: true
     bineq : [T T -> bool])
 (impl [BinEq u8] bineq = intrinsic)
 (impl [BinEq u16] bineq = intrinsic)
