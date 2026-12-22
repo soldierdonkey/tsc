@@ -857,3 +857,41 @@ fn each_call_runs_the_impl_whose_bounds_hold() {
              (print (to_string (+ 1 (open (W inner = (Size n = 4))))))})");
     assert_eq!(r.ok(), "5\n");
 }
+
+#[test]
+fn an_output_may_keep_two_impls_apart() {
+    // #several_headers_match, #lookup_by_inputs
+    let types = "(struct [W T] |inner : T|)
+         (struct Size |n : i32|)
+         (trait [Open T Out] given T open : [T -> Out])
+         (trait [Say T] say : [T -> string])
+         (impl [Open u8 string] open = {fn |x : u8 -> string| \"opened\"})
+         (impl [Open i32 i32] open = {fn |x : i32 -> i32| (+ x 1)})
+         (impl [Open Size string] open = {fn |s : Size -> string| \"size\"})";
+    let number = "(impl [forall T with [Open T i32]] [Say [W T]]
+             say = {fn |w : [W T] -> string| (to_string (+ 1 (open w.inner)))})";
+    let text = "(impl [forall T with [Open T string]] [Say [W T]]
+             say = {fn |w : [W T] -> string| (+ \"s \" (open w.inner))})";
+    for impls in [[number, text], [text, number]] {
+        let r = run(&format!(
+            "{types}{}
+             (define tell = {{fn [forall T with [Open T string]] |x : T -> string|
+                 (say (W inner = x))}})
+             (define main = {{fn |-> Unit| (do
+                 (print (say (W inner = 1)))
+                 (print (say (W inner = 1_u8)))
+                 (print (tell 1_u8)))}})",
+            impls.concat()
+        ));
+        assert_eq!(r.ok(), "3\ns opened\ns opened\n");
+    }
+    // Size has no Canonical impl, and opens to a string
+    let r = run(&format!(
+        "{types}
+         (impl [forall T with [Canonical T]] [Say [W T]]
+             say = {{fn |w : [W T] -> string| (canonical w.inner)}})
+         {number}{text}
+         (define main = {{fn |-> Unit| (print (say (W inner = (Size n = 1))))}})"
+    ));
+    assert_eq!(r.ok(), "s size\n");
+}

@@ -205,6 +205,104 @@ fn a_goal_no_impl_proves_is_an_error() {
 }
 
 #[test]
+fn a_bound_that_names_another_output_does_not_hold() {
+    // #several_headers_match, #lookup_by_inputs: the output keeps the impls
+    // apart, whichever comes first
+    let types = "(struct [W T] |inner : T|)
+(trait [Open T Out] given T open : [T -> Out])
+(trait [Shut T Out] given T shut : [T -> Out])
+(trait [Both T Out] given T both : [T -> Out])
+(impl [Open u8 string] open = {fn |x : u8 -> string| \"\"})
+(impl [Open i32 i32] open = {fn |x : i32 -> i32| x})
+(impl [Shut u8 i32] shut = {fn |x : u8 -> i32| 5})
+(impl [Shut i32 i32] shut = {fn |x : i32 -> i32| 7})\n";
+    let number = "(impl [forall T with [Open T i32]] [Both [W T] bool]
+        both = {fn |w : [W T] -> bool| (== 1 (open w.inner))})\n";
+    let text = "(impl [forall T with [Open T string]] [Both [W T] string]
+        both = {fn |w : [W T] -> string| (open w.inner)})\n";
+    for impls in [[number, text], [text, number]] {
+        let t = typed(&format!(
+            "{types}{}(define a = (both (W inner = 1)))
+             (define b = (both (W inner = 1_u8)))
+             (define c = {{fn [forall T with [Open T string]] |x : T -> string|
+                 (both (W inner = x))}})",
+            impls.concat()
+        ));
+        assert_errors(&t, &[]);
+        assert_eq!(t.ty("a"), "bool");
+        assert_eq!(t.ty("b"), "string");
+    }
+    // with no other impl it is an error, by an impl and by a bound in scope
+    let t = typed(&format!(
+        "{types}(trait [Say T] say : [T -> string])
+(impl [forall T with [Open T i32]] [Say [W T]] say = {{fn |w : [W T] -> string| \"\"}})
+(define a = (say (W inner = 1)))
+(define b = (say (W inner = 1_u8)))
+(define c = {{fn [forall T U with [Open T U]] |x : T u : U -> string| (say (W inner = x))}})"
+    ));
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:12: error (impl): Out is i32 in the bound [Open u8 i32], but the impl [Open u8 string] gives string",
+            "src/main.tsc:13: error (impl): Out is i32 in the bound [Open T i32], but the bound [Open T U] in scope gives U"
+        ]
+    );
+    // two bounds that give one parameter different outputs
+    let t = typed(&format!(
+        "{types}(impl [forall T U with [Open T U] [Shut T U]] [Both [W T] U]
+    both = {{fn |w : [W T] -> U| (shut w.inner)}})
+(define a = (both (W inner = 1)))
+(define b = (both [W u8] [i32] (W inner = 1_u8)))
+(define c = (both (W inner = 1_u8)))"
+    ));
+    assert_eq!(t.ty("a"), "i32");
+    assert_eq!(t.reports.len(), 2, "{:?}", t.reports);
+    assert_eq!(
+        t.reports[0],
+        "src/main.tsc:12: error (impl): Out is string in the bound [Shut u8 string], but the impl [Shut u8 i32] gives i32"
+    );
+    assert!(t.reports[1].starts_with("src/main.tsc:13: error"));
+}
+
+#[test]
+fn a_bound_compares_never_and_value_outputs() {
+    // #lookup_by_inputs, #normal_form: Never is a type like any other here,
+    // and a value argument is compared in its normal form
+    let t = typed(
+        "(struct [W T] |inner : T|)
+(struct Size |n : i32|)
+(struct [V (N : usize)] |n : usize|)
+(trait [Open T Out] given T open : [T -> Out])
+(trait [Shut T Out] given T shut : [T -> Out])
+(trait [Both T Out] given T both : [T -> Out])
+(trait [Next T (N : usize)] given T)
+(trait [Step T (N : usize)] given T)
+(impl [Open Size Never] open = {fn |x : Size -> Never| (panic \"\")})
+(impl [Shut Size i32] shut = {fn |x : Size -> i32| 5})
+(impl [forall T U with [Open T U]] [Both [W T] U] both = {fn |w : [W T] -> U| (open w.inner)})
+(impl [forall T U with [Open T U] [Shut T U]] [Both [Box T] U] both = {fn |b : [Box T] -> U| (panic \"\")})
+(impl [forall (N : usize)] [Next [V N] (+ N 1)])
+(impl [forall (N : usize)] [Step [V N] (+ 1 N)])
+(impl [forall T (K : usize) with [Next T K] [Step T K]] [Next [W T] K])
+(impl [forall T with [Next T 4]] [Step [W T] 0])
+(define next = {fn [forall T (N : usize) with [Next T N]] |x : T -> Unit| ()})
+(define step = {fn [forall T (N : usize) with [Step T N]] |x : T -> Unit| ()})
+(define a = {fn |w : [W Size] -> Never| (both [W Size] [Never] w)})
+(define b = {fn |b : [Box Size] -> i32| (both [[Box Size]] [i32] b)})
+(define c = {fn [forall (N : usize)] |v : [V N] -> Unit| (next (W inner = v))})
+(define d = {fn |v : [V 3] -> Unit| (step (W inner = v))})
+(define e = {fn |v : [V 4] -> Unit| (step [[W [V 4]]] [0] (W inner = v))})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:20: error (impl): Out is Never in the bound [Shut Size Never], but the impl [Shut Size i32] gives i32",
+            "src/main.tsc:23: error (impl): N is 4 in the bound [Next [V 4] 4], but the impl [Next [V N] (+ 1 N)] gives 5"
+        ]
+    );
+}
+
+#[test]
 fn a_goal_that_repeats_ends_the_lookup() {
     // #goal_stack: an error, though the last impl has no bounds to prove
     let t = typed(

@@ -732,6 +732,39 @@ fn a_part_has_the_impl_whose_bounds_hold() {
 }
 
 #[test]
+fn a_part_has_the_impl_whose_bounds_name_its_output() {
+    // #several_headers_match, #lookup_by_inputs, #magic_per_part
+    let number = "(impl [forall T with [Open T i32]] [Canonical [W T]]
+        canonical = {fn |w : [W T] -> string| (to_string (+ 1 (open w.inner)))})\n";
+    let text = "(impl [forall T with [Open T string]] [Canonical [W T]]
+        canonical = {fn |w : [W T] -> string| (open w.inner)})\n";
+    for impls in [[number, text], [text, number]] {
+        let items = format!(
+            "(struct [W T] |inner : T|)
+             (trait [Open T Out] given T open : [T -> Out])
+             (impl [Open u8 string] open = {{fn |x : u8 -> string| \"opened\"}})
+             (impl [Open i32 i32] open = {{fn |x : i32 -> i32| (+ x 1)}})
+             (impl [Open bool bool] open = {{fn |x : bool -> bool| x}})
+             {}",
+            impls.concat()
+        );
+        for (body, err) in [
+            ("(debug (W inner = 1_u8))", "opened\n"),
+            ("(debug (W inner = 1))", "3\n"),
+            // neither bound holds, so it is magic
+            (
+                "(debug (W inner = true))",
+                "(main::W [bool] inner = true)\n",
+            ),
+        ] {
+            let r = run_main(&items, body);
+            r.ok();
+            assert_eq!(r.err, err, "{body}");
+        }
+    }
+}
+
+#[test]
 fn an_impl_may_be_reached_only_from_another() {
     // #magic_per_part: Outer's impl takes the text of an Inner, which no
     // other code does

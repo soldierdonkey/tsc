@@ -384,6 +384,11 @@ impl GArg {
         }
     }
 
+    /// Whether it is a type that holds an error, anywhere.
+    pub fn has_error(&self) -> bool {
+        matches!(self, GArg::Ty(t) if t.has_error())
+    }
+
     pub fn as_ty(&self) -> Option<&Ty> {
         match self {
             GArg::Ty(t) => Some(t),
@@ -747,15 +752,38 @@ pub fn match_ty(
     vars: &HashSet<ParamId>,
     out: &mut Subst,
 ) -> Result<(), (ParamId, GArg, GArg)> {
+    match_in(pattern, actual, vars, false, out)
+}
+
+/// Matches a type as [`match_ty`] does, but Never settles a parameter like
+/// any other type. An argument of type Never fits everywhere
+/// (`#never_fits_anywhere`), while an output of an impl must be the same type
+/// (`#lookup_by_inputs`).
+pub fn match_exact(
+    pattern: &Ty,
+    actual: &Ty,
+    vars: &HashSet<ParamId>,
+    out: &mut Subst,
+) -> Result<(), (ParamId, GArg, GArg)> {
+    match_in(pattern, actual, vars, true, out)
+}
+
+fn match_in(
+    pattern: &Ty,
+    actual: &Ty,
+    vars: &HashSet<ParamId>,
+    exact: bool,
+    out: &mut Subst,
+) -> Result<(), (ParamId, GArg, GArg)> {
     match (pattern, actual) {
-        (_, Ty::Never | Ty::Error) => Ok(()),
-        (Ty::Param(p), _) if vars.contains(p) => bind(*p, GArg::Ty(actual.clone()), out),
+        (_, Ty::Never | Ty::Error) if !exact => Ok(()),
+        (Ty::Param(p), _) if vars.contains(p) => bind(*p, GArg::Ty(actual.clone()), exact, out),
         (Ty::Adt(a, xs), Ty::Adt(b, ys)) if a == b && xs.len() == ys.len() => {
             for (x, y) in xs.iter().zip(ys) {
                 match (x, y) {
-                    (GArg::Ty(x), GArg::Ty(y)) => match_ty(x, y, vars, out)?,
+                    (GArg::Ty(x), GArg::Ty(y)) => match_in(x, y, vars, exact, out)?,
                     (GArg::Val(Val::Param(p)), GArg::Val(v)) if vars.contains(p) => {
-                        bind(*p, GArg::Val(v.clone()), out)?
+                        bind(*p, GArg::Val(v.clone()), exact, out)?
                     }
                     _ => {}
                 }
@@ -766,19 +794,27 @@ pub fn match_ty(
             if f.forall.is_empty() && g.forall.is_empty() && f.params.len() == g.params.len() =>
         {
             for (x, y) in f.params.iter().zip(&g.params) {
-                match_ty(x, y, vars, out)?;
+                match_in(x, y, vars, exact, out)?;
             }
-            match_ty(&f.output, &g.output, vars, out)
+            match_in(&f.output, &g.output, vars, exact, out)
         }
         _ => Ok(()),
     }
 }
 
-fn bind(p: ParamId, value: GArg, out: &mut Subst) -> Result<(), (ParamId, GArg, GArg)> {
+fn bind(
+    p: ParamId,
+    value: GArg,
+    exact: bool,
+    out: &mut Subst,
+) -> Result<(), (ParamId, GArg, GArg)> {
     match out.get(&p) {
         Some(old) if !same_arg(old, &value) => {
-            // Never or an error settles nothing
-            if let GArg::Ty(Ty::Never | Ty::Error) = old {
+            // an error settles nothing, and neither does Never, unless it
+            // must be the same type
+            if let GArg::Ty(t @ (Ty::Never | Ty::Error)) = old
+                && (t.is_error() || !exact)
+            {
                 out.insert(p, value);
                 return Ok(());
             }

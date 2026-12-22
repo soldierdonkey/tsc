@@ -364,6 +364,13 @@ each goal is compared with every goal on the stack.
   its abstract type parameters counts as failed (mirrors
   `#bounds_permit_calls`). A repeated goal stays an error of the whole
   lookup, as `#goal_stack` says, until its question is settled.
+- 2026-12-22, a bound that names an output: lookup took an impl though its
+  bound named another output than the one found, as `[Open T i32]` does where
+  T opens to a string, and the program crashed. Inferred: such a bound does
+  not hold, so the impl is passed over, and it is an error when none is left
+  (mirrors `#lookup_by_inputs`, `#no_overlap`). The same goes for two bounds
+  that give one parameter different outputs. Never is a type like any other
+  here (mirrors `#lookup_by_inputs`, "must be the same type").
 - 2026-12-22, a goal that no impl proves: Inferred: the message is about the
   first impl whose header matches, as before (mirrors
   `#latent_overlap_message`, which follows a failing bound down).

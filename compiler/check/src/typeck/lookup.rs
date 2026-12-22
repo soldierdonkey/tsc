@@ -46,6 +46,15 @@ pub enum LookupErr {
     Repeat(Goal),
     /// Lt or Le does not hold, or is not proved.
     NotProved(Goal),
+    /// A bound of an impl names another output than the one lookup found for
+    /// its inputs (`#lookup_by_inputs`).
+    Output {
+        /// The bound, with the impl's parameters filled in.
+        bound: Goal,
+        /// Which of its outputs, counted from 0.
+        output: usize,
+        found: Box<Found>,
+    },
 }
 
 pub struct Solver<'t> {
@@ -215,7 +224,9 @@ impl Solver<'_> {
     }
 
     /// Proves an impl's bounds in order, with its parameters filled in from
-    /// `m`. Each bound settles the outputs it covers (`#covered_outputs`).
+    /// `m`. Each bound settles the outputs it covers (`#covered_outputs`). An
+    /// output that is already known must be the same type, or the bound does
+    /// not hold (`#lookup_by_inputs`).
     fn prove_bounds(
         &self,
         imp: &ImplInfo,
@@ -226,9 +237,23 @@ impl Solver<'_> {
         for b in &imp.bounds {
             let bg = b.subst(m);
             let found = self.find_in(&bg, stack)?;
-            let bn = inputs_of(self.traits, bg.tr).min(bg.args.len());
-            for (p, o) in b.args[bn..].iter().zip(&found.outputs) {
-                let _ = match_arg(&p.subst(m), o, vars, m);
+            let n = inputs_of(self.traits, b.tr).min(b.args.len());
+            for (output, (p, o)) in b.args[n..].iter().zip(&found.outputs).enumerate() {
+                // a conflict leaves the first type, which then differs here
+                let _ = match (p, o) {
+                    (GArg::Ty(p), GArg::Ty(o)) => ty::match_exact(p, o, vars, m).map_err(|_| ()),
+                    _ => match_arg(p, o, vars, m),
+                };
+                let named = p.subst(m);
+                // an error is reported where it is
+                if named.has_error() || o.has_error() || ty::same_arg(&named, o) {
+                    continue;
+                }
+                return Err(LookupErr::Output {
+                    bound: b.subst(m),
+                    output,
+                    found: Box::new(found),
+                });
             }
         }
         Ok(())
@@ -438,27 +463,16 @@ impl<'a> Checker<'a> {
         match self.solver().find(g) {
             Ok(found) => {
                 for (k, (given, got)) in g.args[n..].iter().zip(&found.outputs).enumerate() {
-                    if matches!(given, GArg::Ty(t) if t.has_error()) || ty::same_arg(given, got) {
+                    if given.has_error() || ty::same_arg(given, got) {
                         continue;
                     }
-                    let pname = match g.tr {
-                        TraitRef::Item(t) => self.traits[&t]
-                            .params
-                            .get(n + k)
-                            .map(|p| self.params.get(*p).name.clone())
-                            .unwrap_or_default(),
-                        _ => "the output".into(),
-                    };
-                    let header = match &found.proof {
-                        Proof::Impl { index, .. } => self.show_goal(&self.impls[*index].header),
-                        _ => self.show_goal(g),
-                    };
-                    let (x, y) = (self.show_arg(given), self.show_arg(got));
-                    self.error(
-                        category::TYPE_MISMATCH,
-                        span,
-                        format!("{pname} is {x} as given, but the impl {header} gives {y}"),
+                    let message = format!(
+                        "{} is {} as given, but {}",
+                        self.output_name(g.tr, k),
+                        self.show_arg(given),
+                        self.gives(g, k, &found)
                     );
+                    self.error(category::TYPE_MISMATCH, span, message);
                     return false;
                 }
                 true
@@ -478,11 +492,50 @@ impl<'a> Checker<'a> {
                             format!("{} is not proved", self.show_goal(&h))
                         }
                     }
+                    LookupErr::Output {
+                        bound,
+                        output,
+                        found,
+                    } => format!(
+                        "{} is {} in the bound {}, but {}",
+                        self.output_name(bound.tr, output),
+                        self.show_arg(&bound.args[self.inputs_of(bound.tr) + output]),
+                        self.show_goal(&bound),
+                        self.gives(&bound, output, &found)
+                    ),
                 };
                 self.error(category::IMPL, span, message);
                 false
             }
         }
+    }
+
+    /// The name of a trait's output `k`, counted from 0.
+    fn output_name(&self, tr: TraitRef, k: usize) -> String {
+        match tr {
+            TraitRef::Item(t) => self.traits[&t]
+                .params
+                .get(self.inputs_of(tr) + k)
+                .map(|p| self.params.get(*p).name.clone())
+                .unwrap_or_default(),
+            _ => "the output".into(),
+        }
+    }
+
+    /// What gives output `k` of a goal: the impl or the bound that proves it.
+    fn gives(&self, g: &Goal, k: usize, found: &Found) -> String {
+        let by = match &found.proof {
+            Proof::Impl { index, .. } => {
+                format!("the impl {}", self.show_goal(&self.impls[*index].header))
+            }
+            _ => {
+                let mut bound = g.clone();
+                bound.args.truncate(self.inputs_of(g.tr));
+                bound.args.extend(found.outputs.iter().cloned());
+                format!("the bound {} in scope", self.show_goal(&bound))
+            }
+        };
+        format!("{by} gives {}", self.show_arg(&found.outputs[k]))
     }
 
     fn no_impl_message(&self, h: &Goal) -> String {
