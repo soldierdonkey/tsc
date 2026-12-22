@@ -62,6 +62,9 @@ pub mod category {
     /// A variant with no fields written without a call where its value is
     /// meant (`#open_error_categories`, `#uncalled_variant`).
     pub const UNCALLED_VARIANT: &str = "uncalled_variant";
+    /// The text a Canonical impl returned fails its check while examples run
+    /// (`#open_error_categories`, `#canonical_text_checks`).
+    pub const CANONICAL_TEXT: &str = "canonical_text";
     /// A type that is malformed, or a type argument that is missing, extra,
     /// unsettled or of the wrong kind (`#types`, `#type_arguments`,
     /// `#value_arguments`). Provisional: not in `#open_error_categories`.

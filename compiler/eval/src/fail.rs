@@ -1,10 +1,12 @@
-//! How a run fails: a panic (`#exit_codes`), or a feature the interpreter
-//! does not run yet.
+//! How a run fails: a panic (`#exit_codes`), a feature the interpreter does
+//! not run yet, or, while examples run, canonical text that fails its check
+//! (`#canonical_text_checks`).
 //!
 //! A panic is a Rust error value, returned up through every call. Rust's
 //! own panics are never used for it.
 
-use syntax::{SourceMap, Span};
+use syntax::diag::category;
+use syntax::{Diagnostic, SourceMap, Span};
 
 /// The kinds of panic.
 ///
@@ -60,6 +62,14 @@ pub enum Failure {
         what: String,
         span: Span,
     },
+    /// While examples run, a Canonical impl returned text that fails its
+    /// check (`#canonical_text_checks`): why, and the text. Not a panic, so
+    /// no `panics:` outcome can state it.
+    Text {
+        message: String,
+        /// The impl's fn.
+        span: Span,
+    },
 }
 
 impl Failure {
@@ -81,7 +91,7 @@ impl Failure {
     pub fn span(&self) -> Span {
         match self {
             Failure::Panic(p) => p.span,
-            Failure::Unsupported { span, .. } => *span,
+            Failure::Unsupported { span, .. } | Failure::Text { span, .. } => *span,
         }
     }
 
@@ -89,7 +99,7 @@ impl Failure {
     pub fn kind(&self) -> Option<&'static str> {
         match self {
             Failure::Panic(p) => Some(p.kind),
-            Failure::Unsupported { .. } => None,
+            Failure::Unsupported { .. } | Failure::Text { .. } => None,
         }
     }
 
@@ -100,7 +110,8 @@ impl Failure {
     /// reports is settled (`#open_error_categories`). `<file>` is the path
     /// from the project folder, as in the report of `#tsc_test`. A feature
     /// the interpreter does not run yet uses the same layout, with the
-    /// interpreter's own words.
+    /// interpreter's own words. Text that fails its check is an error, laid
+    /// out as a compile error is.
     pub fn render(&self, sources: &SourceMap) -> String {
         let span = self.span();
         let file = sources.file(span.file);
@@ -113,6 +124,9 @@ impl Failure {
                 "{}:{line}: not supported by the interpreter yet: {what}",
                 file.name
             ),
+            Failure::Text { message, span } => {
+                Diagnostic::error(category::CANONICAL_TEXT, *span, message.as_str()).render(sources)
+            }
         }
     }
 }

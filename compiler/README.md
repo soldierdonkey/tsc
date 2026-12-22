@@ -165,9 +165,9 @@ the rules of docs, only example entries are read: `#doc_summary`,
 - No signaling NaN can arise, since no operation makes one, so nothing
   checks for one (`#nan_comparison`).
 - A value too deep to write as text panics with kind `stack_overflow`.
-- Text that a program's Canonical impl returns, and that
-  `#canonical_text_checks` would refuse, is written as the impl returned
-  it, not laid out. Doc examples do not make that check yet.
+- Outside doc examples, text that a program's Canonical impl returns, and
+  that `#canonical_text_checks` would refuse, is written as the impl
+  returned it, not laid out. The check is made only while examples run.
 
 ### The prelude
 

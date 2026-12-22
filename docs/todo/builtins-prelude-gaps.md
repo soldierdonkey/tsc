@@ -14,14 +14,14 @@ questions (`#open_list_operations` for good, `#open_to_string_text`,
 
 - **Area:** `builtins`
 - **Added:** 2026-12-11
-- **Progress:** 3/7 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 4/7 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The gaps
 
 | Gap | What is missing | Where |
 | --- | --- | --- |
 | [Containers of a program's types](#containers-of-a-programs-types) | Closed. Only a `Map` that holds a program's own struct or enum still cannot be compared, until `#open_map` | `std/prelude.tsc`; `compiler/eval/src/builtins.rs`, `built_in_only` |
-| [A program's Canonical impls](#a-programs-canonical-impls) | Canonical text never calls a program's own `Canonical` impl, so `#canonical_text_checks` checks nothing | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs` |
+| [A program's Canonical impls](#a-programs-canonical-impls) | Closed. Outside doc examples, text that `#canonical_text_checks` would refuse is written as the impl returned it ([open](#text-that-fails-its-check)) | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs`, `compiler/eval/src/layout.rs` |
 | [Integers of 128 and 256 bits](#integers-of-128-and-256-bits) | Closed. The evaluator still stops on `ubig`, `ibig`, `f128` and `f256`, until milestone 6 | `compiler/eval/src/value.rs`, `compiler/eval/src/num.rs`, `compiler/eval/src/bigint.rs` |
 | [Provisional list operations](#provisional-list-operations) | Lists have only `get`, and `map`, `fold` and `zip` as array methods (`#get_trait`, `#map_fold_zip_traits`) | the spec, `std/prelude.tsc`, `compiler/check/src/builtins.rs`, `compiler/check/src/prelude.rs`, `compiler/eval/src/builtins.rs` |
 | [Doc examples](#doc-examples) | The prelude has 7 doc examples, so most traits have none | `std/prelude.tsc` |
@@ -58,12 +58,12 @@ milestone 5.
 ### A program's Canonical impls
 
 A program may write its own `Canonical` impl (`#canonical_and_magic`).
-The evaluator always writes magic text (`#magic`) instead, so it already
-disagrees with the spec: `(debug (Ratio num = 2 den = 4))` writes
+The evaluator always wrote magic text (`#magic`) instead, so it disagreed
+with the spec: `(debug (Ratio num = 2 den = 4))` writes
 `(Ratio num = 1 den = 2)` by `Ratio`'s impl (`#canonical_of_magic`), and
-the evaluator writes the fields as they are.
+the evaluator wrote the fields as they are.
 
-Writing the container impls in TSC does not close this gap, as it does the
+Writing the container impls in TSC could not close this gap, as it did the
 one above. Magic is not an impl: a magic value uses its own type's impl for
 each of its parts, at any depth (`#magic_per_part`), and so does a
 container whose type arguments have no impl (`#builtin_canonical_impls`),
@@ -75,12 +75,13 @@ tokens (`#canonical_layout`) and checked (`#canonical_text_checks`).
 Monomorphization makes the instances. Wherever canonical text is taken of
 a type, by `debug`, `assert_eq`, a `returns:` value or `canonical_of`, it
 walks the type's parts (fields with their type arguments substituted, a
-container's type arguments, a recursive type once), makes the instance of
+container's type arguments, a recursive type once, and for a function
+what the closures of its type captured), makes the instance of
 each program `Canonical` impl it finds, and records it in
 `Program.canonical_impls: HashMap<Ty, InstId>`. `text.rs` looks each
 part's type up there, and uses magic only where the type has none. So
 every instance still comes from monomorphization, and the dependency pass
-sees it (`#method_dependencies`).
+sees it (`#text_dependencies`).
 
 This is for the evaluator only. In milestone 3, monomorphization writes
 the walk as IR instead, one text function per type that calls a
@@ -215,7 +216,7 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
       `u128`, `i128`, `u256` and `i256` in the evaluator, and update Big
       and wide numbers in `compiler/README.md` to name only `f128`,
       `f256`, `ubig` and `ibig`.
-- [ ] [A program's Canonical impls](#a-programs-canonical-impls): record
+- [x] [A program's Canonical impls](#a-programs-canonical-impls): record
       their instances in `Program.canonical_impls`, call them wherever
       canonical text reaches their type, lay their text out
       (`#canonical_layout`), check it (`#canonical_text_checks`), and
@@ -237,8 +238,9 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
 - `compiler/check/src/builtins.rs`, `compiler/check/src/prelude.rs`,
   `compiler/check/src/mono.rs`
 - `compiler/eval/src/builtins.rs`, `compiler/eval/src/text.rs`,
-  `compiler/eval/src/value.rs`, `compiler/eval/src/num.rs`, and a new
-  `compiler/eval/src/bigint.rs`
+  `compiler/eval/src/value.rs`, `compiler/eval/src/num.rs`, and new
+  `compiler/eval/src/bigint.rs` and `compiler/eval/src/layout.rs`
+- `spec/canonical-text.tscd`, `spec/declarations.tscd`
 - `compiler/README.md`, and test projects under `compiler/tsym/tests/`
 - `tools/vscode-tsc/build-grammar.js`
 - `docs/roadmap.md`
@@ -264,9 +266,29 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
   method; (2) the path and the type arguments, for every one, `+`
   included; (3) as today. Leaning: (1), since the spec writes `+` so,
   `#full_paths` gives built-in names no path, and how a body is written
-  stays hidden. It blocks no step; the change would fit
-  [a program's Canonical impls](#a-programs-canonical-impls), which
-  changes `text.rs` too.
+  stays hidden. It blocks no step; the change is
+  in `compiler/eval/src/text.rs`.
+
+### The string canonical returns
+
+- [ ] Does `(canonical r)`, on a program's own type, give the string its
+  impl returned, or that string laid out again? It shows only when a
+  program prints the string or compares it with `==`. Options: (1) laid
+  out, since `#canonical_layout` lays text out "whatever spacing an impl
+  returns", and generic code then gets the same text at `Ratio` as at
+  `[List Ratio]`; (2) as returned, since it is an ordinary method call.
+  Leaning: (1), which is built. It blocks no step: (2) is a small change
+  in `compiler/eval/src/interp.rs`, and the check of
+  `#canonical_text_checks` stays.
+
+### Text that fails its check
+
+- [ ] What does text that `#canonical_text_checks` would refuse look like
+  outside doc examples, where nothing checks it? It may not lex, so it
+  cannot always be laid out. Options: (1) as the impl returned it; (2) a
+  panic; (3) laid out as far as its tokens go. Leaning: (1), since the
+  spec makes the check only while examples run. It is built, as a
+  temporary choice in `compiler/README.md`. It blocks no step.
 
 ### Order of a container's comparison
 
@@ -366,3 +388,38 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
     an unsigned type (mirrors `try_as` and `parse_int` on the narrower types).
   - Inferred: no doc examples for these types yet (mirrors
     [doc examples](#doc-examples), which come last).
+- 2026-12-21, a program's Canonical impls: done. Two older faults were in
+  the way and are fixed: the dependency pass lost the edges to all but one
+  instance of a generic function, and a function type met no
+  `[Canonical T]` bound (`#function_canonical_impl`). The spec gained
+  `#part_is_one_item`, `#infinity_spacing`, `#text_dependencies` and a
+  sentence in `#no_line_width`, each with a `why?:` to confirm.
+  - Inferred: what a closure captured is found through every closure of the
+    same function type, and the code that takes the text uses those impls,
+    not the code that writes the closure (mirrors `#define_dependencies`,
+    where a branch that never runs counts too).
+  - Inferred: a `returns:` makes its example use the impls its text runs, and
+    an example without one does not (mirrors `#example_define_order`).
+  - Inferred: a generic impl whose bounds fail for a type leaves it to magic,
+    with its parts' own impls (mirrors `#builtin_canonical_impls`, on
+    containers).
+  - Inferred: a map's text runs no impl (mirrors `#pending_type_text`).
+  - Inferred: a type that holds itself at ever bigger types is an error where
+    its text is taken, reported once for each type (mirrors `MAX_DEPTH` in
+    `compiler/check/src/mono.rs`).
+  - Inferred: a part's text is one item, `()` is no form, and `-inf` is one
+    word (mirrors what `compiler/eval/src/text.rs` wrote before, and
+    `#float_text`).
+  - Inferred: in the text an impl returns, items are told apart as code's
+    are: `name = value` is one item, and so is a word with the `[ ]` and
+    `| |` after it (mirrors `#one_item_per_line`).
+  - Inferred: a `<fn` that no `>` closes is two plain words, and passes the
+    check (mirrors `#function_text_form`: `<` and `>` are words, not
+    brackets).
+  - Inferred: a closer that closes nothing fails the check too (mirrors
+    `match_brackets` in `compiler/syntax/src/parser.rs`).
+  - Inferred: `assert_eq` ignores the spaces between tokens (mirrors
+    `#canonical_layout`, and how `returns:` compares).
+  - Inferred: a failed check is no panic, so no `panics:` states it, and it is
+    reported at the impl's line, under the example's (mirrors
+    `Failure::Unsupported` in `compiler/eval/src/fail.rs`).

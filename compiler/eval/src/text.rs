@@ -115,8 +115,9 @@ impl Writer<'_, '_> {
             return self.magic(v, t);
         };
         let s = self.interp.canonical_impl(id, v, self.span)?;
-        // Temporary choice (The evaluator, in compiler/README.md): text that
-        // fails #canonical_text_checks is written as the impl returned it
+        // Temporary choice (The evaluator, in compiler/README.md): outside
+        // examples, text that fails #canonical_text_checks is written as the
+        // impl returned it
         Ok(layout::read(&s, self.span)?.unwrap_or_else(|_| Text::word(s)))
     }
 

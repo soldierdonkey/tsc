@@ -78,8 +78,9 @@ fn run(dir: &Path) -> u8 {
                     Failure::Panic(_) => PANICKED,
                     // Provisional: a feature the interpreter does not run
                     // yet is not a panic of the program; the interpreter
-                    // cannot run it, as if it did not compile.
-                    Failure::Unsupported { .. } => FAILED,
+                    // cannot run it, as if it did not compile. Canonical
+                    // text is checked only by tsym test.
+                    Failure::Unsupported { .. } | Failure::Text { .. } => FAILED,
                 }
             }
         }

@@ -186,7 +186,7 @@ fn run(
     };
     let capture = Capture::default();
     let mut out = capture.clone();
-    let mut interp = Interp::new(program, &mut out, err);
+    let mut interp = Interp::new(program, &mut out, err).checking_texts();
 
     // #example_define_order: the defines it uses, in the program's order
     for d in checked.deps.order_for(&[Owner::Item(root)]) {
@@ -311,7 +311,8 @@ fn run(
         }
     }
     // #example_checking: a panic that no panics: states fails the example,
-    // at the line of the item that panicked
+    // at the line of the item that panicked, and so does canonical text that
+    // fails its check (#canonical_text_checks)
     if let Err((k, f)) = &result {
         let stated = ex
             .outcomes
@@ -323,8 +324,12 @@ fn run(
                 Entry::Main(_) => ex.code.spans().last().copied(),
             };
             let where_ = item_line.map_or_else(|| at(sources, ex.entry), |s| at(sources, s));
+            let what = match f {
+                Failure::Text { .. } => "made canonical text that fails its check",
+                _ => "stopped with a panic no panics: states",
+            };
             failures.push(format!(
-                "{where_}: the example stopped with a panic no panics: states\n{}",
+                "{where_}: the example {what}\n{}",
                 f.render(sources)
             ));
         }

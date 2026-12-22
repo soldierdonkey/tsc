@@ -450,3 +450,94 @@ fn an_impl_may_print_or_panic() {
          src/main.tsc:10: panic (explicit): no text\n1 passed, 2 failed\n"
     );
 }
+
+/// A struct Item whose Canonical impl returns the string literal `text`, on
+/// the line after the docs, and main.
+fn item(text: &str) -> String {
+    format!(
+        "(impl [Canonical Item] canonical = {{fn |i : Item -> string| {text}}})
+(struct Item |n : i32|)
+(define BAD : string = (canonical (Item n = 1)))
+(define main = {{fn |-> Unit| ()}})
+"
+    )
+}
+
+/// The report of one `example main:` with the given lines, before
+/// [`item`]'s code.
+fn example(lines: &[&str], text: &str) -> String {
+    let code: String = lines.iter().map(|l| format!(";::   {l}\n")).collect();
+    report(&format!(
+        ";:: Items.\n;:: example main:\n{code}{}",
+        item(text)
+    ))
+}
+
+#[test]
+fn a_canonical_impls_text_is_checked() {
+    // #canonical_text_checks: wherever a Canonical impl returns it
+    let open = "\"(Couple 1 2\"";
+    let error =
+        "src/main.tsc:4: error (canonical_text): ( is never closed, in the text \"(Couple 1 2\"\n";
+    let made = "src/main.tsc:3: the example made canonical text that fails its check\n";
+    for line in [
+        "(debug (Item n = 1))",
+        "(debug (list (Item n = 1)))",
+        "(canonical (Item n = 1))",
+        "(canonical_of (list (Item n = 1)))",
+        "(assert_eq (Item n = 1) (Item n = 1))",
+    ] {
+        let r = example(&[line], open);
+        assert_eq!(r, format!("{made}{error}0 passed, 1 failed\n"), "{line}");
+    }
+    // a returns:, even one that states the same text
+    for line in [
+        "(Item n = 1)  ; returns: (Couple 1 2",
+        "(list (Item n = 1))  ; returns: (list 1)",
+    ] {
+        assert_eq!(
+            example(&[line], open),
+            format!(
+                "src/main.tsc:3: returns: the value cannot be written as text\n{error}0 passed, 1 failed\n"
+            )
+        );
+    }
+    // a define the example uses
+    assert_eq!(
+        example(&["BAD"], open),
+        format!(
+            "src/main.tsc:2: a define this example uses failed before its first line\n{error}0 passed, 1 failed\n"
+        )
+    );
+    // it is no panic, so no panics: states it
+    assert_eq!(
+        example(&["(debug (Item n = 1))  ; panics: explicit"], open),
+        format!("src/main.tsc:3: panics: explicit, but\n{error}0 passed, 1 failed\n")
+    );
+}
+
+#[test]
+fn each_failure_of_the_check_says_why() {
+    // #canonical_text_checks: the text lexes, holds no comment, and closes
+    // what it opens
+    for (text, why) in [
+        ("\"(a]\"", "expected ) to close the (, found ]"),
+        ("\"a)\"", ") closes nothing"),
+        ("\"<fn m::f [-> u8] |x = 1>\"", "| is never closed"),
+        ("\"a ; b\"", "it holds a comment"),
+        ("\"a, b\"", ", is not a token"),
+    ] {
+        let r = example(&["(debug (Item n = 1))"], text);
+        assert!(
+            r.contains(&format!(
+                "src/main.tsc:4: error (canonical_text): {why}, in the text {text}\n"
+            )),
+            "{r}"
+        );
+    }
+    // nothing else about the text is checked
+    for text in ["\"\"", "\"1/2\"", "\"-> = x <fn\"", "\"[a] {b} |c|\""] {
+        let r = example(&["(debug (Item n = 1))"], text);
+        assert_eq!(r, "1 passed, 0 failed\n", "{text}");
+    }
+}
