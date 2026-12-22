@@ -22,8 +22,8 @@ questions (`#open_list_operations` for good, `#open_to_string_text`,
 | --- | --- | --- |
 | [Containers of a program's types](#containers-of-a-programs-types) | An intrinsic `==`, `<` or `clamp` on a container that holds a program's own struct or enum stops with "not supported by the interpreter yet" | `std/prelude.tsc`; `compiler/eval/src/builtins.rs`, `built_in_only` |
 | [A program's Canonical impls](#a-programs-canonical-impls) | Canonical text never calls a program's own `Canonical` impl, so `#canonical_text_checks` checks nothing | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs` |
-| [Integers of 128 and 256 bits](#integers-of-128-and-256-bits) | The evaluator stops on `u128`, `i128`, `u256` and `i256`, though their impls are declared (`#big_types`) | `compiler/eval/src/value.rs`, `compiler/eval/src/num.rs` |
-| [Provisional list operations](#provisional-list-operations) | Lists have only `get`, and `map`, `fold` and `zip` as array methods (`#get_trait`, `#map_fold_zip_traits`) | the spec, `compiler/check/src/builtins.rs`, `compiler/check/src/prelude.rs`, `compiler/eval/src/builtins.rs` |
+| [Integers of 128 and 256 bits](#integers-of-128-and-256-bits) | The evaluator stops on `u128`, `i128`, `u256` and `i256`, though their impls are declared (`#big_types`) | `compiler/eval/src/value.rs`, `compiler/eval/src/num.rs`, a new `compiler/eval/src/bigint.rs` |
+| [Provisional list operations](#provisional-list-operations) | Lists have only `get`, and `map`, `fold` and `zip` as array methods (`#get_trait`, `#map_fold_zip_traits`) | the spec, `std/prelude.tsc`, `compiler/check/src/builtins.rs`, `compiler/check/src/prelude.rs`, `compiler/eval/src/builtins.rs` |
 | [Doc examples](#doc-examples) | The prelude has 7 doc examples, so most traits have none | `std/prelude.tsc` |
 
 ### Containers of a program's types
@@ -72,6 +72,21 @@ writes canonical text must be able to call a program's impl at any part
 it reaches. The text an impl returns is then laid out again from its
 tokens (`#canonical_layout`) and checked (`#canonical_text_checks`).
 
+Monomorphization makes the instances. Wherever canonical text is taken of
+a type, by `debug`, `assert_eq`, a `returns:` value or `canonical_of`, it
+walks the type's parts (fields with their type arguments substituted, a
+container's type arguments, a recursive type once), makes the instance of
+each program `Canonical` impl it finds, and records it in
+`Program.canonical_impls: HashMap<Ty, InstId>`. `text.rs` looks each
+part's type up there, and uses magic only where the type has none. So
+every instance still comes from monomorphization, and the dependency pass
+sees it (`#method_dependencies`).
+
+This is for the evaluator only. In milestone 3, monomorphization writes
+the walk as IR instead, one text function per type that calls a
+program's impl or builds magic's form from its parts' functions, so the
+evaluator and `codegen` share one walk.
+
 ### Integers of 128 and 256 bits
 
 `Value::Int` is an `i128`, which holds every integer up to 64 bits
@@ -81,6 +96,15 @@ it, and an exact product of two `i128`s does not either. The workspace
 uses no outside crates, and `syntax` has its own `BigUint`, so the
 evaluator needs a wider integer of its own.
 
+It is an arbitrary-precision signed integer, in a new module
+`compiler/eval/src/bigint.rs` and a new `Value::Big` variant, used for
+these four types only. A result is computed exactly, then checked
+against its type's range, the rule `Value::Int` already follows, so
+overflow, `Wrap` (the exact result mod 2^bits) and the casts are range
+checks, not carry logic for each operation. It is slow, which matters
+little: the evaluator is deleted after milestone 3, and `codegen` uses
+LLVM's own `i128` and `i256`.
+
 ### Provisional list operations
 
 Example programs need more than `get`. The word count of milestone 2
@@ -89,6 +113,35 @@ exist (`#open_list_operations`). A provisional set comes now, and the
 operations for good are settled in milestone 5, in place of it. If macros
 then make `list` and `array` prelude macros, they move then too
 (`#list_special_builtin`).
+
+The provisional set is `len`, `push`, `set` and `filter` on lists, and the
+list impls of `fold`, `map` and `zip`, whose traits already exist
+(`#map_fold_zip_traits`). `zip` on lists of different lengths stops at the
+end of the shorter. An array gets `len` too, as a wrapper of
+`(value_of [N])` (`#value_of`), so generic code can measure either.
+
+All four are methods of new prelude traits, as `get`, `map`, `fold` and
+`zip` are. `len` and `set` have impls for lists and arrays, so the
+built-in function `set` of `#set` becomes the array impl of `set`'s
+trait. An array cannot change its length, so `push` and `filter` have a
+list impl only. The traits are `Len`, `Push`, `SetItem` and `Filter`,
+which leaves `Set` free for a set type.
+
+`len`, `push` and `set` on lists are `intrinsic`. `filter`, and the list
+impls of `fold`, `map` and `zip`, are written in TSC on top of `get`,
+`push` and `recur`, for the reasons the container comparison is
+([why](#container-comparison-in-tsc)).
+
+Strings are read by byte: `len`, `get` and `fold` work on them, with `u8`
+items, counting UTF-8 bytes (`#utf8_strings`). No operation writes a
+string, since writing bytes could make one that is not UTF-8. A program
+can then walk a string's bytes, and split it on ASCII whitespace, which
+is correct in UTF-8.
+
+```
+(len "日本")        ; returns: 6
+(get "héllo" 1)     ; returns: (Option.Some [u8] value = 195): é's first byte
+```
 
 ### Doc examples
 
@@ -104,7 +157,7 @@ compiler for any module. Checking them is not part of this todo.
 
 ## Decisions
 
-Settled on 2026-12-13. Change them here if the plan changes.
+Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
 
 | Topic | Decision |
 |-------|----------|
@@ -113,6 +166,16 @@ Settled on 2026-12-13. Change them here if the plan changes.
 | Deferred parts | The list operations for good (`#open_list_operations`), container text (`#open_to_string_text`) and map keys (`#open_map`) are recorded in milestone 5 of the roadmap, not in this todo. |
 | Container comparison ([why](#container-comparison-in-tsc)) | The `PartialEq` and `PartialOrd` impls of `List`, `Array`, `Option`, `Result`, `Pair` and `Box` are written in TSC, not as `intrinsic`. `Map`'s stay intrinsic until `#open_map`. |
 | List operations | A provisional set in milestone 1. The set for good, and perhaps `list` and `array` as macros, in milestone 5. |
+| Which list operations | `len`, `push`, `set` and `filter` on lists, and impls of `Fold`, `MapItems` and `Zip` for `[List T]` (`#map_fold_zip_traits`). Arrays get `len` too, as a wrapper of `(value_of [N])` (`#value_of`). `zip` on two lists stops at the end of the shorter. |
+| Built-ins or trait methods | All four are methods of new prelude traits, as `get` and `fold` are (`#get_trait`). `set` on arrays (`#set`) becomes the array impl of that trait, no longer a built-in function. `push` and `filter` have only a list impl. |
+| List trait names | `Len`, `Push`, `SetItem` and `Filter`, so `Set` stays free for a set type, as `MapItems` keeps `Map` free (`#map_fold_zip_traits`). |
+| List operation bodies | `len`, `push` and `set` on lists are `intrinsic`. `filter`, and the list impls of `fold`, `map` and `zip`, are TSC on top of `get`, `push` and `recur`. `len` on arrays is TSC on top of `value_of`. |
+| Strings | Strings are read by byte: `[Len string]`, `[Get string u8]` and `[Fold string u8]`, counting UTF-8 bytes (`#utf8_strings`). `push`, `set`, `filter`, `map` and `zip` stay lists only, so no operation can make a string that is not UTF-8. |
+| Marking them provisional | Their spec entry has one line: "This set is provisional; `#open_list_operations` settles it for good." |
+| Where the wide integer lives | A new module, `compiler/eval/src/bigint.rs`, held in a new `Value::Big` variant. `syntax`'s `BigUint` is left as it is. |
+| Canonical impls of the containers | Stay `intrinsic`: the walk is needed for magic anyway. |
+| Reaching a part's impl | Monomorphization walks the parts of each type that canonical text is taken of, makes the instance of every program `Canonical` impl it finds, and records it in a new `Program.canonical_impls: HashMap<Ty, InstId>`. `text.rs` looks each part's type up there before falling back to magic. In milestone 3 this gives way to mono writing the walk as IR, one text function per type, shared by the evaluator and `codegen`. |
+| Integers of 128 and 256 bits | An arbitrary-precision signed integer of the evaluator's own holds `u128`, `i128`, `u256` and `i256`. A result is computed exactly, then checked against its type's range (`#integer_overflow`), as `Value::Int` does for the types up to 64 bits, which stay as they are. `Wrap` takes the exact result mod 2^bits. |
 
 ## Reasoning
 
@@ -152,14 +215,16 @@ Settled on 2026-12-13. Change them here if the plan changes.
       `u128`, `i128`, `u256` and `i256` in the evaluator, and update Big
       and wide numbers in `compiler/README.md` to name only `f128`,
       `f256`, `ubig` and `ibig`.
-- [ ] [A program's Canonical impls](#a-programs-canonical-impls): call
-      them wherever canonical text reaches their type, lay their text out
+- [ ] [A program's Canonical impls](#a-programs-canonical-impls): record
+      their instances in `Program.canonical_impls`, call them wherever
+      canonical text reaches their type, lay their text out
       (`#canonical_layout`), check it (`#canonical_text_checks`), and
       remove the temporary choice from `compiler/README.md`.
 - [ ] [Provisional list operations](#provisional-list-operations): add
-      them to the spec, `compiler/check/src/builtins.rs`,
-      `compiler/check/src/prelude.rs`, the evaluator and the extension's
-      word lists (AGENTS.md, rule 3).
+      their traits and impls to the spec and `std/prelude.tsc`, move
+      `set` from `compiler/check/src/builtins.rs` and
+      `compiler/check/src/prelude.rs` to its trait, and update the
+      evaluator and the extension's word lists (AGENTS.md, rule 3).
 - [ ] [Doc examples](#doc-examples): give each prelude trait at least one
       doc example, and `cargo test` passes.
 - [ ] Mark milestone 1 done in `docs/roadmap.md`, and delete this todo
@@ -172,7 +237,8 @@ Settled on 2026-12-13. Change them here if the plan changes.
 - `compiler/check/src/builtins.rs`, `compiler/check/src/prelude.rs`,
   `compiler/check/src/mono.rs`
 - `compiler/eval/src/builtins.rs`, `compiler/eval/src/text.rs`,
-  `compiler/eval/src/value.rs`, `compiler/eval/src/num.rs`
+  `compiler/eval/src/value.rs`, `compiler/eval/src/num.rs`, and a new
+  `compiler/eval/src/bigint.rs`
 - `compiler/README.md`, and test projects under `compiler/tsym/tests/`
 - `tools/vscode-tsc/build-grammar.js`
 - `docs/roadmap.md`
@@ -181,38 +247,9 @@ Settled on 2026-12-13. Change them here if the plan changes.
 
 ### List operations
 
-- [ ] **a. Which.** Which operations are in the provisional set?
-  Leaning: the four `#open_list_operations` names, `len`, `push`, `set`
-  and `filter`, on lists only.
-- [ ] **b. Built-ins or trait methods.** Leaning: built-in generic
-  functions, with their signatures in `compiler/check/src/prelude.rs`, as
-  `box` is (`#box_plain_generic`). If milestone 5 makes them trait
-  methods, a call such as `(len xs)` is written the same, so no program
-  breaks.
-- [ ] **c. Marking them provisional.** How does the spec say the set may
-  change? Leaning: a line in their entry citing `#open_list_operations`,
-  saying that it settles the set for good.
-- [ ] **d. Strings.** Do `len` and the others work on strings too, which
-  needs `#open_list_operations`'s question of bytes or chars
-  (`#utf8_strings`)? Leaning: no, lists only, until milestone 5.
-
-### Canonical text
-
-- [ ] **e. Reaching a part's impl.** How does the walk that writes
-  canonical text call a program's impl? Leaning: monomorphization records,
-  for each type that canonical text is taken of, the `Canonical` instance
-  of each part's type that has a program impl, and `text.rs` calls it.
-  `codegen` needs the same table in milestone 3.
-  - [ ] Should the built-in container impls of `Canonical` be written in
-    TSC too, as the comparison impls are? Leaning: no. The walk is still
-    needed for magic, so it would change nothing the evaluator needs.
-
-### Integers
-
-- [ ] **f. Representation.** Leaning: a fixed 256-bit integer of the
-  evaluator's own, in a new `Value` variant for the four types, with
-  checked operations, so no outside crate is added. `Value::Int` stays as
-  it is for the types up to 64 bits.
+- [ ] **d. Chars.** How does a program read a string by char? The author
+  may add `as_chars`, giving a string's chars as a list, beside the
+  reads by byte. (deferred 2026-12-21)
 
 ## Notes
 
@@ -230,3 +267,33 @@ Settled on 2026-12-13. Change them here if the plan changes.
 - 2026-12-13, container comparison: considered attaching instances to the
   intrinsic in monomorphization, looking the impl up while running, and
   writing the impls in TSC. Chose TSC ([why](#container-comparison-in-tsc)).
+- 2026-12-21, which list operations: considered the four
+  `#open_list_operations` names on lists only, those four plus list impls
+  of `Fold`, `MapItems` and `Zip`, and only `len` and `push`. Chose the
+  four plus the three impls, and `len` on arrays as a wrapper of
+  `(value_of [N])`: the traits are already designed, so lists get useful
+  operations for example programs with no new names.
+- 2026-12-21, built-ins or trait methods: considered trait methods for
+  all four, traits only for `len` and `set` with `push` and `filter` as
+  built-in generic functions, and separate list names. Chose trait
+  methods for all four: one rule with `get`, `map`, `fold` and `zip`, and
+  the only way `len` and `set` work on lists and arrays both.
+- 2026-12-21, reaching a part's impl: considered a table of instances
+  made by monomorphization, monomorphization writing the walk as IR (one
+  text function per type), and the evaluator finding the impl while
+  running. Chose the table now, the smallest change that keeps every
+  instance in monomorphization, with the author's note to move to the IR
+  walk in milestone 3, so `codegen` does not need a second walk. Finding
+  the impl while running was rejected as for the container comparison.
+- 2026-12-21, integers of 128 and 256 bits: considered a fixed 256-bit
+  sign and magnitude with checked operations, an arbitrary-precision
+  integer computed exactly then checked, and widening `Value::Int` for
+  every integer. Chose the arbitrary-precision integer: it keeps the
+  evaluator's one rule, exact then checked, which makes it a sound
+  reference, and its speed does not matter in code deleted after
+  milestone 3.
+- 2026-12-21, strings: considered `len` only, reads by byte (`len`,
+  `get`, `fold`), and reads by byte with writes that take a `char`.
+  Chose reads by byte: one view for every read, enough for a word count,
+  and no write can break UTF-8. A read by char, perhaps `as_chars`, is
+  left open ([d](#list-operations)).
