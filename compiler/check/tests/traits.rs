@@ -338,8 +338,8 @@ fn an_impls_defines_come_before_the_text_it_writes() {
 
 #[test]
 fn a_type_that_grows_has_no_text() {
-    // #recursive_groups is not checked yet (compiler/README.md), so the walk
-    // over a type's parts stops at a limit
+    // #recursive_groups is checked only where text needs the parts of a type
+    // (compiler/README.md)
     let grows = "holds itself at ever bigger types, which would need infinitely many copies";
     let t = typed(
         "(enum [Nest T] More |a : [Box [Nest [Pair T T]]] b : [Box [Nest [Pair T T]]]| End)\n\
@@ -355,11 +355,49 @@ fn a_type_that_grows_has_no_text() {
             format!("src/main.tsc:4: error (type): Deep {grows}"),
         ]
     );
-    // a type that holds itself at other types, but not at ever bigger ones
+    // through another type, in a value argument, and where each part's text
+    // is an impl's
     let t = typed(
-        "(enum [Flip A B] More |a : A next : [Box [Flip B A]]| End)\n\
-         (define a : Unit = (debug (Flip.End [i32] [u8])))",
+        "(enum [Ping T] More |next : [Box [Pong [List T]]]| End)\n\
+         (enum [Pong T] More |next : [Box [Ping T]]| End)\n\
+         (enum [Links (N : usize)] More |next : [Box [Links (+ N 1)]]| End)\n\
+         (enum [Own T] More |next : [Box [Own [List T]]]| End)\n\
+         (impl [forall T with [Canonical T]] [Canonical [Own T]]\n\
+             canonical = {fn |o : [Own T] -> string| (canonical_of o)})\n\
+         (define a : Unit = (debug (Ping.End [i32])))\n\
+         (define b : Unit = (debug (Links.End [0])))\n\
+         (define c : Unit = (debug (Own.End [u8])))\n\
+         (define d : Unit = (debug (Own.End [i32])))",
     );
+    let mut reports = t.reports.clone();
+    reports.sort();
+    assert_eq!(
+        reports,
+        [
+            format!("src/main.tsc:6: error (type): Own {grows}"),
+            format!("src/main.tsc:7: error (type): Ping {grows}"),
+            format!("src/main.tsc:8: error (type): Links {grows}"),
+        ]
+    );
+}
+
+#[test]
+fn a_type_that_does_not_grow_has_text() {
+    // #recursive_groups: Flip holds itself at other types and Mixed at a
+    // written one, but neither at ever bigger types. W does not hold itself,
+    // however deep a field nests it: beside a shallow W, or inside one
+    let deep = format!("{}u8{}", "[W ".repeat(60), "]".repeat(60));
+    let t = typed(&format!(
+        "(enum [Flip A B] More |a : A next : [Box [Flip B A]]| End)\n\
+         (enum [Mixed A B] More |next : [Box [Mixed [List u8] A]]| End)\n\
+         (struct [W T] |inner : T|)\n\
+         (struct Beside |deep : [Option {deep}] shallow : [W u8]|)\n\
+         (struct Inside |deep : [Option {deep}]|)\n\
+         (define a : Unit = (debug (Flip.End [i32] [u8])))\n\
+         (define b : Unit = (debug (Mixed.End [i32] [u8])))\n\
+         (define c : Unit = (debug (list [Beside])))\n\
+         (define d : Unit = (debug (list [[W Inside]])))"
+    ));
     assert_errors(&t, &[]);
 }
 

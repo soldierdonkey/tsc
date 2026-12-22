@@ -405,8 +405,8 @@ Settled on 2026-12-13 and 2026-12-21. Change them here if the plan changes.
     containers).
   - Inferred: a map's text runs no impl (mirrors `#pending_type_text`).
   - Inferred: a type that holds itself at ever bigger types is an error where
-    its text is taken, reported once for each type (mirrors `MAX_DEPTH` in
-    `compiler/check/src/mono.rs`).
+    its text is taken, reported once for each type (mirrors
+    `#recursive_groups`).
   - Inferred: a part's text is one item, `()` is no form, and `-inf` is one
     word (mirrors what `compiler/eval/src/text.rs` wrote before, and
     `#float_text`).

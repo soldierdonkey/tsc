@@ -26,7 +26,7 @@ use crate::builtins::{BUILTINS, intrinsic};
 use crate::deps::{Dependencies, Node};
 use crate::ir::{self, Callee, Expr, ExprKind as E, FnDef, FnRef, InstId, PatKind as P, walk_mut};
 use crate::resolve::{ItemId, ItemKind, LocalId, Owner, Resolution};
-use crate::ty::{self, Adt, GArg, Goal, Subst, TraitRef, Ty};
+use crate::ty::{self, Adt, GArg, Goal, Subst, TraitRef, Ty, Val};
 use crate::typeck::lookup::{Proof, Solver};
 use crate::typeck::{AdtInfo, Typed};
 
@@ -72,11 +72,6 @@ impl Program {
 /// infinitely many (`#no_growing_recursion`).
 const MAX_DEPTH: usize = 40;
 
-/// How many more types a struct or enum may have in its type arguments than
-/// where the walk for its text first met it. One that holds itself at twice
-/// the type is far too large to write out long before [`MAX_DEPTH`].
-const MAX_GROWTH: usize = 10_000;
-
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Key {
     Define(ItemId, Vec<GArg>),
@@ -117,9 +112,10 @@ struct Mono<'t> {
     /// What lookup gave for each type: its program's own Canonical impl, or
     /// None.
     own_canonical: HashMap<Ty, Option<InstId>>,
-    /// The structs and enums reported for holding themselves at ever bigger
-    /// types.
-    growing: HashSet<Adt>,
+    /// Whether each struct or enum whose parts a text needed holds itself at
+    /// ever bigger types ([`Mono::holds_itself_bigger`]). One that does is
+    /// reported when it is added.
+    growing: HashMap<ItemId, bool>,
 }
 
 /// Builds the program's instances from the typed IR. Call it only on a
@@ -145,7 +141,7 @@ pub fn monomorphize(
         closures: Vec::new(),
         canonical_impls: HashMap::new(),
         own_canonical: HashMap::new(),
-        growing: HashSet::new(),
+        growing: HashMap::new(),
     };
     let mut globals = HashMap::new();
     for (i, item) in res.items.iter().enumerate() {
@@ -518,49 +514,110 @@ impl Mono<'_> {
     }
 
     /// Walks the parts of the type a text is taken of, down to those a
-    /// program's own impl writes (`#magic_per_part`). A struct or enum that
-    /// holds itself at ever bigger types is reported once, and its parts are
-    /// left out from then on.
+    /// program's own impl writes (`#magic_per_part`).
     fn text_use(&mut self, k: usize) {
         let u = self.texts[k].clone();
         let mut todo = if u.magic {
-            self.text_parts(&u.ty)
+            self.finite_parts(&u.ty, u.span)
         } else {
             vec![u.ty]
         };
         let mut seen: HashSet<Ty> = HashSet::new();
-        // the depth and size of each struct or enum where it was first met
-        let mut first: HashMap<Adt, (usize, usize)> = HashMap::new();
-        // the last part first, so a type that grows is followed at once
         while let Some(t) = todo.pop() {
             if seen.contains(&t) {
                 continue;
-            }
-            if let Ty::Adt(adt @ Adt::Item(item), _) = &t {
-                if self.growing.contains(adt) {
-                    continue;
-                }
-                let (d, n) = (ty_depth(&t), ty_size(&t));
-                let &mut (d0, n0) = first.entry(*adt).or_insert((d, n));
-                if d > d0 + MAX_DEPTH || n > n0 + MAX_GROWTH {
-                    let name = self.res.item(*item).name.clone();
-                    self.error(
-                        u.span,
-                        format!("{name} holds itself at ever bigger types, which would need infinitely many copies"),
-                    );
-                    self.growing.insert(*adt);
-                    continue;
-                }
             }
             match self.own_canonical(&t, u.span) {
                 Some(id) => {
                     let node = self.instances[id.0 as usize].node;
                     self.deps.add_use(u.from, node);
                 }
-                None => todo.extend(self.text_parts(&t)),
+                None => todo.extend(self.finite_parts(&t, u.span)),
             }
             seen.insert(t);
         }
+    }
+
+    /// The parts of a type, as [`Mono::text_parts`] gives them, but none for
+    /// a struct or enum that breaks `#recursive_groups`: its parts may
+    /// never end. It is reported the first time. Every other type has
+    /// finitely many parts, however deep, so the walk needs no limit.
+    fn finite_parts(&mut self, t: &Ty, span: Span) -> Vec<Ty> {
+        if let Ty::Adt(Adt::Item(item), _) = t {
+            let grows = match self.growing.get(item) {
+                Some(&known) => known,
+                None => {
+                    let grows = self.holds_itself_bigger(*item);
+                    self.growing.insert(*item, grows);
+                    if grows {
+                        let name = self.res.item(*item).name.clone();
+                        self.error(
+                            span,
+                            format!("{name} holds itself at ever bigger types, which would need infinitely many copies"),
+                        );
+                    }
+                    grows
+                }
+            };
+            if grows {
+                return Vec::new();
+            }
+        }
+        self.text_parts(t)
+    }
+
+    /// Whether a struct or enum is on a cycle that `#recursive_groups`
+    /// refuses: in the graph of type parameters, a way from one of its
+    /// parameters back to it, through at least one expanding edge.
+    fn holds_itself_bigger(&self, item: ItemId) -> bool {
+        let Some(info) = self.typed.adts.get(&Adt::Item(item)) else {
+            return false;
+        };
+        (0..info.params.len()).any(|i| {
+            // a parameter, and whether an edge on the way to it expands
+            let mut todo = vec![(item, i, false)];
+            let mut seen = HashSet::new();
+            while let Some((from, k, expands)) = todo.pop() {
+                for (to, j, nested) in self.parameter_edges(from, k) {
+                    let next = (to, j, expands || nested);
+                    if next == (item, i, true) {
+                        return true;
+                    }
+                    if seen.insert(next) {
+                        todo.push(next);
+                    }
+                }
+            }
+            false
+        })
+    }
+
+    /// The edges of `#recursive_groups` from the parameter `k` of a struct or
+    /// enum: each parameter of a struct or enum its fields mention that is
+    /// given an argument with it, and whether the edge expands, as the
+    /// argument is more than the parameter itself.
+    fn parameter_edges(&self, item: ItemId, k: usize) -> Vec<(ItemId, usize, bool)> {
+        let mut edges = Vec::new();
+        let Some(info) = self.typed.adts.get(&Adt::Item(item)) else {
+            return edges;
+        };
+        let param = info.params[k];
+        for field in info.variants.iter().flat_map(|v| &v.fields) {
+            field.ty.walk(&mut |t| {
+                let Ty::Adt(Adt::Item(to), args) = t else {
+                    return;
+                };
+                for (j, a) in args.iter().enumerate() {
+                    let mut inside = HashSet::new();
+                    a.free_params(&mut inside);
+                    if inside.contains(&param) {
+                        let plain = matches!(a, GArg::Ty(Ty::Param(_)) | GArg::Val(Val::Param(_)));
+                        edges.push((*to, j, !plain));
+                    }
+                }
+            });
+        }
+        edges
     }
 
     /// The instance of the program's own Canonical impl for a type, if it
@@ -907,13 +964,6 @@ fn depth(a: &GArg) -> usize {
         GArg::Ty(t) => ty_depth(t),
         GArg::Val(_) => 1,
     }
-}
-
-/// How many types a type is made of, itself included.
-fn ty_size(t: &Ty) -> usize {
-    let mut n = 0;
-    t.walk(&mut |_| n += 1);
-    n
 }
 
 fn ty_depth(t: &Ty) -> usize {
