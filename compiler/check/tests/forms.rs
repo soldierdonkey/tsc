@@ -321,15 +321,21 @@ fn only_the_empty_list_of_never_exists() {
 
 #[test]
 fn a_match_with_no_arms() {
-    // #exhaustive_match: enough where the matched type has no value
+    // #exhaustive_match: enough where the matched type has no value.
+    // #arm_types: its type is Never, which alone fits a Never output
     let t = typed(
         "(define f = {fn |x : Never -> i32| (match x)})\n\
          (define g = {fn |x : [Pair i32 Never] -> i32| (match x)})\n\
          (define h = {fn |x : i32 -> i32| (match x)})\n\
          (enum Void)\n\
-         (define v = {fn |x : Void -> i32| (match x)})",
+         (define v = {fn |x : Void -> i32| (match x)})\n\
+         (define a = {fn |x : Never -> Never| (match x)})\n\
+         (define b = {fn |x : Void -> Never| (match x)})\n\
+         (define c = {fn |x : Void -> string| (do (let y = (match x)) y)})\n\
+         (define d = {fn |x : Void -> [List i32]| (list (match x))})",
     );
-    assert_errors(&t, &["3 match"]);
+    // as with any Never, the last one settles no T (#settled_by_arguments)
+    assert_errors(&t, &["3 match", "9 type"]);
 }
 
 #[test]

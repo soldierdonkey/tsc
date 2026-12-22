@@ -443,7 +443,10 @@
 ;   guard and value only.
 ; - #guard_not_if The if of a guard is part of the arm, not an if
 ;   form (#if).
-; - #arm_types Every arm's value has the same type U.
+; - #arm_types Every arm's value has the same type U. A match with no arms
+;   has type Never.
+;   why: it never produces a value, and Never fits every type
+;   (#never_fits_anywhere)
 ; - #unused_arm_binding A binding that the arm never uses warns
 ;   (#unused_binding; lint unused_binding).
 ;   Use _ instead (#wildcard).
@@ -460,6 +463,8 @@
 (match weapon
     (Weapon.Bow damage = d) => d
     _                       => "none")  ; error: an f64 arm and a string arm  [#arm_types]
+{fn |x : Never -> Never| (match x)}   ; ok: with no arms, the match is a Never  [#arm_types]
+{fn |x : Never -> string| (match x)}  ; ok: a Never fits where a string is due  [#arm_types]
 (match weapon
     (Weapon.Bow damage = d) => true
     _                       => false)  ; warning: d is never used  [#unused_arm_binding]
