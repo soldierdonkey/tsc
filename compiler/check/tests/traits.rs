@@ -324,6 +324,52 @@ fn a_bound_compares_never_and_value_outputs() {
 }
 
 #[test]
+fn a_header_matches_never() {
+    // #lookup_by_inputs: Never is a type like any other in a goal's inputs,
+    // so a bound that fails is named, not the type that holds the Never
+    let t = typed(
+        "(trait [Tag T] tag : [T -> string])
+(impl [forall T] [Tag T] tag = {fn |x : T -> string| \"tagged\"})
+(struct [W T] |items : [List T]|)
+(trait [TagW T] tagw : [T -> string])
+(impl [forall T with [Tag T]] [TagW [W T]] tagw = {fn |x : [W T] -> string| \"w\"})
+(define a = {fn |w : [W Never] -> string| (tagw w)})
+(define b = (canonical (list [Never])))
+(trait [Twin T] twin : [T -> string])
+(impl [forall T] [Twin [Pair T T]] twin = {fn |x : [Pair T T] -> string| \"twin\"})
+(define c = {fn |p : [Pair Never Never] -> string| (twin p)})
+(define d = {fn |p : [Pair Never i32] -> string| (twin p)})
+(define e = {fn |p : [Pair i32 Never] -> string| (twin p)})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:7: error (impl): Never has no Canonical impl",
+            "src/main.tsc:11: error (impl): [Pair Never i32] has no Twin impl",
+            "src/main.tsc:12: error (impl): [Pair i32 Never] has no Twin impl"
+        ]
+    );
+}
+
+#[test]
+fn an_output_may_be_never() {
+    // #lookup_by_inputs, #bounds_settle_outputs: it settles the parameter
+    let t = typed(
+        "(struct Size |n : i32|)
+(struct [W T] |inner : T|)
+(trait [Open T Out] given T open : [T -> Out])
+(impl [Open Size Never] open = {fn |x : Size -> Never| (panic \"opened\")})
+(impl [Open i32 [List Never]] open = {fn |x : i32 -> [List Never]| (list [Never])})
+(impl [forall T U with [Open T U]] [Open [W T] U] open = {fn |w : [W T] -> U| (open w.inner)})
+(define a = {fn |-> i32| (open (Size n = 1))})
+(define b = {fn |-> i32| (open (W inner = (Size n = 1)))})
+(define c = (open 1))",
+    );
+    assert_errors(&t, &[]);
+    assert_eq!(t.ty("c"), "[List Never]");
+}
+
+#[test]
 fn a_goal_that_repeats_ends_the_lookup() {
     // #goal_stack: an error, though the last impl has no bounds to prove
     let t = typed(

@@ -765,6 +765,21 @@ fn a_part_has_the_impl_whose_bounds_name_its_output() {
 }
 
 #[test]
+fn an_impl_writes_a_type_that_holds_never() {
+    // #magic_per_part, #lookup_by_inputs: the header [W T] matches [W Never]
+    let items = "(struct [W T] |items : [List T]|)
+        (impl [forall T] [Canonical [W T]] canonical = {fn |w : [W T] -> string| \"its own\"})";
+    for body in [
+        "(debug (W items = (list 1)))",
+        "(debug (W [Never] items = (list [Never])))",
+    ] {
+        let r = run_main(items, body);
+        r.ok();
+        assert_eq!(r.err, "its own\n", "{body}");
+    }
+}
+
+#[test]
 fn an_impl_may_be_reached_only_from_another() {
     // #magic_per_part: Outer's impl takes the text of an Inner, which no
     // other code does

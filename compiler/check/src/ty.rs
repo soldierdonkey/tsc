@@ -757,8 +757,8 @@ pub fn match_ty(
 
 /// Matches a type as [`match_ty`] does, but Never settles a parameter like
 /// any other type. An argument of type Never fits everywhere
-/// (`#never_fits_anywhere`), while an output of an impl must be the same type
-/// (`#lookup_by_inputs`).
+/// (`#never_fits_anywhere`), while the inputs and outputs of an impl must be
+/// the same types (`#lookup_by_inputs`).
 pub fn match_exact(
     pattern: &Ty,
     actual: &Ty,

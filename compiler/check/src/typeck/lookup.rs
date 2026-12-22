@@ -240,10 +240,7 @@ impl Solver<'_> {
             let n = inputs_of(self.traits, b.tr).min(b.args.len());
             for (output, (p, o)) in b.args[n..].iter().zip(&found.outputs).enumerate() {
                 // a conflict leaves the first type, which then differs here
-                let _ = match (p, o) {
-                    (GArg::Ty(p), GArg::Ty(o)) => ty::match_exact(p, o, vars, m).map_err(|_| ()),
-                    _ => match_arg(p, o, vars, m),
-                };
+                let _ = match_arg(p, o, vars, m);
                 let named = p.subst(m);
                 // an error is reported where it is
                 if named.has_error() || o.has_error() || ty::same_arg(&named, o) {
@@ -286,7 +283,7 @@ impl Solver<'_> {
             for (pattern, actual) in g.args[n..].iter().zip(&found.outputs) {
                 match (pattern, actual) {
                     (GArg::Ty(p), GArg::Ty(t)) => {
-                        let _ = ty::match_ty(p, t, &unsettled, s);
+                        let _ = ty::match_exact(p, t, &unsettled, s);
                     }
                     (GArg::Val(Val::Param(p)), GArg::Val(v)) if unsettled.contains(p) => {
                         s.insert(*p, GArg::Val(v.clone()));
@@ -412,8 +409,10 @@ impl Solver<'_> {
     }
 }
 
-/// Matches a header's argument against a goal's, binding `vars`. An
-/// error is a parameter bound twice to different arguments.
+/// Matches an argument of a header or a bound against a goal's, or against
+/// what lookup found, binding `vars`. Never is a type like any other here
+/// (`#lookup_by_inputs`). An error is a parameter bound twice to different
+/// arguments.
 #[allow(clippy::result_unit_err)]
 pub fn match_arg(
     pattern: &GArg,
@@ -422,7 +421,7 @@ pub fn match_arg(
     out: &mut Subst,
 ) -> Result<(), ()> {
     match (pattern, actual) {
-        (GArg::Ty(p), GArg::Ty(t)) => ty::match_ty(p, t, vars, out).map_err(|_| ()),
+        (GArg::Ty(p), GArg::Ty(t)) => ty::match_exact(p, t, vars, out).map_err(|_| ()),
         (GArg::Val(Val::Param(p)), GArg::Val(v)) if vars.contains(p) => {
             if let Some(old) = out.get(p)
                 && old != actual

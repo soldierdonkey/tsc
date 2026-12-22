@@ -1331,6 +1331,45 @@ fn containers_compare_by_their_items() {
 }
 
 #[test]
+fn containers_of_never_compare() {
+    // #equality, #ordered_types: Never implements both traits, so a type
+    // that holds it does
+    compares(
+        "",
+        &[
+            ("(== (list [Never]) (list [Never]))", true),
+            ("(< (list [Never]) (list [Never]))", false),
+            ("(<= (list [Never]) (list [Never]))", true),
+            ("(== (Option.None [Never]) (Option.None [Never]))", true),
+            ("(< (Option.None [Never]) (Option.None [Never]))", false),
+            ("(== (array [Never]) (array [Never]))", true),
+            (
+                "(== (Pair (list [Never]) 1) (Pair (list [Never]) 2))",
+                false,
+            ),
+            (
+                "(== (Result.Ok [i32] [Never] value = 1) (Result.Ok [i32] [Never] value = 1))",
+                true,
+            ),
+        ],
+    );
+    // #checked_once: a copy at Never compiles as any other does
+    compares(
+        "(define eq = {fn [forall T with [PartialEq T]] |a : [List T] b : [List T] -> bool|
+            (== a b)})",
+        &[("(eq [Never] (list [Never]) (list [Never]))", true)],
+    );
+    assert_eq!(shown("", "(len (list [Never]))"), "0");
+    assert_eq!(
+        shown(
+            "",
+            "(len (map (list [i32]) {fn |x : i32 -> Never| (panic \"no\")}))"
+        ),
+        "0"
+    );
+}
+
+#[test]
 fn min_and_max_of_containers_with_a_nan() {
     // #min_max_clamp: only the float types give nan; min gives b where b is
     // less than a, and a otherwise
