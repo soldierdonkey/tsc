@@ -23,12 +23,13 @@ use std::rc::Rc;
 use syntax::diag::category;
 use syntax::{Diagnostic, Span};
 
-use crate::builtins::{BUILTINS, intrinsic};
+use crate::builtins::BUILTINS;
 use crate::deps::{Dependencies, Node};
+use crate::growth::{self, Key, MethodCode};
 use crate::ir::{self, Callee, Expr, ExprKind as E, FnDef, FnRef, InstId, PatKind as P, walk_mut};
 use crate::resolve::{ItemId, ItemKind, LocalId, Owner, Resolution};
-use crate::ty::{self, Adt, FnTy, GArg, Goal, Params, Subst, TraitRef, Ty, Val};
-use crate::typeck::lookup::{Proof, Solver};
+use crate::ty::{self, Adt, FnTy, GArg, Goal, Params, Subst, TraitRef, Ty};
+use crate::typeck::lookup::Solver;
 use crate::typeck::{AdtInfo, Typed};
 
 /// A program ready to run.
@@ -82,13 +83,6 @@ impl Program {
 /// infinitely many (`#no_growing_recursion`).
 const MAX_DEPTH: usize = 40;
 
-#[derive(Clone, PartialEq, Eq, Hash)]
-enum Key {
-    Define(ItemId, Vec<GArg>),
-    Entry(ItemId, usize, Vec<GArg>),
-    Auto(ItemId, Vec<GArg>),
-}
-
 /// A place where canonical text is taken of a value of type `ty`.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct TextUse {
@@ -124,7 +118,7 @@ struct Mono<'t> {
     /// None.
     own_canonical: HashMap<Ty, Option<InstId>>,
     /// Whether each struct or enum whose parts a text needed holds itself at
-    /// ever bigger types ([`Mono::holds_itself_bigger`]). One that does is
+    /// ever bigger types ([`growth::holds_itself_bigger`]). One that does is
     /// reported when it is added.
     growing: HashMap<ItemId, bool>,
 }
@@ -309,94 +303,39 @@ impl Mono<'_> {
     /// the operation of an intrinsic entry (`#intrinsic`), with the
     /// method's type arguments.
     fn method_instance(&mut self, method: ItemId, targs: Vec<GArg>, span: Span) -> Option<FnRef> {
+        let code = growth::method_code(self.typed, self.res, &self.solver(), method, &targs)?;
+        // how many of them are the trait's
         let ItemKind::Method { trait_item, .. } = self.res.item(method).kind else {
             return None;
         };
-        let tinfo = self.typed.traits.get(&trait_item)?;
-        let mi = tinfo.methods.iter().position(|m| m.item == method)?;
-        let n = tinfo.params.len();
-        let goal = Goal {
-            tr: TraitRef::Item(trait_item),
-            args: targs[..n].to_vec(),
-        };
-        let found = match self.solver().find(&goal) {
-            Ok(f) => f,
-            Err(_) => {
+        let n = self.typed.traits.get(&trait_item)?.params.len();
+        match code {
+            MethodCode::Builtin(id) => {
+                let own = targs.len() - n;
+                Some(FnRef::Builtin { id, targs, own })
+            }
+            MethodCode::Fn {
+                key,
+                owner,
+                template,
+                params,
+                subst,
+            } => self
+                .instance(
+                    key,
+                    matches!(owner, Owner::TraitBody(_)) || !params.is_empty(),
+                    owner,
+                    [&targs[..n], &targs[n..]],
+                    template,
+                    subst,
+                    span,
+                )
+                .map(FnRef::Instance),
+            MethodCode::Bound => None,
+            MethodCode::NoImpl => {
                 let name = self.res.item(method).name.clone();
                 self.error(span, format!("no impl runs {name} here"));
-                return None;
-            }
-        };
-        let (index, subst) = match found.proof {
-            Proof::Impl { index, subst } => (index, subst),
-            Proof::FnCanonical => {
-                let id = intrinsic("canonical")?;
-                return Some(FnRef::Builtin { id, targs, own: 0 });
-            }
-            Proof::Scope | Proof::Fact => return None,
-        };
-        let imp = &self.typed.impls[index];
-        let own = targs[n..].to_vec();
-        match imp.entries.get(&mi) {
-            Some(&e) => {
-                let template = self.typed.impl_entries.get(&(imp.item, e))?;
-                if let E::Func(FnRef::Builtin { id, .. }) = &template.kind {
-                    return Some(FnRef::Builtin {
-                        id: *id,
-                        targs,
-                        own: own.len(),
-                    });
-                }
-                let E::Closure(def) = &template.kind else {
-                    return None;
-                };
-                let mut s = subst.clone();
-                for (p, a) in def.forall.iter().zip(&own) {
-                    s.insert(*p, a.clone());
-                }
-                let mut key_args: Vec<GArg> = imp
-                    .forall
-                    .iter()
-                    .map(|p| s.get(p).cloned().unwrap_or(GArg::Ty(Ty::Error)))
-                    .collect();
-                key_args.extend(own.iter().cloned());
-                let owner = Owner::ImplEntry(imp.item, e);
-                let generic = !imp.forall.is_empty() || !def.forall.is_empty();
-                self.instance(
-                    Key::Entry(imp.item, e, key_args),
-                    generic,
-                    owner,
-                    [&goal.args, &own],
-                    template,
-                    s,
-                    span,
-                )
-                .map(FnRef::Instance)
-            }
-            None => {
-                let template = self.typed.trait_bodies.get(&method)?;
-                let E::Closure(def) = &template.kind else {
-                    return None;
-                };
-                let mut s: Subst = tinfo
-                    .params
-                    .iter()
-                    .copied()
-                    .zip(targs.iter().cloned())
-                    .collect();
-                for (p, a) in def.forall.iter().zip(&own) {
-                    s.insert(*p, a.clone());
-                }
-                self.instance(
-                    Key::Auto(method, targs.clone()),
-                    true,
-                    Owner::TraitBody(method),
-                    [&goal.args, &own],
-                    template,
-                    s,
-                    span,
-                )
-                .map(FnRef::Instance)
+                None
             }
         }
     }
@@ -576,7 +515,7 @@ impl Mono<'_> {
             let grows = match self.growing.get(item) {
                 Some(&known) => known,
                 None => {
-                    let grows = self.holds_itself_bigger(*item);
+                    let grows = growth::holds_itself_bigger(self.typed, *item);
                     self.growing.insert(*item, grows);
                     if grows {
                         let name = self.res.item(*item).name.clone();
@@ -593,60 +532,6 @@ impl Mono<'_> {
             }
         }
         self.text_parts(t)
-    }
-
-    /// Whether a struct or enum is on a cycle that `#recursive_groups`
-    /// refuses: in the graph of type parameters, a way from one of its
-    /// parameters back to it, through at least one expanding edge.
-    fn holds_itself_bigger(&self, item: ItemId) -> bool {
-        let Some(info) = self.typed.adts.get(&Adt::Item(item)) else {
-            return false;
-        };
-        (0..info.params.len()).any(|i| {
-            // a parameter, and whether an edge on the way to it expands
-            let mut todo = vec![(item, i, false)];
-            let mut seen = HashSet::new();
-            while let Some((from, k, expands)) = todo.pop() {
-                for (to, j, nested) in self.parameter_edges(from, k) {
-                    let next = (to, j, expands || nested);
-                    if next == (item, i, true) {
-                        return true;
-                    }
-                    if seen.insert(next) {
-                        todo.push(next);
-                    }
-                }
-            }
-            false
-        })
-    }
-
-    /// The edges of `#recursive_groups` from the parameter `k` of a struct or
-    /// enum: each parameter of a struct or enum its fields mention that is
-    /// given an argument with it, and whether the edge expands, as the
-    /// argument is more than the parameter itself.
-    fn parameter_edges(&self, item: ItemId, k: usize) -> Vec<(ItemId, usize, bool)> {
-        let mut edges = Vec::new();
-        let Some(info) = self.typed.adts.get(&Adt::Item(item)) else {
-            return edges;
-        };
-        let param = info.params[k];
-        for field in info.variants.iter().flat_map(|v| &v.fields) {
-            field.ty.walk(&mut |t| {
-                let Ty::Adt(Adt::Item(to), args) = t else {
-                    return;
-                };
-                for (j, a) in args.iter().enumerate() {
-                    let mut inside = HashSet::new();
-                    a.free_params(&mut inside);
-                    if inside.contains(&param) {
-                        let plain = matches!(a, GArg::Ty(Ty::Param(_)) | GArg::Val(Val::Param(_)));
-                        edges.push((*to, j, !plain));
-                    }
-                }
-            });
-        }
-        edges
     }
 
     /// The instance of the program's own Canonical impl for a type, if it
@@ -679,33 +564,9 @@ impl Mono<'_> {
     }
 
     /// The types of the parts that magic, or a built-in impl, writes for a
-    /// value of a type.
+    /// value of a type, those of what a function captured included.
     fn text_parts(&self, t: &Ty) -> Vec<Ty> {
         match t {
-            Ty::Adt(Adt::List | Adt::Array | Adt::Box, args) => args
-                .first()
-                .and_then(GArg::as_ty)
-                .cloned()
-                .into_iter()
-                .collect(),
-            // #pending_type_text: a map's text holds no entry yet
-            Ty::Adt(Adt::Map, _) => Vec::new(),
-            Ty::Adt(adt, args) => {
-                let Some(info) = self.typed.adts.get(adt) else {
-                    return Vec::new();
-                };
-                let s: Subst = info
-                    .params
-                    .iter()
-                    .copied()
-                    .zip(args.iter().cloned())
-                    .collect();
-                info.variants
-                    .iter()
-                    .flat_map(|v| &v.fields)
-                    .map(|f| f.ty.subst(&s))
-                    .collect()
-            }
             // #capture_text, #generic_fn_text: what any closure of this type
             // captured. A trait's method may have optional parameters, and a
             // fn literal's type never says so (#function_types_no_defaults)
@@ -720,7 +581,7 @@ impl Mono<'_> {
                     .flat_map(|(_, captures)| captures.iter().cloned())
                     .collect()
             }
-            _ => Vec::new(),
+            _ => growth::parts(self.typed, t),
         }
     }
 
