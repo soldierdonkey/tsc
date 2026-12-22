@@ -741,6 +741,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 (trait [Label T] label : [T -> string])
 (impl [forall T with [Ping [Crate T]]] [Label [Crate T]] ...)
 (impl [Label [Crate u8]] ...)
+    ; ok: [Ping [Crate u8]] repeats, so the bound of the first impl does not
+    ; hold; warning: latent overlap (#latent_overlap)  [#goal_stack, #no_overlap]
 (label (Crate [u8] item = 1))
     ; ok: [Ping [Crate u8]] repeats, so the first impl is passed over, and
     ; the second proves [Label [Crate u8]]  [#goal_stack, #several_headers_match]
@@ -780,16 +782,19 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ;   the same inputs.
 ;   why: the warning is about an impl that may be added, and here none can
 ;   be (#one_impl_per_inputs)
+;   A goal that repeats (#goal_stack) does keep impls apart this way, so
+;   impls that only a repeat keeps apart warn.
 ; - #latent_overlap_message The warning names both impls, the types where
 ;   their headers meet, and every chain that keeps them apart, in full. A
 ;   chain starts at a bound of one of the impls that fails at the meeting
 ;   types, and follows each failing bound down to a goal with no impl at
-;   all. Each step names the impl whose bound led to it. For each final
-;   goal, the warning says where that impl could be written: by the orphan
-;   rule (#orphan_rule), the trait's module or the module of a type in the
-;   goal's inputs. For latent_overlap_generic, the warning lists the goals
-;   that would all have to hold for one type, and the chain under each where
-;   one exists.
+;   all, or to a goal that repeats (#goal_stack). Each step names the impl
+;   whose bound led to it. For each goal with no impl, the warning says where
+;   that impl could be written: by the orphan rule (#orphan_rule), the
+;   trait's module or the module of a type in the goal's inputs. For a goal
+;   that repeats, it says that this goal depends on itself. For
+;   latent_overlap_generic, the warning lists the goals that would all have
+;   to hold for one type, and the chain under each where one exists.
 ;   The wording is open (#open_diagnostic_wording).
 ; - #latent_overlap_reporting A module reports the warning for a pair of
 ;   impls when both are in its search scope (#impl_search_scope) and no
@@ -849,6 +854,14 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 (impl [forall U with [Show U]] [Marker [Option U]])
     ; warning: the impls overlap as soon as one type has both Shape and
     ; Show (latent_overlap_generic)  [#latent_overlap_warning]
+; with the Label impls for [Crate T] and [Crate u8] (#impl_lookup), which a
+; repeat keeps apart, the chain in the warning ends at the repeat:
+;     they meet at [Label [Crate u8]]
+;     kept apart by:
+;       [Ping [Crate u8]]      (bound of the Label impl for [Crate T])
+;         [Pong [Crate u8]]    (bound of the Ping impl)
+;           [Ping [Crate u8]]  (bound of the Pong impl)
+;             this goal depends on itself  [#latent_overlap_warning, #latent_overlap_message]
 ; in a program where outputs keep impls apart:
 (trait [Open T Out] given T
     open : [T -> Out])
