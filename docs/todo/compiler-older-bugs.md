@@ -278,6 +278,7 @@ Settled on 2026-12-21 and 2026-12-22. Change them here if the plan changes.
 | A repeated goal when another impl could hold | A goal that repeats fails only the impl that needs it, and the other impls whose headers match are still tried. It is an error only when none of them proves the goal. `#goal_stack` and `#several_headers_match` say so. A failed goal can be cached unless a repeat of a goal still being proved made it fail. |
 | An argument of type Never | It settles no type parameter, so T must be given in `(id (panic))` and `(list (panic))`, as the compiler does now. `#settled_by_arguments` says so. |
 | Latent overlap when outputs keep two impls apart | Such impls never warn when the output is named in a bound of one of the two impls themselves: it names another output than the one its inputs give, or two of their bounds name different outputs for the same inputs. Further down a chain they do warn, and the chain may end at the output that differs (`#latent_overlap_warning`, `#latent_overlap_message`). |
+| Latent overlap when an Lt or Le keeps two impls apart | The same rule as for outputs. Such impls never warn when the Lt or Le is a bound of one of the two impls themselves. Further down a chain they do warn, and the chain may end at the Lt or Le that does not hold (`#latent_overlap_warning`, `#latent_overlap_message`, `#bounds_separate_impls`). |
 | Latent overlap when only a repeat keeps two impls apart | Such impls do warn. The chain in the warning may end at a goal that repeats, and the warning says that this goal depends on itself (`#latent_overlap_message`). |
 | The cost of a repeat that succeeds | `#open_structural_cycles` says that it only turns errors into valid programs, except that impls kept apart only by a repeat could overlap once such a repeat succeeds. `#goal_stack` no longer says that it would only accept more programs. |
 | When a repeat that succeeds is settled | By the freeze: the row of `#open_structural_cycles` is under [milestone 10](../roadmap.md#10-spec-freeze-and-self-hosting) of the roadmap. |
@@ -305,8 +306,7 @@ One commit or a few for each bug, with a test that fails before the fix.
 - [x] A generic fn that calls itself, [at other
       types](#a-generic-fn-that-calls-itself-at-other-types) and [with its own
       output](#a-generic-fn-that-calls-itself-with-its-own-output).
-- [ ] Once the [open question](#open-questions) is settled, delete this todo
-      with its `docs/TODO.md` row and its row in the roadmap.
+- [ ] Delete this todo with its `docs/TODO.md` row and its row in the roadmap.
 
 ## Files
 
@@ -325,32 +325,7 @@ One commit or a few for each bug, with a test that fails before the fix.
 
 ## Open questions
 
-It blocks only the last step, which deletes this file: settle it before then.
-
-### Lt and Le further down a chain
-
-`#latent_overlap_warning` says that Lt and Le never keep impls apart in a way
-that warns, since no impl can make them hold, and `#bounds_separate_impls` says
-the same. That is true of the bounds of the two impls themselves. Further down a
-chain it is not, as it was not for outputs:
-
-```
-(impl [forall (N : usize) with [Lt 7 N]] [Fits [Dial N]] ...)
-(impl [forall (N : usize) with [Fits [Dial N]]] [Label [Dial N]] ...)
-(impl [Label [Dial 3]] ...)
-```
-
-Only `[Lt 7 3]` keeps the two Label impls apart, so they do not warn. But
-`(impl [Fits [Dial 3]] ...)` may be added. It overlaps no other Fits impl, and
-it makes the Label impls overlap.
-
-- [ ] Do such impls warn? Options: (a) yes, as for outputs: only an Lt or Le in
-  a bound of one of the two impls keeps them apart without a warning, and the
-  chain in `#latent_overlap_message` may also end at an Lt or Le that does not
-  hold; or (b) no, as the spec has it, and its reason is limited to direct
-  bounds. Leaning: (a), since the same impl may be added as for outputs, and
-  one rule then covers both. The lint is not built, so neither changes a
-  program.
+None.
 
 ## Notes
 
@@ -621,3 +596,13 @@ it makes the Label impls overlap.
 - 2026-12-22, a method called in its trait's own body, at types that hold its
   output: Inferred: fixed with the bug of a generic fn that does so, as it has
   the same cause (mirrors `#auto_body_checked_once`).
+- 2026-12-22, Lt and Le further down a chain: considered never warning, as the
+  spec had it, and the rule for outputs. The owner chose the second: no impl can
+  make an Lt or Le hold, but when it is further down a chain, an impl may be
+  added in between, and the two then overlap. So `#latent_overlap_warning`
+  states one rule for both. Inferred: for such an end, the message says that
+  this bound does not hold (mirrors the examples of `#lt_and_le`, "does not
+  hold").
+- 2026-12-22, a repeat that succeeds, and when it can be settled: the owner
+  confirmed that "so it can be done at any time" leaves
+  `#open_structural_cycles`.
