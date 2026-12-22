@@ -708,7 +708,10 @@ impl<'a> Checker<'a> {
                 let mut w = text.to_string();
                 for p in &sig.forall {
                     match s.get(p) {
-                        Some(g) => w.push_str(&format!(" [{}]", self.show_arg(g))),
+                        Some(g) => {
+                            w.push(' ');
+                            w.push_str(&ty::bracketed(self.show_arg(g)));
+                        }
                         None => w.push_str(&format!(" [{}]", self.params.get(*p).name)),
                     }
                 }

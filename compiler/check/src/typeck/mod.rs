@@ -1225,7 +1225,8 @@ impl<'a> Checker<'a> {
                 let info = &self.adts[adt];
                 let mut s = format!("{}.{}", ty::adt_name(*adt, self), info.variants[*v].name);
                 for a in targs {
-                    s.push_str(&format!(" [{}]", self.show_arg(a)));
+                    s.push(' ');
+                    s.push_str(&ty::bracketed(self.show_arg(a)));
                 }
                 Some(s)
             }

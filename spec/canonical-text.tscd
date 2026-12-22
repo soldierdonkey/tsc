@@ -128,7 +128,8 @@
 ;   are written in one fixed form that code accepts:
 ;   - type arguments on every generic constructor, even where its fields
 ;     would settle them (#generic_constructors), and on an empty list or
-;     array, where code requires them
+;     array, where code requires them. Each has one pair of brackets
+;     (#one_argument_per_bracket): [i32], [List i32], [u8 -> u8]
 ;   - an array as (array ...) around its items (#array_builtin)
 ;   - a variant with no fields as a call: (Option.None
 ;     [u8]) (#fieldless_variant_call)
@@ -179,6 +180,7 @@
 "tab\there \u{E9}"            ; returns: "tab\there é"                       [#string_and_char_text]
 '\x41'                        ; returns: 'A'                                 [#string_and_char_text]
 (list [u8])                   ; returns: (list [u8]); empty, so it needs [u8]  [#constructed_value_text]
+(list [List u8])              ; returns: (list [List u8])                    [#constructed_value_text]
 (fill [3] 7_u8)               ; returns: (array 7 7 7)                       [#constructed_value_text]
 (array [u8])                  ; returns: (array [u8]); empty, so it needs [u8]  [#constructed_value_text]
 (try_as [u8] 300)             ; returns: (Option.None [u8])                  [#constructed_value_text]
@@ -186,6 +188,8 @@
 jane                          ; returns: (Employee name = "jane" age = 22 dept = "unknown" salary = 2.5)
                               ; dept is written though it is the default  [#constructed_value_text]
 (Option.Some 5)               ; returns: (Option.Some [i32] value = 5)       [#constructed_value_text]
+(Option.Some (list 1))
+    ; returns: (Option.Some [List i32] value = (list 1))  [#constructed_value_text]
 (Range 0 10)                  ; returns: (Range start = 0 stop = 10 step = 1); with Range (#struct_definition)  [#constructed_value_text]
 `hi ${name}`                  ; returns: `hi ${name}`                        [#fancy_string_text]
 (Dial [(+ 2 3)] reading = 1)  ; returns: (Dial [5] reading = 1); with Dial (#value_parameter_declaration)  [#value_argument_text]
@@ -198,7 +202,8 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;   generic on the path that it was made in, outermost first, its type, and,
 ;   when it captured anything, its captured values as bindings in | |, then
 ;   >: <fn m::make_adder::add [u8] [u8 -> u8] |n = 5|>. The type is always
-;   the last group, the one that contains ->.
+;   the last group. A group can hold several arguments, so each keeps its
+;   own brackets inside it: [[List i32] i32], and [[List i32]] for one.
 ;   why: the path names the code and the captures name the environment,
 ;   so two functions have the same text only when they run the same code
 ;   over the same values, which keeps the law (#canonical_follows_equality)
@@ -245,7 +250,8 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;     <fn conv::convert [units::Meters u32] [units::Meters -> u32]>
 ;   A field accessor (#struct_field_access) or a constructor
 ;   (#constructor_is_function, #variant_constructor) is written as code
-;   writes it, with every type argument for a generic struct or enum:
+;   writes it, with every type argument for a generic struct or enum, each
+;   in brackets of its own:
 ;     <fn m::Employee.dept [m::Employee -> string]>
 ;     <fn m::Couple.first [u8] [string] [[m::Couple u8 string] -> u8]>
 ;     <fn m::Employee [string u32 string f64 -> m::Employee]>

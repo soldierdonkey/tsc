@@ -128,11 +128,48 @@ fn constructed_values() {
         text("(parse [u8] \"x\")"),
         "(Result.Error [u8] [ParseError]\n    error = (ParseError.Invalid at = 0))"
     );
-    assert_eq!(text("(list [[List u8]])"), "(list [[List u8]])");
-    assert_eq!(
-        text("(list [[Option Point]])"),
-        "(list [[Option main::Point]])"
-    );
+}
+
+#[test]
+fn a_type_argument_has_one_pair_of_brackets() {
+    // #constructed_value_text, #one_argument_per_bracket: code may write two
+    assert_eq!(text("(list [[List u8]])"), "(list [List u8])");
+    for (expr, want) in [
+        ("(list [List u8])", "(list [List u8])"),
+        ("(list [Option Point])", "(list [Option main::Point])"),
+        ("(array [Array u8 3])", "(array [Array u8 3])"),
+        ("(list [i32 -> i32])", "(list [i32 -> i32])"),
+        ("(list [Unit])", "(list [Unit])"),
+        (
+            "(Option.Some (list 1))",
+            "(Option.Some [List i32]\n    value = (list 1))",
+        ),
+        (
+            "(Option.Some (fill [3] 7_u8))",
+            "(Option.Some [Array u8 3]\n    value = (array 7 7 7))",
+        ),
+        (
+            "(Option.None [[Pair u8 string]])",
+            "(Option.None [Pair u8 string])",
+        ),
+        // a constructor as a value; its type's own brackets stay
+        (
+            "Option.Some [List i32]",
+            "<fn Option.Some [List i32] [[List i32] -> [Option [List i32]]]>",
+        ),
+        (
+            "Option.Some [u8 -> u8]",
+            "<fn Option.Some [u8 -> u8] [[u8 -> u8] -> [Option [u8 -> u8]]]>",
+        ),
+        // a group that can hold several arguments keeps its own
+        // (#function_text_form)
+        (
+            "{keep [List u8] (list 1_u8)}",
+            "<fn main::keep::fetch [[List u8]] [-> [List u8]] |\n    x = (list 1)|>",
+        ),
+    ] {
+        assert_eq!(text(expr), want, "{expr}");
+    }
 }
 
 #[test]
@@ -537,7 +574,7 @@ fn a_generic_impl_needs_its_bounds() {
     );
     assert_eq!(
         debugged("(debug (Holds [[Pair Half Size]] inner = (Pair first = half second = size)))"),
-        "(main::Holds [[Pair main::Half main::Size]]
+        "(main::Holds [Pair main::Half main::Size]
     inner = (Pair [main::Half] [main::Size]
         first = 1 / 2
         second = (main::Size wide = 1)))\n"

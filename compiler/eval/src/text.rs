@@ -77,20 +77,26 @@ pub fn type_text(program: &Program, t: &Ty) -> String {
     ty::show(t, &FullNames(program))
 }
 
-/// A type or value argument in its own `[ ]` group. A value argument is in
-/// its normal form (`#value_argument_text`).
-fn group(program: &Program, a: &GArg) -> String {
+/// A type or value argument. A value argument is in its normal form
+/// (`#value_argument_text`).
+fn arg_text(program: &Program, a: &GArg) -> String {
     match a {
-        GArg::Ty(t) => format!("[{}]", type_text(program, t)),
+        GArg::Ty(t) => type_text(program, t),
         GArg::Val(v) => {
             let v = v.normalize().unwrap_or_else(|_| v.clone());
             match v {
-                Val::Nat(n) => format!("[{n}]"),
-                Val::Bool(b) => format!("[{b}]"),
+                Val::Nat(n) => n.to_string(),
+                Val::Bool(b) => b.to_string(),
                 _ => bug("a value argument is left unsettled after monomorphization"),
             }
         }
     }
+}
+
+/// A type or value argument in one pair of brackets, as code writes it
+/// (`#constructed_value_text`).
+fn group(program: &Program, a: &GArg) -> String {
+    ty::bracketed(arg_text(program, a))
 }
 
 /// The groups of a constructor's or accessor's type arguments, each in its
@@ -141,7 +147,8 @@ impl Writer<'_, '_> {
                 let item = arg_ty(args, 0);
                 let mut head = if *adt == Adt::List { "list" } else { "array" }.to_string();
                 if xs.is_empty() {
-                    head.push_str(&format!(" [{}]", type_text(self.program, item)));
+                    head.push(' ');
+                    head.push_str(&ty::bracketed(type_text(self.program, item)));
                 }
                 let items = xs
                     .iter()
@@ -265,13 +272,7 @@ fn path_groups(program: &Program, def: &FnDef) -> String {
     def.type_args
         .iter()
         .map(|g| {
-            let args: Vec<String> = g
-                .iter()
-                .map(|a| {
-                    let s = group(program, a);
-                    s[1..s.len() - 1].to_string()
-                })
-                .collect();
+            let args: Vec<String> = g.iter().map(|a| arg_text(program, a)).collect();
             format!(" [{}]", args.join(" "))
         })
         .collect()

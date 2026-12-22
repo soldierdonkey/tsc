@@ -183,6 +183,25 @@ fn too_many_type_arguments_are_an_error() {
 }
 
 #[test]
+fn advice_writes_one_pair_of_brackets() {
+    // #one_argument_per_bracket: as canonical text does
+    let t = typed(
+        "(define none_for = {fn [forall A B] |a : A -> [Option B]| (Option.None [B])})\n\
+         (define a = (none_for (list 1)))\n\
+         (define b = (none_for 1))\n\
+         (define c : [Option [List i32]] = Option.None [List i32])",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:2: error (type): nothing settles B; write none_for [List i32] [B]",
+            "src/main.tsc:3: error (type): nothing settles B; write none_for [i32] [B]",
+            "src/main.tsc:4: error (uncalled_variant): Option.None [List i32] is a constructor, a [-> [Option [List i32]]], where an [Option [List i32]] is expected; write (Option.None [List i32])",
+        ]
+    );
+}
+
+#[test]
 fn a_type_parameter_is_settled_by_the_arguments_only() {
     // #settled_by_arguments, #unsettled_type_parameter
     let t = typed(&format!(

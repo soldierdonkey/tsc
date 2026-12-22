@@ -230,7 +230,8 @@ make_adder               ; type: [u32 -> [u32 -> u32]], written bare            
                  ; [forall <Parameter Name> <Parameter Name>... with <Bound> <Bound>...]: the
                  ; parameters of a generic function or impl, and their bounds (#bounds)
 <Bound>          ; [<Identifier> <Type> <Type>...]: a trait applied to types (#bounds)
-<Type Argument>  ; [<Type>] or [<Value Argument>]: one type or value given to a generic name (#type_arguments)
+<Type Argument>  ; [<Type>], a bracketed <Type> as it is, such as [List u32], or [<Value Argument>]:
+                 ; one type or value given to a generic name (#type_arguments)
 <Value Argument> ; a literal, a value parameter, or one expression over them (#value_arguments)
 <Trait Header>   ; [<Identifier> <Parameter Name> <Parameter Name>...]: a trait and its parameters (#trait_declarations)
 <Method Type>    ; a function type whose last parameters may be written <Type> = _ (#optional_parameters)

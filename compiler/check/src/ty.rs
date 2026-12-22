@@ -815,6 +815,17 @@ pub fn show_arg(a: &GArg, n: &dyn Namer) -> String {
     s
 }
 
+/// A type or value argument, as [`show_arg`] writes it, in one pair of
+/// brackets (`#one_argument_per_bracket`). An applied type and a function
+/// type have their own, and nothing else starts with one.
+pub fn bracketed(arg: String) -> String {
+    if arg.starts_with('[') {
+        arg
+    } else {
+        format!("[{arg}]")
+    }
+}
+
 pub fn show_goal(g: &Goal, n: &dyn Namer) -> String {
     let mut s = String::from("[");
     s.push_str(&trait_name(g.tr, n));

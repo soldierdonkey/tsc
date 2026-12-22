@@ -242,8 +242,8 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;   (#generic_constructors), and a trait parameter that a method does not
 ;   mention (#unmentioned_trait_parameters). A generic function used as a
 ;   value, not called, has no arguments, so it needs every type argument
-;   that no dependency settles: + [u32], first_or [i32], unbox [[Box
-;   u8]], whose T the box settles, and a generic constructor, such as
+;   that no dependency settles: + [u32], first_or [i32], unbox [Box
+;   u8], whose T the box settles, and a generic constructor, such as
 ;   Option.Some [i32] (#constructor_is_function).
 ; - #type_argument_conflicts A given type argument and an argument that
 ;   disagree are an error. Two arguments that settle one type parameter
