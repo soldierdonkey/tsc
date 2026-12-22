@@ -327,6 +327,13 @@ Option.Some [u8]
 ;   the form that holds it, however many words its impl returned, as in
 ;   first = 1 / 2.
 ;   why: a part then reads as one value. The forms inside it still spread
+; - #failing_text_as_returned Only examples check the text an impl returns
+;   (#canonical_text_checks). Elsewhere, text that would fail, such as
+;   (Couple 1 2 with no closing bracket, is written exactly as the impl
+;   returned it, not laid out. In a form that holds it, it is one item and
+;   counts as a word, not as a form (#no_line_width).
+;   why?: whoever debugs the value still sees its text, where a panic
+;   would hide it
 ; - #spread_fn_layout A spread <fn ...> keeps <fn, the path, the type
 ;   arguments and the type on its first line, then one capture per line,
 ;   with the closers stacked at the end of the last line (#closers_stack).
@@ -351,6 +358,8 @@ Option.Some [u8]
 ;   (Pair [Half] [Size]
 ;       first = 1 / 2
 ;       second = (Size wide = 1))  [#part_is_one_item]
+; outside examples, a list of one value whose impl returns "(Couple  1 2":
+;   (list (Couple  1 2)  [#failing_text_as_returned]
 ; a closure that captured base = 10 and rate = (Rate percent = 3), laid
 ; out as:
 ;   <fn price::fn.0 [u32 -> u32] |

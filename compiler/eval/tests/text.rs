@@ -706,8 +706,7 @@ fn the_specs_part_is_one_item() {
 
 #[test]
 fn text_that_fails_its_check_is_left_alone_outside_examples() {
-    // Temporary choice (The evaluator, in compiler/README.md):
-    // #canonical_text_checks holds only while examples run
+    // #failing_text_as_returned
     for bad in ["(Couple  1 2", "a ;  b"] {
         let items = returning(&format!("\"{bad}\""));
         let r = run_main(

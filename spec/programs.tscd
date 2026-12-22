@@ -344,7 +344,8 @@
 ;   impl returns (#canonical_and_magic) must lex by the lexical rules
 ;   (#lexical), hold no comment, and close within itself every ( ) [ ] { }
 ;   and | | it opens. A string that does not fails the example, with the
-;   category canonical_text (#open_error_categories). Nothing else about the
+;   category canonical_text (#open_error_categories). Outside examples no
+;   string is checked (#failing_text_as_returned). Nothing else about the
 ;   text is checked: the law of canonical text (#canonical_follows_equality)
 ;   is the programmer's to keep.
 ;   why: unmatched delimiters would confuse, and the text should fit the

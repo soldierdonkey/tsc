@@ -168,9 +168,6 @@ entries are read: `#doc_summary`, `#entry_order`, `#doc_needs` and
 - No signaling NaN can arise, since no operation makes one, so nothing
   checks for one (`#nan_comparison`).
 - A value too deep to write as text panics with kind `stack_overflow`.
-- Outside doc examples, text that a program's Canonical impl returns, and
-  that `#canonical_text_checks` would refuse, is written as the impl
-  returned it, not laid out. The check is made only while examples run.
 
 ### The prelude
 
