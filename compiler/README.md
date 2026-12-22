@@ -144,19 +144,24 @@ and overlap (`#coherence`, `#latent_overlap`), `#bounds_must_not_grow`,
 the order check of `#bounds_settle_outputs`, `#recursive_groups`,
 `#no_inline_recursion`, `#uninhabited`, `#contradictory_bounds`,
 `#redundant_value_parameters`, `#subtraction_needs_bound` in a signature,
-`#sum_overflow`, `#private_in_public`, and every lint and warning.
-Growth that shows only in a copy (`#no_growing_recursion`), as through a method
-that only a bound proves, is found by a limit while the copies are made: more
-than 64 steps on a chain of copies of one method, each at bigger types than the
-one before, or type arguments of more than 4096 parts on such a chain. A valid
-program that needs more is refused. A type that breaks `#recursive_groups` is
-found only where canonical text needs its parts. The facts of `#facts_in_scope`
-are chained as difference constraints, without the intervals, so a fact only an
-interval proves is not proved. The check of `#exhaustive_match` counts no arm
-with a pattern other than `_` between two `..`, nor, for an array of a generic
-length, one with an item other than `_`, so a match that only such arms make
-exhaustive is refused. Of the rules of docs, only example entries are read:
-`#doc_summary`, `#entry_order`, `#doc_needs` and `#code_spans` are not checked.
+`#sum_overflow`, `#private_in_public`, and every lint and warning. An impl that
+breaks `#bounds_must_not_grow` can also make compiling never end, as lookup then
+goes from each bound to a bigger one. Growth that shows only in a copy
+(`#no_growing_recursion`), as through a method that only a bound proves, is
+found by a limit while the copies are made: more than 64 steps on a chain of
+copies of one method, each at bigger types than the one before, or type
+arguments of more than 4096 parts on such a chain. A valid program that needs
+more is refused. Not every program that grows gets there: if its types grow only
+once in very many copies, as those of a binary counter written in types do,
+compiling takes time and memory without end. A type that breaks
+`#recursive_groups` is found only where canonical text needs its parts. The
+facts of `#facts_in_scope` are chained as difference constraints, without the
+intervals, so a fact only an interval proves is not proved. The check of
+`#exhaustive_match` counts no arm with a pattern other than `_` between two
+`..`, nor, for an array of a generic length, one with an item other than `_`, so
+a match that only such arms make exhaustive is refused. Of the rules of docs,
+only example entries are read: `#doc_summary`, `#entry_order`, `#doc_needs` and
+`#code_spans` are not checked.
 
 ### The evaluator
 

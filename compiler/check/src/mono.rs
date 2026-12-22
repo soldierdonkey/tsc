@@ -371,11 +371,17 @@ impl Mono<'_> {
     /// How many copies of `owner`, each bigger than the one before, led to
     /// one of this weight.
     ///
-    /// The limit on it ends every chain of copies that has no end. The calls
-    /// the growth graph has make only finitely many copies from one, so such a
-    /// chain has infinitely many copies that other calls asked for, and
-    /// infinitely many of those have one code. Only finitely many of them have
-    /// the same weight, so ever longer rising runs of them are on the chain.
+    /// In theory, the limit on it ends every chain of copies that has no end.
+    /// The calls the growth graph has make only finitely many copies from one,
+    /// so such a chain has infinitely many copies that other calls asked for,
+    /// and infinitely many of those have one code. Only finitely many of them
+    /// have the same weight, so ever longer rising runs of them are on the
+    /// chain.
+    ///
+    /// In practice, a run may rise too slowly to get to the limit. The types of
+    /// a binary counter written in types get one part bigger only once the
+    /// number of copies has doubled, so 64 steps take about 2^64 copies.
+    /// Nothing stops such a program.
     fn steps(&self, owner: Owner, weight: u64) -> u32 {
         self.askers()
             .filter(|id| self.instances[id.0 as usize].owner == owner)
