@@ -202,8 +202,9 @@ Never  ; a type with no values
 ; - #list_elements_same_type All elements of a list have the same type T.
 ; - #list_indices Indices are usize and start at 0, as an array's
 ;   are (#array_indices).
-; - #list_building list builds a list (#list_builtin), and get reads an
-;   element safely (#get).
+; - #list_building list builds a list (#list_builtin), push adds an element
+;   at its end (#push), get reads an element safely (#get), and len counts
+;   the elements (#len).
 
 (let numbers : [List i32] = (list 1 2 3))  ; three i32s                          [#list_elements_same_type]
 (list 1 "two")   ; error: an i32 and a string in one list                        [#list_elements_same_type]
@@ -249,8 +250,8 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 ;   array (#enums_inline).
 ;   why: a small array inside a struct costs no allocation
 ; - #array_indices Indices are usize and start at 0, as a list's are
-;   (#list_indices). The length is (value_of [N]) (#value_of), so an index
-;   and the length share a type.
+;   (#list_indices). The length is (value_of [N]) (#value_of), which len
+;   returns too (#len), so an index and the length share a type.
 ; - Array is built in, and so are its functions (#list_array_builtins):
 ;   array, fill, build and to_array build one; a literal index
 ;   (#array_literal_indexing), at and get read it; head, rest, take, drop,
@@ -286,11 +287,12 @@ numbers.i        ; error: numbers.i is field access, and a list has no field i  
 ;; literal indexing #array_literal_indexing
 ; - #array_dot_index name.N, where name is bound to an array and N is an
 ;   integer literal, returns item N, as for a list (#list_dot_index).
-; - #array_index_bound N must be less than the array's length: [Lt N Len]
-;   must hold, where Len is the length in the array's type. It is computed
-;   when the length is concrete, and proved from the facts in scope when it
-;   is a value parameter, as a call's bounds are (#goals_at_call). Otherwise
-;   name.N is a compile error. A literal index on an array never panics.
+; - #array_index_bound N must be less than the array's length: [Lt N
+;   Length] must hold, where Length is the length in the array's type. It is
+;   computed when the length is concrete, and proved from the facts in scope
+;   when it is a value parameter, as a call's bounds are (#goals_at_call).
+;   Otherwise name.N is a compile error. A literal index on an array never
+;   panics.
 ;   why: the length is in the type, so a wrong index is known before the
 ;   program runs, and this is what the length in the type is for
 ; - For an index that is a value parameter, use at. For an index known

@@ -6,8 +6,8 @@
 ; a body only the compiler can give is intrinsic (#intrinsic).
 (export Add Subtract Multiply Divide Remainder Pow PowFloat Abs Neg Zero One
     Num Scale PartialEq Eq PartialOrd Ord BinEq BitNot BitAnd BitOr BitXor
-    Shl Shr Bits Widen TryAs Wrap Parse ToString Canonical Get SetItem
-    MapItems Fold Zip Unbox)
+    Shl Shr Bits Widen TryAs Wrap Parse ToString Canonical Get Len Push
+    SetItem Filter MapItems Fold Zip Unbox)
 
 ; arithmetic (#arithmetic_traits)
 
@@ -1783,7 +1783,8 @@
 (impl [forall T E with [Canonical T] [Canonical E]] [Canonical [Result T E]] canonical = intrinsic)
 (impl [forall T with [Canonical T]] [Canonical [Box T]] canonical = intrinsic)
 
-; containers (#get_trait, #set, #map_fold_zip_traits, #unbox)
+; containers (#get_trait, #len_push_filter_traits, #set,
+; #map_fold_zip_traits, #unbox)
 
 ;: Reads an item at an index known at run time.
 ;: type C: the container
@@ -1797,6 +1798,28 @@
     get : [C usize -> [Option T]])
 (impl [forall T] [Get [List T] T] get = intrinsic)
 (impl [forall T (N : usize)] [Get [Array T N] T] get = intrinsic)
+
+;: Counts the items of a container.
+;: type C: the container
+(trait [Len C]
+    ;: Returns how many items a container holds.
+    ;: param 1: the container
+    ;: returns: the number of its items
+    len : [C -> usize])
+(impl [forall T] [Len [List T]] len = intrinsic)
+(impl [forall T (N : usize)] [Len [Array T N]]
+    len = {fn |_ : [Array T N] -> usize| (value_of [N])})
+
+;: Adds an item at the end of a container.
+;: type C: the container
+;: type T: the type of its items, decided by C
+(trait [Push C T] given C
+    ;: Returns a container with one more item, after the others.
+    ;: param 1: the container, which is unchanged
+    ;: param 2: the item
+    ;: returns: the container's items, then the new one
+    push : [C T -> C])
+(impl [forall T] [Push [List T] T] push = intrinsic)
 
 ;: Replaces an item at an index known at run time.
 ;: type C: the container
@@ -1812,6 +1835,23 @@
 (impl [forall T] [SetItem [List T] T] set = intrinsic)
 (impl [forall T (N : usize)] [SetItem [Array T N] T] set = intrinsic)
 
+;: Keeps some of the items of a container.
+;: type C: the container
+;: type T: the type of its items, decided by C
+(trait [Filter C T] given C
+    ;: Returns the items for which a function returns true.
+    ;: param 1: the container
+    ;: param 2: the function, called on each item, in order
+    ;: returns: a container of the items kept, in the same order
+    filter : [C [T -> bool] -> C])
+(impl [forall T] [Filter [List T] T]
+    filter = {fn |xs : [List T] keep : [T -> bool] -> [List T]|
+        (loop |i : usize = 0 out : [List T] = (list [T]) -> [List T]|
+            (match (get xs i)
+                (Option.Some x) =>
+                    (recur i = (+ i 1_usize) out = (if (keep x) (push out x) out))
+                (Option.None)   => out))})
+
 ;: Calls a function on each item, keeping the container's shape.
 ;: type C: the container
 ;: type F: the function
@@ -1822,6 +1862,12 @@
     ;: param 2: the function
     ;: returns: the results, in a container of the same shape
     map : [C F -> Out])
+(impl [forall T U] [MapItems [List T] [T -> U] [List U]]
+    map = {fn |xs : [List T] f : [T -> U] -> [List U]|
+        (loop |i : usize = 0 out : [List U] = (list [U]) -> [List U]|
+            (match (get xs i)
+                (Option.Some x) => (recur i = (+ i 1_usize) out = (push out (f x)))
+                (Option.None)   => out))})
 (impl [forall T U (N : usize)] [MapItems [Array T N] [T -> U] [Array U N]] map = intrinsic)
 
 ;: Combines the items of a container into one value.
@@ -1836,6 +1882,12 @@
     ;: returns: the last result, or the starting value when there are no
     ;: items
     fold : [[forall U] C U [U T -> U] -> U])
+(impl [forall T] [Fold [List T] T]
+    fold = {fn [forall U] |xs : [List T] init : U step : [U T -> U] -> U|
+        (loop |i : usize = 0 acc : U = init -> U|
+            (match (get xs i)
+                (Option.Some x) => (recur i = (+ i 1_usize) acc = (step acc x))
+                (Option.None)   => acc))})
 (impl [forall T (N : usize)] [Fold [Array T N] T] fold = intrinsic)
 
 ;: Calls a function on the items at each index of two containers.
@@ -1850,6 +1902,14 @@
     ;: param 3: the function
     ;: returns: the results
     zip : [A B F -> Out])
+; two lists stop at the end of the shorter (#zip)
+(impl [forall A B C] [Zip [List A] [List B] [A B -> C] [List C]]
+    zip = {fn |a : [List A] b : [List B] f : [A B -> C] -> [List C]|
+        (loop |i : usize = 0 out : [List C] = (list [C]) -> [List C]|
+            (match (Pair (get a i) (get b i))
+                (Pair (Option.Some x) (Option.Some y)) =>
+                    (recur i = (+ i 1_usize) out = (push out (f x y)))
+                _                                      => out))})
 (impl [forall A B C (N : usize)] [Zip [Array A N] [Array B N] [A B -> C] [Array C N]] zip = intrinsic)
 
 ;: Takes the value out of a box, or out of any container of one value.

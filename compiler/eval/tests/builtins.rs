@@ -1407,3 +1407,202 @@ fn a_panic_in_an_items_impl_keeps_its_line() {
         Some("src/main.tsc:3: panic (overflow): the result of + does not fit in a u8")
     );
 }
+
+#[test]
+fn len_push_filter() {
+    // #len, #push, #filter, #len_push_filter_traits
+    let items = "(define numbers : [List i32] = (list 1 2 3))\n\
+                 (define four = (push numbers 4))\n\
+                 (define five = (push numbers 5))\n\
+                 (define evens = {fn |n : u32 -> [List u32]|\n\
+                     (loop |i : u32 = 0 out : [List u32] = (list [u32]) -> [List u32]|\n\
+                         (if (< i n) (recur i = (+ i 2_u32) out = (push out i)) out))})\n\
+                 (define is_empty = {fn [forall C with [Len C]] |c : C -> bool| (== (len c) 0_usize)})\n\
+                 (define nan = (/ 0.0 0.0))\n\
+                 (define small = {fn |n : i32 -> bool| (< n 2)})";
+    compares(
+        items,
+        &[
+            ("(== (len numbers) 3_usize)", true),
+            ("(== (len (list [u8])) 0_usize)", true),
+            ("(== (len (array 4 5)) 2_usize)", true),
+            ("(== (len (array [u8])) 0_usize)", true),
+            ("(is_empty (list [u8]))", true),
+            ("(is_empty (array 1))", false),
+            // two pushes to one list share nothing a program can see
+            ("(== four (list 1 2 3 4))", true),
+            ("(== five (list 1 2 3 5))", true),
+            ("(== numbers (list 1 2 3))", true),
+            ("(== (push four 5) (list 1 2 3 4 5))", true),
+            ("(== four five)", false),
+            ("(== (push (list [string]) \"a\") (list \"a\"))", true),
+            ("(== (evens 7) (list [u32] 0 2 4 6))", true),
+            // set on a list with room to grow, then a push to the old list
+            (
+                "(== (set four 3 9) (Option.Some [List i32] value = (list 1 2 3 9)))",
+                true,
+            ),
+            ("(== (push four 6) (list 1 2 3 4 6))", true),
+            (
+                "(== (filter numbers {fn |n : i32 -> bool| (!= n 2)}) (list 1 3))",
+                true,
+            ),
+            ("(== (filter (list 5 6) small) (list [i32]))", true),
+            ("(== (filter (list 1 0) small) (list 1 0))", true),
+            ("(== (filter (list [i32]) small) (list [i32]))", true),
+            (
+                "(== (filter (list 1.0 nan 2.0) {fn |x : f64 -> bool| (== x x)}) (list 1.0 2.0))",
+                true,
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_push_does_not_change_the_array_a_list_came_from() {
+    // #to_list, #push, #array_length_in_type
+    let r = run_main(
+        "(define a = (array 1 2))",
+        "(do (let l = (push (to_list a) 3))\n\
+             (debug a)\n\
+             (debug l)\n\
+             (debug (len a)))",
+    );
+    r.ok();
+    assert_eq!(r.err, "(array 1 2)\n(list 1 2 3)\n2\n");
+}
+
+#[test]
+fn an_item_may_hold_the_list_it_is_pushed_to() {
+    // #acyclic_values: the item holds the list as it was
+    let r = run_main(
+        "(struct Tree |kids : [List Tree]|)\n\
+         (define leaf = (Tree kids = (list [Tree])))",
+        "(do (let one = (push (list [Tree]) leaf))\n\
+             (let two = (push one (Tree kids = one)))\n\
+             (debug (len two))\n\
+             (debug two.1))",
+    );
+    r.ok();
+    assert_eq!(
+        r.err,
+        "2\n(main::Tree\n    kids = (list\n        (main::Tree\n            kids = (list [main::Tree]))))\n"
+    );
+}
+
+#[test]
+fn map_fold_zip_on_lists() {
+    // #map_items, #fold, #zip
+    let items = "(define both = {fn |a : i32 b : i32 -> i32| (+ (* a 100) b)})";
+    compares(
+        items,
+        &[
+            (
+                "(== (map (list 1 2) to_string [i32]) (list \"1\" \"2\"))",
+                true,
+            ),
+            (
+                "(== (map (list [i32]) to_string [i32]) (list [string]))",
+                true,
+            ),
+            // the order shows in the text
+            (
+                "(== (fold (list \"a\" \"bc\" \"d\") \"-\" + [string]) \"-abcd\")",
+                true,
+            ),
+            ("(== (fold (list [i32]) 7 + [i32]) 7)", true),
+            // as long as the shorter list
+            (
+                "(== (zip (list 1 2 3) (list 10 20) both) (list 110 220))",
+                true,
+            ),
+            (
+                "(== (zip (list 1 2) (list 10 20 30) both) (list 110 220))",
+                true,
+            ),
+            ("(== (zip (list 1) (list [i32]) both) (list [i32]))", true),
+            ("(== (zip (list [i32]) (list 1) both) (list [i32]))", true),
+            (
+                "(== (zip (list 1 2) (list \"a\" \"b\") Pair [i32] [string]) (list (Pair 1 \"a\") (Pair 2 \"b\")))",
+                true,
+            ),
+        ],
+    );
+}
+
+#[test]
+fn list_operations_call_their_function_once_for_each_item_in_order() {
+    // #filter, #map_items, #fold, #zip
+    let items = "(define seen = {fn |n : i32 -> i32| (do (print (to_string n)) n)})";
+    for (expr, calls) in [
+        (
+            "(filter (list 1 2 3) {fn |n : i32 -> bool| (> (seen n) 1)})",
+            "1\n2\n3\n",
+        ),
+        ("(map (list 1 2 3) seen)", "1\n2\n3\n"),
+        (
+            "(fold (list 1 2 3) 0 {fn |sum : i32 n : i32 -> i32| (+ sum (seen n))})",
+            "1\n2\n3\n",
+        ),
+        // never past the shorter list
+        (
+            "(zip (list 1 2 3) (list 4 5) {fn |a : i32 b : i32 -> i32| (seen (+ (* a 10) b))})",
+            "14\n25\n",
+        ),
+    ] {
+        let r = run_main(items, &format!("(do (let x = {expr}) ())"));
+        assert_eq!(r.ok(), calls, "{expr}");
+    }
+}
+
+#[test]
+fn a_panic_in_a_list_operations_function_keeps_its_line() {
+    // #exit_codes: the program's line, not the prelude's
+    let items = "(define bad = {fn |n : u8 -> u8|\n(+ n 200_u8)})";
+    for expr in [
+        "(filter (list 1_u8 100_u8) {fn |n : u8 -> bool| (== (bad n) 0_u8)})",
+        "(map (list 1_u8 100_u8) bad)",
+        "(fold (list 1_u8 100_u8) 0_u8 {fn |_ : u8 n : u8 -> u8| (bad n)})",
+        "(zip (list 1_u8 100_u8) (list 1 2) {fn |n : u8 _ : i32 -> u8| (bad n)})",
+    ] {
+        let r = run_main(items, &format!("(do (let x = {expr}) ())"));
+        assert_eq!(
+            r.failure.as_deref(),
+            Some("src/main.tsc:2: panic (overflow): the result of + does not fit in a u8"),
+            "{expr}"
+        );
+    }
+}
+
+#[test]
+fn long_lists_grow_in_linear_time_and_no_stack() {
+    // #tail_recur_is_jump: each body is a loop. Copying the list at each
+    // push would take minutes here.
+    let items = "(define pushed = {fn |n : usize -> [List usize]|\n\
+                     (loop |i : usize = 0 out : [List usize] = (list [usize]) -> [List usize]|\n\
+                         (if (< i n) (recur i = (+ i 1_usize) out = (push out i)) out))})\n\
+                 (define long = (pushed 200000))\n\
+                 (define again = (fold long (list [usize]) push [[List usize]]))\n\
+                 (define even = {fn |n : usize -> bool| (== (% n 2_usize) 0_usize)})\n\
+                 (define one_more = {fn |n : usize -> usize| (+ n 1_usize)})\n\
+                 (define first_changed = {fn |c : [Option [List usize]] -> usize|\n\
+                     (match c (Option.Some xs) => (+ (len xs) xs.0) _ => 0_usize)})";
+    compares(
+        items,
+        &[
+            ("(== (len long) 200000_usize)", true),
+            ("(== again long)", true),
+            ("(== (len (filter long even)) 100000_usize)", true),
+            (
+                "(== (get (map long one_more) 199999) (Option.Some value = 200000_usize))",
+                true,
+            ),
+            ("(== (len (zip long again + [usize])) 200000_usize)", true),
+            ("(== (fold long 0_usize max [usize]) 199999_usize)", true),
+            (
+                "(== (first_changed (set long 0 5_usize)) 200005_usize)",
+                true,
+            ),
+        ],
+    );
+}

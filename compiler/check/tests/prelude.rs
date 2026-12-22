@@ -126,25 +126,48 @@ fn bounds_on_the_bundles() {
 
 #[test]
 fn list_operations_are_prelude_methods() {
-    // #set: a trait's method, so C is its first type argument
+    // #set, #len_push_filter_traits: traits' methods, so C is each one's
+    // first type argument, and settles T
     reports(
         "(define a = set [Array u8 3])\n\
          (define b = set [List u8] [u8])\n\
          (define c = (set (array 1 2) 0 9))\n\
-         (struct SetItem |n : u8|)\n\
-         (define set = 1)",
+         (define d = push [List u8])\n\
+         (define e = len [Array u8 3])\n\
+         (define f = filter [List u8])",
+        &[],
+    );
+    reports(
+        "(struct SetItem |n : u8|)\n\
+         (define set = 1)\n\
+         (define len = 1)\n\
+         (struct Filter |n : u8|)\n\
+         (trait [Stack C] push : [C -> C])",
         &[
-            "src/main.tsc:4: error (name): SetItem is already bound, in the prelude",
-            "src/main.tsc:5: error (name): set is already bound, as SetItem's method in the prelude",
+            "src/main.tsc:1: error (name): SetItem is already bound, in the prelude",
+            "src/main.tsc:2: error (name): set is already bound, as SetItem's method in the prelude",
+            "src/main.tsc:3: error (name): len is already bound, as Len's method in the prelude",
+            "src/main.tsc:4: error (name): Filter is already bound, in the prelude",
+            "src/main.tsc:5: error (name): push is already bound, as Push's method in the prelude",
         ],
     );
     reports(
-        "(define a = (set \"ab\" 0 65_u8))\n(define b = set)",
+        "(define a = (set \"ab\" 0 65_u8))\n\
+         (define b = set)\n\
+         (define c = (push (array 1 2) 3))\n\
+         (define d = (push (list [u8] 1) 5))\n\
+         (define e = (filter (array 1 2) {fn |n : i32 -> bool| true}))",
         &[
             "src/main.tsc:1: error (impl): string has no SetItem impl",
             "src/main.tsc:2: error (type): nothing settles C or T; write set [C] [T]",
+            "src/main.tsc:3: error (impl): [Array i32 2] has no Push impl",
+            "src/main.tsc:4: error (type_mismatch): T is i32 as given, but the impl [Push [List T] T] gives u8",
+            "src/main.tsc:5: error (impl): [Array i32 2] has no Filter impl",
         ],
     );
+    // #zip: a list and an array have no impl
+    let t = typed("(define a = (zip (list 1) (array 1) + [i32]))");
+    assert_eq!(t.errors, ["1 type"]);
 }
 
 #[test]

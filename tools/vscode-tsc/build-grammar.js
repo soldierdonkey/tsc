@@ -33,7 +33,7 @@ const BUILTINS = [
   "not", "and", "or", "xor",
   "bit_not", "bit_and", "bit_or", "bit_xor", "shl", "shr",
   "as", "try_as", "wrap", "parse", "to_string", "bineq", "canonical",
-  "list", "get", "box", "unbox",
+  "list", "get", "len", "push", "filter", "box", "unbox",
   "array", "fill", "build", "to_list", "to_array", "head", "rest", "append",
   "take", "drop", "split", "at", "set", "set_at", "map", "fold", "zip", "scale",
 ];

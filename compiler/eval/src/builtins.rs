@@ -58,6 +58,8 @@ pub(crate) enum Op {
     Bineq,
     List,
     Get,
+    Len,
+    Push,
     Box,
     Unbox,
     Fill,
@@ -126,6 +128,8 @@ impl Op {
             "bineq" => Op::Bineq,
             "list" | "array" => Op::List,
             "get" => Op::Get,
+            "len" => Op::Len,
+            "push" => Op::Push,
             "box" => Op::Box,
             "unbox" => Op::Unbox,
             "fill" => Op::Fill,
@@ -523,6 +527,16 @@ impl Interp<'_> {
                 // #get_returns_option
                 let i = usize::try_from(int(args.get(1))).ok();
                 Value::option(i.and_then(|i| items(x()).get(i)).map(|x| Value::clone(x)))
+            }
+            // #len
+            Op::Len => Value::Int(items(x()).len() as i128),
+            Op::Push => {
+                // #push
+                let Value::Items(xs) = x() else {
+                    bug("push to a value that is not a list")
+                };
+                let longer = xs.push(args.get(1).clone());
+                Value::Items(longer.map_err(|_| out_of_memory(span))?)
             }
             Op::Box => Value::Box(Rc::new(x().clone())),
             Op::Unbox => match x() {

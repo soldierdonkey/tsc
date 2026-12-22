@@ -998,7 +998,7 @@
           "name": "keyword.other.special-form.tsc"
         },
         {
-          "match": "(?<![A-Za-z0-9_.:])(?:to_string|canonical|to_array|bit_not|bit_and|bit_xor|to_list|bit_or|try_as|append|set_at|clamp|parse|bineq|unbox|array|build|split|scale|powf|zero|wrap|list|fill|head|rest|take|drop|fold|pow|abs|neg|one|min|max|not|and|xor|shl|shr|get|box|set|map|zip|or|as|at)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
+          "match": "(?<![A-Za-z0-9_.:])(?:to_string|canonical|to_array|bit_not|bit_and|bit_xor|to_list|bit_or|try_as|filter|append|set_at|clamp|parse|bineq|unbox|array|build|split|scale|powf|zero|wrap|list|push|fill|head|rest|take|drop|fold|pow|abs|neg|one|min|max|not|and|xor|shl|shr|get|len|box|set|map|zip|or|as|at)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
           "name": "support.function.builtin.tsc"
         },
         {
@@ -1130,7 +1130,7 @@
           "name": "keyword.other.special-form.tsc"
         },
         {
-          "match": "(?<![A-Za-z0-9_.:])(?:to_string|canonical|to_array|bit_not|bit_and|bit_xor|to_list|bit_or|try_as|append|set_at|clamp|parse|bineq|unbox|array|build|split|scale|powf|zero|wrap|list|fill|head|rest|take|drop|fold|pow|abs|neg|one|min|max|not|and|xor|shl|shr|get|box|set|map|zip|or|as|at)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
+          "match": "(?<![A-Za-z0-9_.:])(?:to_string|canonical|to_array|bit_not|bit_and|bit_xor|to_list|bit_or|try_as|filter|append|set_at|clamp|parse|bineq|unbox|array|build|split|scale|powf|zero|wrap|list|push|fill|head|rest|take|drop|fold|pow|abs|neg|one|min|max|not|and|xor|shl|shr|get|len|box|set|map|zip|or|as|at)(?![A-Za-z0-9_:]|\\.[A-Za-z0-9_])",
           "name": "support.function.builtin.tsc"
         },
         {

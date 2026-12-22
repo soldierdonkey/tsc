@@ -846,8 +846,53 @@ value_of [4]                        ; type: [-> usize]; given, not called       
 (get (array 4 5 6) 2)          ; returns: (Option.Some [i32] value = 6)           [#get_trait]
 get [List i32]                 ; type: [[List i32] usize -> [Option i32]]         [#get_trait]
 (define read = get)            ; error: nothing settles C; write get [C]          [#get_trait]
-; hypothetical: len is not defined yet (#open_list_operations)
-(len numbers)  ; returns: 3
+
+;; len, push and filter #len_push_filter
+(len <Value C>) -> usize  ; C is a [List T] or an [Array T N]
+(push <Value [List T]> <Value T>) -> [List T]
+(filter <Value [List T]> <Value [T -> bool]>) -> [List T]
+; - #provisional_list_operations The operations on lists are these three,
+;   get (#get), set (#set), and map, fold and zip (#map_fold_zip). This set
+;   is provisional; the open questions settle it for good
+;   (#open_list_operations).
+; - #len len returns how many items a list or an array holds, as a usize.
+;   For an [Array T N], that is (value_of [N]) (#value_of).
+; - #push push returns a list of the given list's items, in order, then the
+;   new item. The given list is unchanged (#bindings_immutable).
+; - #filter filter calls keep on each item, in order, and returns a list of
+;   the items for which it returns true, in the same order.
+; - #len_push_filter_traits They are the methods of prelude traits, declared,
+;   with their impls, as:
+;     (trait [Len C]
+;         len : [C -> usize])
+;     (trait [Push C T] given C
+;         push : [C T -> C])
+;     (trait [Filter C T] given C
+;         filter : [C [T -> bool] -> C])
+;     (impl [forall T] [Len [List T]] ...)
+;     (impl [forall T (N : usize)] [Len [Array T N]] ...)
+;     (impl [forall T] [Push [List T] T] ...)
+;     (impl [forall T] [Filter [List T] T] ...)
+;   push and filter give a container of the type they take, and an array's
+;   length is part of its type (#array_length_in_type), so arrays implement
+;   neither.
+;   why: one name for each operation on every container, as get has
+;   (#get_trait)
+
+(let numbers : [List i32] = (list 1 2 3))
+(len numbers)                  ; returns: 3                                       [#len]
+(len (array 4 5))              ; returns: 2; the N of [Array i32 2]               [#len]
+(push numbers 4)               ; returns: (list 1 2 3 4)                          [#push]
+numbers                        ; returns: (list 1 2 3); unchanged                 [#push]
+(push (list [u8]) 7)           ; error: T is u8 from the list but i32 from 7; write 7_u8  [#len_push_filter_traits]
+(push (array 1 2) 3)           ; error: [Array i32 2] has no Push impl            [#len_push_filter_traits]
+(filter numbers {fn |n : i32 -> bool| (!= n 2)})  ; returns: (list 1 3)           [#filter]
+(define evens = {fn |n : u32 -> [List u32]|
+    (loop |i : u32 = 0 out : [List u32] = (list [u32]) -> [List u32]|
+        (if (< i n) (recur i = (+ i 2_u32) out = (push out i)) out))})
+(evens 7)                      ; returns: (list 0 2 4 6); a loop builds a list with push  [#push]
+(define is_empty = {fn [forall C with [Len C]] |c : C -> bool| (== (len c) 0_usize)})
+(is_empty (list [u8]))         ; returns: true; C may be any type with Len        [#len_push_filter_traits]
 
 ;; array #array_builtin
 (array <Value T>...) -> [Array T N]
@@ -1021,17 +1066,24 @@ rgb                     ; returns: (array 255 128 0); unchanged  [#set_returns_n
 (zip <Value A> <Value B> <Value F>) -> Out
 ; - #map_items map calls f on each item, in order, and returns the results
 ;   in a container of the same shape. For an [Array T N] and an f : [T ->
-;   U], that is an [Array U N]: the length stays in the type.
+;   U], that is an [Array U N]: the length stays in the type. For a [List T],
+;   it is a [List U].
 ; - #fold fold calls step with the value so far, starting from init, and
 ;   each item in order, and returns the last result, or init when there are
 ;   no items. Its output holds no length.
-; - #zip zip calls f on the two items at each index of two containers, and
-;   returns the results. For an [Array A N], an [Array B N] and an
+; - #zip zip calls f on the two items at each index of two containers, in
+;   order, and returns the results. For an [Array A N], an [Array B N] and an
 ;   f : [A B -> C], that is an [Array C N]. Arrays of different lengths
-;   have no impl, so zipping them is a compile error. Passing Pair's
-;   constructor (#pair), with its type arguments, as f gives pairs.
+;   have no impl, so zipping them is a compile error. For a [List A] and a
+;   [List B], it is a [List C] as long as the shorter list: zip stops at its
+;   end, and the longer list's other items are not used. A list and an array
+;   have no impl. Passing Pair's constructor (#pair), with its type
+;   arguments, as f gives pairs.
 ;   why: an f covers pairs and every other way to combine two items, so
 ;   zip needs no second form
+;   why?: a list's type does not hold its length, so two lists cannot be
+;   checked when the program compiles. A program that needs equal lengths
+;   compares them first, with len
 ; - #map_fold_zip_traits They are the methods of prelude traits, declared,
 ;   with their impls, as:
 ;     (trait [MapItems C F Out] given C F
@@ -1040,13 +1092,15 @@ rgb                     ; returns: (array 255 128 0); unchanged  [#set_returns_n
 ;         fold : [[forall U] C U [U T -> U] -> U])
 ;     (trait [Zip A B F Out] given A B F
 ;         zip : [A B F -> Out])
+;     (impl [forall T U] [MapItems [List T] [T -> U] [List U]] ...)
 ;     (impl [forall T U (N : usize)] [MapItems [Array T N] [T -> U] [Array U
 ;     N]] ...)
+;     (impl [forall T] [Fold [List T] T] ...)
 ;     (impl [forall T (N : usize)] [Fold [Array T N] T] ...)
+;     (impl [forall A B C] [Zip [List A] [List B] [A B -> C] [List C]] ...)
 ;     (impl [forall A B C (N : usize)] [Zip [Array A N] [Array B N] [A B ->
 ;     C] [Array C N]] ...)
-;   map's trait cannot be named Map, the name of a type (#map). Lists get impls
-;   when the list operations are designed (#open_list_operations).
+;   map's trait cannot be named Map, the name of a type (#map).
 ;   why: one name for each operation on every container, as get has
 ;   (#get_trait)
 
@@ -1057,6 +1111,10 @@ rgb                     ; returns: (array 255 128 0); unchanged  [#set_returns_n
 (zip xs (array 4 5 6) + [i32])                    ; returns: (array 5 7 9)     [#zip]
 (zip xs (array 4 5) + [i32])                      ; error: no Zip impl takes arrays of lengths 3 and 2  [#zip]
 (zip xs (array "a" "b" "c") Pair [i32] [string])  ; type: [Array [Pair i32 string] 3]  [#zip]
+(map (list 1 2) to_string [i32])                  ; returns: (list "1" "2")    [#map_items]
+(fold (list [i32]) 7 + [i32])                     ; returns: 7; no items, so init  [#fold]
+(zip (list 1 2 3) (list 10 20) + [i32])           ; returns: (list 11 22); the 3 is not used  [#zip]
+(zip (list 1 2 3) (array 4 5 6) + [i32])          ; error: no Zip impl takes a list and an array  [#zip]
 
 ;;; boxes #box_builtins
 (box <Value T>) -> [Box T]
@@ -1217,16 +1275,11 @@ rgb                     ; returns: (array 255 128 0); unchanged  [#set_returns_n
 ;   terms of impls: which ToString impls the built-in containers have, and
 ;   what an automatic impl (#open_automatic_impls) would produce for a
 ;   struct or enum.
-; - #open_list_operations Which list operations exist: len, push, filter,
-;   set? (len is used hypothetically in #get.) Lists get impls of the traits
-;   of map and fold (#map_fold_zip) here, and of zip, with a rule for lists
-;   of different lengths. Does an array get len, as prelude code over
-;   value_of (#value_of)? Does get work on strings or maps? On a string, do
-;   len and get count UTF-8 bytes or chars (#utf8_strings)? Counting chars
-;   makes both take time proportional to the string's length. Do len and
-;   the other list operations become methods of shared traits, as get, map,
-;   fold and zip are (#get_trait, #map_fold_zip_traits)? contains and the
-;   like would need a bound.
+; - #open_list_operations Which list operations exist for good, in place of
+;   the provisional set (#provisional_list_operations)? contains and the
+;   like would need a bound. Does get work on strings or maps? On a string,
+;   do len and get count UTF-8 bytes or chars (#utf8_strings)? Counting
+;   chars makes both take time proportional to the string's length.
 ; - #open_signaling_nan When is a signaling NaN detected (#nan_comparison):
 ;   in every build, and on loading one or only on using it?
 ; - #open_float_total_order Should floats get a total order, so they can be

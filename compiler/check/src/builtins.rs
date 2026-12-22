@@ -253,6 +253,8 @@ pub static BUILTINS: &[Builtin] = &[
     intrinsic_op("to_string"),
     intrinsic_op("canonical"),
     intrinsic_op("get"),
+    intrinsic_op("len"),
+    intrinsic_op("push"),
     intrinsic_op("set"),
     intrinsic_op("map"),
     intrinsic_op("fold"),
