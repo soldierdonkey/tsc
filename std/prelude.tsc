@@ -13,6 +13,12 @@
 
 ;: Adds two values.
 ;: type T: the type of the operands and the result
+;: example main:
+;:   (+ 0.1 0.2)  ; returns: 0.30000000000000004
+;: example main:
+;:   (+ 340282366920938463463374607431768211455_u256 1_u256)  ; returns: 340282366920938463463374607431768211456
+;: example main:
+;:   (+ 340282366920938463463374607431768211455_u128 1_u128)  ; panics: overflow; warning: constant_overflow
 (trait [Add T]
     ;: Adds two values.
     ;: param 1: the first value
@@ -20,6 +26,12 @@
     ;: returns: their sum; for strings, the first followed by the second
     ;: panics: overflow, on an integer type, when the result does not fit
     ;: the type (#integer_overflow)
+    ;: example main:
+    ;:   (+ 2 3)  ; returns: 5
+    ;: example main:
+    ;:   (+ "ab" "cd")  ; returns: "abcd"
+    ;: example main:
+    ;:   (+ 255_u8 1_u8)  ; panics: overflow; warning: constant_overflow
     + : [T T -> T])
 (impl [Add u8] + = intrinsic)
 (impl [Add u16] + = intrinsic)
@@ -45,6 +57,10 @@
 
 ;: Subtracts one value from another.
 ;: type T: the type of the operands and the result
+;: example main:
+;:   (- 340282366920938463463374607431768211456_u256 1_u256)  ; returns: 340282366920938463463374607431768211455
+;: example main:
+;:   (- -170141183460469231731687303715884105728_i128 1_i128)  ; panics: overflow; warning: constant_overflow
 (trait [Subtract T]
     ;: Subtracts one value from another.
     ;: param 1: the value to subtract from
@@ -52,6 +68,10 @@
     ;: returns: the difference
     ;: panics: overflow, on an integer type, when the result does not fit
     ;: the type (#integer_overflow)
+    ;: example main:
+    ;:   (- 7 2)  ; returns: 5
+    ;: example main:
+    ;:   (- 2_u32 7_u32)  ; panics: overflow; warning: constant_overflow
     - : [T T -> T])
 (impl [Subtract u8] - = intrinsic)
 (impl [Subtract u16] - = intrinsic)
@@ -76,6 +96,12 @@
 
 ;: Multiplies two values.
 ;: type T: the type of the operands and the result
+;: example main:
+;:   (* 1e308 10.0)  ; returns: inf
+;: example main:
+;:   (* 170141183460469231731687303715884105727_i256 -2_i256)  ; returns: -340282366920938463463374607431768211454
+;: example main:
+;:   (* 18446744073709551616_u128 18446744073709551616_u128)  ; panics: overflow; warning: constant_overflow
 (trait [Multiply T]
     ;: Multiplies two values.
     ;: param 1: the first value
@@ -83,6 +109,10 @@
     ;: returns: their product
     ;: panics: overflow, on an integer type, when the result does not fit
     ;: the type (#integer_overflow)
+    ;: example main:
+    ;:   (* 2.5 2.0)  ; returns: 5.0
+    ;: example main:
+    ;:   (* 200_u8 2_u8)  ; panics: overflow; warning: constant_overflow
     * : [T T -> T])
 (impl [Multiply u8] * = intrinsic)
 (impl [Multiply u16] * = intrinsic)
@@ -107,6 +137,12 @@
 
 ;: Divides one value by another.
 ;: type T: the type of the operands and the result
+;: example main:
+;:   (list (/ 1.0 0.0) (/ -1.0 0.0) (/ 0.0 0.0))  ; returns: (list inf -inf nan)
+;: example main:
+;:   (/ -340282366920938463463374607431768211456_i256 3_i256)  ; returns: -113427455640312821154458202477256070485
+;: example main:
+;:   (/ -128_i8 -1_i8)  ; panics: overflow; warning: constant_overflow
 (trait [Divide T]
     ;: Divides one value by another.
     ;: param 1: the dividend
@@ -114,6 +150,12 @@
     ;: returns: the quotient; on an integer type, rounded toward zero (#integer_division)
     ;: panics: division_by_zero, on an integer type, when the divisor is 0;
     ;: overflow when the most negative value is divided by -1
+    ;: example main:
+    ;:   (/ 7.0 2.0)  ; returns: 3.5
+    ;: example main:
+    ;:   (/ -7 2)  ; returns: -3
+    ;: example main:
+    ;:   (/ 1 0)  ; panics: division_by_zero
     / : [T T -> T])
 (impl [Divide u8] / = intrinsic)
 (impl [Divide u16] / = intrinsic)
@@ -138,12 +180,24 @@
 
 ;: Returns the remainder of a division.
 ;: type T: the type of the operands and the result
+;: example main:
+;:   (% -7.5 2.0)  ; returns: -1.5
+;: example main:
+;:   (% 340282366920938463463374607431768211456_u256 1000_u256)  ; returns: 456
+;: example main:
+;:   (% -128_i8 -1_i8)  ; returns: 0
 (trait [Remainder T]
     ;: Returns the remainder of a division.
     ;: param 1: the dividend
     ;: param 2: the divisor
     ;: returns: the remainder, with the sign of the dividend
     ;: panics: division_by_zero, on an integer type, when the divisor is 0
+    ;: example main:
+    ;:   (% 7 3)  ; returns: 1
+    ;: example main:
+    ;:   (list (% -7 2) (% 7 -2))  ; returns: (list -1 1)
+    ;: example main:
+    ;:   (% 1 0)  ; panics: division_by_zero
     % : [T T -> T])
 (impl [Remainder u8] % = intrinsic)
 (impl [Remainder u16] % = intrinsic)
@@ -168,6 +222,14 @@
 
 ;: Raises a value to a whole power.
 ;: type T: the type of the value and the result
+;: example main:
+;:   (pow 2.0 3)  ; returns: 8.0
+;: example main:
+;:   (pow -2_i8 7)  ; returns: -128
+;: example main:
+;:   (pow 2_u256 128)  ; returns: 340282366920938463463374607431768211456
+;: example main:
+;:   (pow 2_u128 128)  ; panics: overflow; warning: constant_overflow
 (trait [Pow T]
     ;: Raises a value to a whole power. Any value to the power 0 is 1.
     ;: param 1: the base
@@ -175,6 +237,12 @@
     ;: returns: the base to the power of the exponent
     ;: panics: overflow, on an integer type, when the result does not fit
     ;: the type (#integer_overflow)
+    ;: example main:
+    ;:   (pow 2 10)  ; returns: 1024
+    ;: example main:
+    ;:   (pow 0 0)  ; returns: 1
+    ;: example main:
+    ;:   (pow 2_u8 8)  ; panics: overflow; warning: constant_overflow
     pow : [T u32 -> T])
 (impl [Pow u8] pow = intrinsic)
 (impl [Pow u16] pow = intrinsic)
@@ -204,6 +272,10 @@
     ;: param 1: the base
     ;: param 2: the exponent
     ;: returns: the base to the power of the exponent
+    ;: example main:
+    ;:   (powf 2.0 0.5)  ; returns: 1.4142135623730951
+    ;: example main:
+    ;:   (powf 2.0 -1.0)  ; returns: 0.5
     powf : [T T -> T])
 (impl [PowFloat f32] powf = intrinsic)
 (impl [PowFloat f64] powf = intrinsic)
@@ -212,11 +284,21 @@
 
 ;: Gives the absolute value.
 ;: type T: the type of the value
+;: example main:
+;:   (abs -0.0)  ; returns: 0.0
+;: example main:
+;:   (abs 5_u32)  ; returns: 5
+;: example main:
+;:   (abs -170141183460469231731687303715884105728_i256)  ; returns: 170141183460469231731687303715884105728
 (trait [Abs T]
     ;: Returns a value without its sign. On an unsigned type, the value itself.
     ;: param 1: the value
     ;: returns: its absolute value
     ;: panics: overflow, for the most negative value of a fixed-size signed type
+    ;: example main:
+    ;:   (abs -4)  ; returns: 4
+    ;: example main:
+    ;:   (abs -128_i8)  ; panics: overflow; warning: constant_overflow
     abs : [T -> T])
 (impl [Abs u8] abs = intrinsic)
 (impl [Abs u16] abs = intrinsic)
@@ -241,11 +323,19 @@
 
 ;: Negates a value.
 ;: type T: a signed type
+;: example main:
+;:   (neg 0.0)  ; returns: -0.0
+;: example main:
+;:   (neg -170141183460469231731687303715884105728_i128)  ; panics: overflow; warning: constant_overflow
 (trait [Neg T]
     ;: Returns a value with its sign flipped.
     ;: param 1: the value
     ;: returns: its negation
     ;: panics: overflow, for the most negative value of a fixed-size signed type
+    ;: example main:
+    ;:   (neg 5)  ; returns: -5
+    ;: example main:
+    ;:   (neg -128_i8)  ; panics: overflow; warning: constant_overflow
     neg : [T -> T])
 (impl [Neg i8] neg = intrinsic)
 (impl [Neg i16] neg = intrinsic)
@@ -262,9 +352,15 @@
 
 ;: Gives the zero of a type.
 ;: type T: the type
+;: example main:
+;:   (let is_zero = {fn [forall T with [Zero T] [PartialEq T]] |x : T -> bool|
+;:       (== x (zero [T]))})
+;:   (list (is_zero 0_u256) (is_zero 2.5))  ; returns: (list true false)
 (trait [Zero T]
     ;: Returns 0 as a T.
     ;: returns: zero
+    ;: example main:
+    ;:   (zero [f64])  ; returns: 0.0
     zero : [-> T])
 (impl [Zero u8] zero = intrinsic)
 (impl [Zero u16] zero = intrinsic)
@@ -289,9 +385,14 @@
 
 ;: Gives the one of a type.
 ;: type T: the type
+;: example main:
+;:   (let next = {fn [forall T with [Add T] [One T]] |x : T -> T| (+ x (one [T]))})
+;:   (Pair (next 7_u8) (next 1.5))  ; returns: (Pair [u8] [f64] first = 8 second = 2.5)
 (trait [One T]
     ;: Returns 1 as a T.
     ;: returns: one
+    ;: example main:
+    ;:   (one [f64])  ; returns: 1.0
     one : [-> T])
 (impl [One u8] one = intrinsic)
 (impl [One u16] one = intrinsic)
@@ -317,6 +418,10 @@
 ;: The arithmetic traits in one bound (#num_bundle). A type opts in with an
 ;: impl of its own.
 ;: type T: the numerical type
+;: example main:
+;:   (let mean = {fn [forall T with [Num T]] |a : T b : T -> T|
+;:       (/ (+ a b) (+ (one [T]) (one [T])))})
+;:   (Pair (mean 3.0 4.0) (mean 3 4))  ; returns: (Pair [f64] [i32] first = 3.5 second = 3)
 (trait [Num T] with [Add T] [Subtract T] [Multiply T] [Divide T]
     [Remainder T] [Zero T] [One T])
 (impl [Num u8])
@@ -350,6 +455,13 @@
     ;: param 1: the value to scale
     ;: param 2: the scale
     ;: returns: the scaled value
+    ;: example:
+    ;:   (struct Vec2 |x : f64 y : f64|)
+    ;:   (impl [Scale Vec2 f64 Vec2]
+    ;:       scale = {fn |v : Vec2 k : f64 -> Vec2| (Vec2 x = (* v.x k) y = (* v.y k))})
+    ;:   (define main = {fn |-> Unit| (do
+    ;:       (let v = (scale (Vec2 x = 1.0 y = 2.0) 3.0))
+    ;:       (print (to_string v.y)))})  ; prints: 6.0
     scale : [V S -> Out])
 
 ; comparison (#comparison_traits)

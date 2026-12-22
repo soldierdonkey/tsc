@@ -25,12 +25,11 @@ fn test_text(text: &str) -> TestReport {
 
 #[test]
 fn the_preludes_examples_pass() {
-    // #prelude_module: the prelude's own doc examples, of PartialEq's and
-    // PartialOrd's own bodies
+    // #prelude_module: the prelude's own doc examples
     let project = common::project(&[("main", "(define main = {fn |-> Unit| ()})\n")]);
     let report = eval::with_stack(|| eval::test_project(&project, true, &mut std::io::sink()));
     assert_eq!(report.failed(), 0, "{}", report.render());
-    assert_eq!(report.passed(), 7, "{}", report.render());
+    assert_eq!(report.passed(), 58, "{}", report.render());
 }
 
 #[test]
