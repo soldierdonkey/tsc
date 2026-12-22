@@ -4,7 +4,9 @@
 //! trait method is bound to an instance, and every method to the impl
 //! lookup finds for it (`#impl_lookup`), so the evaluator meets no type
 //! parameter but those a captured generic fn's type declares itself
-//! (`#generic_fn_text`).
+//! (`#generic_fn_text`). A generic fn's own name counts as its define, its
+//! method or its let: a use of it is bound to a copy in the same way
+//! (`#fn_name_per_call`).
 //!
 //! On the way, each instance tells the dependency pass what it uses: the
 //! instances it calls, and the impl entry each method call runs
@@ -33,7 +35,7 @@ use crate::deps::{Dependencies, Node};
 use crate::growth::{self, Graph, Key, MethodCode};
 use crate::ir::{self, Callee, Expr, ExprKind as E, FnDef, FnRef, InstId, PatKind as P, walk_mut};
 use crate::resolve::{ItemId, ItemKind, LocalId, Owner, Resolution};
-use crate::ty::{self, Adt, FnTy, GArg, Goal, Params, Subst, TraitRef, Ty, Val};
+use crate::ty::{self, Adt, FnTy, GArg, Goal, ParamId, Params, Subst, TraitRef, Ty, Val};
 use crate::typeck::lookup::Solver;
 use crate::typeck::{AdtInfo, Typed};
 
@@ -159,9 +161,16 @@ struct Mono<'t> {
     queue: Vec<(InstId, Rc<FnDef>, Subst)>,
     diags: Vec<Diagnostic>,
     /// For each let bound to a generic fn, the type arguments of each use met
-    /// so far, in the code being built. It is taken out when the let gets its
-    /// copies ([`Mono::fill_lets`]).
+    /// so far, in the code being built: by the let's name, or by the fn's own
+    /// name. It is taken out once the let has its copies
+    /// ([`Mono::fill_lets`]).
     generic_uses: HashMap<LocalId, Vec<Vec<GArg>>>,
+    /// The code of each generic fn with a name of its own that is a define's
+    /// value, an impl's entry or a trait's own body, by that name.
+    own_fns: HashMap<LocalId, Owner>,
+    /// The let that each name of a generic let stands for: the let's own, and
+    /// that of its fn. A let is met before any use of it.
+    lets: HashMap<LocalId, LocalId>,
     texts: Vec<TextUse>,
     /// Each fn literal that captures something, once for each type and
     /// captures' types.
@@ -201,6 +210,8 @@ pub fn monomorphize(
         queue: Vec::new(),
         diags: Vec::new(),
         generic_uses: HashMap::new(),
+        own_fns: own_fns(typed),
+        lets: HashMap::new(),
         texts: Vec::new(),
         closures: Vec::new(),
         canonical_impls: HashMap::new(),
@@ -435,6 +446,60 @@ impl Mono<'_> {
         )
     }
 
+    /// What the own name of a generic fn runs, given type arguments
+    /// (`#fn_name_per_call`): the instance of its define or its method at
+    /// them, with the impl's or the trait's parameters as they are here. It is
+    /// this very fn (`#fn_name_binding`), so a method needs no lookup.
+    fn own_instance(
+        &mut self,
+        owner: Owner,
+        targs: Vec<GArg>,
+        s: &Subst,
+        span: Span,
+    ) -> Option<InstId> {
+        let typed = self.typed;
+        // the parameters around the fn, and the trait's type arguments
+        let (outer, of_trait): (&[ParamId], Vec<GArg>) = match owner {
+            Owner::Item(item) => return self.define_instance(item, targs, span),
+            Owner::TraitBody(method) => {
+                let ItemKind::Method { trait_item, .. } = self.res.item(method).kind else {
+                    return None;
+                };
+                let params = &typed.traits.get(&trait_item)?.params;
+                let args = params.iter().filter_map(|p| s.get(p).cloned()).collect();
+                (params, args)
+            }
+            Owner::ImplEntry(item, _) => {
+                let imp = typed.impls.iter().find(|imp| imp.item == item)?;
+                let args = imp.header.args.iter().map(|a| a.subst(s)).collect();
+                (&imp.forall, args)
+            }
+        };
+        // s may also fill in those of a generic let around the use
+        let subst = outer.iter().filter_map(|p| Some((*p, s.get(p)?.clone())));
+        let MethodCode::Fn {
+            key,
+            owner,
+            template,
+            subst,
+            ..
+        } = growth::method_fn(typed, owner, outer, subst.collect(), &targs)?
+        else {
+            return None;
+        };
+        self.instance(
+            key,
+            true,
+            owner,
+            [&of_trait, &targs],
+            template,
+            subst,
+            span,
+            // the growth graph has every use of an own name
+            &|_| true,
+        )
+    }
+
     /// What a method call runs: the instance of the entry of the impl
     /// lookup finds, or of the trait's own body (`#impl_completeness`), or
     /// the operation of an intrinsic entry (`#intrinsic`), with the
@@ -543,11 +608,15 @@ impl Mono<'_> {
     /// parameters around it.
     ///
     /// A copy may use the lets before it, never one after it, so the items
-    /// of a do are taken from the last to the first: every use of a let is
-    /// then known when its copies are made. The lets inside a copy are used
-    /// only there, so they get their copies, and lose their uses, before the
-    /// next copy is made. Each copy is made once, and what is left to look
-    /// at is always a part of the code before it, so this ends.
+    /// of a do are taken from the last to the first: every use of a let
+    /// outside its own fn is then known when its copies are made. A copy may
+    /// use the let itself, by the fn's own name, so its uses are added to while
+    /// its copies are made. The lets inside a copy are used only there, so they
+    /// get their copies, and lose their uses, before the next copy is made.
+    ///
+    /// Each copy is made once, and a let's copies ask for finitely many more,
+    /// since the growth graph has every use of an own name. What is left to
+    /// look at is otherwise a part of the code before it, so this ends.
     fn fill_lets(&mut self, e: &mut Expr, s: &Subst, from: Node) {
         if let E::Do(items) = &mut e.kind {
             for x in items.iter_mut().rev() {
@@ -566,7 +635,9 @@ impl Mono<'_> {
         {
             // none for a let in the default of a field, which has its copies
             // already
-            for targs in self.generic_uses.remove(l).unwrap_or_default() {
+            let mut k = 0;
+            while let Some(targs) = self.generic_uses.get(l).and_then(|u| u.get(k)).cloned() {
+                k += 1;
                 let mut s2 = s.clone();
                 for (p, a) in template.forall.iter().zip(&targs) {
                     s2.insert(*p, a.clone());
@@ -576,6 +647,7 @@ impl Mono<'_> {
                 d.type_args.push(targs);
                 instances.push(Rc::new(d));
             }
+            self.generic_uses.remove(l);
             return;
         }
         walk_mut(e, &mut |x| self.fill_lets(x, s, from));
@@ -890,7 +962,14 @@ impl Mono<'_> {
             E::Call(c) => {
                 let callee = match &c.callee {
                     Callee::Fn(r) => Callee::Fn(self.fn_ref(r, s, from, span)),
-                    Callee::Value(v) => Callee::Value(self.expr(v, s, from)),
+                    Callee::Value(v) => match self.expr(v, s, from) {
+                        // a define's or a method's fn, by its own name
+                        Expr {
+                            kind: E::Func(r @ FnRef::Instance(_)),
+                            ..
+                        } => Callee::Fn(r),
+                        v => Callee::Value(v),
+                    },
                 };
                 let args: Vec<(usize, Expr)> = c
                     .args
@@ -935,10 +1014,18 @@ impl Mono<'_> {
                 }))
             }
             E::Do(items) => E::Do(items.iter().map(|x| self.expr(x, s, from)).collect()),
-            E::Let { local, value } => E::Let {
-                local: *local,
-                value: Box::new(self.expr(value, s, from)),
-            },
+            E::Let { local, value } => {
+                if let (Some(l), E::GenericClosure { template, .. }) = (local, &value.kind) {
+                    self.lets.insert(*l, *l);
+                    if let Some(own) = template.self_local {
+                        self.lets.insert(own, *l);
+                    }
+                }
+                E::Let {
+                    local: *local,
+                    value: Box::new(self.expr(value, s, from)),
+                }
+            }
             E::If { cond, then, els } => E::If {
                 cond: Box::new(self.expr(cond, s, from)),
                 then: Box::new(self.expr(then, s, from)),
@@ -999,23 +1086,42 @@ impl Mono<'_> {
             }
             E::Instantiate { value, targs, .. } => {
                 let targs: Vec<GArg> = targs.iter().map(|a| a.subst(s)).collect();
-                let index = match &value.kind {
-                    E::Local(l) => {
-                        let uses = self.generic_uses.entry(*l).or_default();
-                        match uses.iter().position(|u| *u == targs) {
-                            Some(k) => k,
-                            None => {
-                                uses.push(targs.clone());
-                                uses.len() - 1
+                let local = match &value.kind {
+                    E::Local(l) => Some(l),
+                    _ => None,
+                };
+                if let Some(&owner) = local.and_then(|l| self.own_fns.get(l)) {
+                    match self.own_instance(owner, targs, s, span) {
+                        Some(id) => {
+                            let node = self.instances[id.0 as usize].node;
+                            self.deps.add_use(from, node);
+                            E::Func(FnRef::Instance(id))
+                        }
+                        // no more copies are made, which is reported
+                        None => E::Error,
+                    }
+                } else {
+                    // None for the own name of a fn literal that is no
+                    // define's, method's or let's value: it has one body, and
+                    // no copies (Temporary choices, in compiler/README.md)
+                    let index = match local.and_then(|l| self.lets.get(l)) {
+                        Some(l) => {
+                            let uses = self.generic_uses.entry(*l).or_default();
+                            match uses.iter().position(|u| *u == targs) {
+                                Some(k) => k,
+                                None => {
+                                    uses.push(targs.clone());
+                                    uses.len() - 1
+                                }
                             }
                         }
+                        None => 0,
+                    };
+                    E::Instantiate {
+                        value: Box::new(self.expr(value, s, from)),
+                        targs,
+                        index,
                     }
-                    _ => 0,
-                };
-                E::Instantiate {
-                    value: Box::new(self.expr(value, s, from)),
-                    targs,
-                    index,
                 }
             }
             E::Fancy { parts, params } => E::Fancy {
@@ -1074,6 +1180,23 @@ impl Mono<'_> {
             })
             .collect()
     }
+}
+
+/// The code that each generic fn's own name stands for, but for the names of
+/// generic lets ([`Mono::lets`]).
+fn own_fns(typed: &Typed) -> HashMap<LocalId, Owner> {
+    let defines = typed.define_values.iter();
+    let entries = typed.impl_entries.iter();
+    let bodies = typed.trait_bodies.iter();
+    defines
+        .map(|(id, value)| (Owner::Item(*id), value))
+        .chain(entries.map(|((id, e), value)| (Owner::ImplEntry(*id, *e), value)))
+        .chain(bodies.map(|(id, value)| (Owner::TraitBody(*id), value)))
+        .filter_map(|(owner, value)| match &value.kind {
+            E::Closure(def) if !def.forall.is_empty() => Some((def.self_local?, owner)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// What a fn literal captures, with the parameters around it filled in.

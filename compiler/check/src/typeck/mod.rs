@@ -170,8 +170,8 @@ struct LocalTy {
     /// bound directly to a fn literal, or a named fn's own name
     /// (`#names_known_at_call`).
     names: Option<Rc<Vec<SigParam>>>,
-    /// A let bound directly to a generic fn literal: each use instantiates
-    /// it.
+    /// A let bound directly to a generic fn literal, or a generic fn's own
+    /// name (`#fn_name_per_call`): each use instantiates it.
     generic: bool,
     /// A bare variant constructor with no fields, bound without a call
     /// (`#uncalled_variant`).

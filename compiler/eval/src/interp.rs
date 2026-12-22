@@ -56,6 +56,8 @@ pub(crate) fn bug(what: &str) -> ! {
 enum Me {
     Inst(InstId),
     Value(Value),
+    /// A copy of a generic let: the let's value, and which copy.
+    Copy(Value, usize),
 }
 
 /// The locals of one call of a fn, or of a define's value.
@@ -299,19 +301,19 @@ impl<'a> Interp<'a> {
             } => Ok(Value::func(Func::Generic {
                 def: template.clone(),
                 captures: captured(template, f),
-                copies: instances.iter().map(|d| closure(d, f)).collect(),
+                copies: instances.clone(),
             })),
             E::Instantiate { value, index, .. } => {
                 let v = self.eval(value, f)?;
-                if let Value::Func(rc) = &v
-                    && let Func::Generic { copies, .. } = &**rc
-                {
-                    return match copies.get(*index) {
-                        Some(x) => Ok(x.clone()),
-                        None => bug("a generic fn has no instance for this use"),
-                    };
-                }
-                Ok(v)
+                // else the own name of a fn literal with one body
+                // (Mono::expr): the fn that runs
+                Ok(match generic_parts(&v) {
+                    Some(_) => Value::func(Func::Copy {
+                        generic: v,
+                        index: *index,
+                    }),
+                    None => v,
+                })
             }
             E::Fancy { parts, params } => Ok(Value::func(Func::Fancy {
                 parts: parts.clone(),
@@ -381,6 +383,7 @@ impl<'a> Interp<'a> {
         match me {
             Me::Inst(id) => self.call_fn(&def, Me::Inst(id), &[], slots, span),
             Me::Value(v) => self.apply(&v, slots, span),
+            Me::Copy(v, index) => self.call_copy(&v, index, slots, span),
         }
     }
 
@@ -525,9 +528,20 @@ impl<'a> Interp<'a> {
                 self.apply_ref(r, slots, span)
             }
             Callee::Value(v) => {
+                // a copy of a generic let that is called right here needs no
+                // value of its own
+                let (v, copy) = match &v.kind {
+                    E::Instantiate { value, index, .. } => (&**value, Some(*index)),
+                    _ => (v, None),
+                };
                 let fv = self.eval(v, f)?;
                 let slots = self.args(c, f)?;
-                self.apply(&fv, slots, span)
+                match copy {
+                    Some(index) if generic_parts(&fv).is_some() => {
+                        self.call_copy(&fv, index, slots, span)
+                    }
+                    _ => self.apply(&fv, slots, span),
+                }
             }
         }
     }
@@ -646,7 +660,20 @@ impl<'a> Interp<'a> {
             }
             Func::Fancy { parts, params } => Ok(fancy(parts, params, slots, span)?),
             Func::Generic { .. } => bug("a generic fn is called without its type arguments"),
+            Func::Copy { generic, index } => self.call_copy(generic, *index, slots, span),
         }
+    }
+
+    /// Calls one copy of a generic let, whose value is `generic`.
+    fn call_copy(
+        &mut self,
+        generic: &Value,
+        index: usize,
+        slots: Vec<Option<Value>>,
+        span: Span,
+    ) -> R<Value> {
+        let (def, captures) = generic_copy(generic, index);
+        self.call_fn(def, Me::Copy(generic.clone(), index), captures, slots, span)
     }
 
     /// Calls a fn: binds its captures, its own name (`#fn_name_per_call`)
@@ -670,6 +697,8 @@ impl<'a> Interp<'a> {
             let v = match &me {
                 Me::Inst(id) => Value::func(Func::Static(FnRef::Instance(*id))),
                 Me::Value(v) => v.clone(),
+                // the generic fn, so that a call can take another copy
+                Me::Copy(v, _) => v.clone(),
             };
             (l, v)
         });
@@ -743,6 +772,31 @@ fn closure(def: &Rc<FnDef>, f: &Frame) -> Value {
         def: def.clone(),
         captures: captured(def, f),
     })
+}
+
+/// The copies and the captures of a generic let's value, or None for any other
+/// value.
+fn generic_parts(v: &Value) -> Option<(&[Rc<FnDef>], &[Value])> {
+    let Value::Func(rc) = v else {
+        return None;
+    };
+    match &**rc {
+        Func::Generic {
+            copies, captures, ..
+        } => Some((copies, captures)),
+        _ => None,
+    }
+}
+
+/// One copy of a generic let's value: its code, and what it captured.
+pub(crate) fn generic_copy(v: &Value, index: usize) -> (&Rc<FnDef>, &[Value]) {
+    let Some((copies, captures)) = generic_parts(v) else {
+        bug("a copy of a value that is not a generic fn")
+    };
+    match copies.get(index) {
+        Some(def) => (def, captures),
+        None => bug("a generic fn has no instance for this use"),
+    }
 }
 
 /// The values a fn literal captures.

@@ -20,9 +20,9 @@ use syntax::diag::category;
 use syntax::{Diagnostic, Span};
 
 use crate::builtins::{BUILTINS, BuiltinId, intrinsic};
-use crate::ir::{self, Callee, Expr, ExprKind as E, FnDef, FnRef, PatKind};
+use crate::ir::{self, Callee, Expr, ExprKind as E, FnRef, PatKind};
 use crate::resolve::{ItemId, ItemKind, LocalId, Owner, Resolution};
-use crate::ty::{self, Adt, FnTy, GArg, Goal, ParamId, Subst, TraitRef, Ty, Val};
+use crate::ty::{self, Adt, GArg, Goal, ParamId, Subst, TraitRef, Ty, Val};
 use crate::typeck::lookup::{Proof, Solver, add_bound, supertraits_of};
 use crate::typeck::{Names, Typed};
 
@@ -92,7 +92,7 @@ pub(crate) fn method_code<'t>(
     let Ok(found) = solver.find(&goal) else {
         return Some(MethodCode::NoImpl);
     };
-    let (index, mut subst) = match found.proof {
+    let (index, subst) = match found.proof {
         Proof::Impl { index, subst } => (index, subst),
         Proof::FnCanonical => return Some(MethodCode::Builtin(intrinsic("canonical")?)),
         Proof::Scope | Proof::Fact => return Some(MethodCode::Bound),
@@ -100,38 +100,56 @@ pub(crate) fn method_code<'t>(
     let imp = &typed.impls[index];
     let own = &targs[n..];
     let Some(&e) = imp.entries.get(&mi) else {
-        let template = typed.trait_bodies.get(&method)?;
-        let E::Closure(def) = &template.kind else {
-            return None;
-        };
-        let params: Vec<ParamId> = tinfo.params.iter().chain(&def.forall).copied().collect();
-        return Some(MethodCode::Fn {
-            key: Key::Auto(method, targs.to_vec()),
-            owner: Owner::TraitBody(method),
-            template,
-            subst: params.iter().copied().zip(targs.iter().cloned()).collect(),
-            params,
-        });
+        let subst = tinfo.params.iter().copied().zip(targs.iter().cloned());
+        let owner = Owner::TraitBody(method);
+        return method_fn(typed, owner, &tinfo.params, subst.collect(), own);
     };
-    let template = typed.impl_entries.get(&(imp.item, e))?;
-    if let E::Func(FnRef::Builtin { id, .. }) = &template.kind {
+    if let E::Func(FnRef::Builtin { id, .. }) = &typed.impl_entries.get(&(imp.item, e))?.kind {
         return Some(MethodCode::Builtin(*id));
     }
+    method_fn(
+        typed,
+        Owner::ImplEntry(imp.item, e),
+        &imp.forall,
+        subst,
+        own,
+    )
+}
+
+/// The fn of an impl's entry, or of a trait's own body, as a call runs it.
+/// `outer`: the parameters of the impl or the trait, which `subst` fills in.
+/// `own`: the arguments for the fn's own. A call by the method's name and one
+/// by the fn's own name (`#fn_name_per_call`) both get their key here, so
+/// that they run the same copy.
+pub(crate) fn method_fn<'t>(
+    typed: &'t Typed,
+    owner: Owner,
+    outer: &[ParamId],
+    mut subst: Subst,
+    own: &[GArg],
+) -> Option<MethodCode<'t>> {
+    let template = match owner {
+        Owner::Item(_) => return None,
+        Owner::TraitBody(method) => typed.trait_bodies.get(&method)?,
+        Owner::ImplEntry(item, e) => typed.impl_entries.get(&(item, e))?,
+    };
     let E::Closure(def) = &template.kind else {
         return None;
     };
     subst.extend(def.forall.iter().copied().zip(own.iter().cloned()));
-    let args = imp
-        .forall
+    let args = outer
         .iter()
         .map(|p| subst.get(p).cloned().unwrap_or(GArg::Ty(Ty::Error)))
         .chain(own.iter().cloned())
         .collect();
     Some(MethodCode::Fn {
-        key: Key::Entry(imp.item, e, args),
-        owner: Owner::ImplEntry(imp.item, e),
+        key: match owner {
+            Owner::ImplEntry(item, e) => Key::Entry(item, e, args),
+            Owner::Item(item) | Owner::TraitBody(item) => Key::Auto(item, args),
+        },
+        owner,
         template,
-        params: imp.forall.iter().chain(&def.forall).copied().collect(),
+        params: outer.iter().chain(&def.forall).copied().collect(),
         subst,
     })
 }
@@ -193,8 +211,7 @@ pub fn graph<'t>(typed: &'t Typed, res: &'t Resolution) -> Graph {
         graph: Graph::default(),
         code: Code::Owner(Owner::Item(ItemId(0))),
         bounds: Vec::new(),
-        let_params: HashMap::new(),
-        selves: HashMap::new(),
+        foralls: HashMap::new(),
         growing: HashMap::new(),
     };
     for id in sorted(typed.define_values.keys()) {
@@ -257,11 +274,9 @@ struct Builder<'t> {
     code: Code,
     /// The bounds in scope, supertraits added.
     bounds: Vec<Goal>,
-    /// The forall list of each generic let met so far.
-    let_params: HashMap<LocalId, &'t [ParamId]>,
-    /// Each generic fn that the walk is inside, by its own name
-    /// (`#fn_name_binding`).
-    selves: HashMap<LocalId, (&'t FnDef, &'t FnTy)>,
+    /// The forall list of each generic let and of each generic fn's own name
+    /// (`#fn_name_binding`) met so far.
+    foralls: HashMap<LocalId, &'t [ParamId]>,
     /// What [`holds_itself_bigger`] gave for each type whose text is taken.
     growing: HashMap<ItemId, bool>,
 }
@@ -298,7 +313,7 @@ impl<'t> Builder<'t> {
             E::Call(c) => self.call(c, e.span),
             E::Instantiate { value, targs, .. } => {
                 if let E::Local(l) = &value.kind
-                    && let Some(&params) = self.let_params.get(l)
+                    && let Some(&params) = self.foralls.get(l)
                 {
                     self.edges(self.code, params, targs, e.span);
                 }
@@ -308,7 +323,7 @@ impl<'t> Builder<'t> {
                 value,
             } => {
                 if let E::GenericClosure { template, .. } = &value.kind {
-                    self.let_params.insert(*l, &template.forall);
+                    self.foralls.insert(*l, &template.forall);
                     for p in &template.forall {
                         self.graph.lets.insert(*p, *l);
                     }
@@ -329,7 +344,7 @@ impl<'t> Builder<'t> {
                 {
                     self.in_scope(&f.bounds);
                     if let Some(l) = d.self_local {
-                        self.selves.insert(l, (d, f));
+                        self.foralls.insert(l, &d.forall);
                     }
                 }
             }
@@ -358,30 +373,8 @@ impl<'t> Builder<'t> {
                 }
             }
             Callee::Fn(r) => self.fn_ref(r, span),
-            Callee::Value(v) => {
-                if let E::Local(l) = &v.kind
-                    && let Some(&(def, f)) = self.selves.get(l)
-                {
-                    self.own_name(def, f, &c.args, span);
-                }
-            }
-        }
-    }
-
-    /// A call of a generic fn by its own name (`#fn_name_per_call`). The IR
-    /// does not hold its type arguments, so the arguments settle them again
-    /// (`#settled_by_arguments`).
-    fn own_name(&mut self, def: &'t FnDef, f: &FnTy, args: &[(usize, Expr)], span: Span) {
-        let vars: HashSet<ParamId> = def.forall.iter().copied().collect();
-        let mut s = Subst::new();
-        for (i, a) in args {
-            let _ = ty::match_ty(&def.params[*i].ty, &a.ty, &vars, &mut s);
-        }
-        self.solver().settle_outputs(&f.bounds, &mut s, &def.forall);
-        for p in &def.forall {
-            if let Some(a) = s.get(p) {
-                self.edges(self.code, &[*p], std::slice::from_ref(a), span);
-            }
+            // the walk of the callee finds it
+            Callee::Value(_) => {}
         }
     }
 

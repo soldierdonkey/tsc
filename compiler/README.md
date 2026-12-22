@@ -127,8 +127,9 @@ names.
   (`#forall_in_type`). Binding it, passing it or giving it as a define's
   value without its type arguments is the error of
   `#unsettled_type_parameter`.
-- A generic function value is instantiated only when it is a define's or a
-  let's own fn literal. Monomorphization does not follow one that reaches
+- A generic function value is instantiated only when it is a define's, a
+  method's or a let's own fn literal, by its name or by the fn's own
+  (`#fn_name_per_call`). Monomorphization does not follow one that reaches
   its use another way, such as a function's result.
 - Impl lookup searches every impl of the program, not only the module's
   search scope (`#impl_search_scope`). By the orphan rule the two agree for

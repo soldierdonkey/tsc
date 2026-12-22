@@ -773,7 +773,8 @@ impl<'a> Checker<'a> {
         ir::Expr { kind, ty, span }
     }
 
-    /// A let-bound generic fn, given type arguments. Bounds settle what they
+    /// A let-bound generic fn, or a generic fn's own name, used as a value and
+    /// given type arguments. Bounds settle what they
     /// can of the rest, as in [`Checker::func_value`], and what is left is an
     /// error here (`#unsettled_type_parameter`).
     fn instantiate_local(
@@ -1073,7 +1074,7 @@ impl<'a> Checker<'a> {
                 LocalTy {
                     ty: Ty::Fn(Box::new(sig.ty.clone())),
                     names: Some(Rc::new(sig.params.clone())),
-                    generic: false,
+                    generic: !sig.forall.is_empty(),
                     uncalled: None,
                 },
             );

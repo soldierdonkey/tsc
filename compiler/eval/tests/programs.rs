@@ -258,6 +258,272 @@ fn generic_lets() {
     assert_eq!(r.ok(), "12\nabb\n");
 }
 
+/// The fn literal of a fn that takes a and b, and calls itself with them
+/// swapped until n is 0, when it debugs a. `call` is that call.
+fn swapping(call: &str) -> String {
+    format!(
+        "{{fn go [forall A B] |a : A b : B n : u32 -> Unit|
+            (if (== n 0_u32) (debug a) {call})}}"
+    )
+}
+
+#[test]
+fn a_generic_fn_calls_itself_at_other_types() {
+    // #fn_name_per_call, #type_parameters_per_call,
+    // #omitted_type_arguments, #names_known_at_call: a define's and a let's
+    for call in [
+        "(go b a (- n 1_u32))",
+        "(go [B] [A] b a (- n 1_u32))",
+        "(go [B] b a (- n 1_u32))",
+        "(go n = (- n 1_u32) b = a a = b)",
+        "(go [B] [A] n = (- n 1_u32) b = a a = b)",
+    ] {
+        let f = swapping(call);
+        let r = run_main(&format!("(define f = {f})"), "(f 1_u8 \"x\" 1_u32)");
+        r.ok();
+        assert_eq!(r.err, "\"x\"\n", "a define, {call}");
+        let r = run_main("", &format!("(do (let f = {f}) (f 1_u8 \"x\" 1_u32))"));
+        r.ok();
+        assert_eq!(r.err, "\"x\"\n", "a let, {call}");
+    }
+    for (items, body, want) in [
+        // the wrong copy ran the wrong impl, without a crash
+        (
+            "(trait [Id A] id_of : [A -> u32])
+             (impl [Id u8] id_of = {fn |x : u8 -> u32| 0_u32})
+             (impl [Id bool] id_of = {fn |x : bool -> u32| 1_u32})
+             (define f = {fn go [forall A B with [Id A] [Id B]] |a : A b : B n : u32 -> Unit|
+                 (if (== n 0_u32) (debug (id_of a)) (go b a (- n 1_u32)))})",
+            "(f 9_u8 true 1_u32)",
+            "1\n",
+        ),
+        // and had the wrong value argument
+        (
+            "(define f = {fn go [forall (N : usize) (M : usize)]
+                 |a : [Array u8 N] b : [Array u8 M] n : u32 -> Unit|
+                 (if (== n 0_u32) (debug (value_of [N])) (go b a (- n 1_u32)))})",
+            "(f (fill [3] 1_u8) (fill [4] 1_u8) 1_u32)",
+            "4\n",
+        ),
+        // the spec's example
+        (
+            "(define flip = {fn go [forall (N : usize) (M : usize)] |n : u32 -> usize|
+                 (if (== n 0_u32) (value_of [N]) (go [M] [N] (- n 1_u32)))})",
+            "(debug (flip [3] [4] 1_u32))",
+            "4\n",
+        ),
+        // three copies
+        (
+            "(define f = {fn go [forall A B C] |a : A b : B c : C n : u32 -> Unit| (do
+                 (debug a)
+                 (if (== n 0_u32) () (go b c a (- n 1_u32))))})",
+            "(f 1_u8 \"x\" true 4_u32)",
+            "1\n\"x\"\ntrue\n1\n\"x\"\n",
+        ),
+        // a default left out, and a literal that takes the type given
+        (
+            "(define f = {fn go [forall A B] |a : A b : B n : u32 = 1 -> Unit|
+                 (if (== n 0_u32) (debug a) (go b a n = 0_u32))})",
+            "(f 1_u8 \"x\")",
+            "\"x\"\n",
+        ),
+        (
+            "(define f = {fn go [forall T] |x : T n : u32 -> Unit|
+                 (if (== n 0_u32) (debug x) (go [i64] 5 (- n 1_u32)))})",
+            "(f 1_u8 2_u32)",
+            "5\n",
+        ),
+        // each bound is proved at the types of the call
+        (
+            "(define f = {fn go [forall A B with [Canonical A] [Canonical B]]
+                 |a : A b : B n : u32 -> Unit|
+                 (if (== n 0_u32) (debug (canonical a)) (go b a (- n 1_u32)))})",
+            "(f 1_u8 true 1_u32)",
+            "\"true\"\n",
+        ),
+        // a recur starts the same copy again, also out of tail position
+        (
+            "(define f = {fn go [forall A B] |a : A b : B n : u32 -> u32|
+                 (if (== n 0_u32)
+                     (do (debug a) 0_u32)
+                     (+ 1_u32 (if (== n 1_u32) (go b a 0_u32) (recur n = (- n 1_u32)))))})",
+            "(debug (f 1_u8 \"x\" 3_u32))",
+            "\"x\"\n3\n",
+        ),
+    ] {
+        let r = run_main(items, body);
+        r.ok();
+        assert_eq!(r.err, want, "{items}");
+    }
+}
+
+#[test]
+fn a_generic_lets_own_name_keeps_its_captures() {
+    // #fn_name_per_call, #closures, #monomorphization: each copy has the
+    // let's captures, wherever it is called
+    for (items, body, want) in [
+        (
+            "",
+            "(do
+                (let k = 7)
+                (let f = {fn go [forall A B] |a : A b : B n : u32 -> Unit|
+                    (if (== n 0_u32) (do (debug a) (debug k)) (go b a (- n 1_u32)))})
+                (f 1_u8 \"x\" 1_u32))",
+            "\"x\"\n7\n",
+        ),
+        // in a generic fn, whose T the copies share
+        (
+            "(define outer = {fn [forall T] |t : T -> Unit| (do
+                 (let f = {fn go [forall A B] |a : A b : B n : u32 -> Unit|
+                     (if (== n 0_u32) (do (debug a) (debug t)) (go b a (- n 1_u32)))})
+                 (f 1_u8 \"x\" 1_u32))})",
+            "(do (outer true) (outer 'c'))",
+            "\"x\"\ntrue\n\"x\"\n'c'\n",
+        ),
+        // through a closure that captures the name
+        (
+            "",
+            "(do
+                (let k = 7)
+                (let f = {fn go [forall A B] |a : A b : B n : u32 -> Unit| (do
+                    (let next = {fn |-> Unit| (go b a (- n 1_u32))})
+                    (if (== n 0_u32) (do (debug a) (debug k)) (next)))})
+                (f 1_u8 \"x\" 1_u32))",
+            "\"x\"\n7\n",
+        ),
+        // from another generic let inside it, which calls itself too
+        (
+            "",
+            "(do
+                (let k = 7)
+                (let f = {fn go [forall A B] |a : A b : B n : u32 -> Unit| (do
+                    (let h = {fn hop [forall C D] |c : C d : D m : u32 -> Unit|
+                        (if (== m 0_u32)
+                            (do (debug (list c)) (debug k))
+                            (if (== m 1_u32) (hop d c 0_u32) (go d c (- m 1_u32))))})
+                    (h a b n))})
+                (f 1_u8 \"x\" 1_u32)
+                (f 1_u8 \"x\" 2_u32))",
+            "(list \"x\")\n7\n(list 1)\n7\n",
+        ),
+        // the copy that runs leaves the let's scope: as what another gives,
+        // and as a value
+        (
+            "",
+            "(do
+                (let g = {do
+                    (let k = 7)
+                    (let f = {fn go [forall A B] |a : A b : B n : u32 -> [-> Unit]|
+                        {if (== n 0_u32)
+                            {fn |-> Unit| (do (debug a) (debug k))}
+                            {go b a (- n 1_u32)}}})
+                    {f 1_u8 \"x\" 1_u32}})
+                (g))",
+            "\"x\"\n7\n",
+        ),
+        (
+            "",
+            "(do
+                (let g = {do
+                    (let k = 7)
+                    (let f = {fn go [forall A B] |a : A b : B n : u32 -> Unit|
+                        (if (== n 0_u32) (do (debug a) (debug k)) (go b a (- n 1_u32)))})
+                    f [u8] [string]})
+                (g 1 \"x\" 1_u32))",
+            "\"x\"\n7\n",
+        ),
+        // a recur out of tail position, in a copy
+        (
+            "",
+            "(do
+                (let k = 7_u32)
+                (let f = {fn go [forall A B] |a : A b : B n : u32 -> u32|
+                    (if (== n 0_u32)
+                        (do (debug a) k)
+                        (+ 1_u32 (if (== n 1_u32) (go b a 0_u32) (recur n = (- n 1_u32)))))})
+                (debug (f 1_u8 \"x\" 3_u32)))",
+            "\"x\"\n10\n",
+        ),
+    ] {
+        let r = run_main(items, body);
+        r.ok();
+        assert_eq!(r.err, want, "{items}\n{body}");
+    }
+}
+
+#[test]
+fn a_methods_own_name() {
+    // #fn_name_binding, #fn_name_per_call: the impl's fn itself, at other
+    // types for the method's own parameters and the same for the impl's or
+    // the trait's
+    for (items, body, want) in [
+        (
+            "(trait [Sw A] swap : [[forall X Y] A X Y u32 -> Unit])
+             (impl [Sw u8] swap = {fn go [forall X Y] |s : u8 x : X y : Y n : u32 -> Unit|
+                 (if (== n 0_u32) (debug x) (go s y x (- n 1_u32)))})",
+            "(swap 1_u8 2 \"x\" 1_u32)",
+            "\"x\"\n",
+        ),
+        // in a generic impl, from a generic let there too
+        (
+            "(trait [Sw A] swap : [[forall X Y] A X Y u32 -> Unit])
+             (impl [forall K T] [Sw [Pair K T]] swap =
+                 {fn go [forall X Y] |s : [Pair K T] x : X y : Y n : u32 -> Unit| (do
+                     (let next = {fn [forall C] |c : C -> Unit| (go [Y] [X] s y x (- n 1_u32))})
+                     (if (== n 0_u32) (do (debug x) (debug s)) (next 'c')))})",
+            "(swap (Pair 1_u8 true) 2 \"x\" 1_u32)",
+            "\"x\"\n(Pair [u8] [bool] first = 1 second = true)\n",
+        ),
+        // a trait's own body
+        (
+            "(trait [Sw A] swap = {fn go [forall X Y] |s : A x : X y : Y n : u32 -> Unit|
+                 (if (== n 0_u32) (do (debug x) (debug s)) (go s y x (- n 1_u32)))})
+             (impl [Sw u8])",
+            "(swap 1_u8 2 \"x\" 1_u32)",
+            "\"x\"\n1\n",
+        ),
+        // with no forall list of its own, it keeps the impl's T, also in a
+        // generic fn
+        (
+            "(trait [Sh A] show : [A u32 -> Unit])
+             (impl [forall T] [Sh [List T]] show = {fn go |s : [List T] n : u32 -> Unit|
+                 (if (== n 0_u32) (debug s) (go s (- n 1_u32)))})
+             (define f = {fn [forall T] |x : T -> Unit| (do
+                 (let g = {fn go |y : T n : u32 -> Unit|
+                     (if (== n 0_u32) (debug (list y)) (go y (- n 1_u32)))})
+                 (g x 2_u32))})",
+            "(do (show (list 1_u8) 1_u32) (f \"x\"))",
+            "(list 1)\n(list \"x\")\n",
+        ),
+    ] {
+        let r = run_main(items, body);
+        r.ok();
+        assert_eq!(r.err, want, "{items}");
+    }
+}
+
+#[test]
+fn a_generic_fns_own_name_as_a_value() {
+    // #fn_name_per_call, #unsettled_type_parameter: given its type arguments
+    let items = "(define run = {fn [forall A B] |g : [A B u32 -> Unit] a : A b : B -> Unit|
+        (g a b 0_u32)})";
+    for call in [
+        "(run go [B] [A] b a)",
+        "(do (let k = go [B] [A]) (k b a (- n 1_u32)))",
+    ] {
+        let f = swapping(call);
+        let r = run_main(
+            &format!("{items}\n(define f = {f})"),
+            "(f 1_u8 \"x\" 1_u32)",
+        );
+        r.ok();
+        assert_eq!(r.err, "\"x\"\n", "a define, {call}");
+        let r = run_main(items, &format!("(do (let f = {f}) (f 1_u8 \"x\" 1_u32))"));
+        r.ok();
+        assert_eq!(r.err, "\"x\"\n", "a let, {call}");
+    }
+}
+
 /// A program whose main prints with 12 generic lets, each calling the one
 /// before.
 fn chain_of_lets() -> String {

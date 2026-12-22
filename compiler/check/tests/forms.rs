@@ -537,6 +537,36 @@ fn a_let_bound_generic_fn_is_instantiated_where_it_is_used() {
 }
 
 #[test]
+fn a_generic_fns_own_name_makes_no_copy_of_its_own() {
+    // #fn_name_per_call, #monomorphization: a call by the fn's own name and
+    // one by its define's or its method's run the same copy. Each program
+    // swaps two types, so it needs two
+    for text in [
+        "(define swap = {fn go [forall X Y] |x : X y : Y -> Unit| (do (go y x) (swap y x))})
+         (define main = {fn |-> Unit| (swap 1_u8 \"x\")})",
+        // an impl whose parameters are not in the order of the trait's
+        "(trait [Sw A B] swap : [[forall X Y] A B X Y -> Unit])
+         (impl [forall K T] [Sw [List T] [Option K]] swap =
+             {fn go [forall X Y] |s : [List T] o : [Option K] x : X y : Y -> Unit| (do
+                 (go s o y x)
+                 (swap s o y x))})
+         (define main = {fn |-> Unit| (swap (list 1_u8) (Option.Some 'c') 2 \"x\")})",
+        // a trait's own body
+        "(trait [Sw A B] swap = {fn go [forall X Y] |s : A o : B x : X y : Y -> Unit| (do
+             (go s o y x)
+             (swap s o y x))})
+         (impl [Sw u8 char])
+         (define main = {fn |-> Unit| (swap 1_u8 'c' 2 \"x\")})",
+    ] {
+        let t = typed(text);
+        assert_errors(&t, &[]);
+        let p = t.c.program.as_ref().unwrap();
+        let copies = p.instances.iter().filter(|i| i.def.path == "main::swap");
+        assert_eq!(copies.count(), 2, "{text}");
+    }
+}
+
+#[test]
 fn a_let_bound_generic_fn_settles_outputs_by_its_bounds() {
     // #unsettled_type_parameter, #bounds_settle_outputs: as a define's fn
     // does, and the message keeps the type arguments given

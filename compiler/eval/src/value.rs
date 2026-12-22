@@ -162,14 +162,18 @@ pub enum Func {
         params: Vec<String>,
     },
     /// A let bound to a generic fn literal: the literal with the values it
-    /// captured, as a closure has them, for its text (`#generic_fn_text`),
-    /// and in `copies` one closure for each instance its uses need
-    /// (`#monomorphization`), which are what runs.
+    /// captured, as a closure has them, and in `copies` the code of each
+    /// instance its uses need (`#monomorphization`). They all have the same
+    /// captures. It is not run itself, only written (`#generic_fn_text`).
     Generic {
         def: Rc<FnDef>,
         captures: Vec<Value>,
-        copies: Vec<Value>,
+        copies: Vec<Rc<FnDef>>,
     },
+    /// One copy of a [`Func::Generic`], as a value. While it runs, the fn's
+    /// own name is `generic`, so a call by that name can take another copy
+    /// (`#fn_name_per_call`), and no value refers to itself.
+    Copy { generic: Value, index: usize },
 }
 
 impl Value {
@@ -273,12 +277,11 @@ fn take_parts(v: &mut Value, work: &mut Vec<Value>) {
         Value::Func(rc) => {
             if let Some(f) = Rc::get_mut(rc) {
                 match f {
-                    Func::Closure { captures, .. } => work.append(captures),
-                    Func::Generic {
-                        captures, copies, ..
-                    } => {
+                    Func::Closure { captures, .. } | Func::Generic { captures, .. } => {
                         work.append(captures);
-                        work.append(copies);
+                    }
+                    Func::Copy { generic, .. } => {
+                        work.push(std::mem::replace(generic, Value::Unit));
                     }
                     Func::Static(_) | Func::Fancy { .. } => {}
                 }

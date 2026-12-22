@@ -51,7 +51,9 @@ not filled in. It only works when nothing in the body depends on T. A generic
 fn literal is made into copies only as the value of a define or a let, which
 `compiler/README.md` lists under [Temporary
 choices](../../compiler/README.md#temporary-choices). Likely fix: make a copy
-for the call, as for a let.
+for the call, as for a let. The fn's own name must then stand for that code too,
+as a let's fn's name does (`lets` in `mono.rs`), since the fn may call itself at
+other types (`#fn_name_per_call`). Until then its own name runs the one body.
 
 ### A field default that builds its own type
 
@@ -323,7 +325,9 @@ settles (`#unsettled_type_parameter`), and `[Open u8 U]` settles U. It does
 when `c` is a define.
 
 A define's fn goes through `func_value`, which settles by bounds. A local with
-no type arguments goes to `settled` as it is.
+no type arguments goes to `settled` as it is. A generic fn's own name, used as a
+value without type arguments, is such a local too, and is refused in the same
+way.
 
 ### Advice that drops type arguments
 

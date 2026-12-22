@@ -202,6 +202,42 @@ fn growth_through_a_fns_own_name() {
              (if (== n 0_u32) 0 (go (list a) (- n 1_u32)))})",
         &[(5, "f", "A", "[List A]")],
     );
+    // with its type arguments written, and used as a value
+    assert_grows(
+        "(define main = {fn |-> Unit| (do
+             (let f = {fn go [forall T] |x : T n : u32 -> u32|
+                 (if (== n 0_u32) 0 (go [[List T]] (list x) (- n 1_u32)))})
+             (print (to_string (f [u8] 1 3_u32))))})",
+        &[(3, "f", "T", "[List T]")],
+    );
+    assert_grows(
+        "(define f = {fn go [forall T] |x : T n : u32 -> u32| (if (== n 0_u32) 0 (do
+             (let g = go [[List T]])
+             (g (list x) (- n 1_u32))))})
+         (define main = {fn |-> Unit| (print (to_string (f 1_u8 3_u32)))})",
+        &[(2, "f", "T", "[List T]")],
+    );
+    // two that call each other by their own names are one group
+    assert_grows(
+        "(define main = {fn |-> Unit| (do
+             (let f = {fn go [forall T] |x : T n : u32 -> u32| (do
+                 (let g = {fn hop [forall U] |u : U m : u32 -> u32|
+                     (if (== m 0_u32) 0 (if (== m 1_u32) (hop (box u) 0_u32) (go (list u) 0_u32)))})
+                 (g x n))})
+             (print (to_string (f [u8] 1 3_u32))))})",
+        &[(4, "g", "U", "[Box U]")],
+    );
+    // two parameters that trade places do not grow
+    for name in ["trade", "go"] {
+        assert_grows(
+            &format!(
+                "(define trade = {{fn go [forall A B] |a : A b : B n : u32 -> u32|
+                     (if (== n 0_u32) 0 ({name} b a (- n 1_u32)))}})
+                 (define main = {{fn |-> Unit| (print (to_string (trade 1 \"x\" 3_u32)))}})"
+            ),
+            &[],
+        );
+    }
 }
 
 #[test]

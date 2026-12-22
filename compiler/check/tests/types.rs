@@ -346,6 +346,31 @@ fn a_given_type_argument_and_an_argument_that_disagree() {
 }
 
 #[test]
+fn a_generic_fns_own_name_is_checked_like_its_define() {
+    // #fn_name_per_call, #type_argument_conflicts,
+    // #unsettled_type_parameter, #bounds_proved_at_call
+    let t = typed(
+        "(define f = {fn go [forall A B] |a : A b : B -> Unit| (do
+    (go [A] [B] [A] b a)
+    (go [A] b a)
+    (let g = go)
+    (go [B] [A] b a))})
+(define h = {fn go [forall A B] |a : A -> Unit| (go a)})
+(define k = {fn go [forall A B with [Canonical A]] |a : A b : B -> Unit| (go b a)})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:2: error (type): go takes two type arguments",
+            "src/main.tsc:3: error (type_mismatch): expected an A for a, found a B",
+            "src/main.tsc:4: error (type): nothing settles A or B; write go [A] [B]",
+            "src/main.tsc:6: error (type): nothing settles B; write go [A] [B]",
+            "src/main.tsc:7: error (impl): no [Canonical B] bound",
+        ]
+    );
+}
+
+#[test]
 fn a_type_argument_is_a_type_and_a_name_is_a_value() {
     // #type_arguments_in_calls
     let t = typed(

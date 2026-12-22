@@ -1050,6 +1050,80 @@ fn a_captured_generic_fn_is_written() {
     }
 }
 
+#[test]
+fn a_generic_fns_own_name_is_written() {
+    // #function_text_form, #generic_fn_text, #fn_name_per_call: with type
+    // arguments it is the copy at them. Captured, it is the generic fn, and
+    // still called at other types afterwards
+    let given = "{fn go [forall A B] |a : A b : B -> Unit| (debug go [B] [A])}";
+    let captured = "{fn go [forall A B] |a : A b : B n : u32 -> Unit|
+        (if (== n 0_u32) (debug a) (do
+            (let k = {fn |-> Unit| (go b a (- n 1_u32))})
+            (debug k)
+            (k)))}";
+    for (items, body, want) in [
+        (
+            format!("(define f = {given})"),
+            "(f 1_u8 \"x\")".to_string(),
+            "<fn main::f [string u8] [string u8 -> Unit]>\n",
+        ),
+        (
+            String::new(),
+            format!("(do (let r = 5_u8) (let f = {given}) (f 1_u8 \"x\"))"),
+            "<fn main::main::go [string u8] [string u8 -> Unit]>\n",
+        ),
+        // a copy of a let has the let's captures
+        (
+            String::new(),
+            "(do
+                (let r = 5_u8)
+                (let f = {fn go [forall A B] |a : A b : B n : u8 -> Unit|
+                    (if (== n r) () (debug go [B] [A]))})
+                (f 1_u8 \"x\" 1_u8))"
+                .into(),
+            "<fn main::main::go [string u8] [string u8 u8 -> Unit] |r = 5|>\n",
+        ),
+        (
+            "(trait [Sw A] swap : [[forall X Y] A X Y -> Unit])
+             (impl [forall T] [Sw [List T]] swap =
+                 {fn go [forall X Y] |s : [List T] x : X y : Y -> Unit| (debug go [Y] [X])})"
+                .into(),
+            "(swap (list 1_u8) 2 \"x\")".into(),
+            "<fn main::swap [[List u8]] [string i32] [[List u8] string i32 -> Unit]>\n",
+        ),
+        (
+            "(trait [Sw A] swap = {fn go [forall X Y] |s : A x : X y : Y -> Unit|
+                 (debug go [Y] [X])})
+             (impl [Sw u8])"
+                .into(),
+            "(swap 1_u8 2 \"x\")".into(),
+            "<fn main::swap [u8] [string i32] [u8 string i32 -> Unit]>\n",
+        ),
+        (
+            format!("(define f = {captured})"),
+            "(f 1_u8 \"x\" 1_u32)".into(),
+            "<fn main::f::fn.0 [u8 string] [-> Unit] |
+    a = 1
+    b = \"x\"
+    go = <fn main::f [[forall A B] A B u32 -> Unit]>
+    n = 1|>\n\"x\"\n",
+        ),
+        (
+            String::new(),
+            format!("(do (let f = {captured}) (f 1_u8 \"x\" 1_u32))"),
+            "<fn main::main::go::fn.0 [u8 string] [-> Unit] |
+    a = 1
+    b = \"x\"
+    go = <fn main::main::go [[forall A B] A B u32 -> Unit]>
+    n = 1|>\n\"x\"\n",
+        ),
+    ] {
+        let r = run_main(&items, &body);
+        r.ok();
+        assert_eq!(r.err, want, "{items}\n{body}");
+    }
+}
+
 /// [`IMPLS`] with a struct Item whose impl returns the string literal
 /// `text`.
 fn returning(text: &str) -> String {

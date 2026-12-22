@@ -27,7 +27,7 @@ use syntax::token::FancyPart;
 use syntax::{Span, prelude};
 
 use crate::fail::Failure;
-use crate::interp::{Interp, bug};
+use crate::interp::{Interp, bug, generic_copy};
 use crate::layout::{self, Text};
 use crate::num;
 use crate::stack;
@@ -210,22 +210,24 @@ impl Writer<'_, '_> {
     fn func(&mut self, f: &Func, t: &Ty) -> Result<Text, Failure> {
         let ty = type_text(self.program, t);
         let head = |path: String, targs: String| format!("{path}{targs} {ty}");
-        // the head of a fn literal, or of a copy of one. A copy with a
-        // generic type is a generic fn's own name, used inside it: it stands
-        // for the generic fn, so the copy's own group, the last, is left
-        // out (#generic_fn_text)
-        let own_name = matches!(t, Ty::Fn(f) if !f.forall.is_empty());
-        let literal = |def: &FnDef, is_copy: bool| {
-            let mut groups = &def.type_args[..];
-            if is_copy && own_name {
-                groups = groups.split_last().map_or(groups, |(_, around)| around);
-            }
+        let literal = |def: &FnDef, groups: &[Vec<GArg>]| {
             head(def.path.clone(), path_groups(self.program, groups))
         };
         Ok(match f {
             Func::Static(r) => Text::func(
                 match r {
-                    FnRef::Instance(id) => literal(&self.program.instance(*id).def, true),
+                    FnRef::Instance(id) => {
+                        let def = &self.program.instance(*id).def;
+                        let mut groups = &def.type_args[..];
+                        // An instance with a generic type is the own name of
+                        // the generic fn of a define or a method, used inside
+                        // it: it stands for the generic fn, so the instance's
+                        // own group, the last, is left out (#generic_fn_text)
+                        if matches!(t, Ty::Fn(f) if !f.forall.is_empty()) {
+                            groups = groups.split_last().map_or(groups, |(_, around)| around);
+                        }
+                        literal(def, groups)
+                    }
                     FnRef::Builtin { id, targs, own } => {
                         let b = id.get();
                         if b.kind == BuiltinKind::Intrinsic {
@@ -275,19 +277,25 @@ impl Writer<'_, '_> {
                 Vec::new(),
             ),
             Func::Closure { def, captures } | Func::Generic { def, captures, .. } => {
-                let head = literal(def, matches!(f, Func::Closure { .. }));
-                // #capture_text: sorted by name, as def.captures is
-                let items = def
-                    .captures
-                    .iter()
-                    .zip(captures)
-                    .map(|(c, v)| Ok(Text::bind(&c.name, self.node(v, &c.ty)?)))
-                    .collect::<Result<_, Failure>>()?;
-                Text::func(head, items)
+                Text::func(literal(def, &def.type_args), self.captures(def, captures)?)
+            }
+            Func::Copy { generic, index } => {
+                let (def, captures) = generic_copy(generic, *index);
+                Text::func(literal(def, &def.type_args), self.captures(def, captures)?)
             }
             // #fancy_string_text
             Func::Fancy { parts, .. } => Text::word(fancy_literal(parts)),
         })
+    }
+
+    /// What a fn literal captured (`#capture_text`), sorted by name, as
+    /// `def.captures` is.
+    fn captures(&mut self, def: &FnDef, values: &[Value]) -> Result<Vec<Text>, Failure> {
+        def.captures
+            .iter()
+            .zip(values)
+            .map(|(c, v)| Ok(Text::bind(&c.name, self.node(v, &c.ty)?)))
+            .collect()
     }
 }
 
