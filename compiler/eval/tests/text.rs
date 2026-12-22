@@ -691,6 +691,47 @@ fn a_generic_impl_needs_its_bounds() {
 }
 
 #[test]
+fn a_part_has_the_impl_whose_bounds_hold() {
+    // #several_headers_match, #magic_per_part, #generic_canonical_text:
+    // both headers match a [W Size], and Size has no impl
+    let generic = "(impl [forall T with [Canonical T]] [Canonical [W T]]
+        canonical = {fn |w : [W T] -> string| \"generic\"})\n";
+    let own = "(impl [Canonical [W Size]]
+        canonical = {fn |w : [W Size] -> string| \"its own\"})\n";
+    for impls in [[generic, own], [own, generic]] {
+        let items = format!(
+            "(struct Size |n : i32|)
+             (struct [W T] |inner : T|)
+             {}
+             (define show = {{fn [forall T] |x : T -> Unit| (debug (W inner = x))}})
+             (define some = {{fn [forall T with [Canonical [W T]]] |x : T -> string|
+                 (canonical (W inner = x))}})",
+            impls.concat()
+        );
+        for (body, err) in [
+            ("(debug (W inner = (Size n = 1)))", "its own\n"),
+            ("(debug (W inner = 1))", "generic\n"),
+            (
+                "(debug (list (W inner = (Size n = 1))))",
+                "(list its own)\n",
+            ),
+            ("(show (Size n = 1))", "its own\n"),
+            ("(show 1)", "generic\n"),
+        ] {
+            let r = run_main(&items, body);
+            r.ok();
+            assert_eq!(r.err, err, "{body}");
+        }
+        for body in [
+            "(print (canonical (W inner = (Size n = 1))))",
+            "(print (some (Size n = 1)))",
+        ] {
+            assert_eq!(run_main(&items, body).ok(), "its own\n", "{body}");
+        }
+    }
+}
+
+#[test]
 fn an_impl_may_be_reached_only_from_another() {
     // #magic_per_part: Outer's impl takes the text of an Inner, which no
     // other code does
@@ -1096,4 +1137,35 @@ fn an_impl_in_another_module_writes_its_type() {
         r.err,
         "(list\n    (geometry::shapes::Dot x = 0))\n(geometry::shapes::Dot x = 0)\n"
     );
+}
+
+#[test]
+fn impls_in_two_modules_may_match_one_value() {
+    // #several_headers_match, #impl_search_scope, #orphan_rule
+    let main = "(mod boxes::wrap)
+        (mod units::size)
+        (define main = {fn |-> Unit| (do
+            (debug (wrap::W inner = (size::Size n = 1)))
+            (print (canonical (wrap::W inner = (size::Size n = 1)))))})";
+    let wrap = "(struct [W T] |inner : T|)
+        (impl [forall T with [Canonical T]] [Canonical [W T]]
+            canonical = {fn |w : [W T] -> string| \"generic\"})
+        (export W)";
+    let size = "(mod boxes::wrap)
+        (struct Size |n : i32|)
+        (impl [Canonical [wrap::W Size]]
+            canonical = {fn |w : [wrap::W Size] -> string| \"its own\"})
+        (export Size)";
+    // lookup goes through the impls in the order of the modules
+    for libraries in [
+        [("boxes::wrap", wrap), ("units::size", size)],
+        [("units::size", size), ("boxes::wrap", wrap)],
+    ] {
+        let [first, second] = libraries;
+        let r = eval::with_stack(|| {
+            common::run_project(&common::project(&[("main", main), first, second]))
+        });
+        assert_eq!(r.ok(), "its own\n");
+        assert_eq!(r.err, "its own\n");
+    }
 }

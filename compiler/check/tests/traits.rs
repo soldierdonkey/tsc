@@ -129,6 +129,103 @@ fn a_generic_impl_proves_its_bounds() {
 }
 
 #[test]
+fn lookup_takes_the_impl_whose_bounds_hold() {
+    // #several_headers_match, #no_overlap, #lookup_by_inputs: both headers
+    // match a [W Size], which has no Canonical impl
+    let generic = "(impl [forall T with [Canonical T]] [Open [W T] string]
+        open = {fn |w : [W T] -> string| (canonical w.inner)})\n";
+    let own = "(impl [Open [W Size] i32] open = {fn |w : [W Size] -> i32| w.inner.n})\n";
+    for impls in [[generic, own], [own, generic]] {
+        let t = typed(&format!(
+            "(struct Size |n : i32|)
+             (struct [W T] |inner : T|)
+             (trait [Open T Out] given T open : [T -> Out])
+             {}
+             (define a = (open (W inner = (Size n = 4))))
+             (define b = (open (W inner = 4)))",
+            impls.concat()
+        ));
+        assert_errors(&t, &[]);
+        assert_eq!(t.ty("a"), "i32");
+        assert_eq!(t.ty("b"), "string");
+    }
+}
+
+#[test]
+fn a_goal_no_impl_proves_is_an_error() {
+    // #several_headers_match, #bounds_proved_at_call: the report is on the
+    // first impl whose header matches
+    let generic = "(impl [forall T with [Canonical T]] [Canonical [W T]]
+        canonical = {fn |w : [W T] -> string| \"generic\"})\n";
+    let own = "(impl [Canonical [W Size]] canonical = {fn |w : [W Size] -> string| \"own\"})\n";
+    let types = "(struct Size |n : i32|) (struct Other |n : i32|) (struct [W T] |inner : T|)\n";
+    for impls in [[generic, own], [own, generic]] {
+        let t = typed(&format!(
+            "{types}{}(define a = (canonical (W inner = (Other n = 1))))\n\
+             (define b = {{fn [forall T] |w : [W T] -> string| (canonical w)}})",
+            impls.concat()
+        ));
+        assert_eq!(
+            t.reports,
+            [
+                "src/main.tsc:5: error (impl): Other has no Canonical impl",
+                "src/main.tsc:6: error (impl): no [Canonical T] bound"
+            ]
+        );
+    }
+    let t = typed(
+        "(struct [W T] |inner : T|)
+(trait [A T] a : [T -> string])
+(trait [B T] b : [T -> string])
+(trait [Say T] say : [T -> string])
+(impl [forall T with [A T]] [Say [W T]] say = {fn |w : [W T] -> string| \"a\"})
+(impl [forall T with [B T]] [Say [W T]] say = {fn |w : [W T] -> string| \"b\"})
+(define tell = {fn [forall T] |x : T -> string| (say (W inner = x))})
+(define c = (say (W inner = 1)))",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:7: error (impl): no [A T] bound",
+            "src/main.tsc:8: error (impl): i32 has no A impl"
+        ]
+    );
+    // #bounds_separate_impls: with no fact about N, neither bound is proved
+    let t = typed(
+        "(struct [Dial (Max : usize)] |reading : usize|)
+(trait [Fits T] fits : [T -> string])
+(impl [forall (N : usize) with [Le N 7]] [Fits [Dial N]] fits = {fn |d : [Dial N] -> string| \"low\"})
+(impl [forall (N : usize) with [Lt 7 N]] [Fits [Dial N]] fits = {fn |d : [Dial N] -> string| \"high\"})
+(define any = {fn [forall (N : usize)] |d : [Dial N] -> string| (fits d)})",
+    );
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:5: error (impl): [Le N 7] is not proved"]
+    );
+}
+
+#[test]
+fn a_goal_that_repeats_ends_the_lookup() {
+    // #goal_stack: an error, though the last impl has no bounds to prove
+    let t = typed(
+        "(struct [Crate T] |item : T|)
+(struct Size |n : i32|)
+(trait [Ping T] ping : [T -> string])
+(trait [Pong T] pong : [T -> string])
+(impl [forall T with [Pong [Crate T]]] [Ping [Crate T]] ping = {fn |c : [Crate T] -> string| \"\"})
+(impl [forall T with [Ping [Crate T]] [Canonical T]] [Pong [Crate T]] pong = {fn |c : [Crate T] -> string| \"\"})
+(impl [Ping [Crate Size]] ping = {fn |c : [Crate Size] -> string| \"its own\"})
+(define a = (ping (Crate item = (Size n = 1))))",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:8: error (impl): the goal [Ping [Crate Size]] repeats: it depends on itself"
+        ]
+    );
+}
+
+#[test]
 fn each_instance_runs_its_own_code() {
     // #monomorphization, #checked_once
     let t = typed(

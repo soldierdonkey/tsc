@@ -813,3 +813,47 @@ fn a_type_may_nest_deeply() {
     ));
     assert_eq!(r.ok(), "100\n");
 }
+
+#[test]
+fn each_call_runs_the_impl_whose_bounds_hold() {
+    // #several_headers_match, #bounds_separate_impls: Le and Lt keep the
+    // impls apart
+    let r = run("(struct [Dial (Max : usize)] |reading : usize|)
+         (trait [Fits T] fits : [T -> string])
+         (impl [forall (N : usize) with [Le N 7]] [Fits [Dial N]]
+             fits = {fn |d : [Dial N] -> string| \"low\"})
+         (impl [forall (N : usize) with [Lt 7 N]] [Fits [Dial N]]
+             fits = {fn |d : [Dial N] -> string| \"high\"})
+         (define high = {fn [forall (N : usize) with [Lt 9 N]] |d : [Dial N] -> string| (fits d)})
+         (define main = {fn |-> Unit| (do
+             (print (fits (Dial [5] reading = 1)))
+             (print (fits (Dial [9] reading = 1)))
+             (print (high (Dial [12] reading = 1))))})");
+    assert_eq!(r.ok(), "low\nhigh\nhigh\n");
+    // #bounds_prove_in_body: tell has only the bound of the second impl
+    let r = run("(struct [W T] |inner : T|)
+         (trait [A T] a : [T -> string])
+         (trait [B T] b : [T -> string])
+         (trait [Say T] say : [T -> string])
+         (impl [B u8] b = {fn |x : u8 -> string| \"b\"})
+         (impl [A i32] a = {fn |x : i32 -> string| \"a\"})
+         (impl [forall T with [A T]] [Say [W T]]
+             say = {fn |w : [W T] -> string| (+ \"by \" (a w.inner))})
+         (impl [forall T with [B T]] [Say [W T]]
+             say = {fn |w : [W T] -> string| (+ \"by \" (b w.inner))})
+         (define tell = {fn [forall T with [B T]] |x : T -> string| (say (W inner = x))})
+         (define main = {fn |-> Unit| (do
+             (print (say (W inner = 1)))
+             (print (tell 1_u8)))})");
+    assert_eq!(r.ok(), "by a\nby b\n");
+    // #lookup_by_inputs: the two impls give different outputs
+    let r = run("(struct [W T] |inner : T|)
+         (struct Size |n : i32|)
+         (trait [Open T Out] given T open : [T -> Out])
+         (impl [forall T with [Canonical T]] [Open [W T] string]
+             open = {fn |w : [W T] -> string| (canonical w.inner)})
+         (impl [Open [W Size] i32] open = {fn |w : [W Size] -> i32| w.inner.n})
+         (define main = {fn |-> Unit|
+             (print (to_string (+ 1 (open (W inner = (Size n = 4))))))})");
+    assert_eq!(r.ok(), "5\n");
+}

@@ -1,9 +1,9 @@
 //! Proving goals (`#impl_lookup`): by a bound in scope
 //! (`#bounds_prove_in_body`), or by an impl whose header matches the goal's
-//! inputs, a program's or the prelude's (`#prelude`), after proving that
-//! impl's bounds (`#lookup_by_inputs`). A goal that repeats on the way
-//! is an error (`#goal_stack`). Lt and Le are decided from the facts in
-//! scope (`#bound_facts`).
+//! inputs, a program's or the prelude's (`#prelude`), and whose bounds hold
+//! (`#lookup_by_inputs`, `#several_headers_match`). A goal that repeats on
+//! the way is an error (`#goal_stack`). Lt and Le are decided from the facts
+//! in scope (`#bound_facts`).
 //!
 //! Monomorphization runs the same lookup with no bounds in scope, on
 //! concrete types, to find the impl each method call runs.
@@ -153,58 +153,85 @@ impl Solver<'_> {
                 })
             }
             TraitRef::Item(_) => {
-                for (index, imp) in self.impls.iter().enumerate() {
-                    if imp.header.tr != g.tr {
-                        continue;
-                    }
-                    let vars: HashSet<ParamId> = imp.forall.iter().copied().collect();
-                    let mut m = Subst::new();
-                    for (h, x) in imp.header.args[..n].iter().zip(&g.args[..n]) {
-                        let _ = match_arg(h, x, &vars, &mut m);
-                    }
-                    let matches = imp.header.args[..n]
-                        .iter()
-                        .zip(&g.args[..n])
-                        .all(|(h, x)| ty::same_arg(&h.subst(&m), x));
-                    if !matches {
-                        continue;
-                    }
-                    // #goal_stack: the same inputs again
-                    if stack.iter().any(|s| {
-                        s.tr == g.tr
-                            && s.args[..n]
-                                .iter()
-                                .zip(&g.args[..n])
-                                .all(|(a, b)| ty::same_arg(a, b))
-                    }) {
-                        return Err(LookupErr::Repeat(g.clone()));
-                    }
-                    stack.push(g.clone());
-                    for b in &imp.bounds {
-                        let bg = b.subst(&m);
-                        let found = match self.find_in(&bg, stack) {
-                            Ok(f) => f,
-                            Err(e) => {
-                                stack.pop();
-                                return Err(e);
-                            }
-                        };
-                        // a bound decides the outputs it covers (#covered_outputs)
-                        let bn = inputs_of(self.traits, bg.tr).min(bg.args.len());
-                        for (p, o) in b.args[bn..].iter().zip(&found.outputs) {
-                            let _ = match_arg(&p.subst(&m), o, &vars, &mut m);
-                        }
-                    }
-                    stack.pop();
+                // #goal_stack: the same inputs again
+                if stack.iter().any(|s| {
+                    s.tr == g.tr
+                        && s.args[..n]
+                            .iter()
+                            .zip(&g.args[..n])
+                            .all(|(a, b)| ty::same_arg(a, b))
+                }) {
+                    return Err(LookupErr::Repeat(g.clone()));
+                }
+                stack.push(g.clone());
+                let found = self.by_impl(g, n, stack);
+                stack.pop();
+                found
+            }
+            TraitRef::Lt | TraitRef::Le => unreachable!(),
+        }
+    }
+
+    /// Proves a goal by an impl whose header matches its first `n`
+    /// arguments, the inputs. The headers of several may match, with bounds
+    /// that keep them apart, so an impl whose bounds fail is passed over
+    /// (`#several_headers_match`). When none is left, the first one's
+    /// failure is given. Two impls that both hold overlap (`#no_overlap`),
+    /// which is not checked yet: the first is taken.
+    fn by_impl(&self, g: &Goal, n: usize, stack: &mut Vec<Goal>) -> Result<Found, LookupErr> {
+        let mut failed = None;
+        for (index, imp) in self.impls.iter().enumerate() {
+            if imp.header.tr != g.tr {
+                continue;
+            }
+            let vars: HashSet<ParamId> = imp.forall.iter().copied().collect();
+            let mut m = Subst::new();
+            for (h, x) in imp.header.args[..n].iter().zip(&g.args[..n]) {
+                let _ = match_arg(h, x, &vars, &mut m);
+            }
+            let matches = imp.header.args[..n]
+                .iter()
+                .zip(&g.args[..n])
+                .all(|(h, x)| ty::same_arg(&h.subst(&m), x));
+            if !matches {
+                continue;
+            }
+            match self.prove_bounds(imp, &vars, &mut m, stack) {
+                Ok(()) => {
                     return Ok(Found {
                         outputs: imp.header.args[n..].iter().map(|a| a.subst(&m)).collect(),
                         proof: Proof::Impl { index, subst: m },
                     });
                 }
-                Err(LookupErr::NoImpl(g.clone()))
+                // a goal that repeats is an error (#goal_stack), so it ends
+                // the whole lookup, though another impl might hold
+                Err(e @ LookupErr::Repeat(_)) => return Err(e),
+                Err(e) => {
+                    failed.get_or_insert(e);
+                }
             }
-            TraitRef::Lt | TraitRef::Le => unreachable!(),
         }
+        Err(failed.unwrap_or_else(|| LookupErr::NoImpl(g.clone())))
+    }
+
+    /// Proves an impl's bounds in order, with its parameters filled in from
+    /// `m`. Each bound settles the outputs it covers (`#covered_outputs`).
+    fn prove_bounds(
+        &self,
+        imp: &ImplInfo,
+        vars: &HashSet<ParamId>,
+        m: &mut Subst,
+        stack: &mut Vec<Goal>,
+    ) -> Result<(), LookupErr> {
+        for b in &imp.bounds {
+            let bg = b.subst(m);
+            let found = self.find_in(&bg, stack)?;
+            let bn = inputs_of(self.traits, bg.tr).min(bg.args.len());
+            for (p, o) in b.args[bn..].iter().zip(&found.outputs) {
+                let _ = match_arg(&p.subst(m), o, vars, m);
+            }
+        }
+        Ok(())
     }
 
     /// Settles the outputs of bounds whose inputs are known, in order

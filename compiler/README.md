@@ -144,7 +144,9 @@ and overlap (`#coherence`, `#latent_overlap`), `#bounds_must_not_grow`,
 the order check of `#bounds_settle_outputs`, `#recursive_groups`,
 `#no_inline_recursion`, `#uninhabited`, `#contradictory_bounds`,
 `#redundant_value_parameters`, `#subtraction_needs_bound` in a signature,
-`#sum_overflow`, `#private_in_public`, and every lint and warning. An impl that
+`#sum_overflow`, `#private_in_public`, and every lint and warning. Where two
+impls overlap, lookup takes the first whose bounds hold, so a generic body and
+its copy may use different ones, and such a program may crash. An impl that
 breaks `#bounds_must_not_grow` can also make compiling never end, as lookup then
 goes from each bound to a bigger one. Growth that shows only in a copy
 (`#no_growing_recursion`), as through a method that only a bound proves, is

@@ -8,7 +8,7 @@ evaluator.
 
 - **Area:** `compiler`
 - **Added:** 2026-12-21
-- **Progress:** 5/9 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 6/9 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs
 
@@ -20,7 +20,7 @@ Each was reproduced on 2026-12-21, at 79b4e90. Each program is a whole
 | [A list pattern that is no catch-all](#a-list-pattern-that-is-no-catch-all) | Fixed: a match that is not exhaustive compiled, then crashed the interpreter | `compiler/check/src/typeck/pat.rs`, `simplify` |
 | [The text of a closure over a generic fn](#the-text-of-a-closure-over-a-generic-fn) | Fixed: the interpreter crashed | `compiler/check/src/mono.rs`, `compiler/eval/src/text.rs` |
 | [Growth the depth limit misses](#growth-the-depth-limit-misses) | Fixed: compiling never ended | `compiler/check/src/growth.rs`, `compiler/check/src/mono.rs` |
-| [Lookup stops at the first header](#lookup-stops-at-the-first-header) | A valid impl is never found, and `debug` writes magic without a word | `compiler/check/src/typeck/lookup.rs`, `find_in` |
+| [Lookup stops at the first header](#lookup-stops-at-the-first-header) | Fixed: a valid impl was never found, and `debug` wrote magic without a word | `compiler/check/src/typeck/lookup.rs`, `find_in` |
 | [Variants that can have no value](#variants-that-can-have-no-value) | An exhaustive match is refused | `compiler/check/src/typeck/pat.rs` |
 | [Lists of Never](#lists-of-never) | `==` on a `[List Never]` is refused | `compiler/check/src/typeck/lookup.rs`, not yet traced |
 | [Two unclear messages](#two-unclear-messages) | One had no name in it (fixed), one gives advice that cannot work | `compiler/check/src/typeck/call.rs` |
@@ -103,12 +103,13 @@ which `compiler/README.md` lists.
 (define main = {fn |-> Unit| (debug (W inner = (Size n = 1)))})
 ```
 
-`debug` should write the text of the second impl. It writes magic, and
-`canonical` in its place is an error, "Size has no Canonical impl". The two
+Fixed. `debug` should write the text of the second impl. It wrote magic, and
+`canonical` in its place was an error, "Size has no Canonical impl". The two
 impls do not overlap, since `Size` has no `Canonical` impl, so the bound of
-the first cannot hold (`#no_overlap`). `find_in` takes the first impl whose
-header matches, and gives up when its bounds fail. It should go on to the
-others.
+the first cannot hold (`#no_overlap`). `find_in` took the first impl whose
+header matches, and gave up when its bounds failed. Now it goes on to the
+others (`#several_headers_match`). Only a goal that repeats still ends the
+lookup ([open](#a-repeated-goal-when-another-impl-could-hold)).
 
 ### Variants that can have no value
 
@@ -173,7 +174,7 @@ One commit or a few for each bug, with a test that fails before the fix.
 - [x] [The text of a closure over a generic fn](#the-text-of-a-closure-over-a-generic-fn).
 - [x] [Growth the depth limit misses](#growth-the-depth-limit-misses), and
       update the limit under Checks left for later in `compiler/README.md`.
-- [ ] [Lookup stops at the first header](#lookup-stops-at-the-first-header).
+- [x] [Lookup stops at the first header](#lookup-stops-at-the-first-header).
 - [ ] [Variants that can have no value](#variants-that-can-have-no-value)
       and [lists of Never](#lists-of-never).
 - [ ] [Two unclear messages](#two-unclear-messages): only the one of `zip`
@@ -193,11 +194,11 @@ One commit or a few for each bug, with a test that fails before the fix.
   `compiler/syntax/tests/`
 - `compiler/README.md`
 - `spec/doc-comments.tscd`, `spec/canonical-text.tscd`,
-  `spec/generics.tscd`, `spec/value-parameters.tscd`
+  `spec/generics.tscd`, `spec/value-parameters.tscd`, `spec/traits.tscd`
 
 ## Open questions
 
-It blocks no step above.
+None of them blocks a step above.
 
 ### A generic fn that calls itself at other types
 
@@ -220,6 +221,58 @@ only the place of the fix is open.
   before the last one; (b) in a todo of its own; or (c) not now? Leaning:
   (a), since the compiler keeps `compiler/check`, and compiled code would
   read a value of one type as another.
+
+### A repeated goal when another impl could hold
+
+A goal that repeats is an error (`#goal_stack`), and the compiler ends the
+whole lookup there, though another impl whose header matches may hold. So
+this is refused, "the goal [Ping [Crate Size]] repeats: it depends on
+itself":
+
+```
+(struct [Crate T] |item : T|)
+(struct Size |n : i32|)
+(trait [Ping T] ping : [T -> string])
+(trait [Pong T] pong : [T -> string])
+(impl [forall T with [Pong [Crate T]]] [Ping [Crate T]]
+    ping = {fn |c : [Crate T] -> string| "cycle"})
+(impl [forall T with [Ping [Crate T]] [Canonical T]] [Pong [Crate T]]
+    pong = {fn |c : [Crate T] -> string| "cycle"})
+(impl [Ping [Crate Size]] ping = {fn |c : [Crate Size] -> string| "its own"})
+(define main = {fn |-> Unit| (print (ping (Crate item = (Size n = 1))))})
+```
+
+With the last impl first, it prints `its own`. So the answer depends on the
+order of the impls. With `Canonical` in place of `Ping`, `debug` writes magic
+without a word.
+
+- [ ] Does a repeat fail only the impl that needs it, or the whole lookup?
+  Options: (a) only that impl, so the others are tried, and the repeat is an
+  error when none is left; or (b) the whole lookup, as now. (a) changes the
+  rule `#goal_stack` and corrects its reason for caching: "every goal on a
+  cycle fails from any starting point" is then not true, since a goal on the
+  cycle may hold through another impl. A failed goal could be cached only if
+  no repeat of a goal still being proved made it fail. Leaning: (a).
+  `#goal_stack` says that an impl that vouches for itself never holds, so the
+  overlap check would accept the program above, and a call must agree with
+  it (`#bound_overlap_judgment`). It only turns errors into valid programs. A
+  model of (a), tried on 200,000 random sets of impls, never gave a wrong
+  answer.
+
+### Lookups that take too long
+
+A lookup proves the same goal again each time it meets it. With two bounds
+that lead to the same goals, or two impls of one trait that both fail on
+their second bound, the time doubles with each level of the type: 16 levels
+take 4 s and 7 s. The first is older than this todo, and the second is new
+with `#several_headers_match`. A type 200 deep behind a bound takes 6 s, since
+each goal is compared with every goal on the stack.
+
+- [ ] Where is it made faster, as with a cache: (a) in a step of this todo,
+  before the last one; (b) in a todo of its own; or (c) not now? Leaning: (b),
+  since no program gives a wrong result, and it is about speed, not one of
+  the bugs here. What a cache may keep depends on the question on repeated
+  goals above.
 
 ## Notes
 
@@ -305,3 +358,18 @@ only the place of the fix is open.
   (mirrors `Dependencies::check` in `compiler/check/src/deps.rs`, and the
   examples of `#recursive_groups`). Growth that shows only in a copy is
   reported without the last part, at the call that made the types bigger.
+- 2026-12-22, several impls whose headers match: Inferred: an impl whose
+  bounds fail is passed over (mirrors `#no_overlap`,
+  `#bounds_separate_impls`). In a generic body, a bound that is not proved for
+  its abstract type parameters counts as failed (mirrors
+  `#bounds_permit_calls`). A repeated goal stays an error of the whole
+  lookup, as `#goal_stack` says, until its question is settled.
+- 2026-12-22, a goal that no impl proves: Inferred: the message is about the
+  first impl whose header matches, as before (mirrors
+  `#latent_overlap_message`, which follows a failing bound down).
+- 2026-12-22, impls that overlap: Inferred: lookup takes the first whose
+  bounds hold, with no report, since the overlap check is what refuses them
+  (mirrors Checks left for later in `compiler/README.md`).
+- 2026-12-22, a cache for lookups: Inferred: none in this step (mirrors
+  `#goal_stack`, which says that a failed goal can be cached, not that it
+  is).
