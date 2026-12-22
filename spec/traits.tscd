@@ -638,9 +638,9 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 
 ;;; impl lookup #impl_lookup
 ; Proving a goal such as [Show [List Circle]] means finding the impl whose
-; header matches it, then proving that impl's bounds, which are goals in
-; turn. The overlap check (#no_overlap) runs the same lookups. These rules
-; make every lookup finish.
+; header matches it and whose bounds hold. The bounds are goals in turn. The
+; overlap check (#no_overlap) runs the same lookups. These rules make every
+; lookup finish.
 ; - #bounds_must_not_grow An impl's bounds must not grow. For each bound
 ;   in an impl's forall list, compared with the impl's header, on their
 ;   inputs (#input_positions):
@@ -668,6 +668,15 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ;   ever repeating
 ;   why totalled: it is the loosest measure that still terminates, and an
 ;   impl may move size between positions
+; - #several_headers_match The headers of several impls may match one goal,
+;   when their bounds keep them apart (#no_overlap, #bounds_separate_impls).
+;   An impl whose bounds do not hold is passed over, and the impl whose
+;   bounds hold proves the goal. In a generic body, a bound that is not
+;   proved for the abstract type parameters counts as one that does not
+;   hold. When no impl is left, the goal fails. A goal that repeats is an
+;   error all the same (#goal_stack).
+;   why?: the overlap check accepts such impls, and it runs the same lookup
+;   (#bound_overlap_judgment), so a call must be able to find each of them
 ; - #goal_stack A lookup keeps a stack of the goals it is proving. A new
 ;   goal whose inputs exactly match those of a goal already on the stack is
 ;   an error: the goal depends on itself. Type parameters that are still
@@ -726,6 +735,12 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 (ping (Crate [u8] item = 1))
     ; error: [Ping [Crate u8]] needs [Pong [Crate u8]], which needs
     ; [Ping [Crate u8]]: the goal repeats  [#goal_stack]
+; with the Marker impls for [List T] and [List Handler], and no Shape impl
+; for Handler (#coherence):
+(define mark = {fn [forall T with [Marker T]] |_ : T -> Unit| ()})
+(mark (list (Handler run = {fn |n : u8 -> u8| n})))
+    ; ok: both headers match [Marker [List Handler]]. [Shape Handler] does
+    ; not hold, so the second impl proves it  [#several_headers_match]
 (struct [Twig T] |value : T kids : [Grove T]|)
 (struct [Grove T] |twigs : [List [Twig T]]|)
 (impl [forall T with [Show T]] [Show [Twig T]] ...)
