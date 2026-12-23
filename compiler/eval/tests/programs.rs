@@ -2071,3 +2071,105 @@ fn a_copy_takes_the_impl_that_its_generic_body_took() {
     ));
     assert_eq!(r.ok(), "both\n");
 }
+
+/// Types and impls for the tests of two impls that an output keeps apart: a u8
+/// has a string for its Got, and so only the second Who impl.
+const GOT: &str = "(struct [W T] |inner : T|)
+    (trait [Got T U] given T)
+    (impl [Got u8 string])
+    (impl [Got bool [Array u8 4]])
+    (trait [Leng T (N : usize)] given T)
+    (impl [Leng u8 4])
+    (impl [Leng bool 4])\n";
+
+#[test]
+fn a_copy_passes_over_an_impl_whose_bound_gives_another_output() {
+    // #lookup_by_inputs, #several_headers_match: string is no [Array u8 N],
+    // though only the next bound settles N
+    let who = "(trait [Who T (N : usize)] given T who : [T -> string])
+         (impl [forall T (N : usize) with [Got T [Array u8 N]] [Leng T N]] [Who [W T] (+ N 1)]
+             who = {fn |x : [W T] -> string| \"first\"})
+         (impl [forall T with [Got T string]] [Who [W T] 5]
+             who = {fn |x : [W T] -> string| \"second\"})\n";
+    let r = run(&format!(
+        "{GOT}{who}
+         (define by = {{fn [forall T (N : usize) with [Who T N]] |x : T -> string| (who x)}})
+         (define main = {{fn |-> Unit| (do
+             (print (who (W inner = 1_u8)))
+             (print (who (W inner = true)))
+             (print (by (W inner = 1_u8)))
+             (print (by (W inner = true))))}})"
+    ));
+    assert_eq!(r.ok(), "second\nfirst\nsecond\nfirst\n");
+    // debug finds the Canonical impl by the Who impl's output
+    let r = run(&format!(
+        "{GOT}{who}
+         (impl [forall T with [Who [W T] 5]] [Canonical [W T]]
+             canonical = {{fn |x : [W T] -> string| (who x)}})
+         (define main = {{fn |-> Unit| (debug (W inner = 1_u8))}})"
+    ));
+    assert_eq!(r.ok(), "");
+    assert_eq!(r.err, "second\n");
+    // a method that the trait's own body calls
+    let r = run(&format!(
+        "{GOT}
+         (trait [Who T (N : usize)] given T
+             name : [T -> string]
+             who = {{fn |x : T -> string| (+ (name x) (to_string (value_of [N])))}})
+         (impl [forall T (N : usize) with [Got T [Array u8 N]] [Leng T N]] [Who [W T] (+ N 1)]
+             name = {{fn |x : [W T] -> string| \"first\"}})
+         (impl [forall T with [Got T string]] [Who [W T] 5]
+             name = {{fn |x : [W T] -> string| \"second\"}})
+         (define main = {{fn |-> Unit| (print (who (W inner = 1_u8)))}})"
+    ));
+    assert_eq!(r.ok(), "second5\n");
+    // a method with a forall list of its own
+    let r = run(&format!(
+        "{GOT}
+         (trait [Who T (N : usize)] given T
+             who : [[forall S (K : usize) with [Leng S K]] T S -> string])
+         (impl [forall T (N : usize) with [Got T [Array u8 N]] [Leng T N]] [Who [W T] (+ N 1)]
+             who = {{fn [forall S (K : usize) with [Leng S K]] |x : [W T] y : S -> string|
+                 \"first\"}})
+         (impl [forall T with [Got T string]] [Who [W T] 5]
+             who = {{fn [forall S (K : usize) with [Leng S K]] |x : [W T] y : S -> string|
+                 (to_string (value_of [K]))}})
+         (define main = {{fn |-> Unit| (print (who (W inner = 1_u8) true))}})"
+    ));
+    assert_eq!(r.ok(), "4\n");
+    // no later bound settles N: the wrong impl gave another output, so that no
+    // impl was left for top
+    let r = run(&format!(
+        "{GOT}
+         (trait [Who T (N : usize)] given T)
+         (impl [forall T (N : usize) with [Got T [Array u8 N]]] [Who [W T] (+ N 1)])
+         (impl [forall T with [Got T string]] [Who [W T] 5])
+         (trait [Top T (N : usize)] given T top : [T -> string])
+         (impl [forall T (N : usize) with [Who [W T] N]] [Top T (+ N 1)]
+             top = {{fn |x : T -> string| (to_string (value_of [N]))}})
+         (define main = {{fn |-> Unit| (do (print (top 1_u8)) (print (top true)))}})"
+    ));
+    assert_eq!(r.ok(), "5\n5\n");
+}
+
+#[test]
+fn a_copy_looks_at_what_is_known_of_an_open_output() {
+    // the sum in Top's output does not settle M, but the bound still names an
+    // array. So the copy takes the first Who impl, as its generic body did,
+    // though the length of a W of a u8 overflows (#sum_overflow, not checked
+    // yet) and the second one holds
+    let r = run(&format!(
+        "{TOO_LONG}
+         (impl [forall T (N : usize) with [Leng [W T] N]] [Who [Option T] [Array u8 3] N]
+             who = {{fn |x : [Option T] -> [Array u8 3]| (fill [3] 1_u8)}})
+         (impl [forall T (N : usize) with [Leng T N] [Le 4294967295 N]]
+             [Who [Option T] string N] who = {{fn |x : [Option T] -> string| \"second\"}})
+         (trait [Top T (N : usize)] given T top : [T -> string])
+         (impl [forall T (M : usize) (N : usize) with [Who [Option T] [Array u8 M] N]]
+             [Top T (+ M N)]
+             top = {{fn |x : T -> string| (to_string (len (who (Option.Some x))))}})
+         (define use = {{fn [forall T (N : usize) with [Leng T N]] |x : T -> string| (top x)}})
+         (define main = {{fn |-> Unit| (print (use 1_u8))}})"
+    ));
+    assert_eq!(r.ok(), "3\n");
+}

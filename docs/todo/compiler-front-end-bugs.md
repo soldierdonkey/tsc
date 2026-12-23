@@ -1337,3 +1337,10 @@ None.
   fixed, since the bound does not count as proved. Left as it is: the bound's
   output stays open too, so a report here needs a change in three places, for a
   program that has a report already.
+- 2026-12-23, an output in a copy that nothing has settled in full, such as
+  `[Array u8 N]` with N open: at first it agreed with any output. So a bound
+  that wants an array held for a string, and a later bound settled N: the copy
+  ran the wrong impl. Inferred: only what the open parameters stand for is left
+  open, and the rest must be the same (mirrors `#lookup_by_inputs`, "names
+  another output"). A bound compares once its output is matched, as in the type
+  pass.

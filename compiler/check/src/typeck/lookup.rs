@@ -269,14 +269,25 @@ impl Solver<'_> {
         })
     }
 
-    /// Whether an impl that gives `found` gives the output `known`, which a
-    /// goal has. A copy leaves a parameter in `known` only where nothing has
-    /// settled it yet.
-    fn agrees(&self, found: &GArg, known: &GArg) -> bool {
-        ty::same_arg(found, known)
-            || self.copy
-                && (!free_params(std::slice::from_ref(known)).is_empty()
-                    || ty::same_arg(&ty::computed(found), &ty::computed(known)))
+    /// Whether an output that lookup found is the one that was named. In a copy
+    /// both may hold a sum that was left alone, so the numbers count.
+    fn same_output(&self, found: &GArg, named: &GArg) -> bool {
+        ty::same_arg(found, named)
+            || self.copy && ty::same_arg(&ty::computed(found), &ty::computed(named))
+    }
+
+    /// Whether an impl that gives `found` may give the outputs `known`, which a
+    /// goal has. In a copy, a goal of a bound still has parameters where nothing
+    /// has settled them yet. What they stand for is open, but the rest is not:
+    /// string is no `[Array u8 N]`, whatever N is.
+    fn agrees(&self, found: &[GArg], known: &[GArg]) -> bool {
+        let open = free_params(known);
+        let mut m = Subst::new();
+        found.iter().zip(known).all(|(o, x)| {
+            // a conflict shows once they are filled in
+            let _ = match_arg(x, o, &open, &mut m);
+            self.same_output(o, &x.subst(&m))
+        })
     }
 
     /// Proves a goal by an impl whose header matches its first `n`
@@ -339,8 +350,7 @@ impl Solver<'_> {
                         proof: Proof::Impl { index, subst: m },
                         fits: true,
                     };
-                    let mut known = found.outputs.iter().zip(&g.args[n..]);
-                    if self.copy && !known.all(|(o, x)| self.agrees(o, x)) {
+                    if self.copy && !self.agrees(&found.outputs, &g.args[n..]) {
                         continue;
                     }
                     let mut outputs = found.outputs.iter();
@@ -413,7 +423,7 @@ impl Solver<'_> {
                 let _ = match_arg(p, o, vars, m);
                 let named = p.subst(m);
                 // an error is reported where it is
-                if named.has_error() || o.has_error() || self.agrees(o, &named) {
+                if named.has_error() || o.has_error() || self.same_output(o, &named) {
                     continue;
                 }
                 return Err(LookupErr::Output {
