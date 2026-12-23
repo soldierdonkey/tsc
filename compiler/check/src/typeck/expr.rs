@@ -824,6 +824,9 @@ impl<'a> Checker<'a> {
             return ir::Expr::error(span);
         }
         let a0 = &targs[0];
+        if self.is_unresolved(a0) {
+            return ir::Expr::error(span);
+        }
         let Some(kind) = self.value_kind(a0) else {
             let found = self.src(a0.span);
             self.error(

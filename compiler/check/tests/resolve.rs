@@ -228,7 +228,7 @@ fn a_header_with_no_parameters_leaves_its_uses_quiet() {
         )
     };
     let quiet = [
-        "(struct [S] |a : T b : [Option T] c : [Array u8 (+ N 1)] d : [Array T N]|)
+        "(struct [S] |a : T b : [Option T] c : [Array u8 (+ N 1)] d : [Array T N] e : usize = (value_of [N])|)
 (define s = (S a = 1_u8 b = (Option.None [u8]) c = (array 1) d = (array 1)))
 (define q = {fn |xs : [Array u8 2] s : [S u8 2] -> u8| (at [0] xs)})
 (define r = (S [u8] a = 1))
@@ -249,7 +249,8 @@ fn a_header_with_no_parameters_leaves_its_uses_quiet() {
 (define c : [L] = a)",
         "(trait [Pad] with [PartialEq T]
     pad : [T -> u8]
-    two = {fn |x : T -> u8| (pad x)})
+    two = {fn |x : T -> u8| (pad x)}
+    size = {fn |x : T -> usize| (value_of [M])})
 (impl [Pad u8] pad = {fn |x : u8 -> u8| x})
 (impl [Pad] pad = {fn |x : u8 -> u8| x})
 (define a = (pad 1_u8))
@@ -304,7 +305,9 @@ fn what_follows_from_an_unbound_name_in_a_type_is_quiet() {
 (define l : u8 = e)
 (define m = {fn |g : [[forall U with [Two U U]] U -> u8] -> u8| 1})
 (define n = {fn [forall U with [Nope U]] |u : U -> u8| 1})
-(define o = (m n))",
+(define o = (m n))
+(define p = {fn |x : u8 -> usize| (value_of [Mx])})
+(define q = {fn |x : u8 -> [-> usize]| value_of [Mx]})",
     );
     assert_reports(
         &t.reports,
@@ -313,6 +316,8 @@ fn what_follows_from_an_unbound_name_in_a_type_is_quiet() {
             "src/main.tsc:3: error (name): Nope is not bound",
             "src/main.tsc:12: error (name): Nope is not bound",
             "src/main.tsc:16: error (name): Nope is not bound",
+            "src/main.tsc:18: error (name): Mx is not bound",
+            "src/main.tsc:19: error (name): Mx is not bound",
             "src/main.tsc:5: error (type): Two takes two type arguments",
             "src/main.tsc:7: error (type): Two takes two type arguments",
             "src/main.tsc:10: error (type): two is not a trait",

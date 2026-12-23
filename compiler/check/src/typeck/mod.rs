@@ -807,10 +807,8 @@ impl<'a> Checker<'a> {
                 Some(GArg::Ty(self.lower_ty(a)))
             }
             Kind::Usize | Kind::Bool => {
-                if let ast::TypeKind::Name(n) = &a.kind
-                    && self.res.name(n).is_none()
-                {
-                    return None; // name resolution reported it
+                if self.is_unresolved(a) {
+                    return None;
                 }
                 if self.value_arg_shape(a).is_none() {
                     let found = match &a.kind {
@@ -827,6 +825,12 @@ impl<'a> Checker<'a> {
                 self.lower_val(a, kind, pname).map(GArg::Val)
             }
         }
+    }
+
+    /// Whether a written argument is a name that is not bound, which name
+    /// resolution reports. It may have been meant as a type or as a value.
+    fn is_unresolved(&self, a: &ast::Type) -> bool {
+        matches!(&a.kind, ast::TypeKind::Name(n) if self.res.name(n).is_none())
     }
 
     /// What a written argument is when it is a value argument: a literal,
