@@ -220,8 +220,9 @@ struct RecurFrame {
 struct Written {
     value: Val,
     /// For a - that nothing has proved yet (`#subtraction_needs_bound`): the Lt
-    /// and Le bounds of the forall lists around it that are not in scope any
-    /// more, as those inside an alias. None if there is nothing to prove.
+    /// and Le bounds of the forall lists around it, and those with an error,
+    /// that are not in scope any more, as those inside an alias. None if there
+    /// is nothing to prove.
     unproved: Option<Vec<Goal>>,
     /// Whether each parameter in it has its name where it is reported. A
     /// parameter of an alias's own forall list has none where the alias is used.
