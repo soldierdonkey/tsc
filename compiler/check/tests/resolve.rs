@@ -228,8 +228,9 @@ fn a_header_with_no_parameters_leaves_its_uses_quiet() {
         )
     };
     let quiet = [
-        "(struct [S] |a : T b : [Option T] c : [Array u8 (+ N 1)]|)
-(define s = (S a = 1_u8 b = (Option.None [u8]) c = (array 1)))
+        "(struct [S] |a : T b : [Option T] c : [Array u8 (+ N 1)] d : [Array T N]|)
+(define s = (S a = 1_u8 b = (Option.None [u8]) c = (array 1) d = (array 1)))
+(define q = {fn |xs : [Array u8 2] s : [S u8 2] -> u8| (at [0] xs)})
 (define r = (S [u8] a = 1))
 (define f = {fn |s : S -> u8| s.a})
 (define g = {fn |s : [S] -> u8| (S.a s)})
@@ -256,6 +257,9 @@ fn a_header_with_no_parameters_leaves_its_uses_quiet() {
 (define c = {fn [forall T with [Pad T]] |x : T -> u8| (pad x)})
 (define d = {fn [forall T with [Pad]] |x : T -> u8| (pad x)})
 (define e = (+ (c 1_u8) (d 1_u8)))
+(define g = {fn [forall T (M : usize) U with [Pad T M U]] |x : T -> [Array U M]| (pad x)})
+(define h = (len (g 1_u8)))
+(define i : [u8 -> [Array u8 2]] = g)
 (trait [Sub T] with [Pad T] sub : [T -> u8])
 (impl [Sub u8] sub = {fn |x : u8 -> u8| (pad x)})
 (define f = (sub 1_u8))",
@@ -275,6 +279,44 @@ fn a_header_with_no_parameters_leaves_its_uses_quiet() {
             "src/main.tsc:1: error (name): Lst is not bound",
             "src/main.tsc:1: error (name): zz is not bound",
             "src/main.tsc:2: error (name): yy is not bound",
+        ],
+    );
+}
+
+#[test]
+fn what_follows_from_an_unbound_name_in_a_type_is_quiet() {
+    // #forall_bounds, #unsettled_type_parameter: a bound with an error may
+    // settle what the call leaves out
+    let t = common::typed(
+        "(trait [Two T U] given T two : [T -> U])
+(define a = {fn |xs : [Array u8 M] -> usize| (len xs)})
+(define b = {fn [forall T (M : usize) with [Nope T M]] |x : T -> usize| (value_of [M])})
+(define c = (b 1_u8))
+(define d = {fn [forall T U with [Two T]] |x : T y : [Option U] -> [Option U]| y})
+(define e = (d 1_u8 (Option.None [u8])))
+(define f = {fn [forall T U with [Two T]] |x : T -> [List U]| (list [U])})
+(define g = (f 1_u8))
+(define h : [u8 -> [List u8]] = f)
+(define i = {fn [forall T U with [two T]] |x : T -> [List U]| (list [U])})
+(define j = (i 1_u8))
+(impl [forall T with [Nope T]] [Two [List T] T] two = {fn |x : [List T] -> T| (panic \"\")})
+(define k = (two (list 1_u8)))
+(define l : u8 = e)
+(define m = {fn |g : [[forall U with [Two U U]] U -> u8] -> u8| 1})
+(define n = {fn [forall U with [Nope U]] |u : U -> u8| 1})
+(define o = (m n))",
+    );
+    assert_reports(
+        &t.reports,
+        &[
+            "src/main.tsc:2: error (name): M is not bound",
+            "src/main.tsc:3: error (name): Nope is not bound",
+            "src/main.tsc:12: error (name): Nope is not bound",
+            "src/main.tsc:16: error (name): Nope is not bound",
+            "src/main.tsc:5: error (type): Two takes two type arguments",
+            "src/main.tsc:7: error (type): Two takes two type arguments",
+            "src/main.tsc:10: error (type): two is not a trait",
+            "src/main.tsc:14: error (type_mismatch): expected a u8 for the define's annotation, found an [Option u8]",
         ],
     );
 }

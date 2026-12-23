@@ -807,6 +807,11 @@ impl<'a> Checker<'a> {
                 Some(GArg::Ty(self.lower_ty(a)))
             }
             Kind::Usize | Kind::Bool => {
+                if let ast::TypeKind::Name(n) = &a.kind
+                    && self.res.name(n).is_none()
+                {
+                    return None; // name resolution reported it
+                }
                 if self.value_arg_shape(a).is_none() {
                     let found = match &a.kind {
                         ast::TypeKind::Name(n) => format!("the type {}", name_text(n)),
@@ -1112,6 +1117,12 @@ impl<'a> Checker<'a> {
                 }
                 self.push_bound(g.clone());
                 bounds.push(g);
+            } else {
+                // reported, and it may have settled any of them
+                bounds.push(Goal {
+                    tr: TraitRef::Error,
+                    args: ty::param_args(&ps),
+                });
             }
         }
         // the whole list is in scope for each of its bounds (#facts_in_scope)

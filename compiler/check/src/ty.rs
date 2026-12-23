@@ -222,6 +222,9 @@ pub enum TraitRef {
     /// The built-in bounds (`#lt_and_le`).
     Lt,
     Le,
+    /// A bound with an error, which has a report. What it asks for is not
+    /// known, so a goal for it is not proved, and has no report.
+    Error,
 }
 
 pub type Subst = HashMap<ParamId, GArg>;
@@ -956,14 +959,16 @@ fn same_in(a: &Ty, b: &Ty, exact: bool, depth: u32) -> bool {
                 let mut args = g.args.iter().zip(&h.args);
                 args.all(|(a, b)| same_arg_in(a, b, exact, depth))
             };
-            let mut params = x.params.iter().zip(&y.params);
-            params.all(|(p, q)| same_in(p, q, exact, depth))
-                && same_in(&x.output, &y.output, exact, depth)
-                && x.bounds.len() == y.bounds.len()
+            let same_bounds = x.bounds.len() == y.bounds.len()
                 && x.bounds
                     .iter()
                     .zip(&y.bounds)
-                    .all(|(g, h)| g.tr == h.tr && same_args(g, h))
+                    .all(|(g, h)| g.tr == h.tr && same_args(g, h));
+            let mut bounds = x.bounds.iter().chain(&y.bounds);
+            let mut params = x.params.iter().zip(&y.params);
+            params.all(|(p, q)| same_in(p, q, exact, depth))
+                && same_in(&x.output, &y.output, exact, depth)
+                && (same_bounds || !exact && bounds.any(|g| g.tr == TraitRef::Error))
         }
         (Ty::Adt(x, xs), Ty::Adt(y, ys)) => {
             let mut args = xs.iter().zip(ys);
@@ -1209,6 +1214,7 @@ pub fn trait_name(t: TraitRef, n: &dyn Namer) -> String {
         TraitRef::Item(id) => n.item_name(id),
         TraitRef::Lt => "Lt".into(),
         TraitRef::Le => "Le".into(),
+        TraitRef::Error => "?".into(),
     }
 }
 

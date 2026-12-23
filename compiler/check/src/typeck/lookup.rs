@@ -33,7 +33,8 @@ pub enum Proof {
     /// (`#function_canonical_impl`).
     FnCanonical,
     /// None: only an impl with an error of its own ([`ImplInfo::refused`]) may
-    /// prove it, or one that needs such an impl. Each output is an error type.
+    /// prove it, or one that needs such an impl. Or the goal is of a bound with
+    /// an error ([`TraitRef::Error`]). Each output is an error type.
     Meant,
 }
 
@@ -134,6 +135,7 @@ pub fn inputs_of(traits: &HashMap<ItemId, TraitInfo>, tr: TraitRef) -> usize {
     match tr {
         TraitRef::Item(t) => traits.get(&t).map(|i| i.inputs).unwrap_or(0),
         TraitRef::Lt | TraitRef::Le => 2,
+        TraitRef::Error => 0,
     }
 }
 
@@ -187,6 +189,13 @@ impl Solver<'_> {
 
     fn find_in(&self, g: &Goal, stack: &mut Vec<Goal>) -> Result<Found, LookupErr> {
         let n = inputs_of(self.traits, g.tr).min(g.args.len());
+        if g.tr == TraitRef::Error {
+            return Ok(Found {
+                outputs: g.args.iter().map(|_| GArg::Ty(Ty::Error)).collect(),
+                proof: Proof::Meant,
+                fits: true,
+            });
+        }
         if g.args[..n]
             .iter()
             .any(|a| matches!(a, GArg::Ty(t) if t.has_error()))
@@ -249,7 +258,7 @@ impl Solver<'_> {
                 stack.pop();
                 found
             }
-            TraitRef::Lt | TraitRef::Le => unreachable!(),
+            TraitRef::Lt | TraitRef::Le | TraitRef::Error => unreachable!(),
         }
     }
 
@@ -478,7 +487,10 @@ impl Solver<'_> {
             }
             if known && let Ok(found) = self.find(&g) {
                 for (p, o) in g.args[n..].iter().zip(&found.outputs) {
-                    let _ = match_arg(p, o, &unsettled, s);
+                    // an error settles nothing, and a later bound still may
+                    if !matches!(o, GArg::Ty(Ty::Error)) {
+                        let _ = match_arg(p, o, &unsettled, s);
+                    }
                 }
             }
             // No type argument can make right what an output names and the
@@ -545,7 +557,7 @@ impl Facts {
             let w = match f.tr {
                 TraitRef::Lt => 1,
                 TraitRef::Le => 0,
-                TraitRef::Item(_) => continue,
+                TraitRef::Item(_) | TraitRef::Error => continue,
             };
             // one with an expression is reported where it is
             // (#bound_value_arguments)

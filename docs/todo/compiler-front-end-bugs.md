@@ -1483,3 +1483,10 @@ None.
   mention of the item stays unresolved, and so does an unbound type in its body,
   which may be a parameter that is missing (mirrors a variant that its enum does
   not have, in `resolve_name` in `compiler/check/src/resolve.rs`).
+- 2026-12-23, a bound with an error, such as one on a trait that is not bound: a
+  call then said "nothing settles M" of a parameter that the bound might settle.
+  Found where the trait's header has no parameters, and older than this todo.
+  Inferred: the bound stays in the list, and a goal for it is neither proved nor
+  reported (mirrors `Proof::Meant` in `typeck/lookup.rs`, for an impl with an
+  error of its own). An unbound name for a value parameter has one report too
+  (mirrors `lower_ty` for an unbound type).
