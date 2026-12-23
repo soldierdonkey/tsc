@@ -386,6 +386,8 @@ impl<'a> Checker<'a> {
                 _ => {}
             }
         }
+        // every impl is known now, so their order makes no difference
+        self.check_supertraits();
         // then the bodies, in file order
         for i in 0..n {
             let id = ItemId(i as u32);

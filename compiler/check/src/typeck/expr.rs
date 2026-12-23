@@ -11,6 +11,7 @@ use syntax::diag::category;
 use syntax::token::{FancyPart, NumType, NumberLit, NumberValue};
 
 use super::call::UNNAMED;
+use super::lookup::Proved;
 use super::{Checker, FnScope, LocalTy, RecurFrame, SigParam, fn_segments, name_text};
 use crate::builtins::BuiltinKind;
 use crate::ir::{self, Access, ExprKind as E, FnRef};
@@ -729,7 +730,7 @@ impl<'a> Checker<'a> {
             .collect();
         let open = self.settle_by_bounds(&f.bounds, &mut s, &vars);
         let proved = self.prove_at_use(what, &f.forall, &f.bounds, &s, &open, span);
-        if !open.is_empty() && !proved {
+        if !open.is_empty() && proved == Proved::No {
             // reported, and no type argument makes it a value
             return ir::Expr::error(span);
         }
@@ -785,7 +786,7 @@ impl<'a> Checker<'a> {
         let proved = self.prove_at_use(what, &f.forall, &f.bounds, &s, &open, span);
         if !open.is_empty() {
             // a bound that fails is reported
-            if proved {
+            if proved != Proved::No {
                 let message = self.unsettled_message(what, &f.forall, &s, &open.missing);
                 self.error(category::TYPE, span, message);
             }

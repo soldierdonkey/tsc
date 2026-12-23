@@ -2189,3 +2189,18 @@ fn a_copy_looks_at_what_is_known_of_an_open_output() {
     ));
     assert_eq!(r.ok(), "3\n");
 }
+
+#[test]
+fn an_impl_of_a_supertrait_may_count_on_the_impl_that_needs_it() {
+    // #supertraits_required, #goal_stack
+    let r = run("(struct [Crate T] |item : T|)
+         (trait [Top T] top : [T -> string])
+         (trait [Sup T] with [Top T])
+         (trait [Sub T] with [Sup T])
+         (impl [forall T with [Sub [Crate T]]] [Sup [Crate T]])
+         (impl [forall T] [Sub [Crate T]])
+         (impl [forall T] [Top [Crate T]] top = {fn |x : [Crate T] -> string| \"top\"})
+         (define f = {fn [forall T with [Sub T]] |x : T -> string| (top x)})
+         (define main = {fn |-> Unit| (print (f (Crate item = 1_u8)))})");
+    assert_eq!(r.ok(), "top\n");
+}

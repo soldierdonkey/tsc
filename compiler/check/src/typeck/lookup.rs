@@ -101,6 +101,18 @@ impl LookupErr {
     }
 }
 
+/// What became of a goal where a function is used, or of all its bounds: the
+/// least of them.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Proved {
+    /// It has a report, or meets an error type.
+    No,
+    /// It is only [`Proof::Meant`]. What is wrong may also be why a type of the
+    /// function holds a value that does not fit.
+    Meant,
+    Yes,
+}
+
 /// The type parameters that nothing settled where a function is used.
 #[derive(Default)]
 pub struct Open {
@@ -858,7 +870,7 @@ impl<'a> Checker<'a> {
     /// (`#bounds_proved_at_call`). An output the goal already has must be
     /// the one the impl gives (`#type_argument_conflicts`).
     pub(super) fn prove(&mut self, g: &Goal, span: Span) -> bool {
-        self.prove_open(g, &Open::default(), span)
+        self.prove_open(g, &Open::default(), span) != Proved::No
     }
 
     /// Proves a function's bounds where it is used, at the type arguments
@@ -866,10 +878,9 @@ impl<'a> Checker<'a> {
     /// open. A bound that takes one as an input is left out, since what left
     /// it open is reported.
     ///
-    /// Gives false when a bound fails or meets an error type. A failed output
-    /// becomes an error type, which keeps every later use of it quiet, so one
-    /// that no bound gave a report for gets one here. What is missing is left
-    /// to the caller.
+    /// A failed output becomes an error type, which keeps every later use of it
+    /// quiet, so one that no bound gave a report for gets one here. What is
+    /// missing is left to the caller.
     pub(super) fn prove_at_use(
         &mut self,
         what: &str,
@@ -878,17 +889,17 @@ impl<'a> Checker<'a> {
         s: &Subst,
         open: &Open,
         span: Span,
-    ) -> bool {
+    ) -> Proved {
         let vars = open.all();
-        let mut proved = true;
+        let mut proved = Proved::Yes;
         for b in bounds {
             let g = b.subst(s);
             let n = self.inputs_of(g.tr).min(g.args.len());
             if free_params(&g.args[..n]).is_disjoint(&vars) {
-                proved &= self.prove_open(&g, open, span);
+                proved = proved.min(self.prove_open(&g, open, span));
             }
         }
-        if proved && !open.failed.is_empty() {
+        if proved != Proved::No && !open.failed.is_empty() {
             let failed: Vec<ParamId> = forall
                 .iter()
                 .copied()
@@ -896,7 +907,7 @@ impl<'a> Checker<'a> {
                 .collect();
             let message = self.unsettled_message(what, forall, s, &failed);
             self.error(category::TYPE, span, message);
-            return false;
+            return Proved::No;
         }
         proved
     }
@@ -904,19 +915,22 @@ impl<'a> Checker<'a> {
     /// Proves a goal as [`Checker::prove`] does. An output may hold open
     /// parameters, which take what lookup finds. One that meets an error type
     /// is not proved, and has no report here.
-    fn prove_open(&mut self, g: &Goal, open: &Open, span: Span) -> bool {
+    fn prove_open(&mut self, g: &Goal, open: &Open, span: Span) -> Proved {
         let n = self.inputs_of(g.tr).min(g.args.len());
         let vars = open.all();
         match self.solver().find(g) {
             Ok(found) => {
-                let mut proved = true;
+                let mut proved = match found.proof {
+                    Proof::Meant => Proved::Meant,
+                    _ => Proved::Yes,
+                };
                 for (k, (given, got)) in g.args[n..].iter().zip(&found.outputs).enumerate() {
                     let mut m = Subst::new();
                     let _ = match_arg(given, got, &vars, &mut m);
                     let named = given.subst(&m);
                     // an error is reported where it is
                     if named.has_error() || got.has_error() {
-                        proved = false;
+                        proved = Proved::No;
                         continue;
                     }
                     if ty::same_arg(&named, got) {
@@ -943,63 +957,119 @@ impl<'a> Checker<'a> {
                         self.gives(g, k, &found)
                     );
                     self.error(category::TYPE_MISMATCH, span, message);
-                    return false;
+                    return Proved::No;
                 }
                 proved
             }
             Err(e) => {
-                let category = match e {
-                    LookupErr::Value { .. } => category::TYPE,
-                    _ => category::IMPL,
-                };
-                let message = match e {
-                    LookupErr::NoImpl(h) => self.no_impl_message(&h, &vars),
-                    LookupErr::Repeat(h) => format!(
-                        "the goal {} repeats: it depends on itself",
-                        self.show_lookup(&h, &vars)
-                    ),
-                    LookupErr::NotProved(h) => {
-                        let concrete = h.args.iter().all(|a| matches!(a, GArg::Val(Val::Nat(_))));
-                        if concrete {
-                            format!("{} does not hold", self.show_goal(&h))
-                        } else {
-                            format!("{} is not proved", self.show_goal(&h))
-                        }
-                    }
-                    LookupErr::Output {
-                        bound,
-                        output,
-                        found,
-                    } => format!(
-                        "{} is {} in the bound {}, but {}",
-                        self.output_name(bound.tr, output),
-                        self.show_arg(&bound.args[self.inputs_of(bound.tr) + output]),
-                        self.show_goal(&bound),
-                        self.gives(&bound, output, &found)
-                    ),
-                    // the code shows no such value, so the impl is named
-                    LookupErr::Value {
-                        goal,
-                        output,
-                        found,
-                    } => {
-                        let given = &found.outputs[output];
-                        let (v, e) = ty::fault_arg(given).expect("a value with a fault");
-                        // the part that has it, unless that is the output
-                        let v = GArg::Val(v);
-                        let which = if v == *given {
-                            "which".into()
-                        } else {
-                            format!("and {}", self.show_arg(&v))
-                        };
-                        let gives = self.gives(&goal, output, &found);
-                        format!("{gives}, {which} {}", e.words())
-                    }
-                };
+                let (category, message) = self.failure(&e, &vars);
                 self.error(category, span, message);
-                false
+                Proved::No
             }
         }
+    }
+
+    /// The category and the words of a failed lookup. `open` is as in
+    /// [`Checker::show_lookup`].
+    fn failure(&self, e: &LookupErr, open: &HashSet<ParamId>) -> (&'static str, String) {
+        let message = match e {
+            LookupErr::NoImpl(h) => self.no_impl_message(h, open),
+            LookupErr::Repeat(h) => format!(
+                "the goal {} repeats: it depends on itself",
+                self.show_lookup(h, open)
+            ),
+            LookupErr::NotProved(h) => {
+                let concrete = h.args.iter().all(|a| matches!(a, GArg::Val(Val::Nat(_))));
+                if concrete {
+                    format!("{} does not hold", self.show_goal(h))
+                } else {
+                    format!("{} is not proved", self.show_goal(h))
+                }
+            }
+            LookupErr::Output {
+                bound,
+                output,
+                found,
+            } => format!(
+                "{} is {} in the bound {}, but {}",
+                self.output_name(bound.tr, *output),
+                self.show_arg(&bound.args[self.inputs_of(bound.tr) + output]),
+                self.show_goal(bound),
+                self.gives(bound, *output, found)
+            ),
+            // the code shows no such value, so the impl is named
+            LookupErr::Value {
+                goal,
+                output,
+                found,
+            } => {
+                let given = &found.outputs[*output];
+                let (v, e) = ty::fault_arg(given).expect("a value with a fault");
+                // the part that has it, unless that is the output
+                let v = GArg::Val(v);
+                let which = if v == *given {
+                    "which".into()
+                } else {
+                    format!("and {}", self.show_arg(&v))
+                };
+                let gives = self.gives(goal, *output, found);
+                format!("{gives}, {which} {}", e.words())
+            }
+        };
+        let category = match e {
+            LookupErr::Value { .. } => category::TYPE,
+            _ => category::IMPL,
+        };
+        (category, message)
+    }
+
+    /// Proves a supertrait of the trait `tr` at an impl, reporting what fails
+    /// (`#supertraits_required`). An output must be the one that lookup finds
+    /// (`#lookup_by_inputs`). Gives false if one fails. `failed` has the goals
+    /// that are reported at this impl: two supertraits may need the same one.
+    pub(super) fn prove_supertrait(
+        &mut self,
+        tr: TraitRef,
+        g: &Goal,
+        failed: &mut Vec<Goal>,
+        span: Span,
+    ) -> bool {
+        let (category, why) = match self.solver().find(g) {
+            Ok(found) => {
+                let n = self.inputs_of(g.tr).min(g.args.len());
+                let mut outputs = g.args[n..].iter().zip(&found.outputs);
+                // an error is reported where it is
+                let other = outputs.position(|(named, got)| {
+                    !named.has_error() && !got.has_error() && !ty::same_arg(named, got)
+                });
+                let Some(k) = other else {
+                    return true;
+                };
+                let gives = self.gives(g, k, &found);
+                (category::TYPE_MISMATCH, format!("but {gives}"))
+            }
+            Err(e) => {
+                if failed.contains(e.goal()) {
+                    return false;
+                }
+                failed.push(e.goal().clone());
+                let (category, why) = self.failure(&e, &HashSet::new());
+                if matches!(g.tr, TraitRef::Lt | TraitRef::Le) {
+                    // it says which bound was needed
+                    self.error(category, span, why);
+                    return false;
+                }
+                let there = if why.starts_with("no [") {
+                    "there is "
+                } else {
+                    ""
+                };
+                (category, format!("and {there}{why}"))
+            }
+        };
+        let (name, goal) = (ty::trait_name(tr, self), self.show_goal(g));
+        self.error(category, span, format!("{name} needs {goal}, {why}"));
+        false
     }
 
     /// The name of a trait's output `k`, counted from 0.

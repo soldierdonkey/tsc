@@ -129,29 +129,31 @@ names.
 
 ### Checks left for later
 
-The type pass leaves out checks that only reject programs and that no
-example needs, so a program that breaks one may still run: the orphan rule
-and overlap (`#coherence`, `#latent_overlap`), `#bounds_must_not_grow`,
-`#covered_outputs`, `#impl_input_parameters`, `#supertraits_required`,
-`#supertrait_cycles`, `#supertrait_bare_parameters`, `#duplicate_bounds`,
-the order check of `#bounds_settle_outputs`, `#recursive_groups`,
-`#no_inline_recursion`, `#uninhabited`, `#contradictory_bounds`,
-`#redundant_value_parameters`, `#no_generic_function_headers`,
-`#no_generic_function_bounds`, `#sum_overflow`, `#private_in_public`, and every
-lint and warning. Of `#sum_overflow`, only what a copy shows is left out. A sum
-that the types at a call show is checked (`#value_argument_fits_kind`). One
-inside the callee is not, nor one that flattening takes out of its signature,
-and such a program may crash the interpreter. An impl that breaks
-`#supertraits_required` may crash it too, where a body counts on a bound of the
-trait such as `[Lt 0 N]`. Where two impls overlap, lookup takes the first whose
-bounds hold. In a copy it is the first that also gives the outputs that the type
-pass found, so a generic body and its copy may use different ones, but only of
-the same type. If an impl's output is an expression, such as `(+ N 1)`, the copy
-may find none, and the program is refused with "no impl runs who here". The
-overlap
-check, once built, has to prove the bounds of each impl as goals of their own,
-with no goal on the stack yet (`#goal_stack`): an impl whose bound holds only
-through the other impl overlaps it, whichever comes first. An impl that breaks
+The type pass leaves out checks that only reject programs and that no example
+needs, so a program that breaks one may still run: the orphan rule and overlap
+(`#coherence`, `#latent_overlap`), `#bounds_must_not_grow`, `#covered_outputs`,
+`#impl_input_parameters`, `#supertrait_cycles`, `#supertrait_bare_parameters`,
+`#duplicate_bounds`, the order check of `#bounds_settle_outputs`,
+`#recursive_groups`, `#no_inline_recursion`, `#uninhabited`,
+`#contradictory_bounds`, `#redundant_value_parameters`,
+`#no_generic_function_headers`, `#no_generic_function_bounds`, `#sum_overflow`,
+`#private_in_public`, and every lint and warning. Of `#sum_overflow`, only what
+a copy shows is left out. A sum that the types at a call show is checked
+(`#value_argument_fits_kind`). One inside the callee is not, nor one that
+flattening takes out of its signature, and such a program may crash the
+interpreter. Of an impl's supertraits, only the direct ones are checked, as
+`#supertraits_required` says. So two impls that count on each other can still
+get past the check while a supertrait further up does not hold, and such a
+program may crash the interpreter too
+([compiler-front-end-bugs](../docs/todo/compiler-front-end-bugs.md#open-questions)).
+Where two impls overlap, lookup takes the first whose bounds hold. In a copy it
+is the first that also gives the outputs that the type pass found, so a generic
+body and its copy may use different ones, but only of the same type. If an
+impl's output is an expression, such as `(+ N 1)`, the copy may find none, and
+the program is refused with "no impl runs who here". The overlap check, once
+built, has to prove the bounds of each impl as goals of their own, with no goal
+on the stack yet (`#goal_stack`): an impl whose bound holds only through the
+other impl overlaps it, whichever comes first. An impl that breaks
 `#bounds_must_not_grow` can also make compiling never end, as lookup then goes
 from each bound to a bigger one. Growth that shows only in a copy
 (`#no_growing_recursion`), as through a method that only a bound proves, is

@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 14/25 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 15/25 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -34,7 +34,7 @@ only the spec has to say.
 | [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind) | Fixed: it was accepted | `ty.rs`, `Val::fault`; `typeck/call.rs`, `flat`; `typeck/items.rs`, `expand_alias` |
 | [A subtraction that no bound proves safe](#a-subtraction-that-no-bound-proves-safe) | Fixed: it was accepted, and could crash the interpreter | `typeck/mod.rs`, `written`; `typeck/lookup.rs`, `Facts` |
 | [A name after given that is no parameter](#a-name-after-given-that-is-no-parameter) | Fixed: the compiler crashed on an invalid program | `typeck/items.rs`, `trait_info`; `typeck/lookup.rs`, `find_in` |
-| [The supertraits of an impl](#the-supertraits-of-an-impl) | Accepted, and may crash the interpreter | `typeck/items.rs`, `check_impl_entries`; `typeck/lookup.rs`, `prove` |
+| [The supertraits of an impl](#the-supertraits-of-an-impl) | Fixed: it was accepted, and could crash the interpreter | `typeck/items.rs`, `check_supertraits`; `typeck/lookup.rs`, `prove_supertrait` |
 | [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [A let-bound generic fn that its bounds settle](#a-let-bound-generic-fn-that-its-bounds-settle) | A valid use is refused | `typeck/expr.rs`, `settled` |
@@ -511,10 +511,6 @@ programs would have been refused. It has them now (`Facts`): the interval of
 each parameter and expression, and what each operator says of its operands. So
 `[Le (+ N M) 64]` follows from `[Le N 32]` and `[Le M 32]`.
 
-What still crashes the interpreter is a body that counts on a supertrait that an
-impl does not meet: see [the supertraits of an
-impl](#the-supertraits-of-an-impl).
-
 ### A name after given that is no parameter
 
 ```
@@ -549,16 +545,26 @@ has one now.
 (define main = {fn |-> Unit| (print (to_string (at [0] (fewer true))))})
 ```
 
-It crashes the interpreter, "at past the end of an array". The body of `fewer`
-is right: `[Lt 0 N]` proves `(- N 1)`. The impl is wrong, since 0 is not less
-than 0. It should be an error there, "[Lt 0 0] does not hold", as in the example
-of `#lt_le_supertraits`.
+Fixed. It crashed the interpreter, "at past the end of an array". The body of
+`fewer` is right: `[Lt 0 N]` proves `(- N 1)`. The impl is wrong, since 0 is not
+less than 0. It is an error there now, "[Lt 0 0] does not hold", as in the
+example of `#lt_le_supertraits`.
 
 An impl of a trait is an error unless each supertrait of the trait can be proved
 from the impl's bounds and the program's impls (`#supertraits_required`). No
-code checks that. `prove` in `typeck/lookup.rs` can do it where the entries of
-an impl are checked. `compiler/README.md` lists the rule under Checks left for
-later, and says that such a program may crash.
+code checked that. So a missing impl was only found where the program ran, "no
+impl runs area here", and so was an output that the supertrait's impl does not
+give. `check_supertraits` proves each direct supertrait once every impl has been
+read, and before any body. The order of the impls makes no difference, and the
+impl of a supertrait may count on the impl that needs it.
+
+Each mistake has one report. An impl whose header has an unbound name, or the
+wrong number of types, may be the one that was meant to prove a goal, so the
+goal has no report. Before, each use had a second one. Where `[Lt 0 N]` fails, a
+`(- N 1)` in the trait's methods has none either, at the impl or at a use.
+
+A supertrait further up is not checked, as the spec has it, and that leaves a
+hole: see [the open question](#open-questions).
 
 ### Some type arguments for a let-bound generic fn
 
@@ -956,7 +962,7 @@ One commit or a few for each, with a test that fails before the fix.
       left for later in `compiler/README.md`.
 - [x] [A name after given that is no
       parameter](#a-name-after-given-that-is-no-parameter).
-- [ ] [The supertraits of an impl](#the-supertraits-of-an-impl). Take
+- [x] [The supertraits of an impl](#the-supertraits-of-an-impl). Take
       `#supertraits_required` and the sentence on it out of Checks left for
       later in `compiler/README.md`.
 - [x] A call of a let-bound generic fn, with [some type
@@ -1013,7 +1019,39 @@ One commit or a few for each, with a test that fails before the fix.
 
 ## Open questions
 
-None.
+- **Should an impl prove every supertrait, or only the direct ones?** It blocks
+  no step that is left but the last, which deletes this todo.
+  `#supertraits_required` says: "Only direct supertraits are checked: each of
+  their impls was checked for its own supertraits in turn, so every supertrait
+  further up holds too." That is not so where two impls count on each other:
+
+  ```
+  (struct [Crate T] |item : T|)
+  (trait [Top T] top : [T -> string])
+  (trait [Sup T] with [Top T])
+  (trait [Sub T] with [Sup T])
+  (impl [forall T with [Sub [Crate T]]] [Sup [Crate T]])
+  (impl [forall T] [Sub [Crate T]])
+  (define f = {fn [forall T with [Sub T]] |x : T -> string| (top x)})
+  (define main = {fn |-> Unit| (print (f (Crate item = 1_u8)))})
+  ```
+
+  The first impl proves `[Top [Crate T]]` from its bound, since Sub implies Sup
+  and Sup implies Top. The second proves `[Sup [Crate T]]` by the first. There
+  is no impl of Top, and both are accepted. The program ends in "no impl runs
+  top here". With `[Lt 0 N]` in the place of Top, it can crash the interpreter.
+  - (a) Every supertrait, those further up too. The second impl is then an
+    error, as `[Top [Crate T]]` fails there. It costs a few more lookups.
+    Outside such a loop, what is further up follows from the direct ones, so it
+    should refuse no program where the supertraits do hold.
+  - (b) Only the direct ones, as now. `compiler/README.md` keeps its sentence on
+    the hole, and the spec gets an open question.
+  - (c) Refuse a bound that implies the impl's own header. That also refuses a
+    valid program, the one above with an impl of `[Top [Crate T]]`.
+
+  Recommended: (a). It closes the hole at the impl that is wrong, and refuses no
+  valid program. The spec's sentence then changes, with this program as an
+  example.
 
 ## Notes
 
@@ -1560,3 +1598,31 @@ None.
   (mirrors `Ty::has_error` for a bound with an error type). Another difference
   in the same entry, or a match on such a type that lacks an arm, has its report
   once the bound is right. A message shows the bound as `?`.
+- 2026-12-23, where the supertraits of an impl are checked: Inferred: over all
+  impls, once they have been read and before any body (mirrors `run` in
+  `typeck/mod.rs`, signatures first). The error is at the header, once for each
+  supertrait that fails (mirrors `#supertraits_required`), but two that need the
+  same missing goal have one. The impl's own header proves nothing, and is no
+  goal on the way (mirrors `#goal_stack`, `#open_structural_cycles`).
+- 2026-12-23, the words of these errors: Inferred: "Solid needs [Shape Rod], and
+  Rod has no Shape impl", and for an Lt or Le only that it does not hold or is
+  not proved (mirrors the examples of `#supertraits_required` and
+  `#lt_le_supertraits`). The chain of supertraits is not shown, which
+  `#open_diagnostic_wording` leaves open. Another output than the one that
+  lookup finds is a `type_mismatch` (mirrors `prove_open` in
+  `typeck/lookup.rs`).
+- 2026-12-23, an impl whose header has an error: Inferred: it may be the one
+  that was meant to prove a goal, so the goal has no report (mirrors
+  `ImplInfo::refused` and `Proof::Meant`). If its trait is not bound, or is no
+  trait, it may be of any trait with as many parameters. While `[Shape Rodd]` is
+  wrong, no type "has no Shape impl", as Rodd may be any of them.
+- 2026-12-23, an impl that fails an Lt or Le: Inferred: its uses are quiet, and
+  so are those of an impl that counts on it for the same Lt (mirrors the note
+  above). Its entries see the Lt as if it held, as the header has the report. A
+  missing impl hides nothing else: what is wrong with the entries or the uses is
+  still reported.
+- 2026-12-23, a supertrait that is wrong in the trait: Inferred: it has no
+  report at an impl (mirrors the notes above on wrong bounds). Nor is any
+  supertrait checked where a report leaves open what the header was meant to be:
+  an input holds an expression, a parameter of the impl does not appear in it,
+  or the trait's own header has a name twice.

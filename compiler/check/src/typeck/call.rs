@@ -12,7 +12,7 @@ use syntax::ast::{self, Arg, ExprKind as AstExpr};
 use syntax::diag::category;
 
 use super::expr::{FnMaker, a, builtin_adt, ctor_ty, generic_closure};
-use super::lookup::Open;
+use super::lookup::{Open, Proved};
 use super::{Checker, SigParam, name_text};
 use crate::builtins::{BuiltinId, BuiltinKind};
 use crate::ir::{self, Callee, ExprKind as E, FnRef};
@@ -787,8 +787,10 @@ impl<'a> Checker<'a> {
         // the bounds, at the settled types (#bounds_proved_at_call). Only an
         // error type, which has a report, lets a failed output go without one
         let prove = !explained && !known.values().any(GArg::has_error);
-        let proved =
-            !prove || self.prove_at_use(text, &sig.forall, &sig.bounds, &known, &open, span);
+        let proved = match prove {
+            true => self.prove_at_use(text, &sig.forall, &sig.bounds, &known, &open, span),
+            false => Proved::Yes,
+        };
         // a call whose arguments do not bind has no type to go on with
         let malformed = self.diags[before..]
             .iter()
@@ -851,12 +853,12 @@ impl<'a> Checker<'a> {
     /// its kind (`#value_argument_fits_kind`), or one that is left nested
     /// (`#nested_expressions_flatten`).
     pub(super) fn flat(&mut self, t: Ty, span: Span) -> Ty {
-        self.flat_at_use(t, true, span)
+        self.flat_at_use(t, Proved::Yes, span)
     }
 
     /// The same for the type of a function where it is used, with whether its
     /// bounds are `proved` there.
-    pub(super) fn flat_at_use(&mut self, t: Ty, proved: bool, span: Span) -> Ty {
+    pub(super) fn flat_at_use(&mut self, t: Ty, proved: Proved, span: Span) -> Ty {
         let Some(fault) = ty::fault(&t) else {
             return t;
         };
@@ -865,9 +867,10 @@ impl<'a> Checker<'a> {
     }
 
     /// Reports a value that a function's type has where it is used. One that
-    /// does not fit its kind has no report if a bound failed: that is why.
-    fn fault_at_use(&mut self, (v, e): (Val, ValError), proved: bool, span: Span) {
-        if proved || e == ValError::Nested {
+    /// does not fit its kind has no report if a bound is not proved: that is why,
+    /// and it has one.
+    fn fault_at_use(&mut self, (v, e): (Val, ValError), proved: Proved, span: Span) {
+        if proved == Proved::Yes || e == ValError::Nested {
             self.value_error(v, e, span);
         }
     }

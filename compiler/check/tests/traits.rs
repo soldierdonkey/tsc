@@ -814,6 +814,401 @@ fn what_a_wrong_impl_header_may_prove_is_quiet() {
     }
 }
 
+/// Types and traits with supertraits, on nine lines.
+const SUPERTRAITS: &str = "(struct Rod |long : f64|)
+(struct [Crate T] |item : T|)
+(struct [Bx T (N : usize)] |xs : [Array T N]|)
+(trait [Shape T])
+(trait [Solid T] with [Shape T])
+(trait [Conv T Out] given T)
+(trait [Sub T Out] given T with [Conv T Out])
+(trait [Items T (N : usize)] given T with [Lt 0 N])
+(define shape = {fn [forall T with [Shape T]] |x : T -> Unit| ()})
+";
+
+/// Checks `items`, one to a line after [`SUPERTRAITS`], in this order and the
+/// other way round. Each report in `want` has the index of its item.
+fn assert_supertraits(items: &[&str], want: &[(usize, &str)]) {
+    let n = items.len();
+    for turned in [false, true] {
+        let line = |i: usize| 10 + if turned { n - 1 - i } else { i };
+        let mut lines = items.to_vec();
+        let mut want: Vec<_> = want.iter().map(|(i, w)| (line(*i), *w)).collect();
+        if turned {
+            lines.reverse();
+        }
+        want.sort_by_key(|(line, _)| *line);
+        let t = typed(&format!("{SUPERTRAITS}{}", lines.join("\n")));
+        let want = want.iter().map(|(line, w)| {
+            let (category, message) = w.split_once(": ").unwrap();
+            format!("src/main.tsc:{line}: error ({category}): {message}")
+        });
+        let mut got = t.reports.clone();
+        got.sort_by_key(|r| r.split(':').nth(1).unwrap().parse::<usize>().unwrap());
+        assert_eq!(got, Vec::from_iter(want), "{}", lines.join("\n"));
+    }
+}
+
+#[test]
+fn an_impl_needs_the_supertraits_of_its_trait() {
+    // #supertraits_required
+    let shape = "(impl [Shape Rod])";
+    let solid = "(impl [Solid Rod])";
+    let crates = "(impl [forall T with [Shape T]] [Shape [Crate T]])";
+    let no_rod = "impl: Solid needs [Shape Rod], and Rod has no Shape impl";
+    assert_supertraits(&[solid], &[(0, no_rod)]);
+    assert_supertraits(&[shape, solid], &[]);
+    // what the impl of the supertrait needs
+    assert_supertraits(
+        &[crates, "(impl [Solid [Crate Rod]])"],
+        &[(
+            1,
+            "impl: Solid needs [Shape [Crate Rod]], and Rod has no Shape impl",
+        )],
+    );
+    assert_supertraits(&[crates, shape, "(impl [Solid [Crate Rod]])"], &[]);
+    // from the impl's own bounds, and what they imply (#supertraits_implied)
+    assert_supertraits(
+        &[crates, "(impl [forall T] [Solid [Crate T]])"],
+        &[(
+            1,
+            "impl: Solid needs [Shape [Crate T]], and there is no [Shape T] bound",
+        )],
+    );
+    for bound in ["[Shape T]", "[Solid T]", "[Shape [Crate T]]"] {
+        let imp = format!("(impl [forall T with {bound}] [Solid [Crate T]])");
+        assert_supertraits(&[crates, &imp], &[]);
+    }
+    // its own header is no such bound
+    assert_supertraits(
+        &["(impl [forall T] [Solid T])"],
+        &[(
+            0,
+            "impl: Solid needs [Shape T], and there is no [Shape T] bound",
+        )],
+    );
+    // #goal_stack
+    assert_supertraits(
+        &["(impl [forall T with [Shape T]] [Shape T])", solid],
+        &[(
+            1,
+            "impl: Solid needs [Shape Rod], and the goal [Shape Rod] repeats: it depends on itself",
+        )],
+    );
+    // each that is missing has a report, but once
+    assert_supertraits(
+        &[
+            "(trait [Two T] with [Shape T] [PartialEq T] [Shape T])",
+            "(impl [Two Rod])",
+        ],
+        &[
+            (1, "impl: Two needs [Shape Rod], and Rod has no Shape impl"),
+            (
+                1,
+                "impl: Two needs [PartialEq Rod], and Rod has no PartialEq impl",
+            ),
+        ],
+    );
+    // and two that need the same impl have one
+    assert_supertraits(
+        &[
+            "(trait [Flat T])",
+            "(impl [forall T with [Flat T]] [Shape [Crate T]])",
+            "(impl [forall T with [Flat T]] [PartialEq [Crate T]] == = {fn |a : [Crate T] b : [Crate T] -> bool| true})",
+            "(trait [Two T] with [PartialEq T] [Shape T])",
+            "(impl [Two [Crate Rod]])",
+        ],
+        &[(
+            4,
+            "impl: Two needs [PartialEq [Crate Rod]], and Rod has no Flat impl",
+        )],
+    );
+    // #functions_not_comparable
+    assert_supertraits(
+        &["(impl [Eq [u8 -> u8]])"],
+        &[(
+            0,
+            "impl: Eq needs [PartialEq [u8 -> u8]], and functions cannot be compared",
+        )],
+    );
+    // the impls of supertraits may count on this one (#goal_stack)
+    assert_supertraits(
+        &[
+            "(impl [forall T with [Solid [Crate T]]] [Shape [Crate T]])",
+            "(impl [forall T] [Solid [Crate T]])",
+        ],
+        &[],
+    );
+}
+
+#[test]
+fn a_supertrait_at_an_impl_has_the_output_that_lookup_finds() {
+    // #supertraits_required, #lookup_by_inputs
+    let conv = "(impl [Conv u8 u32])";
+    assert_supertraits(&[conv, "(impl [Sub u8 u32])"], &[]);
+    assert_supertraits(
+        &[conv, "(impl [Sub u8 string])"],
+        &[(
+            1,
+            "type_mismatch: Sub needs [Conv u8 string], but the impl [Conv u8 u32] gives u32",
+        )],
+    );
+    assert_supertraits(
+        &["(impl [forall T with [Conv T u8]] [Sub T bool])"],
+        &[(
+            0,
+            "type_mismatch: Sub needs [Conv T bool], but the bound [Conv T u8] in scope gives u8",
+        )],
+    );
+    assert_supertraits(
+        &["(impl [forall T Out with [Conv T Out]] [Sub T Out])"],
+        &[],
+    );
+    // of more than one input
+    assert_supertraits(
+        &[
+            "(trait [Mix2 A B Out] given A B)",
+            "(trait [Blend A B Out] given A B with [Mix2 B A Out])",
+            "(impl [Mix2 u8 bool u32])",
+            "(impl [Blend bool u8 u32])",
+            "(impl [Blend u8 bool u32])",
+        ],
+        &[(
+            4,
+            "impl: Blend needs [Mix2 bool u8 u32], and no Mix2 impl takes bool and u8",
+        )],
+    );
+}
+
+#[test]
+fn an_impl_proves_the_lt_and_le_of_its_trait() {
+    // #lt_le_supertraits, #facts_in_scope
+    assert_supertraits(
+        &["(impl [Items bool 0])"],
+        &[(0, "impl: [Lt 0 0] does not hold")],
+    );
+    assert_supertraits(&["(impl [Items bool 1])"], &[]);
+    assert_supertraits(
+        &["(impl [forall T (N : usize)] [Items [Bx T N] N])"],
+        &[(0, "impl: [Lt 0 N] is not proved")],
+    );
+    for bound in ["[Lt 0 N]", "[Lt 3 N]", "[Items T N]"] {
+        let imp = format!("(impl [forall T (N : usize) with {bound}] [Items [Bx T N] N])");
+        assert_supertraits(&[&imp], &[]);
+    }
+    assert_supertraits(
+        &["(impl [forall T (N : usize)] [Items [Bx T N] (+ N 1)])"],
+        &[],
+    );
+    // one that the impl of a supertrait needs
+    assert_supertraits(
+        &[
+            "(impl [forall T (N : usize) with [Lt 0 N]] [Shape [Bx T N]])",
+            "(impl [Solid [Bx u8 0]])",
+        ],
+        &[(
+            1,
+            "impl: Solid needs [Shape [Bx u8 0]], and [Lt 0 0] does not hold",
+        )],
+    );
+}
+
+#[test]
+fn a_mistake_at_a_supertrait_is_reported_once() {
+    // #supertraits_required: what has a report where it is has none at an impl
+    let rod = "(impl [Shape Rod])";
+    for (items, want) in [
+        // the impl's header
+        (
+            vec!["(impl [Solid Rodd])"],
+            vec![(0, "name: Rodd is not bound")],
+        ),
+        (
+            vec!["(impl [Solidd Rod])"],
+            vec![(0, "name: Solidd is not bound")],
+        ),
+        (
+            vec!["(impl [Items bool nn])"],
+            vec![(0, "name: nn is not bound")],
+        ),
+        (
+            vec!["(impl [Conv u8 u32])", "(impl [Sub u8 strin])"],
+            vec![(1, "name: strin is not bound")],
+        ),
+        (
+            vec!["(impl [forall T (N : usize)] [Items [Bx T (+ N 1)] N])"],
+            vec![(
+                0,
+                "type: an impl's input holds no expression, and [Bx T (+ 1 N)] holds (+ 1 N)",
+            )],
+        ),
+        (
+            vec!["(impl [forall T with [Shape T]] [Solid Rod])"],
+            vec![(0, "impl: T does not appear in [Solid Rod]")],
+        ),
+        // its bound
+        (
+            vec!["(impl [forall T with [Shap T]] [Solid T])"],
+            vec![(0, "name: Shap is not bound")],
+        ),
+        (
+            vec!["(impl [forall T (N : usize) with [Lt 0 (+ N 1)]] [Items [Bx T N] N])"],
+            vec![(0, "type: a bound holds no expression")],
+        ),
+        // the supertrait
+        (
+            vec!["(trait [Big T] with [Shap T])", "(impl [Big Rod])"],
+            vec![(0, "name: Shap is not bound")],
+        ),
+        (
+            vec!["(trait [Big T] with [Conv T Rodd])", "(impl [Big Rod])"],
+            vec![(0, "name: Rodd is not bound")],
+        ),
+        (
+            vec![
+                "(trait [Big T (N : usize)] with [Lt 1 (+ N 1)])",
+                "(impl [Big Rod 0])",
+            ],
+            vec![(0, "type: a bound holds no expression")],
+        ),
+        (
+            vec!["(trait [Big T T] with [Shape T])", "(impl [Big u8 bool])"],
+            vec![(0, "type: T is already a type parameter here")],
+        ),
+        // a trait whose inputs are not known (#given_list)
+        (
+            vec![
+                "(trait [Pad T Out] given U)",
+                "(trait [Big T] with [Pad T T])",
+                "(impl [Big Rod])",
+            ],
+            vec![(0, "name: U is not a parameter of Pad")],
+        ),
+        // the header of the supertrait's impl
+        (
+            vec!["(impl [Shape Rodd])", "(impl [Solid Rod])"],
+            vec![(0, "name: Rodd is not bound")],
+        ),
+        (
+            vec!["(impl [Shap Rod])", "(impl [Solid Rod])"],
+            vec![(0, "name: Shap is not bound")],
+        ),
+        (
+            vec!["(impl [Shape Rod Rod])", "(impl [Solid Rod])"],
+            vec![(0, "type: Shape takes one type argument")],
+        ),
+        // two mistakes
+        (
+            vec![
+                rod,
+                "(impl [Shape [Bx Rodd 1]])",
+                "(impl [Solid [Bx Rod 2]])",
+            ],
+            vec![
+                (1, "name: Rodd is not bound"),
+                (
+                    2,
+                    "impl: Solid needs [Shape [Bx Rod 2]], and [Bx Rod 2] has no Shape impl",
+                ),
+            ],
+        ),
+    ] {
+        assert_supertraits(&items, &want);
+    }
+    // uses of such an impl have none, and an entry has its own
+    assert_supertraits(
+        &[
+            "(trait [Tall T] with [Shape T] tall : [T -> f64])",
+            "(impl [Tall Rod] tall = {fn |r : Rod -> bool| true})",
+            "(define a = {fn |r : Rod -> string| (tall r)})",
+        ],
+        &[
+            (1, "impl: Tall needs [Shape Rod], and Rod has no Shape impl"),
+            (1, "impl: tall must be a [Rod -> f64]"),
+            (
+                2,
+                "type_mismatch: expected a string for the fn's output, found an f64",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn what_follows_from_a_broken_lt_is_not_reported() {
+    // #lt_le_supertraits: a type that counts on the bound holds a value that
+    // does not fit, at an entry and at each use
+    let zero = "impl: [Lt 0 0] does not hold";
+    let more = "(trait [More T (N : usize)] given T with [Lt 0 N]
+others = {fn |t : T -> [Array u8 (- N 1)]| (panic \"\")})"
+        .replace('\n', " ");
+    let bound = "(define f = {fn [forall T (N : usize) with [More T N]] |t : T -> [Array u8 (- N 1)]| (others t)})";
+    let entry = "(impl [More bool 0] others = {fn |b : bool -> [Array u8 0]| (array [u8])})";
+    let uses = "(define g = {fn |-> Unit| (do (let a = (others true)) (let b = (f true)) (let c = others [bool]) (let d = f [bool]) ())})";
+    assert_supertraits(&[&more, bound, entry, uses], &[(2, zero)]);
+    // with the number as an input
+    let typed_in = more.replace("given T ", "");
+    let bound = bound.replace("(others t)", "(others [T] [N] t)");
+    let given = "(define g = {fn |-> Unit| (do (let a = (others [bool] [0] true)) (let b = (f [bool] [0] true)) (let c = others [bool] [0]) (let d = f [bool] [0]) ())})";
+    assert_supertraits(&[&typed_in, &bound, entry, given], &[(2, zero)]);
+    // nor at each - of the impl, but one that needs another bound is
+    let generic = "(impl [forall T (N : usize)] [More [Bx T N] N] others = {fn |b : [Bx T N] -> [Array u8 (- N 1)]| (fill [(- N 1)] 0_u8)})";
+    assert_supertraits(&[&more, generic], &[(1, "impl: [Lt 0 N] is not proved")]);
+    let other = "(impl [forall (M : usize) (N : usize)] [More [Pair [Bx u8 M] [Bx u8 N]] N] others = {fn |b : [Pair [Bx u8 M] [Bx u8 N]] -> [Array u8 (- N 1)]| (do (let m = (value_of [(- M 1)])) (fill [(- N 1)] 0_u8))})";
+    assert_supertraits(
+        &[&more, other],
+        &[
+            (1, "impl: [Lt 0 N] is not proved"),
+            (1, "type: (- M 1) may underflow; add [Lt 0 M]"),
+        ],
+    );
+    // an impl that counts on such a one, however far down
+    let most = "(trait [Most T (N : usize)] given T with [More T N] rests = {fn |t : T -> [Array u8 (- N 1)]| (others t)})";
+    let top = "(trait [Top T (N : usize)] given T with [Most T N] tops = {fn |t : T -> [Array u8 (- N 1)]| (others t)})";
+    let uses = "(define g = {fn |-> Unit| (do (let a = (rests true)) (let b = (tops true)) ())})";
+    assert_supertraits(
+        &[
+            &more,
+            most,
+            top,
+            "(impl [More bool 0])",
+            "(impl [Most bool 0])",
+            "(impl [Top bool 0] tops = {fn |b : bool -> [Array u8 0]| (array [u8])})",
+            uses,
+        ],
+        &[(3, zero)],
+    );
+    // or that has none to count on
+    assert_supertraits(
+        &[
+            &more,
+            most,
+            "(impl [Most bool 0] rests = {fn |b : bool -> [Array u8 0]| (array [u8])})",
+            "(define g = (rests true))",
+        ],
+        &[(
+            2,
+            "impl: Most needs [More bool 0], and bool has no More impl",
+        )],
+    );
+    // another mistake about the same types is reported
+    assert_supertraits(
+        &[
+            "(trait [Tall T Out] given T with [Shape T] tall : [T -> Out])",
+            "(impl [forall T with [Items T 0]] [Shape [Crate T]])",
+            "(impl [Items Rod 0])",
+            "(impl [Tall [Crate Rod] f64] tall = {fn |c : [Crate Rod] -> f64| c.item.long})",
+            "(define a : string = (tall (Crate item = (Rod long = 1.0))))",
+        ],
+        &[
+            (2, zero),
+            (
+                4,
+                "type_mismatch: expected a string for the define's annotation, found an f64",
+            ),
+        ],
+    );
+}
+
 #[test]
 fn an_impl_entry_has_the_kinds_of_the_method() {
     // #impl_method_types, #generic_function_type
@@ -1644,6 +2039,7 @@ fn a_supertrait_in_scope_proves_what_a_refused_impl_may_not() {
 (trait [Open T Out] given T open : [T -> Out])
 (impl [forall T with [Tr T]] [Open T bool] open = {{fn |x : T -> bool| true}})
 (impl [forall T with [Tr T]] [Sub [W T]])
+(impl [forall T with [Tr T]] [Tr [W T]] tr = {{fn |x : [W T] -> u8| (tr x.inner)}})
 (define g = {{fn [forall T with [Sub T]] |x : T -> bool| (open x)}})
 (define a = (g (W inner = (array [u8] 1 2 3))))
 (define s = {{fn [forall T with [Sub T]] |x : T -> string| (open x)}})"
@@ -1652,7 +2048,7 @@ fn a_supertrait_in_scope_proves_what_a_refused_impl_may_not() {
         t.reports,
         [
             format!("src/main.tsc:7: error (type): {NO_TR_ERROR}"),
-            "src/main.tsc:14: error (type_mismatch): expected a string for the fn's output, found a bool".into(),
+            "src/main.tsc:15: error (type_mismatch): expected a string for the fn's output, found a bool".into(),
         ]
     );
 }

@@ -1203,6 +1203,8 @@ fn clamp_default_panics_with_bad_bounds() {
     // #clamp, #panic_kind: a program's own ordered type meets the prelude's
     // default body, which gives the kind in source
     let items = "(struct Point |x : i32|)\n\
+                 (impl [PartialEq Point]\n\
+                     == = {fn |a : Point b : Point -> bool| (== a.x b.x)})\n\
                  (impl [PartialOrd Point]\n\
                      < = {fn |a : Point b : Point -> bool| (< a.x b.x)})";
     assert_eq!(
