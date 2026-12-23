@@ -924,6 +924,9 @@ impl<'a> Checker<'a> {
                 let mut got = sig.ty.clone();
                 got.optional = 0;
                 let (got, want) = (Ty::Fn(Box::new(got)), Ty::Fn(Box::new(want)));
+                // no entry has a type that the header leaves nested
+                // (#nested_expressions_flatten)
+                let want = c.flat(want, e.value.span);
                 // an error is reported where it is
                 if !got.has_error() && !want.has_error() && !ty::same(&got, &want) {
                     let w = c.show(&want);

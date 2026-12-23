@@ -56,6 +56,14 @@ pub enum LookupErr {
         output: usize,
         found: Box<Found>,
     },
+    /// An impl holds, but an output read off it cannot be one expression
+    /// (`#nested_expressions_flatten`).
+    Nested {
+        goal: Goal,
+        /// Which of its outputs, counted from 0.
+        output: usize,
+        found: Box<Found>,
+    },
 }
 
 /// The type parameters that nothing settled where a function is used.
@@ -207,11 +215,14 @@ impl Solver<'_> {
     /// arguments, the inputs. The headers of several may match, with bounds
     /// that keep them apart, so an impl whose bounds fail is passed over
     /// (`#several_headers_match`). A goal that repeats fails only the impl
-    /// that needs it (`#goal_stack`). When none is left, the first one's
-    /// failure is given. Two impls that both hold overlap (`#no_overlap`),
-    /// which is not checked yet: the first is taken.
+    /// that needs it (`#goal_stack`), and so does an output that nests
+    /// (`#nested_expressions_flatten`). When none is left, that is the failure
+    /// given if an impl has it, and else the first one's. Two impls that both
+    /// hold overlap (`#no_overlap`), which is not checked yet: the first is
+    /// taken.
     fn by_impl(&self, g: &Goal, n: usize, stack: &mut Vec<Goal>) -> Result<Found, LookupErr> {
         let mut failed = None;
+        let mut nested = None;
         for (index, imp) in self.impls.iter().enumerate() {
             if imp.header.tr != g.tr {
                 continue;
@@ -230,16 +241,30 @@ impl Solver<'_> {
             }
             match self.prove_bounds(imp, &vars, &mut m, stack) {
                 Ok(()) => {
-                    return Ok(Found {
+                    let found = Found {
                         outputs: imp.header.args[n..].iter().map(|a| a.subst(&m)).collect(),
                         proof: Proof::Impl { index, subst: m },
+                    };
+                    let bad = |a| ty::nested_arg(a).is_some();
+                    let Some(output) = found.outputs.iter().position(bad) else {
+                        return Ok(found);
+                    };
+                    // this impl holds, so no other does
+                    return Err(LookupErr::Nested {
+                        goal: g.clone(),
+                        output,
+                        found: Box::new(found),
                     });
+                }
+                Err(e @ LookupErr::Nested { .. }) => {
+                    nested.get_or_insert(e);
                 }
                 Err(e) => {
                     failed.get_or_insert(e);
                 }
             }
         }
+        let failed = nested.or(failed);
         Err(failed.unwrap_or_else(|| LookupErr::NoImpl(g.clone())))
     }
 
@@ -583,6 +608,10 @@ impl<'a> Checker<'a> {
                 proved
             }
             Err(e) => {
+                let category = match e {
+                    LookupErr::Nested { .. } => category::TYPE,
+                    _ => category::IMPL,
+                };
                 let message = match e {
                     LookupErr::NoImpl(h) => self.no_impl_message(&h, &vars),
                     LookupErr::Repeat(h) => format!(
@@ -608,8 +637,25 @@ impl<'a> Checker<'a> {
                         self.show_goal(&bound),
                         self.gives(&bound, output, &found)
                     ),
+                    // the code shows no such value, so the impl is named
+                    LookupErr::Nested {
+                        goal,
+                        output,
+                        found,
+                    } => {
+                        let which = match ty::nested_arg(&found.outputs[output]) {
+                            Some(v) if matches!(found.outputs[output], GArg::Ty(_)) => {
+                                format!("and {}", self.show_arg(&GArg::Val(v)))
+                            }
+                            _ => "which".into(),
+                        };
+                        format!(
+                            "{}, {which} cannot be one expression",
+                            self.gives(&goal, output, &found)
+                        )
+                    }
                 };
-                self.error(category::IMPL, span, message);
+                self.error(category, span, message);
                 false
             }
         }

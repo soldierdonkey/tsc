@@ -759,6 +759,13 @@ impl<'a> Checker<'a> {
         for p in open.missing.iter().chain(&open.failed) {
             s.insert(*p, GArg::Ty(Ty::Error));
         }
+        // An error type can't stand for a value parameter. One that failed, for
+        // which there is a report, stays in a type, which then says nothing
+        let lost = |t: &Ty| {
+            let mut free = HashSet::new();
+            t.free_params(&mut free);
+            !free.is_disjoint(&open.failed)
+        };
         // every argument fits its parameter. None can fit one whose type is
         // left nested (#nested_expressions_flatten), so that is the error
         let mut out_args = Vec::new();
@@ -766,7 +773,7 @@ impl<'a> Checker<'a> {
         for (pi, v, conflicted) in irs {
             let want = sig.params[pi].subst(&s);
             let bad = ty::nested(&want);
-            if bad.is_none() && !conflicted && !want.has_error() {
+            if bad.is_none() && !conflicted && !want.has_error() && !lost(&want) {
                 let place = match &params[pi].name {
                     Some(n) => n.clone(),
                     None => format!("argument {} of {text}", pi + 1),
@@ -787,7 +794,7 @@ impl<'a> Checker<'a> {
             .any(|d| d.category == category::ARITY);
         let mut output = sig.output.subst(&s);
         nested = nested.or_else(|| ty::nested(&output));
-        if malformed || nested.is_some() {
+        if malformed || nested.is_some() || lost(&output) {
             output = Ty::Error;
         }
         // one error for the call. What is open is reported, and may be why

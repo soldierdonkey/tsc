@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 7/13 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 8/13 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -24,8 +24,8 @@ are accepted, then valid programs that are refused, then messages.
 | [A generic fn literal used as a value](#a-generic-fn-literal-used-as-a-value) | Fixed: it was accepted, and could crash the interpreter | `typeck/expr.rs`, `expr` and `settled` |
 | [A generic fn whose value is dropped](#a-generic-fn-whose-value-is-dropped) | Fixed: it was accepted, or the message was wrong | `typeck/expr.rs`, `expr` and `settled` |
 | [Annotations that differ in kind](#annotations-that-differ-in-kind) | Fixed: it was accepted | `ty.rs`, `same` |
-| [Nested value arguments from an impl's output](#nested-value-arguments-from-an-impls-output) | Accepted | `typeck/call.rs`, `apply` |
-| [Nested value arguments with no call](#nested-value-arguments-with-no-call) | Accepted, and bounds are not proved | `typeck/call.rs`, `apply` |
+| [Nested value arguments from an impl's output](#nested-value-arguments-from-an-impls-output) | Fixed: it was accepted | `typeck/lookup.rs`, `by_impl`; `typeck/call.rs`, `apply` |
+| [Nested value arguments with no call](#nested-value-arguments-with-no-call) | Fixed: it was accepted, and bounds were not proved | `typeck/call.rs`, `flat`, and what calls it |
 | [Expressions in a bound](#expressions-in-a-bound) | Accepted | `typeck/mod.rs`, `lower_bound` |
 | [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
@@ -249,12 +249,17 @@ checker's `params`, not in the type. Now a parameter's id has its kind.
 (define main = {fn |-> Unit| (print (to_string (b 1_u8)))})
 ```
 
-It prints `6`. In `b`, the N of `size` is `(max (+ M 1) 3)`, read off two
-impls' outputs. That is not one expression, so it is an error where the
+Fixed. It printed `6`. In `b`, the N of `size` is `(max (+ M 1) 3)`, read off
+two impls' outputs. That is not one expression, so it is an error where the
 parameters are filled in, at the call (`#nested_expressions_flatten`).
 
-`apply` in `typeck/call.rs` runs `check_flat` on the call's result type only.
-So a value argument that no part of the result holds is never checked.
+`apply` in `typeck/call.rs` checked the call's result type only. So a value
+argument that no part of the result holds was never checked. Now lookup fails
+where an output that it reads is nested, and the message names the impl that
+gives it. This covers a call, a function used as a value, and a bound of another
+impl. An output that fails is a value parameter that nothing settles, for which
+no error type can stand. `apply` now compares no type that holds one, so there
+is no second report.
 
 ### Nested value arguments with no call
 
@@ -266,21 +271,21 @@ So a value argument that no part of the result holds is never checked.
 (define main = {fn |-> Unit| (print "hi")})
 ```
 
-It prints `hi`. The type of `b.xs` is `[Array u8 (+ (max M 3) 1)]`, which is an
-error (`#nested_expressions_flatten`). Nor is it reported that `[Show T]` has
-no impl for it (`#bounds_proved_at_call`), since `apply` proves no bounds when
-an argument's type is nested. If `shown` calls `show` and `f` is called, the
-error comes from inside `shown`, "no impl runs show here", which is not where
-the mistake is.
+Fixed. It printed `hi`. The type of `b.xs` is `[Array u8 (+ (max M 3) 1)]`,
+which is an error (`#nested_expressions_flatten`). Nor was it reported that
+`[Show T]` has no impl for it (`#bounds_proved_at_call`), since `apply` proved
+no bounds when an argument's type is nested. If `shown` called `show` and `f`
+was called, the error came from inside `shown`, "no impl runs show here", which
+is not where the mistake is.
 
-A pattern's binding does the same, with this `f`:
+A pattern's binding did the same, with this `f`:
 
 ```
 (define f = {fn [forall (M : usize)] |b : [Bx (max M 3)] -> Unit|
     (match b (Bx xs = q) => (shown q))})
 ```
 
-So does a generic function used as a value, with these two:
+So did a generic function used as a value, with these two:
 
 ```
 (define join = {fn [forall (N : usize) (M : usize)]
@@ -289,8 +294,8 @@ So does a generic function used as a value, with these two:
     |a : [Array u8 N] b : [Array u8 M] -> Unit| (shown join [(max N 3)] [M])})
 ```
 
-An alias's expansion is not checked either, where a type is written. This
-prints `hi`, but `[Up (max M 3)]` is an error (`#alias_value_flattening`):
+An alias's expansion was not checked either, where a type is written. This
+printed `hi`, but `[Up (max M 3)]` is an error (`#alias_value_flattening`):
 
 ```
 (type [Up (N : usize)] = [Array u8 (+ N 1)])
@@ -298,10 +303,16 @@ prints `hi`, but `[Up (max M 3)]` is an error (`#alias_value_flattening`):
 (define main = {fn |-> Unit| (print "hi")})
 ```
 
-`check_flat` runs only on the result of a call. `nested` in `apply` then finds
-such a type in an argument, and leaves the bounds unproved. Once each of the
-four places runs `check_flat` and gives an error type, `nested` can go. A
-pattern reports it where it reads the field ([Decisions](#decisions)).
+Only the result of a call was checked. Now `flat` in `typeck/call.rs` reports a
+nested value and gives an error type in its place, and each place that fills in
+parameters calls it. So an argument's type is never nested, and `apply` proves
+the bounds. A pattern reports it where it reads the field
+([Decisions](#decisions)).
+
+With more places checked, values that are one expression would have been refused
+too, such as `(+ (max N 3) 0)`, which is `(max N 3)`. A call's result already
+was. `norm_op` in `ty.rs` gave up at an operand that is an expression, before it
+dropped the operands that change nothing.
 
 ### Expressions in a bound
 
@@ -447,7 +458,7 @@ One commit or a few for each, with a test that fails before the fix.
       dropped](#a-generic-fn-whose-value-is-dropped). Update the temporary
       choice in `compiler/README.md`.
 - [x] [Annotations that differ in kind](#annotations-that-differ-in-kind).
-- [ ] Nested value arguments, [from an impl's
+- [x] Nested value arguments, [from an impl's
       output](#nested-value-arguments-from-an-impls-output) and [with no
       call](#nested-value-arguments-with-no-call). Add patterns to
       `#nested_expressions_flatten`, as [decided](#decisions). Once the rule is
@@ -470,7 +481,8 @@ One commit or a few for each, with a test that fails before the fix.
 
 - `compiler/check/src/typeck/call.rs`, `compiler/check/src/typeck/expr.rs`,
   `compiler/check/src/typeck/items.rs`, `compiler/check/src/typeck/lookup.rs`,
-  `compiler/check/src/typeck/mod.rs`, `compiler/check/src/mono.rs`,
+  `compiler/check/src/typeck/mod.rs`, `compiler/check/src/typeck/pat.rs`,
+  `compiler/check/src/mono.rs`,
   `compiler/check/src/growth.rs`, `compiler/check/src/ir.rs`,
   `compiler/check/src/deps.rs`, `compiler/check/src/ty.rs`
 - `compiler/eval/src/text.rs`, `compiler/eval/src/interp.rs`
@@ -597,6 +609,64 @@ one, in order, so both of these are type mismatches:
   which bound settles an output (`#bounds_settle_outputs`). But
   `#duplicate_bounds` says that a repeated bound "means the same", so the
   sentence must say that the type still differs.
+
+### Parameters that a call gives nothing
+
+A call gives a parameter nothing if it leaves it out (`#omitted_arguments`), or
+if the parameter is a field that `..source` copies (`#copy_source`). In both
+calls here, such a parameter has the type `[Array u8 (+ (max M 3) 1)]`, or holds
+it, which cannot be one expression:
+
+```
+(define g = {fn [forall (N : usize)]
+    |a : [Array u8 N]
+     b : [Option [Array u8 (+ N 1)]] = (Option.None [[Array u8 (+ N 1)]])
+        -> usize|
+    (value_of [N])})
+(define f = {fn [forall (M : usize)] |x : [Array u8 (max M 3)] -> usize| (g x)})
+
+(struct [Bn (N : usize)] |n : u8 xs : [Array u8 (+ N 1)]|)
+(define h = {fn [forall (M : usize)] |b : [Bn (max M 3)] -> [Bn (max M 3)]|
+    (Bn ..b n = 2)})
+```
+
+Both are accepted and run. `#nested_expressions_flatten` says "at a call", which
+can be read as the function's whole type, or as what the call gives and gets.
+This must be settled before the todo is closed.
+
+- [ ] Does a call count a parameter that it gives nothing? The options:
+  - (a) No: only the parameters that it gives, and its result, as in the
+    compiler now. The spec then says so, with an example of the copy.
+  - (b) Yes, as for `g [(max M 3)]` used as a value.
+  - (c) A left-out parameter does not count, and a copied field does.
+
+  Leaning: (a). Neither call names the field, and `..` in a pattern does not
+  read one either. With (b), nothing could change `n` in a `[Bn (max M 3)]`. No
+  copy can go wrong, since every value is a number there.
+
+### An expression in an impl's input
+
+An impl's input holds no expression (`#impl_value_arguments`), but none is
+refused. This impl is accepted, and never matches:
+
+```
+(type [Up (N : usize)] = [Array u8 (+ N 1)])
+(impl [forall (M : usize)] [Show [Up M]]
+    show = {fn |b : [Up M] -> string| "up"})
+```
+
+It was found while fixing [nested value
+arguments](#nested-value-arguments-with-no-call), and is not one of them:
+`(+ M 1)` is one expression.
+
+- [ ] Where is this fixed? The options:
+  - (a) With [expressions in a bound](#expressions-in-a-bound), since one rule
+    says both (`#where_expressions_appear`).
+  - (b) In a step of its own.
+  - (c) Nowhere yet: it is only listed in `compiler/README.md`, as now.
+
+  Leaning: (a). `lower_bound` reads a header as it reads a bound, and both need
+  a look inside types and through aliases.
 
 ## Notes
 
@@ -757,3 +827,51 @@ one, in order, so both of these are type mismatches:
   that have no use for the table.
 - 2026-12-22, an impl's entry whose kinds differ from the method's: Inferred: it
   is the error of any other type that differs (mirrors `#impl_method_types`).
+- 2026-12-22, how nested values are checked: considered (a) one check in `expr`,
+  as for a generic function, and (b) a check at each place that fills in
+  parameters. Chose (b): (a) sees only the types of expressions, not those of a
+  call's parameters or of an impl's outputs, and in `b.xs.0` the error is in the
+  middle of a name.
+- 2026-12-22, an operand that is an expression: Inferred: it follows the other
+  rules of the normal form, so `(+ (max N 3) 0)` is `(max N 3)` (mirrors
+  `#normal_form`). `#nested_expressions_flatten` says so now.
+- 2026-12-22, the steps of a field read: Inferred: each one counts, so
+  `o.p.second` is an error at `o.p` if the type of `p` is nested (mirrors
+  `#accessor_functions`, and the rule for patterns).
+- 2026-12-22, patterns on a nested field: Inferred: a constructor or box pattern
+  is an error whatever is inside it, and so is `x @ _` (mirrors "any pattern
+  other than `_`", as [decided](#decisions)).
+- 2026-12-22, a generic function used as a value: Inferred: the types of its
+  parameters count, not only its output (mirrors `#nested_expressions_flatten`,
+  "where the parameters are filled in").
+- 2026-12-22, a call's parameter whose type is nested: Inferred: one error for
+  the call, "cannot be one expression", and the argument is not compared with it
+  (mirrors a nested result in `apply`).
+- 2026-12-22, an impl's output that only a bound of another impl reads:
+  Inferred: it counts, though the outer impl may give one expression again
+  (mirrors `#nested_expressions_flatten`, "in an impl's output read off at
+  lookup", and its example `(head (rest (append xs ys)))`, where an inner result
+  counts). This refuses programs that ran. With the impls of [the
+  bug](#nested-value-arguments-from-an-impls-output), this one printed `5`:
+
+  ```
+  (struct [Z T] |inner : T|)
+  (impl [forall T (N : usize) with [Leng T N] [Lt 0 N]] [Leng [Z T] (- N 1)])
+  (define b = {fn [forall T (M : usize) with [Leng T M]] |x : T -> usize|
+      (size (Z inner = (W inner = (V inner = x))))})
+  (define main = {fn |-> Unit| (print (to_string (b 1_u8)))})
+  ```
+
+  The W gives `(+ (max M 3) 1)`, which is the error. The Z would take the 1 off
+  again.
+- 2026-12-22, an impl whose bound reads a nested output: Inferred: it is passed
+  over, since another impl may hold, and is named only if none does (mirrors
+  `#several_headers_match`).
+- 2026-12-22, an impl's entry whose type the header leaves nested: Inferred: the
+  error is at the entry. A method of the trait that the impl leaves out has it
+  only where it is called (mirrors the rule for patterns: where it is used).
+- 2026-12-22, the category of these errors: Inferred: `type` everywhere, for
+  lookup too (mirrors the error for a call's result).
+- 2026-12-22, a type with an error in an alias, a bound or a header: Inferred: a
+  parameter that it does not show is not reported as missing (mirrors
+  "an error is reported where it is" in `typeck/lookup.rs`).

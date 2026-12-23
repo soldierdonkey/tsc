@@ -656,13 +656,20 @@ pub fn nested(t: &Ty) -> Option<Val> {
         if let Ty::Adt(_, args) = x
             && found.is_none()
         {
-            found = args.iter().find_map(|a| match a {
-                GArg::Val(v) if !v.is_flat() => Some(v.clone()),
-                _ => None,
-            });
+            // walk goes into the types
+            let mut vals = args.iter().filter(|a| matches!(a, GArg::Val(_)));
+            found = vals.find_map(nested_arg);
         }
     });
     found
+}
+
+/// The same for a type or value argument.
+pub fn nested_arg(a: &GArg) -> Option<Val> {
+    match a {
+        GArg::Ty(t) => nested(t),
+        GArg::Val(v) => (!v.is_flat()).then(|| v.clone()),
+    }
 }
 
 /// Whether two types are the same type. Two generic function types are the

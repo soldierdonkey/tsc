@@ -137,13 +137,16 @@ and overlap (`#coherence`, `#latent_overlap`), `#bounds_must_not_grow`,
 the order check of `#bounds_settle_outputs`, `#recursive_groups`,
 `#no_inline_recursion`, `#uninhabited`, `#contradictory_bounds`,
 `#redundant_value_parameters`, `#subtraction_needs_bound` in a signature,
-`#sum_overflow`, `#private_in_public`, and every lint and warning. Two rules
-are checked only in part, which
+`#sum_overflow`, `#private_in_public`, and every lint and warning. One rule is
+checked only in part, which
 [compiler-front-end-bugs](../docs/todo/compiler-front-end-bugs.md) is to fix:
-`#bound_value_arguments` for Lt and Le, but not in a trait's bound, and
-`#nested_expressions_flatten` for a call's result, but nowhere else. Where two
-impls overlap, lookup takes the first whose bounds hold, so a generic body and
-its copy may use different ones, and such a program may crash. The overlap
+`#bound_value_arguments` for Lt and Le, but not in a trait's bound. That todo
+has two questions on value arguments that are open: whether
+`#nested_expressions_flatten` counts a parameter that a call gives nothing,
+which is accepted now, and where an expression in an impl's input is checked
+(`#impl_value_arguments`), which it is not now. Where two impls overlap, lookup
+takes the first whose bounds hold, so a generic body and its copy may use
+different ones, and such a program may crash. The overlap
 check, once built, has to prove the bounds of each impl as goals of their own,
 with no goal on the stack yet (`#goal_stack`): an impl whose bound holds only
 through the other impl overlaps it, whichever comes first. An impl that breaks

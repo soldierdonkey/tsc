@@ -495,8 +495,8 @@ fn an_output_that_no_bound_reports_is_reported() {
 
 #[test]
 fn a_value_that_a_bound_settles_does_not_hide_a_failing_bound() {
-    // #bounds_proved_at_call: N is (max 3 (+ 1 M)) here, which is an error
-    // too (#nested_expressions_flatten), but not one that is checked yet
+    // #bounds_proved_at_call: N is (max 3 (+ 1 M)) here, which is an error of
+    // its own (#nested_expressions_flatten)
     let t = typed(
         "(struct [W T] |inner : T|)
 (struct [V T] |inner : T|)
@@ -513,8 +513,146 @@ fn a_value_that_a_bound_settles_does_not_hide_a_failing_bound() {
     assert_eq!(
         t.reports,
         [
+            "src/main.tsc:10: error (type): the impl [Leng [V T] (max 3 N)] gives (max 3 (+ 1 M)), which cannot be one expression",
             "src/main.tsc:10: error (impl): no [Show [V [W T]]] bound",
-            "src/main.tsc:11: error (impl): no [Open [V [W T]] _] bound"
+            "src/main.tsc:11: error (type): the impl [Leng [V T] (max 3 N)] gives (max 3 (+ 1 M)), which cannot be one expression",
+            "src/main.tsc:11: error (impl): no [Open [V [W T]] _] bound",
+        ]
+    );
+}
+
+/// Numbers that impls give: a W adds 1, a V is at least 3, and a Z takes 1 off.
+const LENG: &str = "(struct [W T] |inner : T|)
+(struct [V T] |inner : T|)
+(struct [Z T] |inner : T|)
+(trait [Leng T (N : usize)] given T)
+(impl [Leng u8 5])
+(impl [forall T (N : usize) with [Leng T N]] [Leng [W T] (+ N 1)])
+(impl [forall T (N : usize) with [Leng T N]] [Leng [V T] (max N 3)])
+(impl [forall T (N : usize) with [Leng T N] [Lt 0 N]] [Leng [Z T] (- N 1)])
+(define size = {fn [forall T (N : usize) with [Leng T N]] |x : T -> usize| (value_of [N])})
+(define zeros = {fn [forall T (N : usize) with [Leng T N]] |x : T -> [Array u8 N]| (fill [N] 0_u8)})
+";
+
+#[test]
+fn an_impls_output_that_nests_is_reported_where_it_is_read() {
+    // #nested_expressions_flatten, #impl_value_arguments: at a call, also if
+    // no part of its type holds the output, and where a function is used as a
+    // value. One that only another impl's bound reads counts too: in the
+    // second case, the Z would take the 1 off again
+    let max = "the impl [Leng [V T] (max 3 N)] gives (max 3 (+ 1 M))";
+    let cases = [
+        ("(size (V inner = (W inner = x)))", max),
+        (
+            "(size (Z inner = (W inner = (V inner = x))))",
+            "the impl [Leng [W T] (+ 1 N)] gives (+ 1 (max 3 M))",
+        ),
+        ("(let q = size [[V [W T]]])", max),
+        (
+            "(let k = {fn [forall U (N : usize) with [Leng U N]] |u : U -> usize| 0}) (let q = k [[V [W T]]])",
+            max,
+        ),
+        (
+            "(let q : [Array u8 5] = (zeros (V inner = (W inner = x))))",
+            max,
+        ),
+    ];
+    for (items, gives) in cases {
+        let t = typed(&format!(
+            "{LENG}(define f = {{fn [forall T (M : usize) with [Leng T M]] |x : T -> Unit| (do {items} ())}})"
+        ));
+        let want =
+            format!("src/main.tsc:11: error (type): {gives}, which cannot be one expression");
+        assert_eq!(t.reports, [want], "{items}");
+    }
+    // an output that is a type, given or not
+    for items in ["(kin_of b)", "(kin_of [[Bx (max M 3)]] [u8] b)"] {
+        let t = typed(&format!(
+            "(struct [Bx (N : usize)] |xs : [Array u8 (+ N 1)]|)
+(trait [Kin T Out] given T)
+(impl [forall (N : usize)] [Kin [Bx N] [Array u8 (+ N 1)]])
+(define kin_of = {{fn [forall T U with [Kin T U]] |x : T -> Unit| ()}})
+(define f = {{fn [forall (M : usize)] |b : [Bx (max M 3)] -> Unit| {items}}})"
+        ));
+        let want = "src/main.tsc:5: error (type): the impl [Kin [Bx N] [Array u8 (+ 1 N)]] gives [Array u8 (+ 1 (max 3 M))], and (+ 1 (max 3 M)) cannot be one expression";
+        assert_eq!(t.reports, [want], "{items}");
+    }
+    // each of these is one expression
+    let t = typed(&format!(
+        "{LENG}(define s = size [[V [W u8]]])
+(define f = {{fn [forall T (M : usize) with [Leng T M]] |x : T -> Unit| (do
+    (let a : [Array u8 (+ M 2)] = (zeros (W inner = (W inner = x))))
+    (let b : [Array u8 (max M 3)] = (zeros (V inner = (V inner = x))))
+    ())}})"
+    ));
+    assert_eq!(t.reports, [] as [&str; 0]);
+}
+
+#[test]
+fn an_output_that_fails_gives_one_report() {
+    // #nested_expressions_flatten, #bounds_proved_at_call: a value parameter
+    // that no lookup settles is not compared with anything
+    let t = typed(&format!(
+        "{LENG}(define same = {{fn [forall T (N : usize) with [Leng T N]] |x : T a : [Array u8 (+ N 1)] -> [Array u8 (+ N 1)]| a}})
+(define f = {{fn [forall T] |x : T -> [Array u8 5]| (zeros x)}})
+(define g = {{fn [forall T] |x : T -> [Array u8 5]| (same x (array 1_u8))}})"
+    ));
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:12: error (impl): no [Leng T _] bound",
+            "src/main.tsc:13: error (impl): no [Leng T _] bound",
+        ]
+    );
+}
+
+#[test]
+fn an_impl_that_nests_is_passed_over() {
+    // #several_headers_match: what the first impl's bound reads is nested, but
+    // the second impl holds. With no other impl, the nested output is named,
+    // not the bound that fails
+    let impls = "(trait [Low T] low : [T -> u8])
+(trait [Say T (N : usize)] given T)
+(impl [forall T (N : usize) with [Leng [V T] N] [Low T]] [Say [Z T] N])
+(impl [forall T with [Canonical T]] [Say [Z T] 0])
+(define said = {fn [forall T (N : usize) with [Say T N]] |x : T -> [Array u8 N]| (fill [N] 0_u8)})
+";
+    let body = "(define f = {fn [forall T (M : usize) with [Leng T M] BOUND] |x : [Z [W T]] -> [Array u8 0]| (said x)})";
+    let t = typed(&format!(
+        "{LENG}{impls}{}",
+        body.replace("BOUND", "[Canonical [W T]]")
+    ));
+    assert_eq!(t.reports, [] as [&str; 0]);
+    let t = typed(&format!("{LENG}{impls}{}", body.replace("BOUND", "")));
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:16: error (type): the impl [Leng [V T] (max 3 N)] gives (max 3 (+ 1 M)), which cannot be one expression"
+        ]
+    );
+}
+
+#[test]
+fn an_impls_entry_whose_type_nests_is_reported_there() {
+    // #nested_expressions_flatten, #impl_method_types: the header fills in
+    // the method's type, which no entry can have then. A type written in the
+    // entry that has an error is not compared
+    let t = typed(
+        "(struct [Bx (N : usize)] |xs : [Array u8 (+ N 1)]|)
+(trait [Grow T (N : usize)] given T
+    grow : [T -> [Array u8 (+ N 1)]])
+(impl [forall (M : usize)] [Grow [Bx M] (max M 3)]
+    grow = {fn |b : [Bx M] -> [Array u8 M]| (fill [M] 0_u8)})
+(impl [forall (M : usize)] [Grow [List [Bx M]] (+ M 1)]
+    grow = {fn |b : [List [Bx M]] -> [Array u8 (+ M 2)]| (fill [(+ M 2)] 0_u8)})
+(impl [Grow u8 3]
+    grow = {fn |b : u8 -> [Array u8]| (panic \"\")})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:5: error (type): (+ 1 (max 3 M)) cannot be one expression",
+            "src/main.tsc:9: error (type): Array takes two type arguments",
         ]
     );
 }
