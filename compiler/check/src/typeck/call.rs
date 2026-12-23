@@ -19,6 +19,9 @@ use crate::ir::{self, Callee, ExprKind as E, FnRef};
 use crate::resolve::{ItemKind, Res};
 use crate::ty::{self, Adt, FnTy, GArg, Goal, ParamId, Subst, Ty, Val};
 
+/// What messages call a callee that is no name.
+const UNNAMED: &str = "the function";
+
 /// What a call calls.
 enum Target {
     /// A function known by name.
@@ -91,7 +94,7 @@ impl<'a> Checker<'a> {
                 let v = self.expr(callee, None);
                 let text = self.src(callee.span);
                 match self.value_target(v, &text, span) {
-                    Some(t) => (t, "the function".to_string(), &[]),
+                    Some(t) => (t, UNNAMED.to_string(), &[]),
                     None => return self.args_only(args, span),
                 }
             }
@@ -422,7 +425,8 @@ impl<'a> Checker<'a> {
 
     /// The message for type parameters that a type argument must give
     /// (`#unsettled_type_parameter`). What to write ends at the last of them,
-    /// since bounds settle what follows (`#omitted_type_arguments`).
+    /// since bounds settle what follows (`#omitted_type_arguments`). A callee
+    /// that is no name can be given none (`#dot_left_side`).
     pub(super) fn unsettled_message(
         &self,
         text: &str,
@@ -431,7 +435,12 @@ impl<'a> Checker<'a> {
         missing: &[ParamId],
     ) -> String {
         let name = |p: &ParamId| self.params.get(*p).name.clone();
-        let names: Vec<String> = missing.iter().map(name).collect();
+        let names = missing.iter().map(name).collect::<Vec<_>>().join(" or ");
+        if text == UNNAMED {
+            return format!(
+                "nothing settles {names}; type arguments follow a name, so bind the fn first"
+            );
+        }
         let last = forall.iter().rposition(|p| missing.contains(p));
         let mut w = text.to_string();
         for p in &forall[..last.map_or(0, |i| i + 1)] {
@@ -441,7 +450,7 @@ impl<'a> Checker<'a> {
                 None => format!("[{}]", name(p)),
             });
         }
-        format!("nothing settles {}; write {w}", names.join(" or "))
+        format!("nothing settles {names}; write {w}")
     }
 
     /// Binds a call's or a recur's arguments to parameters, by position

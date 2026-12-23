@@ -618,6 +618,32 @@ fn a_call_of_a_let_bound_generic_fn_is_checked_like_a_defines() {
 }
 
 #[test]
+fn errors_in_a_direct_call_of_a_generic_fn_literal() {
+    // #names_known_at_call: it binds by position and leaves nothing out, as
+    // one that is not generic. #unsettled_type_parameter, #dot_left_side: no
+    // type argument can follow it. #bounds_proved_at_call
+    let t = typed(
+        "(trait [Id A] id_of : [A -> u32])
+         (define f = {fn |-> Unit| (do
+            ({fn [forall T] |x : T n : u8 = 3 -> T| x} 1_u8)
+            ({fn [forall T] |x : T -> T| x} x = 1_u8)
+            ({fn [forall T] |-> Unit| ()})
+            ({fn [forall T U] |x : U -> Unit| ()} 1_u8)
+            ({fn [forall T with [Id T]] |x : T -> Unit| ()} \"s\"))})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:3: error (arity): the function takes two arguments",
+            "src/main.tsc:4: error (arity): the function's names are not known here, so it binds by position",
+            "src/main.tsc:5: error (type): nothing settles T; type arguments follow a name, so bind the fn first",
+            "src/main.tsc:6: error (type): nothing settles T; type arguments follow a name, so bind the fn first",
+            "src/main.tsc:7: error (impl): string has no Id impl",
+        ]
+    );
+}
+
+#[test]
 fn an_annotated_generic_fn_keeps_its_own_type() {
     // #let, #generic_fn_text: the annotation is checked, but the type
     // parameters keep the names of the literal, here in a message
