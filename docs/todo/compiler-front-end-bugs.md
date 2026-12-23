@@ -811,7 +811,41 @@ One commit or a few for each, with a test that fails before the fix.
 
 ## Open questions
 
-None.
+This question blocks no step. It must be settled before the todo is deleted.
+
+### An entry that needs an expression in a bound
+
+An impl's output may be an expression (`#impl_value_arguments`), and an entry's
+type is the trait's, with the header's arguments filled in
+(`#impl_method_types`). If the method has a bound on that output, the entry has
+to write a bound with an expression, which is an error
+(`#bound_value_arguments`). So this impl can't be written:
+
+```
+(struct [V (N : usize)] |n : usize|)
+(trait [Leng T (N : usize)] given T)
+(impl [Leng u8 5])
+(define size = {fn [forall T (N : usize) with [Leng T N]] |x : T -> usize|
+    (value_of [N])})
+(trait [Me T (N : usize)] given T
+    me : [[forall U with [Leng U N]] T U -> usize])
+(impl [forall (M : usize)] [Me [V M] (+ M 1)]
+    me = {fn [forall U with [Leng U (+ M 1)]] |t : [V M] u : U -> usize|
+        (size u)})
+(define main = {fn |-> Unit| (debug (me (V [4] n = 1) 1_u8))})
+```
+
+It printed `5` before [expressions in a bound](#expressions-in-a-bound) were
+refused. With `[Lt K N]` in place of `[Leng U N]` it was refused before that
+too. The same holds for an expression inside a type, and for one that an alias
+puts in the type of a parameter. If the trait gives the method a body, and the
+impl leaves the entry out, it works.
+
+- [ ] May such an entry's bound hold the expression? Options: (a) no: the rule
+  stays, with an open question in the spec at `#open_questions`, deferred past
+  1.0, and its row in the roadmap; or (b) yes: an entry's bound may hold what
+  the header's output gives. Leaning: (a), since allowing it later breaks no
+  program.
 
 ## Notes
 
@@ -1113,7 +1147,8 @@ None.
   `[Le N (+ 2 3)]` is fine (mirrors `#normal_form`, and the check of Lt and Le
   before). The reason of `#bound_value_arguments`, that lookup sees only
   literals and parameters, holds for it too. (b) would mirror `#flat_operands`.
-  `#where_expressions_appear` says so, with a `why?:` line.
+  `#where_expressions_appear` says so, and the owner confirmed that reason, so
+  it is a `why:` line now.
 - 2026-12-22, a bound's outputs: Inferred: they hold no expression either
   (mirrors `#bound_value_arguments`, which names no position, while
   `#impl_value_arguments` names the inputs).
