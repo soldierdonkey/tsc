@@ -484,8 +484,8 @@ type.
 For data, the names are those of the place, since a value holds no type. So one
 empty list has two texts, though a value has the same text in every module
 (`#full_paths`). For the groups of a function, they are those of the call that
-made it. So each function has one text, but these two calls give different texts,
-and `assert_eq` fails on them:
+made it. So each function has one text, but these two calls give different
+texts, and `assert_eq` fails on them:
 
 ```
 (define keep = {fn [forall T] |x : T -> [-> T]| {fn |-> T| x}})
