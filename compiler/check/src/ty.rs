@@ -773,6 +773,17 @@ pub fn without_expressions(a: &GArg) -> GArg {
     }
 }
 
+/// The value parameters of `params` for which `args` has an error type, which
+/// has a report. None can be filled in: [`Ty::subst`] and the like leave them
+/// where they are, and what holds one then says nothing.
+pub fn lost_values(params: &[ParamId], args: &[GArg]) -> HashSet<ParamId> {
+    let pairs = params.iter().zip(args);
+    pairs
+        .filter(|(p, a)| p.kind != Kind::Type && matches!(a, GArg::Ty(_)))
+        .map(|(p, _)| *p)
+        .collect()
+}
+
 /// Whether two types are the same type. Two generic function types are the
 /// same when they differ only in the names of their parameters, which are
 /// compared by position: what each parameter takes is a part of the type

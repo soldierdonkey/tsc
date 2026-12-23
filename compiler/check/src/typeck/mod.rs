@@ -672,11 +672,14 @@ impl<'a> Checker<'a> {
         args: &[ast::Type],
         span: Span,
     ) -> Option<Vec<GArg>> {
-        let kinds: Vec<(String, Kind)> = ps
-            .iter()
-            .map(|p| (self.params.name(*p).to_string(), p.kind))
-            .collect();
+        let kinds = self.param_kinds(ps);
         self.args_by_kinds(what, &kinds, args, span)
+    }
+
+    fn param_kinds(&self, ps: &[ParamId]) -> Vec<(String, Kind)> {
+        ps.iter()
+            .map(|p| (self.params.name(*p).to_string(), p.kind))
+            .collect()
     }
 
     fn args_by_kinds(
@@ -686,16 +689,7 @@ impl<'a> Checker<'a> {
         args: &[ast::Type],
         span: Span,
     ) -> Option<Vec<GArg>> {
-        if args.len() != kinds.len() {
-            // #generic_type_use, #generic_alias_use
-            let n = kinds.len();
-            let message = match n {
-                0 => format!("{what} takes no type arguments"),
-                1 => format!("{what} takes one type argument"),
-                2 => format!("{what} takes two type arguments"),
-                _ => format!("{what} takes {n} type arguments"),
-            };
-            self.error(category::TYPE, span, message);
+        if !self.as_many_args(what, kinds.len(), args.len(), span) {
             return None;
         }
         let mut out = Vec::new();
@@ -703,6 +697,43 @@ impl<'a> Checker<'a> {
             out.push(self.lower_arg(a, *kind, pname)?);
         }
         Some(out)
+    }
+
+    /// The arguments of a bound or a header. One with an error is an error
+    /// type, also for a value parameter, so the rest still says what it says. A
+    /// type can't be kept so: an array's length is always a value.
+    fn bound_args(
+        &mut self,
+        what: &str,
+        kinds: &[(String, Kind)],
+        args: &[ast::Type],
+        span: Span,
+    ) -> Option<Vec<GArg>> {
+        if !self.as_many_args(what, kinds.len(), args.len(), span) {
+            return None;
+        }
+        let mut out = Vec::new();
+        for ((pname, kind), a) in kinds.iter().zip(args) {
+            let arg = self.lower_arg(a, *kind, pname);
+            out.push(arg.unwrap_or(GArg::Ty(Ty::Error)));
+        }
+        Some(out)
+    }
+
+    /// Whether `what`, which takes `n` arguments, is given that many. If not,
+    /// it is reported.
+    fn as_many_args(&mut self, what: &str, n: usize, given: usize, span: Span) -> bool {
+        if given != n {
+            // #generic_type_use, #generic_alias_use
+            let message = match n {
+                0 => format!("{what} takes no type arguments"),
+                1 => format!("{what} takes one type argument"),
+                2 => format!("{what} takes two type arguments"),
+                _ => format!("{what} takes {n} type arguments"),
+            };
+            self.error(category::TYPE, span, message);
+        }
+        given == n
     }
 
     /// A type or value argument for a parameter of `kind`
@@ -1039,7 +1070,8 @@ impl<'a> Checker<'a> {
             Res::Item(t) if self.res.item(t).kind == ItemKind::Trait => {
                 self.trait_header_params(t);
                 let ps = self.traits_params(t);
-                let args = self.type_args_for(&what, &ps, &b.args, b.span)?;
+                let kinds = self.param_kinds(&ps);
+                let args = self.bound_args(&what, &kinds, &b.args, b.span)?;
                 Some(Goal {
                     tr: TraitRef::Item(t),
                     args,
@@ -1051,7 +1083,7 @@ impl<'a> Checker<'a> {
                     ("A".to_string(), Kind::Usize),
                     ("B".to_string(), Kind::Usize),
                 ];
-                let args = self.args_by_kinds(&what, &kinds, &b.args, b.span)?;
+                let args = self.bound_args(&what, &kinds, &b.args, b.span)?;
                 Some(Goal {
                     tr: if bi.name() == "Lt" {
                         TraitRef::Lt

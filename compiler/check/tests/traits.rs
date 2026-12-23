@@ -420,6 +420,69 @@ fn a_refused_bound_is_reported_once_where_it_is() {
 }
 
 #[test]
+fn a_wrong_value_in_a_bound_or_header_is_reported_once() {
+    // #value_argument_fits_kind, #parameter_kind_errors: the rest of the bound
+    // or header still says what it says, so a use has no report of its own
+    let size = "(define size = {fn [forall T (N : usize) with [Leng T N]] |x : T -> usize| (value_of [N])})";
+    let meth = "(trait [Meth T (N : usize)] given T cnt : [T -> [Array u8 N]])";
+    let cases = [
+        // an impl's output
+        (8, format!("{size}\n(impl [Leng bool WRONG])\n(define a = (size true))")),
+        (
+            8,
+            format!("{meth}\n(impl [Meth bool WRONG] cnt = {{fn |x : bool -> [Array u8 3]| (array 1_u8 2_u8 3_u8)}})\n(define a : [Array u8 3] = (cnt true))"),
+        ),
+        // a bound of a function, in its body and at a use
+        (
+            8,
+            format!("{size}\n(define h = {{fn [forall T with [Leng T WRONG]] |x : T -> usize| (size x)}})\n(define a = (h 1_u8))"),
+        ),
+        (
+            7,
+            "(define h = {fn [forall (N : usize) with [Le N WRONG]] |x : [V N] -> usize| x.n})\n(define a = (h (V [2] n = 1)))".into(),
+        ),
+        // a supertrait, and what a bound on the trait says of its own
+        (
+            8,
+            format!("{size}\n(trait [Sup T] with [Leng T WRONG] sup : [T -> u8])\n(define h = {{fn [forall T with [Sup T]] |x : T -> usize| (size x)}})"),
+        ),
+        (
+            10,
+            format!("{meth}\n(trait [Sup T (N : usize)] given T with [Meth T N] sup : [T -> u8])\n(define two = {{fn |xs : [Array u8 2] -> u8| 1}})\n(define h = {{fn [forall T with [Sup T WRONG]] |x : T -> u8| (two (cnt x))}})"),
+        ),
+    ];
+    let wrong = [
+        ("(- 2 5)", "the value underflows"),
+        ("true", "expects a usize value, found a bool"),
+    ];
+    for (value, says) in wrong {
+        for (line, items) in &cases {
+            let items = items.replace("WRONG", value);
+            let reports = after_lengths(&items);
+            let [one] = &reports[..] else {
+                panic!("{items}\n{reports:?}");
+            };
+            assert!(
+                one.starts_with(&format!("src/main.tsc:{line}: error (type): ")),
+                "{one}"
+            );
+            assert!(one.ends_with(says), "{one}");
+        }
+    }
+    // a mistake beside it still has its report
+    assert_eq!(
+        after_lengths(&format!(
+            "{size}\n(impl [Leng bool (- 2 5)])\n(define a = (size \"s\"))\n(impl [Tr u8] tr = {{fn |x : bool -> u8| 1}})"
+        )),
+        [
+            "src/main.tsc:8: error (type): the value underflows",
+            "src/main.tsc:9: error (impl): string has no Leng impl",
+            "src/main.tsc:10: error (impl): tr must be a [u8 -> u8]",
+        ]
+    );
+}
+
+#[test]
 fn an_output_that_nobody_gave_is_not_as_given() {
     // #bounds_proved_at_call: U is i32 by the first place it stands in, so V
     // stays open. The bound names it, not a type argument, also where another
