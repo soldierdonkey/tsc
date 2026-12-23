@@ -1332,3 +1332,8 @@ None.
 - 2026-12-23, a sum that overflows twice in a copy: it counted as nested, so
   lookup refused it, with "no impl runs show2 here". Inferred: it is left alone
   like any other (mirrors the note above on an impl's output in a copy).
+- 2026-12-23, a value that does not fit beside a bound that only an impl with an
+  error of its own may prove: it has no report at that use until the impl is
+  fixed, since the bound does not count as proved. Left as it is: the bound's
+  output stays open too, so a report here needs a change in three places, for a
+  program that has a report already.
