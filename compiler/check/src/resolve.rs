@@ -1384,12 +1384,15 @@ impl<'a> Resolver<'a> {
                         .copied()
                         .or_else(|| self.out.prelude_item(&id.name));
                     if let Some(item) = top {
-                        let nr = NameRes {
-                            res: Res::Item(item),
-                            parts: 1,
-                        };
-                        self.out.names.insert(name.span, nr);
-                        self.mention(nr.res);
+                        // else it is left unresolved, as in resolve_name
+                        if !self.lacks_parameters(item) {
+                            let nr = NameRes {
+                                res: Res::Item(item),
+                                parts: 1,
+                            };
+                            self.out.names.insert(name.span, nr);
+                            self.mention(nr.res);
+                        }
                     } else if let Some(b) =
                         builtins::lookup(&id.name).filter(|b| b.kind() != BuiltinKind::SpecialForm)
                     {

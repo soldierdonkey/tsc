@@ -236,7 +236,8 @@ fn a_header_with_no_parameters_leaves_its_uses_quiet() {
 (define g = {fn |s : [S] -> u8| (S.a s)})
 (define h = {fn |s : [S u8] -> u8| (S.a [u8] s)})
 (define i = (+ (f s) (h r)))
-(define j = {fn |_ : Unit -> u8| (match s (S a = v) => v)})",
+(define j = {fn |_ : Unit -> u8| (match s (S a = v) => v)})
+(define k = {fn |x : u8 -> u8| (match x S => 1 _ => 2)})",
         "(enum [E] A |v : T| B)
 (define a = (E.A v = 1))
 (define b : [E u8] = (E.B [u8]))
@@ -261,6 +262,7 @@ fn a_header_with_no_parameters_leaves_its_uses_quiet() {
 (define g = {fn [forall T (M : usize) U with [Pad T M U]] |x : T -> [Array U M]| (pad x)})
 (define h = (len (g 1_u8)))
 (define i : [u8 -> [Array u8 2]] = g)
+(define j = {fn |x : u8 -> u8| (match x pad => 1 _ => 2)})
 (trait [Sub T] with [Pad T] sub : [T -> u8])
 (impl [Sub u8] sub = {fn |x : u8 -> u8| (pad x)})
 (define f = (sub 1_u8))",
