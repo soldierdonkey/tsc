@@ -428,8 +428,9 @@ accepted as the argument for the other, but they were refused in one list.
 
 So `same` gives both lists parameters of its own now, numbered by depth, while
 it compares them. `merge`, which fills in an error in one type from the other,
-had the same fault, and gave a wrong second report. Where a list would capture
-what is filled in, the error stays now.
+had the same fault, and gave a wrong second report. It renames the list of one
+type to that of the other, whichever way captures nothing. If both ways would,
+the errors under that list stay.
 
 ### A value that does not fit its kind
 
@@ -1241,7 +1242,11 @@ None.
   the same reason. `#alias_expansion` says so, with examples (mirrors
   `#alias_value_flattening`, which says what a use of an alias does).
 - 2026-12-22, an error that can't be filled in without a capture: Inferred: it
-  stays (mirrors `fits` in `ty.rs`: an error fits everywhere).
+  stays, with the others under the same forall list (mirrors `fits` in `ty.rs`:
+  an error fits everywhere). At first they stayed whenever the list of the
+  second type could not take the parameters of the first, which lost the report
+  of a third type that differs. The first takes those of the second then, so
+  they stay only if neither can take the other's.
 - 2026-12-22, two types with one text: considered (a) leaving it open with the
   question on [the names in a type argument](#the-names-in-a-type-argument), (b)
   renaming the inner parameter in text and messages, and (c) making such a use

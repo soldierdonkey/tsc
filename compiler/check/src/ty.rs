@@ -880,26 +880,36 @@ pub fn merge(a: &Ty, b: &Ty) -> Ty {
     }
 }
 
-/// `a` with each error in it replaced by what `b`, which fits it, has there. An
-/// error stays where a forall list would capture a parameter of that. Without
-/// an error it is `a`, with the names of its parameters.
+/// `a` with each error in it replaced by what `b`, which fits it, has there.
+/// Without an error it is `a`, with the names of its parameters. A forall list
+/// with an error under it takes the parameters of b's list if that can't take
+/// its own.
 fn fill_errors(a: &Ty, b: &Ty) -> Ty {
     match (a, b) {
         (Ty::Error, _) => b.clone(),
         (Ty::Fn(x), Ty::Fn(y)) => {
-            let renamed;
-            let y = if y.forall.is_empty() {
-                y
-            } else {
-                renamed = Box::new(rename_params(y, &x.forall));
-                // A list inside b may have a parameter of a's list, and so
-                // capture it. Then a keeps its errors, which fit anything.
-                if !same(&Ty::Fn(renamed.clone()), b) {
-                    return a.clone();
+            if !a.has_error() {
+                return a.clone();
+            }
+            // `f`, whose type is `t`, with the forall list `to`, unless a
+            // parameter would then belong to another list
+            let rename = |f: &FnTy, t: &Ty, to: &[ParamId]| {
+                if f.forall == to {
+                    return Some(f.clone());
                 }
-                &renamed
+                let f = rename_params(f, to);
+                same(&Ty::Fn(Box::new(f.clone())), t).then_some(f)
             };
-            let mut f = (**x).clone();
+            let (mut f, y) = if let Some(y) = rename(y, b, &x.forall) {
+                ((**x).clone(), y)
+            } else if let Some(x) = rename(x, a, &y.forall) {
+                (x, (**y).clone())
+            } else {
+                // Neither list can take the other's parameters, so every error
+                // under a's stays. An error fits anything, so a third type
+                // that differs from b there then passes.
+                return a.clone();
+            };
             for (p, q) in f.params.iter_mut().zip(&y.params) {
                 *p = fill_errors(p, q);
             }
@@ -1446,12 +1456,24 @@ mod tests {
             let one = merge(x, y);
             assert!(fits(&one, x) && fits(&one, y), "{one:?}");
         }
-        // the error stays where its own list would capture what is filled in,
-        // and only there
+        // an inner list that would capture what is filled in takes the names of
+        // the other type's list
         let apart = list(a, list(b, Ty::Param(a)));
-        assert_eq!(merge(&error, &apart), error);
-        let error = list(t, list(b, Ty::Error));
-        assert_eq!(merge(&error, &apart), list(t, list(b, Ty::Param(t))));
+        let filled = list(t, list(b, Ty::Param(t)));
+        assert_eq!(merge(&error, &apart), filled);
+        assert_eq!(merge(&list(t, list(b, Ty::Error)), &apart), filled);
+        // the names are those of the first type if it has no error
+        let crossed = of(t, a, t);
+        for (x, y) in [(&outer, &crossed), (&crossed, &outer), (&apart, &error)] {
+            assert!(fits(x, y));
+            assert_eq!(merge(x, y), *x);
+        }
+        // each has a list inside that would capture the parameter of the other
+        let pair = |x: Ty, y: Ty| Ty::func(vec![x, y], Ty::Bool);
+        let error = list(t, list(a, pair(Ty::Param(t), Ty::Error)));
+        let other = list(a, list(t, pair(Ty::Param(a), Ty::Bool)));
+        assert!(fits(&error, &other));
+        assert_eq!(merge(&error, &other), error);
     }
 
     #[test]

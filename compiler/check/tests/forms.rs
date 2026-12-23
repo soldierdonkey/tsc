@@ -1137,6 +1137,21 @@ fn an_error_beside_a_copied_forall_list_has_one_report() {
             "src/main.tsc:4: error (type): Array takes two type arguments",
         ]
     );
+    // what b says where a has an error is kept, so c differs from it (3 and 4),
+    // though a list inside b has the parameter of a's list
+    let t = typed(
+        "(type [Q X Y] = [[forall T] T X Y -> u8])
+         (define f = {fn |a : [[Q [Array u8] [Array u8]] -> u8]
+                 b : [[[forall A] A [Array u8 3] [Q A A] -> u8] -> u8]
+                 c : [[[forall A] A [Array u8 4] [Q A A] -> u8] -> u8] -> Unit| (do
+             (let one = (list a b c))
+             (let two = (list b a c))
+             ())})",
+    );
+    assert_errors(
+        &t,
+        &["2 type", "2 type", "5 type_mismatch", "6 type_mismatch"],
+    );
 }
 
 #[test]
