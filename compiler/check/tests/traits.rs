@@ -452,7 +452,7 @@ fn a_wrong_value_in_a_bound_or_header_is_reported_once() {
         ),
     ];
     let wrong = [
-        ("(- 2 5)", "the value underflows"),
+        ("(- 2 5)", "(- 2 5) underflows"),
         ("true", "expects a usize value, found a bool"),
     ];
     for (value, says) in wrong {
@@ -475,7 +475,7 @@ fn a_wrong_value_in_a_bound_or_header_is_reported_once() {
             "{size}\n(impl [Leng bool (- 2 5)])\n(define a = (size \"s\"))\n(impl [Tr u8] tr = {{fn |x : bool -> u8| 1}})"
         )),
         [
-            "src/main.tsc:8: error (type): the value underflows",
+            "src/main.tsc:8: error (type): (- 2 5) underflows",
             "src/main.tsc:9: error (impl): string has no Leng impl",
             "src/main.tsc:10: error (impl): tr must be a [u8 -> u8]",
         ]
@@ -1155,6 +1155,63 @@ fn an_impls_output_that_nests_is_reported_where_it_is_read() {
     ())}})"
     ));
     assert_eq!(t.reports, [] as [&str; 0]);
+}
+
+#[test]
+fn an_impls_output_that_does_not_fit_is_reported_where_it_is_read() {
+    // #value_argument_fits_kind, #impl_value_arguments: at a call, where a
+    // function is used as a value, or where another impl's bound reads it. An
+    // output that nothing reads is no error
+    let impls = "(impl [Leng u8 4294967295])
+(impl [forall T (N : usize) with [Leng T N]] [Leng [W T] (+ N 1)])
+(impl [forall T with [Leng [W T] 3]] [Leng [Option T] 1])
+(impl [forall (N : usize)] [Kin [V N] [Array u8 (+ N 1)]])
+(define size = {fn [forall T (N : usize) with [Leng T N]] |x : T -> usize| (value_of [N])})
+(define kin = {fn [forall T U with [Kin T U]] |x : T -> Unit| ()})
+(define w : [W u8] = (W inner = 1_u8))
+";
+    let head = "(struct [W T] |inner : T|)
+(struct [V (N : usize)] |n : usize|)
+(trait [Leng T (N : usize)] given T)
+(trait [Kin T Out] given T)
+";
+    let leng = "the impl [Leng [W T] (+ 1 N)] gives (+ 1 4294967295), which overflows";
+    let kin = "the impl [Kin [V N] [Array u8 (+ 1 N)]] gives [Array u8 (+ 1 4294967295)], and (+ 1 4294967295) overflows";
+    let cases = [
+        ("(size w)", leng),
+        ("size [[W u8]]", leng),
+        ("(size (Option.None [u8]))", leng),
+        ("(kin (V [4294967295] n = 1))", kin),
+        ("kin [[V 4294967295]]", kin),
+    ];
+    for (value, says) in cases {
+        let t = typed(&format!("{head}{impls}(define a = {value})"));
+        let want = format!("src/main.tsc:12: error (type): {says}");
+        assert_eq!(t.reports, [want], "{value}");
+    }
+    let t = typed(&format!(
+        "{head}{impls}(define a = (kin (V [4294967294] n = 1)))"
+    ));
+    assert_eq!(t.reports, [] as [&str; 0]);
+}
+
+#[test]
+fn an_impls_entry_whose_type_does_not_fit_is_reported_there() {
+    // #value_argument_fits_kind, #impl_method_types: as for one that nests.
+    // The call has its own report
+    let over = "error (type): (+ 1 4294967295) overflows";
+    let t = typed(
+        "(trait [Grow T (N : usize)] given T grow : [T -> [Array u8 (+ N 1)]])
+(impl [Grow u8 4294967295] grow = {fn |x : u8 -> [Array u8 3]| (panic \"\")})
+(define a = (grow 1_u8))",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            format!("src/main.tsc:2: {over}"),
+            format!("src/main.tsc:3: {over}")
+        ]
+    );
 }
 
 #[test]

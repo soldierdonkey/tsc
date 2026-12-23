@@ -139,10 +139,10 @@ the order check of `#bounds_settle_outputs`, `#recursive_groups`,
 `#redundant_value_parameters`, `#subtraction_needs_bound`,
 `#no_subtraction_in_headers`, `#no_generic_function_headers`,
 `#no_generic_function_bounds`, `#sum_overflow`, `#private_in_public`, and every
-lint and warning. One rule is checked only in part, which
-[compiler-front-end-bugs](../docs/todo/compiler-front-end-bugs.md) is to fix:
-`#value_argument_fits_kind` at a call, but not where a type is filled in with no
-call. Where two impls overlap, lookup
+lint and warning. Of `#sum_overflow`, only what a copy shows is left out. A sum
+that the types at a call show is checked (`#value_argument_fits_kind`). One
+inside the callee is not, nor one that flattening takes out of its signature,
+and such a program may crash the interpreter. Where two impls overlap, lookup
 takes the first whose bounds hold, so a generic body and its copy may use
 different ones, and such a program may crash. The overlap
 check, once built, has to prove the bounds of each impl as goals of their own,

@@ -14,7 +14,7 @@ use super::expr::join_path;
 use super::{A_BOUND, Checker, LocalTy, fn_segments, name_text};
 use crate::ir;
 use crate::resolve::{ItemId, ItemKind, LocalId, ModuleId};
-use crate::ty::{self, Adt, FnTy, GArg, Goal, Kind, ParamId, TraitRef, Ty};
+use crate::ty::{self, Adt, FnTy, GArg, Goal, Kind, ParamId, TraitRef, Ty, Val, ValError};
 
 /// A struct or an enum: a struct has one variant, named as the struct.
 #[derive(Clone, Debug)]
@@ -73,6 +73,16 @@ impl AdtInfo {
         }
         ty.map(|t| (t, idx))
     }
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct AliasInfo {
+    pub(super) params: Vec<ParamId>,
+    pub(super) expansion: Ty,
+    /// Each expression that the expansion writes, also those that
+    /// flattening takes away: [Up (- A 1) 1] may be [Array u8 A], but A is not 0
+    /// (`#alias_value_flattening`). An alias used inside adds its own.
+    pub(super) values: Vec<Val>,
 }
 
 #[derive(Clone, Debug)]
@@ -447,8 +457,8 @@ impl<'a> Checker<'a> {
 
     // ---- aliases (#type_aliases) ----
 
-    /// An alias's parameters and expansion, or None after an error.
-    pub(super) fn alias(&mut self, id: ItemId) -> Option<(Vec<ParamId>, Ty)> {
+    /// An alias, read once, or None after an error.
+    pub(super) fn alias(&mut self, id: ItemId) -> Option<AliasInfo> {
         if let Some(a) = self.aliases.get(&id) {
             return a.clone();
         }
@@ -476,12 +486,14 @@ impl<'a> Checker<'a> {
             unreachable!()
         };
         self.alias_stack.push(id);
-        let expansion = self.in_fresh_ctx(module, |c| {
+        let (expansion, values) = self.in_fresh_ctx(module, |c| {
             for p in &params {
                 let n = c.params.name(*p).to_string();
                 c.cx.param_names.push(n);
             }
-            c.lower_ty(ty)
+            c.cx.alias_values = Some(Vec::new());
+            let expansion = c.lower_ty(ty);
+            (expansion, c.cx.alias_values.take().unwrap_or_default())
         });
         self.alias_stack.pop();
         if self.aliases.contains_key(&id) {
@@ -506,7 +518,11 @@ impl<'a> Checker<'a> {
                 );
             }
         }
-        let out = Some((params, expansion));
+        let out = Some(AliasInfo {
+            params,
+            expansion,
+            values,
+        });
         self.aliases.insert(id, out.clone());
         out
     }
@@ -518,14 +534,26 @@ impl<'a> Checker<'a> {
         args: &[ast::Type],
         span: Span,
     ) -> Ty {
-        let Some((params, expansion)) = self.alias(id) else {
+        let Some(alias) = self.alias(id) else {
             return Ty::Error;
         };
-        let Some(args) = self.type_args_for(what, &params, args, span) else {
+        let Some(args) = self.type_args_for(what, &alias.params, args, span) else {
             return Ty::Error;
         };
-        let s: ty::Subst = params.into_iter().zip(args).collect();
-        let t = self.flat(expansion.subst(&s), span);
+        let s: ty::Subst = alias.params.into_iter().zip(args).collect();
+        // flattening hides no error (#alias_value_flattening). A value that
+        // only nests may be one that flattening takes away
+        for v in &alias.values {
+            let v = v.subst(&s);
+            if let Some((v, e)) = v.fault()
+                && e != ValError::Nested
+            {
+                self.value_error(v, e, span);
+                return Ty::Error;
+            }
+            self.written(&v);
+        }
+        let t = self.flat(alias.expansion.subst(&s), span);
         // an argument may put an expression in a bound of a function type
         // (#alias_is_expansion, #bound_value_arguments)
         let Some(v) = ty::expression_in_bound(&t) else {
@@ -951,8 +979,9 @@ impl<'a> Checker<'a> {
                 if !free.is_disjoint(&lost) {
                     want = Ty::Error;
                 }
-                // no entry has a type that the header leaves nested
-                // (#nested_expressions_flatten)
+                // no entry has a type that the header leaves nested, or gives a
+                // value that does not fit (#nested_expressions_flatten,
+                // #value_argument_fits_kind)
                 let want = c.flat(want, e.value.span);
                 // an error is reported where it is
                 if !got.has_error() && !want.has_error() && !ty::same(&got, &want) {

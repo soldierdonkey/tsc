@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 11/22 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 12/22 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -31,7 +31,7 @@ only the spec has to say.
 | [Expressions in a bound](#expressions-in-a-bound) | Fixed: it was accepted | `typeck/mod.rs`, `no_expression`, and what calls it |
 | [An expression in an impl's input](#an-expression-in-an-impls-input) | Fixed: it was accepted | `typeck/items.rs`, `impl_info`; `typeck/lookup.rs`, `by_impl` |
 | [An alias nested in itself](#an-alias-nested-in-itself) | Fixed: it was accepted | `ty.rs`, `same_in` and `fill_errors` |
-| [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind) | Accepted | `ty.rs`; `typeck/call.rs`, `flat` |
+| [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind) | Fixed: it was accepted | `ty.rs`, `Val::fault`; `typeck/call.rs`, `flat`; `typeck/items.rs`, `expand_alias` |
 | [A subtraction that no bound proves safe](#a-subtraction-that-no-bound-proves-safe) | Accepted, and may crash the interpreter | nowhere yet; the bound solver in `typeck/lookup.rs` |
 | [A name after given that is no parameter](#a-name-after-given-that-is-no-parameter) | The compiler crashes on an invalid program | `typeck/items.rs`, the check of `given` |
 | [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
@@ -440,17 +440,33 @@ the errors under that list stay.
 (define main = {fn |-> Unit| (print "hi")})
 ```
 
-It prints `hi`. The length is -3, which does not fit a usize, so it is an error
-(`#value_argument_fits_kind`). A value that parameters are filled in to is
-checked at a call only. The places that `flat` in `typeck/call.rs` covers for a
-nested value need this check too.
+Fixed. It printed `hi`. The length is -3, which does not fit a usize, so it is
+an error at `[Mi 2 5]`, "(- 2 5) underflows" (`#value_argument_fits_kind`).
 
-An alias can also hide such a value. With `[Up (K : usize) (J : usize)]` for
+Only a value that is written out was checked. Where parameters are filled in, a
+value that does not fit was kept as it was, and passed for one expression. Now
+each place that reports a nested value reports this too: an alias, a field that
+is read, a pattern, a call, a function used as a value, an impl's output that
+lookup reads, and an impl's entry. A call whose bound fails reports only that. A
+value with parameters left in it, such as `(- 1 (+ N 3))`, is the same error if
+it fits for none of their values.
+
+An alias also hid such a value. With `[Up (K : usize) (J : usize)]` for
 `[Array u8 (+ K J)]` and `(type [Q (A : usize)] = [Up (- A 1) 1])`, the
 expansion of `[Q 0]` holds `(- 0 1)`, so it is an error (`#alias_is_expansion`).
-It is accepted, since the expansion of Q is flattened to `[Array u8 A]` before
-A is filled in. A name that cancels hides one in the same way: `[P 8 9]` with
-`(type [P (A : usize) (B : usize)] = [Pair [Array u8 B] [Up (- A B) B]])`.
+It was accepted, since the expansion of Q is flattened to `[Array u8 A]` before
+A is filled in. A name that cancels hid one in the same way: `[P 8 9]` with
+`(type [P (A : usize) (B : usize)] = [Pair [Array u8 B] [Up (- A B) B]])`. Now
+an alias keeps each expression that its expansion writes, and a use fills in and
+checks each one. `#alias_value_flattening` says so.
+
+What only a copy shows is not checked, such as `(value_of [(+ N 1)])` in a fn
+that is called with 4294967295 for N. That is `#sum_overflow`, which stays in
+Checks left for later in `compiler/README.md`.
+
+Found on the way: a bound or a header with a wrong value in it was dropped as a
+whole, so `(impl [Leng u8 (- 2 5)])` also gave "u8 has no Leng impl" at a use.
+Now only that argument is unknown.
 
 ### A subtraction that no bound proves safe
 
@@ -842,7 +858,7 @@ One commit or a few for each, with a test that fails before the fix.
       `#bound_value_arguments` and `#impl_value_arguments` out of the same
       sentence there. The step that takes out its last rule deletes it.
 - [x] [An alias nested in itself](#an-alias-nested-in-itself).
-- [ ] [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind).
+- [x] [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind).
       Take `#value_argument_fits_kind` out of that sentence too.
 - [ ] [A subtraction that no bound proves
       safe](#a-subtraction-that-no-bound-proves-safe). Take
@@ -885,12 +901,13 @@ One commit or a few for each, with a test that fails before the fix.
   `spec/conventions.tscd`, for examples that are only one
 - `spec/types.tscd`, for the kinds in a forall list
 - `spec/declarations.tscd`, for a default that builds its own type, for an
-  alias in an impl's input, and for an alias's forall list
+  alias in an impl's input, for an alias's forall list, and for a value that an
+  alias hides
 - `spec/canonical-text.tscd`, for a fn in a generic type's default, and for a fn
   whose type holds a generic one
 - `spec/value-parameters.tscd`, for nested value arguments in a pattern, literal
-  offsets, names that cancel, the parameters that a call counts, and where an
-  expression may appear
+  offsets, names that cancel, the parameters that a call counts, where an
+  expression may appear, and where a value that does not fit is an error
 - `spec/traits.tscd`, for an expression in a bound
 
 ## Open questions
@@ -1164,7 +1181,7 @@ None.
 - 2026-12-22, a result below 0 whatever its parameters are: Inferred: it does
   not fit its kind, and is no missing bound, since none would help (mirrors
   `(- 2 5)` at `#value_argument_fits_kind`). Until [that
-  step](#a-value-that-does-not-fit-its-kind) its message is that it cannot be
+  step](#a-value-that-does-not-fit-its-kind) its message was that it cannot be
   one expression.
 - 2026-12-22, whether flattening hides an underflow: `(+ (- 8 N) 1)` at N = 9 is
   0, though `(- 8 N)` is below 0. Inferred: the spec needs no rule for it
@@ -1253,3 +1270,41 @@ None.
   of an alias an error. Inferred: (a), so nothing changes in the text (mirrors
   the decision on the names in a type argument). (c) would refuse `[P [P u8]]`
   too.
+- 2026-12-23, where a value that does not fit is an error: Inferred: where one
+  that stays nested is, so a field that nothing reads, a parameter that a call
+  leaves out and a field that `..source` copies are none (mirrors the decision
+  on patterns, `#nested_expressions_flatten`). `#value_argument_fits_kind` says
+  so now.
+- 2026-12-23, a value with parameters left in it: Inferred: it is this error if
+  it fits for none of their values, since no bound can help (mirrors `(- 2 5)`
+  at `#value_argument_fits_kind`). One that fits for some is
+  `#subtraction_needs_bound` or `#sum_overflow`.
+- 2026-12-23, a value that an alias hides: considered (a) an alias that keeps
+  its expansion as written until its parameters are filled in, and (b) a list of
+  the expressions that it writes, beside the flat expansion. Inferred: (b), and
+  the error is at the use (mirrors `#alias_is_expansion`). With (a), values
+  would not be in normal form, which all of `ty.rs` counts on.
+- 2026-12-23, an alias that writes a subtraction: Inferred: its definition is no
+  error, and each use is checked (mirrors `#alias_is_expansion`;
+  `#no_subtraction_in_headers` speaks of fields).
+- 2026-12-23, an error of an alias's own: Inferred: a use does not repeat it, so
+  the values that the wrong part writes are not kept (mirrors
+  `#alias_value_flattening`, and "an error is reported where it is" in
+  `typeck/lookup.rs`).
+- 2026-12-23, a call whose bound fails, and whose types then do not fit:
+  Inferred: only the bound is reported, since it is why (mirrors
+  `a_name_that_cancels_still_needs_its_bound` in
+  `compiler/check/tests/types.rs`).
+- 2026-12-23, the words of these errors: Inferred: "underflows" and "overflows",
+  also for a value that is written out, which had others (mirrors the examples
+  of `#value_argument_fits_kind` and `#sum_overflow`; the wording is
+  `#open_diagnostic_wording`). A sum that may fit but whose literal is too large
+  to write stays "cannot be one expression" (mirrors the note of 2026-12-22 on
+  such a literal).
+- 2026-12-23, an impl's output in a copy: Inferred: lookup leaves a sum that
+  overflows there as it was, and only the type pass refuses one (mirrors
+  `#sum_overflow` in Checks left for later). Otherwise the message would be that
+  no impl runs the method.
+- 2026-12-23, a wrong value in a bound or a header: Inferred: it is an error
+  type there, and the rest still counts (mirrors `without_expressions` in
+  `ty.rs`). A type can't hold one, since an array's length is always a value.

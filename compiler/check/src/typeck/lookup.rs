@@ -59,9 +59,10 @@ pub enum LookupErr {
         output: usize,
         found: Box<Found>,
     },
-    /// An impl holds, but an output read off it cannot be one expression
-    /// (`#nested_expressions_flatten`).
-    Nested {
+    /// An impl holds, but an output read off it has a value that is no value
+    /// argument: it cannot be one expression (`#nested_expressions_flatten`),
+    /// or does not fit its kind (`#value_argument_fits_kind`).
+    Value {
         goal: Goal,
         /// Which of its outputs, counted from 0.
         output: usize,
@@ -96,6 +97,10 @@ pub struct Solver<'t> {
     pub scope: &'t [Goal],
     /// The prelude's Canonical.
     pub canonical: Option<ItemId>,
+    /// Whether an output must fit its kind (`#value_argument_fits_kind`). For a
+    /// copy, only one that nests fails, so most sums that overflow in it are
+    /// left alone: that is `#sum_overflow`, which is not checked yet.
+    pub outputs_fit: bool,
 }
 
 pub fn inputs_of(traits: &HashMap<ItemId, TraitInfo>, tr: TraitRef) -> usize {
@@ -239,9 +244,9 @@ impl Solver<'_> {
     /// arguments, the inputs. The headers of several may match, with bounds
     /// that keep them apart, so an impl whose bounds fail is passed over
     /// (`#several_headers_match`). A goal that repeats fails only the impl
-    /// that needs it (`#goal_stack`), and so does an output that nests
-    /// (`#nested_expressions_flatten`). When none is left, that is the failure
-    /// given if an impl has it, and else the first one's. Two impls that both
+    /// that needs it (`#goal_stack`), and so does an output with a value that is
+    /// no value argument ([`LookupErr::Value`]). When none is left, that is the
+    /// failure given if an impl has it, and else the first one's. Two impls that both
     /// hold overlap (`#no_overlap`), which is not checked yet: the first is
     /// taken.
     ///
@@ -251,7 +256,7 @@ impl Solver<'_> {
     /// meant, the goal has no error of its own: [`Proof::Meant`].
     fn by_impl(&self, g: &Goal, n: usize, stack: &mut Vec<Goal>) -> Result<Found, LookupErr> {
         let mut failed = None;
-        let mut nested = None;
+        let mut value = None;
         let mut meant = false;
         for (index, imp) in self.impls.iter().enumerate() {
             if imp.header.tr != g.tr {
@@ -283,19 +288,22 @@ impl Solver<'_> {
                         outputs: imp.header.args[n..].iter().map(|a| a.subst(&m)).collect(),
                         proof: Proof::Impl { index, subst: m },
                     };
-                    let bad = |a| ty::nested_arg(a).is_some();
+                    let bad = |a| match self.outputs_fit {
+                        true => ty::fault_arg(a).is_some(),
+                        false => ty::is_nested(a),
+                    };
                     let Some(output) = found.outputs.iter().position(bad) else {
                         return Ok(found);
                     };
                     // this impl holds, so no other does
-                    return Err(LookupErr::Nested {
+                    return Err(LookupErr::Value {
                         goal: g.clone(),
                         output,
                         found: Box::new(found),
                     });
                 }
-                Err(e @ LookupErr::Nested { .. }) => {
-                    nested.get_or_insert(e);
+                Err(e @ LookupErr::Value { .. }) => {
+                    value.get_or_insert(e);
                 }
                 Err(e) => {
                     failed.get_or_insert(e);
@@ -308,7 +316,7 @@ impl Solver<'_> {
                 proof: Proof::Meant,
             });
         }
-        let failed = nested.or(failed);
+        let failed = value.or(failed);
         Err(failed.unwrap_or_else(|| LookupErr::NoImpl(g.clone())))
     }
 
@@ -566,6 +574,7 @@ impl<'a> Checker<'a> {
             impls: &self.impls,
             scope: &self.cx.bounds,
             canonical: self.res.prelude_item("Canonical"),
+            outputs_fit: true,
         }
     }
 
@@ -673,7 +682,7 @@ impl<'a> Checker<'a> {
             }
             Err(e) => {
                 let category = match e {
-                    LookupErr::Nested { .. } => category::TYPE,
+                    LookupErr::Value { .. } => category::TYPE,
                     _ => category::IMPL,
                 };
                 let message = match e {
@@ -702,21 +711,22 @@ impl<'a> Checker<'a> {
                         self.gives(&bound, output, &found)
                     ),
                     // the code shows no such value, so the impl is named
-                    LookupErr::Nested {
+                    LookupErr::Value {
                         goal,
                         output,
                         found,
                     } => {
-                        let which = match ty::nested_arg(&found.outputs[output]) {
-                            Some(v) if matches!(found.outputs[output], GArg::Ty(_)) => {
-                                format!("and {}", self.show_arg(&GArg::Val(v)))
-                            }
-                            _ => "which".into(),
+                        let given = &found.outputs[output];
+                        let (v, e) = ty::fault_arg(given).expect("a value with a fault");
+                        // the part that has it, unless that is the output
+                        let v = GArg::Val(v);
+                        let which = if v == *given {
+                            "which".into()
+                        } else {
+                            format!("and {}", self.show_arg(&v))
                         };
-                        format!(
-                            "{}, {which} cannot be one expression",
-                            self.gives(&goal, output, &found)
-                        )
+                        let gives = self.gives(&goal, output, &found);
+                        format!("{gives}, {which} {}", e.words())
                     }
                 };
                 self.error(category, span, message);

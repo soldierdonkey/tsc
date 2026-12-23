@@ -367,8 +367,9 @@ impl<'a> Checker<'a> {
     }
 
     /// The type of a field that the pattern `q` matches. A `_` does not read
-    /// the field, so the type may be left nested there
-    /// (`#nested_expressions_flatten`).
+    /// the field, so a value in the type may be left nested there
+    /// (`#nested_expressions_flatten`), or not fit its kind
+    /// (`#value_argument_fits_kind`).
     fn field_ty(&mut self, declared: &Ty, s: &Subst, q: &ast::Pattern) -> Ty {
         let t = declared.subst(s);
         match q.kind {

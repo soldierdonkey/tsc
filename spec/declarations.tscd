@@ -639,6 +639,9 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ;   inside another is flattened, as a call's result is
 ;   (#nested_expressions_flatten). One that cannot be flattened is an error,
 ;   since an alias has its expansion's errors (#alias_is_expansion).
+;   Flattening hides no error: each value argument that the expansion
+;   writes must fit its kind (#value_argument_fits_kind), also one that
+;   flattening takes away.
 
 ; with Couple (#generic_types) and Show (#trait_declarations):
 (type Grid = [List [List u8]])
@@ -696,6 +699,11 @@ t.first                             ; returns: 1                                
     ; ok: [Over (+ M 1)] expands to [Dial (+ (+ M 1) 1)], which flattens  [#alias_value_flattening]
 {fn [forall (M : usize)] |d : [Over (max M 2)] -> usize| 0}
     ; error: (+ (max M 2) 1) cannot be one expression  [#alias_value_flattening]
+(type [Level (N : usize)] = [Over (- N 1)])
+{fn [forall (M : usize) with [Lt 0 M]] |d : [Level M] -> [Dial M]| d}
+    ; ok: (+ (- M 1) 1) flattens to M  [#alias_value_flattening]
+{fn |d : [Level 0] -> usize| 0}
+    ; error: (- 0 1) underflows, though [Level M] is [Dial M]  [#alias_value_flattening, #value_argument_fits_kind]
 (impl [forall (M : usize)] [Show [Over M]] ...)
     ; error: [Over M] is [Dial (+ M 1)], and an input holds no expression  [#structure_checks_expand, #impl_value_arguments]
 

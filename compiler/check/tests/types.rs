@@ -624,7 +624,6 @@ fn literal_offsets_combine_on_both_sides_of_a_subtraction() {
         ("[Up (- 8 N) M]", "(- (+ 8 M) N)"),
         ("[Up (- N M) 1]", "(- (+ 1 N) M)"),
         ("[Up (- 8 N) 4294967295]", "(+ 4294967295 (- 8 N))"),
-        ("[Dn 1 (+ N 3)]", "(- 1 (+ 3 N))"),
     ];
     for (ty, shown) in refused {
         let t = typed(&format!(
@@ -650,19 +649,12 @@ fn a_name_that_is_added_and_subtracted_cancels() {
 (define f = {{fn [forall (N : usize) with [Le N 8]] |r : [Row (- 8 N) N] -> [Array u8 8]| r.xs}})"
     ));
     assert_eq!(t.reports, [] as [&str; 0]);
-    let refused = [
-        // below 0 whatever N is
-        ("[Dn N (+ N 1)]", "(- N (+ 1 N))"),
-        // more than one name is left
-        ("[Dn (+ N M) (+ L 1)]", "(- (+ M N) (+ 1 L))"),
-    ];
-    for (ty, shown) in refused {
-        let t = typed(&format!(
-            "{UP_DOWN}(define f = {{fn [forall (N : usize) (M : usize) (L : usize)] |x : {ty} -> Unit| ()}})"
-        ));
-        let want = format!("src/main.tsc:3: error (type): {shown} cannot be one expression");
-        assert_eq!(t.reports, [want], "{ty}");
-    }
+    // more than one name is left
+    let t = typed(&format!(
+        "{UP_DOWN}(define f = {{fn [forall (N : usize) (M : usize) (L : usize)] |x : [Dn (+ N M) (+ L 1)] -> Unit| ()}})"
+    ));
+    let want = "src/main.tsc:3: error (type): (- (+ M N) (+ 1 L)) cannot be one expression";
+    assert_eq!(t.reports, [want]);
 }
 
 #[test]
@@ -761,6 +753,227 @@ fn an_alias_that_nests_is_reported_where_it_is_used() {
 (define g = {fn |b : [Up (max 2 3)] -> [Array u8 4]| b})",
     );
     assert_eq!(t.reports, [] as [&str; 0]);
+}
+
+// ---- #value_argument_fits_kind ----
+
+/// Aliases that flattening and cancelling take a - away from: a [Q A] is an
+/// [Array u8 A], and a [P A B] a pair of an [Array u8 B] and an [Array u8 A].
+const HIDDEN: &str = "(type [Q (A : usize)] = [Up (- A 1) 1])
+(type [P (A : usize) (B : usize)] = [Pair [Array u8 B] [Up (- A B) B]])
+(type [R (X : usize)] = [Q X])
+";
+
+#[test]
+fn a_value_that_does_not_fit_is_an_error_where_its_type_is_written() {
+    // #value_argument_fits_kind, #alias_value_flattening: one report, wherever
+    // a type is written, also for a value that flattening takes away
+    let types = [
+        ("[Array u8 (- 2 5)]", "(- 2 5) underflows"),
+        ("[Dn 2 5]", "(- 2 5) underflows"),
+        ("[Array u8 (+ 4294967295 1)]", "(+ 1 4294967295) overflows"),
+        ("[Up 4294967295 1]", "(+ 1 4294967295) overflows"),
+        ("[Q 0]", "(- 0 1) underflows"),
+        ("[R 0]", "(- 0 1) underflows"),
+        ("[P 8 9]", "(- 8 9) underflows"),
+    ];
+    let places = [
+        "(define f = {fn |x : BAD -> Unit| ()})",
+        "(define f = {fn |-> BAD| (panic \"\")})",
+        "(define f = {fn |-> Unit| (do (let x : BAD = (array 1_u8)) ())})",
+        "(define f = {fn |x : [List BAD] -> Unit| ()})",
+        "(define f = {fn |-> Unit| (do (let x = (Option.None [BAD])) ())})",
+        "(struct S |xs : BAD n : u8|)\n(define f = {fn |s : S -> u8| s.n})",
+        "(type Al = BAD)\n(define f = {fn |x : Al -> Al| x})",
+        "(type [Al A] = [Pair A BAD])\n(define f = {fn |x : [Al u8] -> [Al u8]| x})",
+        "(define f = {fn [forall T with [Kin T BAD]] |x : T -> Unit| (kin x)})",
+        "(impl [Show BAD] show = {fn |x : [Array u8 1] -> string| \"\"})",
+        "(impl [Kin u8 BAD])\n(define f = {fn |-> Unit| (kin 1_u8)})",
+    ];
+    for (ty, says) in types {
+        for place in places {
+            let place = place.replace("BAD", ty);
+            let t = typed(&format!(
+                "{UP_DOWN}{HIDDEN}(trait [Show T] show : [T -> string])
+(trait [Kin T U] given T)
+(define kin = {{fn [forall T U with [Kin T U]] |x : T -> Unit| ()}})
+{place}"
+            ));
+            let want = format!("src/main.tsc:9: error (type): {says}");
+            assert_eq!(t.reports, [want], "{place}");
+        }
+    }
+}
+
+#[test]
+fn an_alias_that_hides_a_subtraction_still_flattens() {
+    // #alias_value_flattening: a value that only nests is no error if
+    // flattening takes it away
+    let t = typed(&format!(
+        "{UP_DOWN}{HIDDEN}(define a = {{fn [forall (A : usize) with [Lt 0 A]] |x : [Q A] y : [R A] -> [Array u8 A]| (if true x y)}})
+(define b = {{fn |x : [Q 1] -> [Array u8 1]| x}})
+(define c = {{fn [forall (M : usize) with [Lt 0 M]] |x : [Q (max M 3)] -> [Array u8 (max M 3)]| x}})
+(define d = {{fn |x : [P 9 8] -> [Pair [Array u8 8] [Array u8 9]]| x}})
+(type [Wf (A : usize)] = [[forall (N : usize) with [Le A N]] [Array u8 N] -> [Array u8 (- N A)]])
+(define e = {{fn |g : [Wf 3] -> Unit| ()}})"
+    ));
+    assert_eq!(t.reports, [] as [&str; 0]);
+}
+
+#[test]
+fn a_use_does_not_repeat_what_its_alias_reports() {
+    // #alias_value_flattening: the expansion's own error is at the
+    // definition. What a use makes of the rest is an error of the use
+    let bound = "error (type): a bound holds no expression";
+    let cases = [
+        (
+            "[[forall (N : usize) with [Le (- A 1) N]] [Array u8 N] -> [Array u8 A]]",
+            bound,
+            false,
+        ),
+        (
+            "[Pair [Array u8 A] [Two (- A 1) 3]]",
+            "error (type): T expects a type, found a usize value",
+            false,
+        ),
+        ("[Pair [Q A] Nope]", "error (name): Nope is not bound", true),
+    ];
+    for (expansion, own, more) in cases {
+        let t = typed(&format!(
+            "{UP_DOWN}{HIDDEN}(type [Two (A : usize) T] = [Pair [Array u8 A] T])
+(type [Own (A : usize)] = {expansion})
+(define f = {{fn |x : [Own 0] -> Unit| ()}})"
+        ));
+        let mut want = vec![format!("src/main.tsc:7: {own}")];
+        if more {
+            want.push("src/main.tsc:8: error (type): (- 0 1) underflows".into());
+        }
+        assert_eq!(t.reports, want, "{expansion}");
+    }
+}
+
+#[test]
+fn a_value_that_fits_for_no_parameter_is_an_error() {
+    // #value_argument_fits_kind: no bound can help
+    let never = [
+        ("[Dn 1 (+ N 3)]", "(- 1 (+ 3 N)) underflows"),
+        ("[Dn N (+ N 1)]", "(- N (+ 1 N)) underflows"),
+        (
+            "[Dn (- N 4294967295) 5]",
+            "(- (- N 4294967295) 5) underflows",
+        ),
+        (
+            "[Up (+ N 4294967295) 5]",
+            "(+ 5 (+ 4294967295 N)) overflows",
+        ),
+    ];
+    for (ty, says) in never {
+        let t = typed(&format!(
+            "{UP_DOWN}(define f = {{fn [forall (N : usize) with [Le 4294967295 N]] |x : {ty} -> Unit| ()}})"
+        ));
+        let want = format!("src/main.tsc:3: error (type): {says}");
+        assert_eq!(t.reports, [want], "{ty}");
+    }
+    let t = typed(&format!(
+        "{UP_DOWN}(define f = {{fn [forall (N : usize)] |x : [Up N 4294967295] -> Unit| ()}})
+(define g = {{fn [forall (N : usize) with [Le N 0]] |x : [Dn 0 N] -> Unit| ()}})
+(define h = {{fn [forall (N : usize) with [Le 4294967295 N]] |x : [Dn N 4294967295] -> Unit| ()}})"
+    ));
+    assert_eq!(t.reports, [] as [&str; 0]);
+}
+
+/// What a use of N + 1 at the largest number says.
+const OVER: &str = "error (type): (+ 1 4294967295) overflows";
+
+#[test]
+fn a_field_that_does_not_fit_is_reported_where_it_is_read() {
+    // #value_argument_fits_kind, #nested_expressions_flatten: a field that
+    // nothing reads is no error
+    let cases = [
+        ("a.n", false),
+        ("(match a (Hi n = n xs = _) => n)", false),
+        ("(match a (Hi n = n ..) => n)", false),
+        ("(Hi.n (Hi ..a n = 2))", false),
+        ("(do (let x = a.xs) 1)", true),
+        ("(do (let x = Hi.xs [4294967295]) 1)", true),
+        ("(do (let x = (Hi.xs a)) 1)", true),
+        ("(do (let x = e.xs) 1)", true),
+        ("(match a (Hi xs = q ..) => 1)", true),
+        ("(match a (Hi xs = (array x ..) ..) => x)", true),
+        ("(Hi.n (Hi ..a xs = (array 1_u8)))", true),
+    ];
+    for (code, reads) in cases {
+        let t = typed(&format!(
+            "(struct [Hi (N : usize)] |n : u8 xs : [Array u8 (+ N 1)] @|)
+(enum [En (N : usize)] A |xs : [Array u8 (+ N 1)]| B |xs : [Array u8 (+ N 1)]|)
+(define f = {{fn |a : [Hi 4294967295] e : [En 4294967295] -> u8| {code}}})"
+        ));
+        let want: Vec<String> = if reads {
+            vec![format!("src/main.tsc:3: {OVER}")]
+        } else {
+            vec![]
+        };
+        assert_eq!(t.reports, want, "{code}");
+    }
+}
+
+#[test]
+fn a_call_that_does_not_fit_is_reported_once() {
+    // #value_argument_fits_kind: a parameter that the call gives, or its
+    // result, and the type of a function used as a value
+    let twice = "error (type): (+ 4294967295 4294967295) overflows";
+    let cases = [
+        ("(g [4294967295] (panic \"\"))", OVER),
+        ("(g [4294967295] (array 1_u8))", OVER),
+        ("(let k = g [4294967295])", OVER),
+        ("(local [4294967295] (panic \"\"))", OVER),
+        ("(let k = local [4294967295])", OVER),
+        ("(let k = append [u8] [4294967295] [1])", OVER),
+        ("(let k = cnt [u8] [4294967295])", OVER),
+        ("(append big big)", twice),
+        ("(let y = (rest (append big one)))", OVER),
+    ];
+    for (item, says) in cases {
+        let t = typed(&format!(
+            "(trait [Cnt T] cnt : [[forall (N : usize)] T [Array u8 N] -> [Array u8 (+ N 1)]])
+(impl [Cnt u8] cnt = {{fn [forall (N : usize)] |x : u8 a : [Array u8 N] -> [Array u8 (+ N 1)]| (fill [(+ N 1)] x)}})
+(define g = {{fn [forall (N : usize)] |pad : [Array u8 (+ N 1)] -> Unit| ()}})
+(define f = {{fn |big : [Array u8 4294967295] one : [Array u8 1] -> Unit| (do
+    (let local = {{fn [forall (N : usize)] |pad : [Array u8 (+ N 1)] -> Unit| ()}})
+    {item}
+    ())}})"
+        ));
+        assert_eq!(t.reports, [format!("src/main.tsc:6: {says}")], "{item}");
+    }
+}
+
+#[test]
+fn a_bound_that_fails_is_the_only_report() {
+    // #bounds_proved_at_call, #value_argument_fits_kind: the bound is why the
+    // value does not fit
+    let cases = [
+        ("(let y = (rest none))", "[Lt 0 0]"),
+        ("(let y = rest [u8] [0])", "[Lt 0 0]"),
+        ("(pad [9] (panic \"\"))", "[Le 9 8]"),
+        (
+            "(let y : [Array u8 1] = (pad [9] (array 1_u8)))",
+            "[Le 9 8]",
+        ),
+        ("(let y = pad [9])", "[Le 9 8]"),
+        ("(let y = local [9])", "[Le 9 8]"),
+    ];
+    for (item, goal) in cases {
+        let pad = "{fn [forall (N : usize) with [Le N 8]] |x : [Array u8 (- 8 N)] -> [Array u8 (- 8 N)]| x}";
+        let t = typed(&format!(
+            "(define pad = {pad})
+(define f = {{fn |none : [Array u8 0] -> Unit| (do
+    (let local = {pad})
+    {item}
+    ())}})"
+        ));
+        let want = format!("src/main.tsc:4: error (impl): {goal} does not hold");
+        assert_eq!(t.reports, [want], "{item}");
+    }
 }
 
 #[test]

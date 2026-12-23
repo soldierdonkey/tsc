@@ -744,7 +744,7 @@ impl<'a> Checker<'a> {
                 f.params.iter().map(|p| p.subst(&s)).collect(),
                 f.output.subst(&s),
             );
-            self.flat(ty, span)
+            self.flat_at_use(ty, proved, span)
         } else {
             // what fills in the rest may still flatten a nested value
             Ty::Fn(Box::new(FnTy {
@@ -795,7 +795,7 @@ impl<'a> Checker<'a> {
             f.params.iter().map(|p| p.subst(&s)).collect(),
             f.output.subst(&s),
         );
-        let ty = self.flat(ty, span);
+        let ty = self.flat_at_use(ty, proved, span);
         ir::Expr {
             kind: E::Instantiate {
                 value: Box::new(generic),

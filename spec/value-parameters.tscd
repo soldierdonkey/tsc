@@ -215,6 +215,10 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;   its kind is a compile error. A usize kind holds 0 to 2^32 - 1 on
 ;   every target (#size_types_checked_at_32), so (value_of [N]) always
 ;   fits a usize.
+;   A value that filling in parameters gives must fit too. It is an error
+;   in the places where one that stays nested is
+;   (#nested_expressions_flatten). Where one still has parameters in it,
+;   this rule refuses it only if it fits for none of their values.
 ;   why: at run time an overflow panics (#integer_overflow). A value
 ;   argument is always known at compile time, so the same fault is an error
 ; - #subtraction_needs_bound In generic code, (- A B) is an error unless the
@@ -242,6 +246,15 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;     the callee.
 
 {fn |xs : [Array u8 (- 2 5)] -> u8| ...}          ; error: (- 2 5) underflows  [#value_argument_fits_kind]
+(type [Drop (N : usize) (M : usize)] = [Array u8 (- N M)])
+{fn |xs : [Drop 2 5] -> u8| ...}
+    ; error: (- 2 5) underflows  [#value_argument_fits_kind, #alias_is_expansion]
+{fn [forall (N : usize)] |xs : [Drop 1 (+ N 3)] -> u8| ...}
+    ; error: (- 1 (+ N 3)) underflows, whatever N is  [#value_argument_fits_kind]
+{fn |s : [Shelf 4294967295] -> u8| s.ends.0}
+    ; error: (+ 4294967295 1) overflows, where the field is read  [#value_argument_fits_kind]
+{fn |s : [Shelf 4294967295] -> string| s.label}
+    ; ok: ends is not read  [#value_argument_fits_kind]
 {fn [forall T (N : usize)] |xs : [Array T N] -> [Array T (- N 1)]| ...}
     ; error: (- N 1) may underflow; add [Lt 0 N]  [#subtraction_needs_bound]
 (struct [Shorter (N : usize)] |xs : [Array u8 (- N 1)]|)

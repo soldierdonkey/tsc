@@ -490,7 +490,8 @@ impl Val {
     /// hold (`#nested_expressions_flatten`). An operand that is an expression
     /// of another operator is kept whole, so the result may still be nested
     /// ([`Val::is_flat`]). An error is a value that does not fit its kind
-    /// (`#value_argument_fits_kind`), or a literal too large to write.
+    /// (`#value_argument_fits_kind`), or a literal too large to write, which is
+    /// [`ValError::Nested`].
     pub fn normalize(&self) -> Result<Val, ValError> {
         match self {
             Val::Op(op, xs) => {
@@ -507,17 +508,51 @@ impl Val {
             _ => None,
         }
     }
+
+    /// What is wrong with the value, if anything, and the part of it that is
+    /// wrong: the innermost that does not fit its kind, or the whole value when
+    /// no one expression can hold it. [`Val::subst`] keeps such a value.
+    pub fn fault(&self) -> Option<(Val, ValError)> {
+        let Val::Op(_, xs) = self else {
+            return None;
+        };
+        match self.normalize() {
+            Ok(v) if v.is_flat() => None,
+            Ok(_) | Err(ValError::Nested) => Some((self.clone(), ValError::Nested)),
+            Err(e) => {
+                let mut inner = xs.iter().filter_map(Val::fault);
+                let inner = inner.find(|(_, e)| *e != ValError::Nested);
+                Some(inner.unwrap_or_else(|| (self.clone(), e)))
+            }
+        }
+    }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Why no value argument can be what an expression gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValError {
+    /// Below 0, whatever its parameters are (`#value_argument_fits_kind`).
     Underflow,
-    /// The largest value a usize kind holds on every target is 2^32 - 1
-    /// (`#value_argument_fits_kind`).
+    /// Above [`USIZE_KIND_MAX`], whatever its parameters are.
     Overflow,
+    /// It may fit, but no one expression can hold it
+    /// (`#nested_expressions_flatten`).
+    Nested,
 }
 
-/// The largest value of kind usize (`#value_argument_fits_kind`).
+impl ValError {
+    /// What a message says of the value.
+    pub fn words(self) -> &'static str {
+        match self {
+            ValError::Underflow => "underflows",
+            ValError::Overflow => "overflows",
+            ValError::Nested => "cannot be one expression",
+        }
+    }
+}
+
+/// The largest value of kind usize, which every target can hold
+/// (`#value_argument_fits_kind`).
 pub const USIZE_KIND_MAX: u64 = u32::MAX as u64;
 
 /// A sum or a difference taken apart: the terms added, those taken away, and a
@@ -550,8 +585,7 @@ impl Sum {
         }
     }
 
-    /// One expression if there is one, else a nested value. An error is a value
-    /// below 0 whatever its parameters are, or a literal too large to write.
+    /// One expression if there is one, else a nested value.
     fn value(self) -> Result<Val, ValError> {
         let Sum {
             mut plus,
@@ -566,29 +600,32 @@ impl Sum {
             }
             None => true,
         });
-        if minus.is_empty() {
-            return from_sum(plus, offset);
-        }
-        if plus.is_empty() && offset < 0 {
+        // each term is from 0 to the largest value
+        let max = USIZE_KIND_MAX as i128;
+        if offset + plus.len() as i128 * max < 0 {
             return Err(ValError::Underflow);
         }
-        let a = from_sum(plus, offset.max(0))?;
-        let b = from_sum(minus, (-offset).max(0))?;
+        if offset - minus.len() as i128 * max > max {
+            return Err(ValError::Overflow);
+        }
+        if offset.abs() > max {
+            // it may fit, but no signature can hold the literal
+            return Err(ValError::Nested);
+        }
+        if minus.is_empty() {
+            return Ok(from_sum(plus, offset));
+        }
+        let a = from_sum(plus, offset.max(0));
+        let b = from_sum(minus, (-offset).max(0));
         Ok(Val::Op(ValOp::Sub, vec![a, b]))
     }
 }
 
-/// The sum of the terms and an offset, which may be negative.
-fn from_sum(mut terms: Vec<Val>, offset: i128) -> Result<Val, ValError> {
+/// The sum of the terms and an offset, which is negative only beside a term.
+fn from_sum(mut terms: Vec<Val>, offset: i128) -> Val {
     terms.sort();
     if terms.is_empty() {
-        if offset < 0 {
-            return Err(ValError::Underflow);
-        }
-        if offset > USIZE_KIND_MAX as i128 {
-            return Err(ValError::Overflow);
-        }
-        return Ok(Val::Nat(offset as u64));
+        return Val::Nat(offset as u64);
     }
     if offset > 0 {
         terms.insert(0, Val::Nat(offset as u64));
@@ -600,9 +637,9 @@ fn from_sum(mut terms: Vec<Val>, offset: i128) -> Result<Val, ValError> {
     if offset < 0 {
         // of several terms, this is not one expression
         let c = Val::Nat((-offset) as u64);
-        return Ok(Val::Op(ValOp::Sub, vec![sum, c]));
+        return Val::Op(ValOp::Sub, vec![sum, c]);
     }
-    Ok(sum)
+    sum
 }
 
 fn norm_op(op: ValOp, xs: Vec<Val>) -> Result<Val, ValError> {
@@ -690,48 +727,54 @@ fn norm_op(op: ValOp, xs: Vec<Val>) -> Result<Val, ValError> {
     }
 }
 
-/// The first value argument in a type for which `bad` holds, those of the
-/// bounds in it included.
-fn find_val(t: &Ty, bad: fn(&Val) -> bool) -> Option<Val> {
+/// What `look` gives for the first value argument in a type that it gives
+/// anything for, those of the bounds in it included.
+fn find_val<T>(t: &Ty, look: fn(&Val) -> Option<T>) -> Option<T> {
     let mut found = None;
     // walk goes into the types
-    let mut look = |args: &[GArg]| {
+    let mut each = |args: &[GArg]| {
         let mut vals = args.iter().filter_map(|a| match a {
-            GArg::Val(v) if bad(v) => Some(v.clone()),
-            _ => None,
+            GArg::Val(v) => look(v),
+            GArg::Ty(_) => None,
         });
         found = found.take().or_else(|| vals.next());
     };
     t.walk(&mut |x| match x {
-        Ty::Adt(_, args) => look(args),
-        Ty::Fn(f) => f.bounds.iter().for_each(|b| look(&b.args)),
+        Ty::Adt(_, args) => each(args),
+        Ty::Fn(f) => f.bounds.iter().for_each(|b| each(&b.args)),
         _ => {}
     });
     found
 }
 
-fn find_val_arg(a: &GArg, bad: fn(&Val) -> bool) -> Option<Val> {
+fn find_val_arg<T>(a: &GArg, look: fn(&Val) -> Option<T>) -> Option<T> {
     match a {
-        GArg::Ty(t) => find_val(t, bad),
-        GArg::Val(v) => bad(v).then(|| v.clone()),
+        GArg::Ty(t) => find_val(t, look),
+        GArg::Val(v) => look(v),
     }
 }
 
-/// The first value argument in a type that is more than one expression
-/// (`#nested_expressions_flatten`).
-pub fn nested(t: &Ty) -> Option<Val> {
-    find_val(t, |v| !v.is_flat())
+/// What is wrong with the first value argument in a type that has a fault
+/// ([`Val::fault`]).
+pub fn fault(t: &Ty) -> Option<(Val, ValError)> {
+    find_val(t, Val::fault)
 }
 
 /// The same for a type or value argument.
-pub fn nested_arg(a: &GArg) -> Option<Val> {
-    find_val_arg(a, |v| !v.is_flat())
+pub fn fault_arg(a: &GArg) -> Option<(Val, ValError)> {
+    find_val_arg(a, Val::fault)
+}
+
+/// Whether a type or value argument holds more than one expression in one
+/// place, whatever its value is.
+pub fn is_nested(a: &GArg) -> bool {
+    find_val_arg(a, |v| (!v.is_flat()).then_some(())).is_some()
 }
 
 /// The first expression in a type or value argument. A bound and an impl's
 /// input hold none (`#where_expressions_appear`).
 pub fn expression(a: &GArg) -> Option<Val> {
-    find_val_arg(a, |v| !v.is_atom())
+    find_val_arg(a, |v| (!v.is_atom()).then(|| v.clone()))
 }
 
 /// The first expression in a bound of a function type in `t`
@@ -1368,8 +1411,56 @@ mod tests {
         // no signature can hold the literal
         assert_eq!(
             add(&less(8, &n), &nat(USIZE_KIND_MAX)).normalize(),
-            Err(ValError::Overflow)
+            Err(ValError::Nested)
         );
+    }
+
+    #[test]
+    fn a_value_that_fits_for_no_parameter() {
+        // #value_argument_fits_kind
+        let (n, m) = (p(0), p(1));
+        let nat = Val::Nat;
+        let max = USIZE_KIND_MAX;
+        let add = |x: &Val, y: &Val| op(ValOp::Add, vec![x.clone(), y.clone()]);
+        let sub = |x: &Val, y: &Val| op(ValOp::Sub, vec![x.clone(), y.clone()]);
+        let (under, over) = (Err(ValError::Underflow), Err(ValError::Overflow));
+        // each limit, and one past it
+        let cases = [
+            (sub(&n, &nat(max)), Ok(())),
+            (sub(&sub(&n, &nat(max)), &nat(1)), under),
+            (
+                sub(&sub(&add(&n, &m), &nat(max)), &nat(1)),
+                Err(ValError::Nested),
+            ),
+            (sub(&nat(0), &n), Ok(())),
+            (sub(&nat(1), &add(&n, &nat(2))), under),
+            (add(&nat(max), &n), Ok(())),
+            (add(&add(&nat(max), &n), &nat(1)), over),
+            (add(&sub(&nat(max), &n), &nat(max)), Err(ValError::Nested)),
+            (
+                op(ValOp::Add, vec![sub(&nat(max), &n), nat(max), nat(1)]),
+                over,
+            ),
+            (add(&nat(max), &nat(1)), over),
+            (sub(&nat(2), &nat(5)), under),
+        ];
+        for (v, want) in cases {
+            assert_eq!(v.normalize().map(|_| ()), want, "{v:?}");
+            let fault = want.err().map(|e| (v.clone(), e));
+            assert_eq!(v.fault(), fault, "{v:?}");
+        }
+        // the innermost part that does not fit, but not one that only nests
+        let low = sub(&nat(2), &nat(5));
+        let max_n = op(ValOp::Max, vec![nat(3), n.clone()]);
+        for v in [
+            add(&low, &nat(9)),
+            op(ValOp::Min, vec![nat(0), low.clone()]),
+            add(&add(&sub(&max_n, &m), &low), &nat(max)),
+        ] {
+            assert_eq!(v.fault(), Some((low.clone(), ValError::Underflow)), "{v:?}");
+        }
+        let v = sub(&add(&max_n, &nat(1)), &m);
+        assert_eq!(v.fault(), Some((v.clone(), ValError::Nested)));
     }
 
     #[test]

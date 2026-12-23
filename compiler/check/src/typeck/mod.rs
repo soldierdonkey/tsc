@@ -31,10 +31,11 @@ use crate::ir;
 use crate::prelude::Sigs;
 use crate::resolve::{ItemId, ItemKind, LocalId, LocalKind, ModuleId, Res, Resolution};
 use crate::ty::{
-    self, Adt, FnTy, GArg, Goal, Kind, Namer, ParamId, Params, TraitRef, Ty, Val, ValError, ValOp,
+    self, Adt, FnTy, GArg, Goal, Kind, Namer, ParamId, Params, TraitRef, Ty, Val, ValOp,
 };
 
 pub(crate) use expr::{accessor_ty, ctor_ty};
+use items::AliasInfo;
 pub use items::{AdtInfo, FieldInfo, ImplInfo, MethodInfo, TraitInfo, VariantInfo};
 
 /// The result of the type pass.
@@ -149,7 +150,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
             .aliases
             .into_iter()
             .filter_map(|(k, v)| match v {
-                Some((ps, t)) if ps.is_empty() => Some((k, t)),
+                Some(a) if a.params.is_empty() => Some((k, a.expansion)),
                 _ => None,
             })
             .collect(),
@@ -238,6 +239,9 @@ struct Ctx {
     /// literal's text names them (`#function_text_form`, `#example_fn_path`,
     /// `#default_fn_path`); monomorphization fills them in.
     generics: Vec<Vec<GArg>>,
+    /// Each expression that an alias's expansion writes so far, while its
+    /// definition is read ([`AliasInfo::values`]). None anywhere else.
+    alias_values: Option<Vec<Val>>,
 }
 
 #[derive(Default)]
@@ -262,7 +266,7 @@ pub(crate) struct Checker<'a> {
     define_values: HashMap<ItemId, ir::Expr>,
     adts: HashMap<Adt, AdtInfo>,
     adt_params: HashMap<ItemId, Vec<ParamId>>,
-    aliases: HashMap<ItemId, Option<(Vec<ParamId>, Ty)>>,
+    aliases: HashMap<ItemId, Option<AliasInfo>>,
     alias_stack: Vec<ItemId>,
     traits: HashMap<ItemId, TraitInfo>,
     trait_state: HashMap<ItemId, bool>,
@@ -480,6 +484,15 @@ impl<'a> Checker<'a> {
     /// method, which may mark trailing parameters `= _`
     /// (`#optional_parameters`).
     fn lower_ty_opt(&mut self, t: &ast::Type, allow_optional: bool) -> (Ty, usize) {
+        let written = self.values_written();
+        let out = self.lower_ty_in(t, allow_optional);
+        if out.0.is_error() {
+            self.forget_values(written);
+        }
+        out
+    }
+
+    fn lower_ty_in(&mut self, t: &ast::Type, allow_optional: bool) -> (Ty, usize) {
         match &t.kind {
             ast::TypeKind::Name(name) => (self.named_type(name, &[], t.span), 0),
             ast::TypeKind::App { head, args } => (self.named_type(head, args, t.span), 0),
@@ -787,21 +800,41 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Takes in a value argument that is written here, or that an alias used
+    /// here writes. An alias keeps those in its own expansion, which each use
+    /// of it checks (`#alias_value_flattening`).
+    fn written(&mut self, v: &Val) {
+        if let Some(values) = &mut self.cx.alias_values
+            && !v.is_atom()
+        {
+            values.push(v.clone());
+        }
+    }
+
+    /// How many values an alias's expansion has written so far.
+    fn values_written(&self) -> usize {
+        self.cx.alias_values.as_ref().map_or(0, Vec::len)
+    }
+
+    /// Drops the values after the first `n`: what wrote them has a report, so a
+    /// use of the alias has none for them.
+    fn forget_values(&mut self, n: usize) {
+        if let Some(values) = &mut self.cx.alias_values {
+            values.truncate(n);
+        }
+    }
+
     /// A value argument (`#value_argument_forms`), in normal form.
     fn lower_val(&mut self, a: &ast::Type, kind: Kind, pname: &str) -> Option<Val> {
         let v = self.val_atom_or_op(a, kind, pname, true)?;
         match v.normalize() {
-            Ok(v) => Some(v),
-            Err(ValError::Underflow) => {
-                self.error(category::TYPE, a.span, "the value underflows");
-                None
+            Ok(v) => {
+                self.written(&v);
+                Some(v)
             }
-            Err(ValError::Overflow) => {
-                self.error(
-                    category::TYPE,
-                    a.span,
-                    "the value does not fit a usize on every target",
-                );
+            Err(e) => {
+                // #value_argument_fits_kind
+                self.value_error(v, e, a.span);
                 None
             }
         }
@@ -931,8 +964,11 @@ impl<'a> Checker<'a> {
         let ps: Vec<ParamId> = f.params.iter().map(|p| self.declare_param(p)).collect();
         let mut bounds = Vec::new();
         for b in &f.bounds {
+            let written = self.values_written();
             if let Some(g) = self.lower_bound(b) {
-                self.no_expression(&g.args, &b.args, A_BOUND);
+                if self.no_expression(&g.args, &b.args, A_BOUND) {
+                    self.forget_values(written);
+                }
                 // #bound_names: a bound names a parameter
                 let mut free = HashSet::new();
                 for a in &g.args {
@@ -1042,13 +1078,16 @@ impl<'a> Checker<'a> {
 
     /// Reports each argument of a bound or an impl's input that holds an
     /// expression (`#where_expressions_appear`), also inside a type and in what
-    /// an alias expands to (`#structure_checks_expand`).
-    fn no_expression(&mut self, args: &[GArg], written: &[ast::Type], place: &str) {
+    /// an alias expands to (`#structure_checks_expand`). Gives whether one does.
+    fn no_expression(&mut self, args: &[GArg], written: &[ast::Type], place: &str) -> bool {
+        let mut found = false;
         for (a, w) in args.iter().zip(written) {
             if let Some(v) = ty::expression(a) {
                 self.expression_error(a, v, place, w.span);
+                found = true;
             }
         }
+        found
     }
 
     /// A type is shown with the expression in it, which an alias may hide.

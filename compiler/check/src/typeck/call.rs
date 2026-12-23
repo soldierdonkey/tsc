@@ -17,7 +17,7 @@ use super::{Checker, SigParam, name_text};
 use crate::builtins::{BuiltinId, BuiltinKind};
 use crate::ir::{self, Callee, ExprKind as E, FnRef};
 use crate::resolve::{ItemKind, Res};
-use crate::ty::{self, Adt, FnTy, GArg, Goal, ParamId, Subst, Ty, Val};
+use crate::ty::{self, Adt, FnTy, GArg, Goal, ParamId, Subst, Ty, Val, ValError};
 
 /// What messages call a callee that is no name.
 pub(super) const UNNAMED: &str = "the function";
@@ -766,13 +766,14 @@ impl<'a> Checker<'a> {
             t.free_params(&mut free);
             !free.is_disjoint(&open.failed)
         };
-        // every argument fits its parameter. None can fit one whose type is
-        // left nested (#nested_expressions_flatten), so that is the error
+        // every argument fits its parameter. None can fit one whose type holds
+        // a value that is no value argument (#value_argument_fits_kind,
+        // #nested_expressions_flatten), so that is the error
         let mut out_args = Vec::new();
-        let mut nested = None;
+        let mut fault = None;
         for (pi, v, conflicted) in irs {
             let want = sig.params[pi].subst(&s);
-            let bad = ty::nested(&want);
+            let bad = ty::fault(&want);
             if bad.is_none() && !conflicted && !want.has_error() && !lost(&want) {
                 let place = match &params[pi].name {
                     Some(n) => n.clone(),
@@ -780,29 +781,29 @@ impl<'a> Checker<'a> {
                 };
                 self.coerce(&v, &want, &place);
             }
-            nested = nested.or(bad);
+            fault = fault.or(bad);
             out_args.push((pi, v));
         }
         // the bounds, at the settled types (#bounds_proved_at_call). Only an
         // error type, which has a report, lets a failed output go without one
-        if !explained && !known.values().any(GArg::has_error) {
-            self.prove_at_use(text, &sig.forall, &sig.bounds, &known, &open, span);
-        }
+        let prove = !explained && !known.values().any(GArg::has_error);
+        let proved =
+            !prove || self.prove_at_use(text, &sig.forall, &sig.bounds, &known, &open, span);
         // a call whose arguments do not bind has no type to go on with
         let malformed = self.diags[before..]
             .iter()
             .any(|d| d.category == category::ARITY);
         let mut output = sig.output.subst(&s);
-        nested = nested.or_else(|| ty::nested(&output));
-        if malformed || nested.is_some() || lost(&output) {
+        fault = fault.or_else(|| ty::fault(&output));
+        if malformed || fault.is_some() || lost(&output) {
             output = Ty::Error;
         }
         // one error for the call. What is open is reported, and may be why
-        if let Some(v) = nested
+        if let Some(fault) = fault
             && !malformed
             && open.is_empty()
         {
-            self.nested_error(v, span);
+            self.fault_at_use(fault, proved, span);
         }
         let targs_out: Vec<GArg> = sig
             .forall
@@ -845,23 +846,35 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// A type with parameters filled in, or an error type if that left a value
-    /// argument nested, which is reported here (`#nested_expressions_flatten`).
+    /// A type with parameters filled in, or an error type if that gave a value
+    /// that is no value argument, which is reported here: one that does not fit
+    /// its kind (`#value_argument_fits_kind`), or one that is left nested
+    /// (`#nested_expressions_flatten`).
     pub(super) fn flat(&mut self, t: Ty, span: Span) -> Ty {
-        let Some(v) = ty::nested(&t) else {
+        self.flat_at_use(t, true, span)
+    }
+
+    /// The same for the type of a function where it is used, with whether its
+    /// bounds are `proved` there.
+    pub(super) fn flat_at_use(&mut self, t: Ty, proved: bool, span: Span) -> Ty {
+        let Some(fault) = ty::fault(&t) else {
             return t;
         };
-        self.nested_error(v, span);
+        self.fault_at_use(fault, proved, span);
         Ty::Error
     }
 
-    fn nested_error(&mut self, v: Val, span: Span) {
+    /// Reports a value that a function's type has where it is used. One that
+    /// does not fit its kind has no report if a bound failed: that is why.
+    fn fault_at_use(&mut self, (v, e): (Val, ValError), proved: bool, span: Span) {
+        if proved || e == ValError::Nested {
+            self.value_error(v, e, span);
+        }
+    }
+
+    pub(super) fn value_error(&mut self, v: Val, e: ValError, span: Span) {
         let shown = self.show_arg(&GArg::Val(v));
-        self.error(
-            category::TYPE,
-            span,
-            format!("{shown} cannot be one expression"),
-        );
+        self.error(category::TYPE, span, format!("{shown} {}", e.words()));
     }
 
     /// `(list ...)` and `(array ...)` (`#list_builtin`, `#array_builtin`).
