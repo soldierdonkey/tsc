@@ -191,6 +191,8 @@ first_or                                     ; type: [[forall T] [List T] T -> T
 (apply [i32] [bool] 3 {fn |n : i32 -> bool| (> n 2)})  ; returns: true; T is i32, U is bool  [#type_parameters_per_call]
 (apply [Employee] [string] jane Employee.name)
     ; returns: "jane"; an accessor is a function (#struct_field_access)  [#forall_list]
+({fn [forall T] |x : T -> [List T]| (list x)} 1_u8)
+    ; returns: (list 1); a generic fn called directly, with T as u8  [#type_parameters_per_call]
 (define pair_up = {fn [forall A B] |a : A b : B -> [Couple A B]| (Couple [A] [B] first = a second = b)})
 (pair_up [i32] [string] 1 "one")             ; type: [Couple i32 string]                    [#forall_list]
 (trait [Shape T] area : [T -> f64])
