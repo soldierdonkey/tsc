@@ -1879,6 +1879,33 @@ fn a_max_of_zeros_is_zero() {
 }
 
 #[test]
+fn a_call_that_leaves_a_nested_parameter_out_runs() {
+    // #nested_expressions_flatten, #omitted_arguments, #copy_source: in f, h
+    // and k a parameter that the call does not give has a type that is left
+    // nested. Every copy has a number there
+    let r = run("(define g = {fn [forall (N : usize)]
+             |a : [Array u8 N]
+              b : [Option [Array u8 (+ N 1)]] = (Option.None [[Array u8 (+ N 1)]])
+                 -> usize|
+             (value_of [N])})
+         (define f = {fn [forall (M : usize)] |x : [Array u8 (max M 3)] -> usize| (g x)})
+         (struct [Bn (N : usize)] |n : u8 xs : [Array u8 (+ N 1)]|)
+         (define h = {fn [forall (M : usize)] |b : [Bn (max M 3)] -> [Bn (max M 3)]|
+             (Bn ..b n = 2)})
+         (struct [Dn (N : usize)] |n : u8 xs : [Array u8 (+ N 1)] = (fill [(+ N 1)] 7_u8)|)
+         (define k = {fn [forall (M : usize)] |a : [Array u8 M] -> [Dn (max M 3)]|
+             (Dn [(max M 3)] n = 1)})
+         (define main = {fn |-> Unit| (do
+             (print (to_string (f [2] (array [u8] 1 2 3))))
+             (let b = (h [2] (Bn [3] n = 7 xs = (array [u8] 4 5 6 9))))
+             (print (to_string b.n))
+             (print (to_string b.xs.3))
+             (let d = (k (array [u8] 1 2 3 4 5)))
+             (print (to_string d.xs.5)))})");
+    assert_eq!(r.ok(), "3\n2\n9\n7\n");
+}
+
+#[test]
 fn literal_offsets_combine_in_a_program_that_runs() {
     // #nested_expressions_flatten: (+ (- 8 N) 1) is (- 9 N)
     let r = run("(define f = {fn [forall (N : usize) with [Le N 8]]

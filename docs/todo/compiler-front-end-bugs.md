@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 8/20 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 9/20 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -41,7 +41,7 @@ only the spec has to say.
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | The message is wrong | `typeck/lookup.rs`, `nobody_gave` |
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | The message is wrong | `typeck/call.rs`, `apply` |
 | [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | The category and the message are wrong | `typeck/expr.rs`, `settled` |
-| [Parameters that a call gives nothing](#parameters-that-a-call-gives-nothing) | Right, but the spec does not say so | none |
+| [Parameters that a call gives nothing](#parameters-that-a-call-gives-nothing) | Right, and the spec says so now | none |
 | [Type arguments for a parameter of a generic type](#type-arguments-for-a-parameter-of-a-generic-type) | Right, but the spec does not say so | none |
 | [The names in a type argument](#the-names-in-a-type-argument) | A temporary choice, with no question in the spec | none |
 
@@ -596,11 +596,13 @@ it, which cannot be one expression:
     (Bn ..b n = 2)})
 ```
 
-Both are accepted and run. `#nested_expressions_flatten` says "at a call", which
-can be read as the function's whole type, or as what the call gives and gets.
+Both are accepted and run. `#nested_expressions_flatten` said only "at a call",
+which could be read as the function's whole type, or as what the call gives and
+gets.
 
-Both stay as they are, as [decided](#decisions). The spec says so at
-`#nested_expressions_flatten`, with an example of the copy, and tests keep both.
+Fixed in the spec: both stay as they are, as [decided](#decisions).
+`#nested_expressions_flatten` says so, with an example of the copy, and tests
+keep both.
 
 ### Type arguments for a parameter of a generic type
 
@@ -688,7 +690,7 @@ One commit or a few for each, with a test that fails before the fix.
       `#nested_expressions_flatten`, as [decided](#decisions). Once the rule is
       checked everywhere, take `#nested_expressions_flatten` out of Checks left
       for later in `compiler/README.md`.
-- [ ] Value arguments, as [decided](#decisions): [literal offsets on the left of
+- [x] Value arguments, as [decided](#decisions): [literal offsets on the left of
       a subtraction](#literal-offsets-on-the-left-of-a-subtraction), names that
       cancel, and what the spec says of [parameters that a call gives
       nothing](#parameters-that-a-call-gives-nothing).
@@ -735,7 +737,8 @@ One commit or a few for each, with a test that fails before the fix.
 - `spec/declarations.tscd`, for a default that builds its own type
 - `spec/canonical-text.tscd`, for a fn in a generic type's default, and for a fn
   whose type holds a generic one
-- `spec/value-parameters.tscd`, for nested value arguments in a pattern
+- `spec/value-parameters.tscd`, for nested value arguments in a pattern, literal
+  offsets, names that cancel, and the parameters that a call counts
 
 ## Open questions
 

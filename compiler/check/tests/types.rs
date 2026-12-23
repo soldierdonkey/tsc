@@ -687,6 +687,51 @@ fn a_name_that_cancels_still_needs_its_bound() {
 }
 
 #[test]
+fn a_call_counts_only_the_parameters_that_it_gives() {
+    // #nested_expressions_flatten, #omitted_arguments, #copy_source: b, and xs
+    // of a [Bn (max M 3)], have a type that is left nested
+    let head = "(define g = {fn [forall (N : usize)]
+    |a : [Array u8 N]
+     b : [Option [Array u8 (+ N 1)]] = (Option.None [[Array u8 (+ N 1)]])
+        -> usize|
+    (value_of [N])})
+(struct [Bn (N : usize)] |n : u8 xs : [Array u8 (+ N 1)]|)
+";
+    let cases = [
+        // left out, and copied
+        ("|x : [Array u8 (max M 3)] -> usize| (g x)", false),
+        (
+            "|b : [Bn (max M 3)] -> [Bn (max M 3)]| (Bn ..b n = 2)",
+            false,
+        ),
+        // given, also beside a copy, and in a function used as a value
+        (
+            "|x : [Array u8 (max M 3)] -> usize| (g x b = (panic \"\"))",
+            true,
+        ),
+        (
+            "|b : [Bn (max M 3)] -> [Bn (max M 3)]| (Bn ..b xs = (panic \"\"))",
+            true,
+        ),
+        (
+            "|b : [Bn (max M 3)] -> Unit| (do (let k = g [(max M 3)]) ())",
+            true,
+        ),
+    ];
+    for (code, counts) in cases {
+        let t = typed(&format!(
+            "{head}(define f = {{fn [forall (M : usize)] {code}}})"
+        ));
+        let want: Vec<String> = if counts {
+            vec![format!("src/main.tsc:7: {BX_NESTS}")]
+        } else {
+            vec![]
+        };
+        assert_eq!(t.reports, want, "{code}");
+    }
+}
+
+#[test]
 fn an_alias_that_nests_is_reported_where_it_is_used() {
     // #alias_value_flattening, #nested_expressions_flatten: one error, at the
     // use, wherever a type is written
