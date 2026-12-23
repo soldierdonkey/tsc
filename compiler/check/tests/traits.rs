@@ -700,6 +700,39 @@ fn a_function_type_with_a_wrong_bound_is_not_compared() {
 }
 
 #[test]
+fn a_function_type_with_a_wrong_bound_needs_no_type_argument() {
+    // #unsettled_type_parameter, #bounds_settle_outputs: the bound may have
+    // been meant to settle any parameter of its list, so a use as a value has
+    // no report beside the bound's
+    let uses = |bound: &str| {
+        let ty = format!("[[forall T U with {bound}] u8 -> U]");
+        typed(&format!(
+            "(trait [Open T Out] given T open : [T -> Out])
+(struct S |f : {ty}|)
+(define a = {{fn |g : {ty} -> Unit| (do (let d = g) ())}})
+(define b = {{fn |s : S -> Unit| (do (let d = s.f) (list s.f) ())}})
+(define c = {{fn |mk : [-> {ty}] -> Unit| (do (let d = {{mk}}) ())}})"
+        ))
+        .reports
+    };
+    let at = |line: usize, message: &str| format!("src/main.tsc:{line}: error {message}");
+    let wrong = |message: &str| [2, 3, 5].map(|l| at(l, message)).to_vec();
+    assert_eq!(uses("[Opn u8 U]"), wrong("(name): Opn is not bound"));
+    assert_eq!(uses("[Open u8 Strin]"), wrong("(name): Strin is not bound"));
+    assert_eq!(uses("[Open Strin U]"), wrong("(name): Strin is not bound"));
+    let open = |write: &str| format!("(type): nothing settles T or U; {write}");
+    assert_eq!(
+        uses("[Open u8 U]"),
+        [
+            at(3, &open("write g [T] [U]")),
+            at(4, &open("write s.f [T] [U]")),
+            at(4, &open("write s.f [T] [U]")),
+            at(5, &open("give type arguments where the function is named")),
+        ]
+    );
+}
+
+#[test]
 fn what_a_wrong_impl_header_may_prove_is_quiet() {
     // #impl_header, #impl_lookup: an impl whose header has a report may be the
     // one that was meant to prove a goal

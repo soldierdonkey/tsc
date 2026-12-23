@@ -895,11 +895,19 @@ impl<'a> Checker<'a> {
         if f.forall.is_empty() {
             return v;
         }
-        let message = match &e.kind {
-            AstExpr::Fn(_) => {
-                let (f, span) = (f.clone(), v.span);
-                return self.instantiate(generic_closure(v), &f, UNNAMED, &[], span);
+        if let AstExpr::Fn(_) = &e.kind {
+            let (f, span) = (f.clone(), v.span);
+            return self.instantiate(generic_closure(v), &f, UNNAMED, &[], span);
+        }
+        // A bound with an error has its report, and what it may have been meant
+        // to settle needs none, as for a define's fn
+        if f.bounds.iter().any(|b| b.has_error()) {
+            let open = self.settle_by_bounds(&f.bounds, &mut Subst::new(), &f.forall);
+            if !open.failed.is_empty() {
+                return ir::Expr { ty: Ty::Error, ..v };
             }
+        }
+        let message = match &e.kind {
             AstExpr::Name { .. } => {
                 let text = self.src(v.span);
                 self.unsettled_message(&text, &f.forall, &Subst::new(), &f.forall)

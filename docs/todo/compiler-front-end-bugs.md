@@ -1626,3 +1626,10 @@ One commit or a few for each, with a test that fails before the fix.
   supertrait checked where a report leaves open what the header was meant to be:
   an input holds an expression, a parameter of the impl does not appear in it,
   or the trait's own header has a name twice.
+- 2026-12-23, a parameter whose generic type has a wrong bound: used as a value,
+  it had a second report, "nothing settles U; write g [U]". Found with the step
+  on a let-bound generic fn that its bounds settle. Inferred: the use has no
+  report, since the bound may have been meant to settle U (mirrors a define's
+  fn, and `settle_outputs` in `typeck/lookup.rs`). That goes for a wrong type in
+  a bound too, for a field, and for what a call gives. A wrong bound that says
+  nothing of what is open, as `[Lt (+ N 1) M]`, hides nothing.

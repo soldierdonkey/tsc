@@ -417,6 +417,11 @@ impl FnTy {
 }
 
 impl Goal {
+    /// Whether what it asks for is not known, for an error in it.
+    pub fn has_error(&self) -> bool {
+        self.tr == TraitRef::Error || self.args.iter().any(GArg::has_error)
+    }
+
     pub fn subst(&self, s: &Subst) -> Goal {
         Goal {
             tr: self.tr,
