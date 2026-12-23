@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 9/20 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 9/22 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -32,6 +32,8 @@ only the spec has to say.
 | [An expression in an impl's input](#an-expression-in-an-impls-input) | Accepted | `typeck/mod.rs`, `lower_bound` |
 | [An alias nested in itself](#an-alias-nested-in-itself) | Accepted | `ty.rs`, `same`; the expansion of an alias in `typeck/mod.rs` |
 | [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind) | Accepted | `ty.rs`; `typeck/call.rs`, `flat` |
+| [A subtraction that no bound proves safe](#a-subtraction-that-no-bound-proves-safe) | Accepted, and may crash the interpreter | nowhere yet; the bound solver in `typeck/lookup.rs` |
+| [A name after given that is no parameter](#a-name-after-given-that-is-no-parameter) | The compiler crashes on an invalid program | `typeck/items.rs`, the check of `given` |
 | [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [A let-bound generic fn that its bounds settle](#a-let-bound-generic-fn-that-its-bounds-settle) | A valid use is refused | `typeck/expr.rs`, `settled` |
@@ -403,6 +405,44 @@ It is accepted, since the expansion of Q is flattened to `[Array u8 A]` before
 A is filled in. A name that cancels hides one in the same way: `[P 8 9]` with
 `(type [P (A : usize) (B : usize)] = [Pair [Array u8 B] [Up (- A B) B]])`.
 
+### A subtraction that no bound proves safe
+
+```
+(define f = {fn [forall (N : usize)] |xs : [Array u8 8] -> [Array u8 N]|
+    (take [N] [(- 8 N)] xs)})
+(define main = {fn |-> Unit| (do
+    (let a = (f [9] (fill [8] 1_u8)))
+    (print (to_string (len a)))
+    (print (to_string (len (to_list a)))))})
+```
+
+It prints `9`, then `8`: the array holds fewer items than its type says. `(at
+[8] a)` then crashes the interpreter, "at past the end of an array". It should
+be an error in `f`, "(- 8 N) may underflow; add [Le N 8]": in generic code, a
+subtraction needs a bound that proves it (`#subtraction_needs_bound`). A type
+header has no bounds, so a field can't subtract from or with a value parameter
+at all (`#no_subtraction_in_headers`).
+
+Neither rule is checked anywhere: not in a signature, a body, a field's type or
+its default, nor in an impl's output. `(fill [(- 8 N)] 0_u8)` as a default
+crashes the interpreter too. The gap is older than this todo. But since [literal
+offsets](#literal-offsets-on-the-left-of-a-subtraction) combine and names
+cancel, some of these programs are accepted that were refused before, because
+their length stayed nested.
+
+### A name after given that is no parameter
+
+```
+(trait [Pad T (M : usize)] given T U M
+    pad : [T -> [Array u8 M]])
+(define main = {fn |-> Unit| (print "hi")})
+```
+
+The compiler panics, "range end index 3 out of range for slice of length 2". It
+should give an error at U: each name after given is a parameter of the header
+(`#given_list`). The check that the inputs come first runs after the one on the
+names, and takes as many parameters as there are names.
+
 ### Some type arguments for a let-bound generic fn
 
 ```
@@ -701,6 +741,12 @@ One commit or a few for each, with a test that fails before the fix.
 - [ ] [An alias nested in itself](#an-alias-nested-in-itself).
 - [ ] [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind).
       Take `#value_argument_fits_kind` out of that sentence too.
+- [ ] [A subtraction that no bound proves
+      safe](#a-subtraction-that-no-bound-proves-safe). Take
+      `#subtraction_needs_bound` and `#no_subtraction_in_headers` out of Checks
+      left for later in `compiler/README.md`.
+- [ ] [A name after given that is no
+      parameter](#a-name-after-given-that-is-no-parameter).
 - [x] A call of a let-bound generic fn, with [some type
       arguments](#some-type-arguments-for-a-let-bound-generic-fn) and with
       [named arguments](#named-arguments-for-a-let-bound-generic-fn).
@@ -1029,3 +1075,8 @@ None.
   does. At N = 9, `(+ (- 8 N) N)` is still 8, but the bound that `(- 8 N)` needs
   where it is written fails at the call, and a test keeps that. Of two valid
   operands, the result is below 0 exactly where it was before.
+- 2026-12-22, two steps added: the check of a subtraction, and the panic on a
+  name after given. The review of the step on literal offsets found both. For
+  the first, considered (a) a step here, (b) a todo of its own, and (c) only a
+  line in `compiler/README.md`. The owner chose (a): that step let more wrong
+  programs through the gap.
