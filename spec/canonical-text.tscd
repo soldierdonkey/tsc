@@ -336,6 +336,9 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 (define keep = {fn [forall T] |x : T -> [-> T]| {fn fetch |-> T| x}})
     ; warning: magic_string may be used here; fetch captures a T with no [Canonical T] bound  [#function_canonical_impl]
 {keep [u8] 5}    ; returns: <fn keep::fetch [u8] [-> u8] |x = 5|>                 [#function_text_form]
+(struct [Slot T] |held : T @ spare : [-> [List T]] = {fn none |-> [List T]| (list [T])}|)
+{Slot.spare (Slot 5_u8)}
+    ; returns: <fn Slot::spare::=none [u8] [-> [List u8]]>  [#default_fn_path, #function_text_form]
 factorial        ; returns: <fn factorial [u64 -> u64]>                           [#define_fn_path]
 sum_u32          ; returns: <fn std::prelude::+ [u32] [u32 u32 -> u32]>           [#text_describes_value, #method_text]
 fold [List i32] [i32] [u64]
