@@ -488,8 +488,8 @@ Fixed. It printed `9`, then `8`: the array held fewer items than its type says.
 `(at [8] a)` then crashed the interpreter, "at past the end of an array". It is
 an error in `f` now, "(- 8 N) may underflow; add [Le N 8]": in generic code, a
 subtraction needs a bound that proves it (`#subtraction_needs_bound`). A type
-header has no bounds, so a field can't subtract from or with a value parameter
-at all (`#no_subtraction_in_headers`).
+header has no bounds, so in a field it is an error too, unless it needs no bound
+or a function type's own bounds prove it (`#no_subtraction_in_headers`).
 
 Neither rule was checked anywhere: not in a signature, a body, a field's type or
 its default, nor in an impl's output. `(fill [(- 8 N)] 0_u8)` as a default

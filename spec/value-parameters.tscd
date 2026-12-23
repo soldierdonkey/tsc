@@ -225,20 +225,25 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;   facts in scope prove [Le B A] (#bound_facts). The error suggests that
 ;   bound, in its preferred spelling (#literal_bound): [Le M N] for (- N M),
 ;   and [Lt 0 N] for (- N 1).
-;   It is checked where it is written, and where an alias that writes it is
-;   used (#alias_value_flattening). One that a call fills in needs no proof
-;   of its own: the callee's bounds are goals there (#goals_at_call).
+;   A - is checked where it is written, or, if an alias writes it, where the
+;   alias is used (#alias_value_flattening). If no parameter of the alias is
+;   in it or in the facts around it (#facts_in_scope), no use can help to
+;   prove it, so an unproved one is an error of the alias itself.
+;   A - that a call fills in needs no proof of its own: the callee's bounds
+;   are goals there (#goals_at_call).
 ;   why: a fault in the callee is reported in the callee (#checked_once),
 ;   and the bound states what every caller must give
 ; - #no_subtraction_in_headers A type header takes no bounds
-;   (#only_functions_take_bounds), so a field cannot use - on a value
-;   parameter. A type that needs a smaller number takes it as a parameter of
-;   its own.
-;   A field's default has no bounds either, and an alias in a field hides
-;   no -. A function type in a field may have bounds of its own
-;   (#forall_bounds), which prove a - there as anywhere.
-;   Allowing bounds in type headers later would let fields use -, and
-;   breaks nothing.
+;   (#only_functions_take_bounds), so a - on a value parameter in a field is
+;   an error, unless:
+;   - it needs no bound, such as (- 4294967295 N), which the range of N's
+;     kind proves (#facts_in_scope); or
+;   - it is in a function type or a fn whose own bounds prove it
+;     (#forall_bounds).
+;   The same holds in a field's default, and an alias in a field hides no -.
+;   A type that needs a smaller number takes it as a parameter of its own.
+;   Allowing bounds in type headers later would let fields use - more
+;   freely, and breaks nothing.
 ; - #sum_overflow + needs no bound. A sum that does not fit is an error
 ;   at the call that makes the numbers concrete, with a trace through
 ;   the generic calls between. This is an exception to checking a
