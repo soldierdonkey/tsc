@@ -882,6 +882,45 @@ fn a_value_that_fits_for_no_parameter_is_an_error() {
     assert_eq!(t.reports, [] as [&str; 0]);
 }
 
+#[test]
+fn a_max_or_min_in_a_value_counts_for_what_it_can_be() {
+    // #value_argument_fits_kind: (max N 3) is at least 3, and (min N 3) at
+    // most. #alias_value_flattening: the expansion of H leaves K alone
+    let hidden = "(type [H (K : usize)] = [Pair [Array u8 K] [Dn (+ K 4294967295) K]])\n";
+    let cases = [
+        ("[H (max N 3)]", "(+ 4294967295 (max 3 N)) overflows"),
+        ("[H (min N 3)]", ""),
+        ("[Dn 2 (max N 3)]", "(- 2 (max 3 N)) underflows"),
+        ("[Dn (min N 3) 4]", "(- (min 3 N) 4) underflows"),
+        (
+            "[Up 4294967295 (max N 3)]",
+            "(+ 4294967295 (max 3 N)) overflows",
+        ),
+        (
+            "[Dn 3 (max N 3)]",
+            "(- 3 (max 3 N)) cannot be one expression",
+        ),
+        (
+            "[Up 4294967292 (max N 3)]",
+            "(+ 4294967292 (max 3 N)) cannot be one expression",
+        ),
+        (
+            "[Dn 3 (min N 4)]",
+            "(- 3 (min 4 N)) cannot be one expression",
+        ),
+    ];
+    for (ty, says) in cases {
+        let t = typed(&format!(
+            "{UP_DOWN}{hidden}(define f = {{fn [forall (N : usize)] |x : {ty} -> Unit| ()}})"
+        ));
+        let mut want = Vec::new();
+        if !says.is_empty() {
+            want.push(format!("src/main.tsc:4: error (type): {says}"));
+        }
+        assert_eq!(t.reports, want, "{ty}");
+    }
+}
+
 /// What a use of N + 1 at the largest number says.
 const OVER: &str = "error (type): (+ 1 4294967295) overflows";
 

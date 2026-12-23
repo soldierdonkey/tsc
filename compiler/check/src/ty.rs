@@ -617,12 +617,13 @@ impl Sum {
             }
             None => true,
         });
-        // each term is from 0 to the largest value
         let max = USIZE_KIND_MAX as i128;
-        if offset + plus.len() as i128 * max < 0 {
+        let (low, high) = sum_range(&plus);
+        let (less, most) = sum_range(&minus);
+        if offset + high - less < 0 {
             return Err(ValError::Underflow);
         }
-        if offset - minus.len() as i128 * max > max {
+        if offset + low - most > max {
             return Err(ValError::Overflow);
         }
         if offset.abs() > max {
@@ -636,6 +637,33 @@ impl Sum {
         let b = from_sum(minus, (-offset).max(0));
         Ok(Val::Op(ValOp::Sub, vec![a, b]))
     }
+}
+
+/// What a value of kind usize is at least and at most, whatever its parameters
+/// are. Each part is taken by itself, and fits its kind.
+fn range(v: &Val) -> (i128, i128) {
+    let max = USIZE_KIND_MAX as i128;
+    let each = |xs: &[Val], f: fn(i128, i128) -> i128| {
+        let ranges = xs.iter().map(range);
+        ranges.reduce(|(a, b), (c, d)| (f(a, c), f(b, d))).unwrap()
+    };
+    let (low, high) = match v {
+        Val::Nat(n) => (*n as i128, *n as i128),
+        Val::Op(ValOp::Add, xs) => sum_range(xs),
+        Val::Op(ValOp::Sub, xs) => {
+            let ((a, b), (c, d)) = (range(&xs[0]), range(&xs[1]));
+            (a - d, b - c)
+        }
+        Val::Op(ValOp::Min, xs) => each(xs, i128::min),
+        Val::Op(ValOp::Max, xs) => each(xs, i128::max),
+        _ => (0, max),
+    };
+    (low.clamp(0, max), high.clamp(0, max))
+}
+
+fn sum_range(xs: &[Val]) -> (i128, i128) {
+    let ranges = xs.iter().map(range);
+    ranges.fold((0, 0), |(a, b), (c, d)| (a + c, b + d))
 }
 
 /// The sum of the terms and an offset, which is negative only beside a term.
