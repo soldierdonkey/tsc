@@ -280,6 +280,12 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;   (define sum_u32 = + [u32]) gives
 ;   <fn std::prelude::+ [u32] [u32 u32 -> u32]>. A define's path appears
 ;   only when its value is a fn literal (#define_fn_path).
+;   Where the function's own fn literal writes the type of a generic
+;   function, as in {fn |g : [[forall U] U -> U] -> u8| 1}, the text has
+;   the names that the literal gives the type parameters there, not those
+;   of an annotation, or of a parameter or field that the function was
+;   given to. A function with no fn literal, such as a constructor, has the
+;   names of its declaration.
 ;   why: one function, one text
 ; - #capture_text Captures are sorted by name, and each is written like any
 ;   value (#value_text), in full even when its type is private to another
@@ -341,6 +347,8 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
     ; returns: <fn Slot::spare::=none [u8] [-> [List u8]]>  [#default_fn_path, #function_text_form]
 factorial        ; returns: <fn factorial [u64 -> u64]>                           [#define_fn_path]
 sum_u32          ; returns: <fn std::prelude::+ [u32] [u32 u32 -> u32]>           [#text_describes_value, #method_text]
+(define measure : [[[forall A] A -> A] -> u32] = {fn |_ : [[forall U] U -> U] -> u32| 1})
+measure          ; returns: <fn measure [[[forall U] U -> U] -> u32]>             [#text_describes_value]
 fold [List i32] [i32] [u64]
     ; returns: <fn std::prelude::fold [[List i32] i32] [u64] [[List i32] u64 [u64 i32 -> u64] -> u64]>  [#method_text]
 not              ; returns: <fn not [bool -> bool]>                               [#builtin_function_text]
