@@ -569,6 +569,20 @@ fn a_generic_fn_literal_called_directly_gets_copies() {
 }
 
 #[test]
+fn a_default_has_one_copy_for_each_set_of_type_arguments() {
+    // #field_defaults, #monomorphization: three calls fill it in, two of them
+    // at one type
+    let t = typed(
+        "(struct [S T] |x : T y : T = x|)
+         (define main = {fn |-> Unit| (do (S x = 1_u8) (S x = 2_u8) (S x = \"a\") ())})",
+    );
+    assert_errors(&t, &[]);
+    let p = t.c.program.as_ref().unwrap();
+    let copies = p.instances.iter().filter(|i| i.def.path == "main::S::y::=");
+    assert_eq!(copies.count(), 2);
+}
+
+#[test]
 fn a_generic_fns_own_name_makes_no_copy_of_its_own() {
     // #fn_name_per_call, #monomorphization: a call by the fn's own name and
     // one by its define's or its method's run the same copy. Each program

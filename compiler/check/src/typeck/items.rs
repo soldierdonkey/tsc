@@ -10,6 +10,7 @@ use syntax::Span;
 use syntax::ast::{self, Binder, ExprKind as AstExpr, ItemKind as AstItem};
 use syntax::diag::category;
 
+use super::expr::join_path;
 use super::{Checker, LocalTy, fn_segments, name_text};
 use crate::ir;
 use crate::resolve::{ItemId, ItemKind, LocalId, ModuleId};
@@ -46,7 +47,9 @@ pub struct FieldInfo {
     /// The local its default sees it as (`#defaults_see_earlier_parameters`).
     pub local: Option<LocalId>,
     pub has_default: bool,
-    /// Its default's value, checked once.
+    /// Its default, checked once, as a fn that takes the fields before it. A
+    /// constructor call that leaves the field out runs it
+    /// (`#default_evaluation`).
     pub default: Option<ir::Expr>,
 }
 
@@ -372,16 +375,43 @@ impl<'a> Checker<'a> {
                 if let Some(v) = &variant {
                     c.cx.path.push(v.clone());
                 }
-                for (p, f) in list.params.iter().zip(&infos) {
+                for (i, (p, f)) in list.params.iter().zip(&infos).enumerate() {
                     if let Some(d) = &p.default {
                         // #default_fn_path
                         c.cx.path.push(format!("{}::=", f.name));
                         c.cx.segments.push(fn_segments(std::slice::from_ref(d)));
                         let ir = c.expr(d, Some(&f.ty));
                         c.cx.segments.pop();
+                        let path = join_path(&c.cx.path);
                         c.cx.path.pop();
                         c.coerce(&ir, &f.ty, &format!("the default of {}", f.name));
-                        defaults.push(Some(ir));
+                        let def = ir::FnDef {
+                            path,
+                            self_local: None,
+                            // #defaults_see_earlier_parameters
+                            params: infos[..i]
+                                .iter()
+                                .map(|before| ir::Param {
+                                    local: before.local,
+                                    name: Some(before.name.clone()),
+                                    ty: before.ty.clone(),
+                                    default: None,
+                                })
+                                .collect(),
+                            output: f.ty.clone(),
+                            body: ir,
+                            captures: Vec::new(),
+                            forall: params.clone(),
+                            type_args: Vec::new(),
+                            recur: c.new_recur(),
+                            span: d.span,
+                        };
+                        let inputs = def.params.iter().map(|p| p.ty.clone()).collect();
+                        defaults.push(Some(ir::Expr {
+                            ty: Ty::func(inputs, f.ty.clone()),
+                            kind: ir::ExprKind::Closure(Rc::new(def)),
+                            span: d.span,
+                        }));
                     } else {
                         defaults.push(None);
                     }

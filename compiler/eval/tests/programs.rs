@@ -857,6 +857,26 @@ fn a_generic_let_is_copied_wherever_it_is() {
     );
     assert_eq!(r.ok(), "1\n");
     assert_eq!(r.err, "(list 1)\n");
+    // so does a literal called where it is written, and each of the struct's
+    // type arguments has its own copy of the default
+    let r = run_main(
+        "(struct [S T] |x : T y : T = (do
+            (let same = {fn [forall U] |u : U z : T -> T| (do (debug (list z)) z)})
+            ({fn [forall V] |v : V -> Unit| (debug (list v))} x)
+            (same true x))|)",
+        "(do
+            (let s = (S x = 1_u8))
+            (let t = (S x = \"a\"))
+            (let u = (S x = 2_u8))
+            (debug (list s.y u.y))
+            (debug t.y))",
+    );
+    r.ok();
+    assert_eq!(
+        r.err,
+        "(list 1)\n(list 1)\n(list \"a\")\n(list \"a\")\n(list 2)\n(list 2)\n\
+         (list 1 2)\n\"a\"\n"
+    );
 }
 
 #[test]
@@ -1285,6 +1305,141 @@ fn structs_and_enums() {
         "(do (let get_stop = Range.stop) (print (to_string (get_stop r))))",
     );
     assert_eq!(r.ok(), "10\n");
+}
+
+#[test]
+fn field_defaults_run_at_each_constructor_call() {
+    // #default_evaluation, #call_evaluation_order, #copy_source: after the
+    // arguments, in field order, and none for a field that ..source gives
+    let r = run("(struct T |
+             a : u8 = (do (print \"a\") 1_u8)
+             b : u8 = (do (print \"b\") (+ a 1_u8))
+             c : u8|)
+         (define main = {fn |-> Unit| (do
+             (let t = (T c = (do (print \"c\") 3)))
+             (let u = (T c = 4 b = (do (print \"given\") 5)))
+             (let v = (T ..t a = 9))
+             (debug (list t u v)))})");
+    assert_eq!(r.ok(), "c\na\nb\ngiven\na\n");
+    assert_eq!(
+        r.err,
+        "(list\n    (main::T a = 1 b = 2 c = 3)\n    (main::T a = 1 b = 5 c = 4)\n    \
+         (main::T a = 9 b = 2 c = 3))\n"
+    );
+    // #output_and_failure: a panic in a default is at its own place
+    let r = run("(struct P |
+             n : u8 = (panic \"no n\")|)
+         (define main = {fn |-> Unit| (do (P) ())})");
+    r.panics("explicit");
+    assert_eq!(
+        r.failure.as_deref(),
+        Some("src/main.tsc:2: panic (explicit): no n")
+    );
+}
+
+#[test]
+fn a_default_may_build_its_own_type() {
+    // #field_defaults, #monomorphization: it is made once for its type
+    // arguments, however often it is filled in
+    let node = "(struct Node |n : u8 = 1 make : [-> Node] = {fn |-> Node| (Node n = 2)}|)";
+    for (items, body, want) in [
+        // the default is a function that nothing calls
+        (node, "(do (let m = (Node)) (print (to_string m.n)))", "1\n"),
+        (
+            node,
+            "(do (let m = (Node)) (let k = (m.make)) (print (to_string k.n)))",
+            "2\n",
+        ),
+        // it would never end, but nothing runs it
+        (
+            "(struct S |x : [Option [Box S]] = (Option.Some (box (S)))|)",
+            "(if false (do (S) ()) ())",
+            "",
+        ),
+        // at two sets of type arguments
+        (
+            "(struct [N T] |v : T make : [-> [N T]] = {fn |-> [N T]| (N v = v)}|)",
+            "(do
+                (let a = (N v = 1_u8))
+                (let b = (N v = \"s\"))
+                (let a2 = (a.make))
+                (let b2 = (b.make))
+                (print (to_string a2.v))
+                (print b2.v))",
+            "1\ns\n",
+        ),
+        // two parameters trade places
+        (
+            "(struct [P A B] |make : [-> [P B A]] = {fn |-> [P B A]| (P [B] [A])} n : u8 = 7|)",
+            "(do (let p = (P [u8] [string])) (let q = (p.make)) (print (to_string q.n)))",
+            "7\n",
+        ),
+        // a variant's
+        (
+            "(enum Tree Leaf
+                 Node |n : u8 make : [-> Tree] = {fn |-> Tree| (Tree.Node n = (+ n 1_u8))}|)",
+            "(do
+                (let t = (Tree.Node n = 1))
+                (match t
+                    (Tree.Node make = m ..) =>
+                        (match (m) (Tree.Node n = n ..) => (print (to_string n)) _ => ())
+                    (Tree.Leaf) => ()))",
+            "2\n",
+        ),
+        // the constructor as a value leaves no field out
+        // (#constructor_is_function)
+        (
+            node,
+            "(do
+                (let f = Node)
+                (let m = (f 5 {fn |-> Node| (panic \"x\")}))
+                (print (to_string m.n)))",
+            "5\n",
+        ),
+    ] {
+        let r = run_main(items, body);
+        assert_eq!(r.ok(), want, "{items}\n{body}");
+    }
+    // two structs whose defaults build each other
+    let r = run_main(
+        "(struct A |make : [-> B] = {fn |-> B| (B)}|)
+         (struct B |make : [-> A] = {fn |-> A| (A)}|)",
+        "(do (let a = (A)) (let b = (a.make)) (debug b.make))",
+    );
+    r.ok();
+    assert_eq!(r.err, "<fn main::B::make::=fn.0 [-> main::A]>\n");
+    // one that runs itself, and ends (#default_evaluation)
+    let field = "(struct Chain |n : u8 next : [Option [Box Chain]]";
+    let filled = run_main(
+        &format!(
+            "{field} = (if (== n 0_u8)
+                 (Option.None [[Box Chain]])
+                 (Option.Some (box (Chain n = (- n 1_u8)))))|)"
+        ),
+        "(debug (Chain n = 2))",
+    );
+    let written = run_main(
+        &format!("{field}|)"),
+        "(debug (Chain n = 2 next = (Option.Some (box
+            (Chain n = 1 next = (Option.Some (box
+                (Chain n = 0 next = (Option.None [[Box Chain]])))))))))",
+    );
+    filled.ok();
+    written.ok();
+    assert_eq!(filled.err, written.err);
+}
+
+#[test]
+fn a_default_that_never_ends_runs_out_of_stack() {
+    // #resource_panics, #default_evaluation: at the constructor call that ran
+    // out
+    let r = run("(struct S |x : [Option [Box S]] = (Option.Some (box (S)))|)
+         (define main = {fn |-> Unit| (do (S) ())})");
+    r.panics("stack_overflow");
+    assert_eq!(
+        r.failure.as_deref(),
+        Some("src/main.tsc:1: panic (stack_overflow): out of stack: calls nest too deeply")
+    );
 }
 
 #[test]

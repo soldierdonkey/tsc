@@ -299,6 +299,25 @@ fn growth_through_other_code() {
              More |x : [-> Unit] = {fn |-> Unit| (do (E.More [[List T]]) ())}|)",
         &[(2, "E.More", "T", "[List T]")],
     );
+    assert_grows(
+        "(struct [S T] |x : u8 = (S.x (S [[List T]]))|)",
+        &[(1, "S", "T", "[List T]")],
+    );
+    assert_grows(
+        "(struct [S (N : usize)] |x : u8 = (S.x (S [(+ N 1)]))|)",
+        &[(1, "S", "N", "(+ 1 N)")],
+    );
+    assert_grows(
+        "(struct [A T] |x : u8 = (B.y (B [[List T]]))|)
+         (struct [B T] |y : u8 = (A.x (A [T]))|)",
+        &[(1, "B", "T", "[List T]")],
+    );
+    // two parameters that trade places do not grow
+    assert_grows(
+        "(struct [P A B] |make : [-> [P B A]] = {fn |-> [P B A]| (P [B] [A])}|)
+         (define main = {fn |-> Unit| (do (P [u8] [string]) ())})",
+        &[],
+    );
     // canonical text runs a program's impl (#text_dependencies)
     assert_grows(
         "(struct [W T] |inner : T|)
@@ -382,6 +401,18 @@ fn growth_that_shows_only_in_a_copy() {
              (define main = {fn |-> Unit| (if false (go (N [1] n = 1)) ())})"
         ),
         [format!("src/main.tsc:5: error (type): step {grows}")]
+    );
+    // through the default of a field, whose copy never counts as a step
+    assert_eq!(
+        reports(
+            "(struct [W T] |inner : T|)
+             (struct [S T] |v : [W T] text : string = (canonical_of {fn |-> [W T]| v})|)
+             (impl [forall T] [Canonical [W T]] canonical = {fn |w : [W T] -> string| (do
+                 (let s = (S v = (W inner = (list w.inner))))
+                 s.text)})
+             (define main = {fn |-> Unit| (if false (debug (W inner = 1_u8)) ())})"
+        ),
+        [format!("src/main.tsc:2: error (type): canonical {grows}")]
     );
     // what a function captured is known only in a copy (#capture_text)
     let text = "(struct [W T] |inner : T|)

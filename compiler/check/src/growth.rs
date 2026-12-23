@@ -36,6 +36,9 @@ pub(crate) enum Key {
     /// A trait's own body of a method: the trait's parameters, then the
     /// method's own.
     Auto(ItemId, Vec<GArg>),
+    /// The default of a field: its type, its variant and its index, then the
+    /// type's arguments.
+    Default(Adt, usize, usize, Vec<GArg>),
 }
 
 impl Key {
@@ -45,6 +48,7 @@ impl Key {
             Key::Define(item, args) => Key::Define(*item, sub(args)),
             Key::Entry(item, e, args) => Key::Entry(*item, *e, sub(args)),
             Key::Auto(item, args) => Key::Auto(*item, sub(args)),
+            Key::Default(adt, v, i, args) => Key::Default(*adt, *v, *i, sub(args)),
         }
     }
 }
@@ -441,7 +445,10 @@ impl<'t> Builder<'t> {
 
     /// A use of the code of a method, at the arguments its key has.
     fn runs(&mut self, key: &Key, owner: Owner, params: &[ParamId], span: Span) {
-        let (Key::Define(_, args) | Key::Entry(_, _, args) | Key::Auto(_, args)) = key;
+        let (Key::Define(_, args)
+        | Key::Entry(_, _, args)
+        | Key::Auto(_, args)
+        | Key::Default(_, _, _, args)) = key;
         self.edges(Code::Owner(owner), params, args, span);
         self.graph.known.entry(span).or_default().push(key.clone());
     }

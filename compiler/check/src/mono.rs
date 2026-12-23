@@ -8,7 +8,9 @@
 //! is called where it is written, gets its copies where it is, beside its
 //! captures. A generic fn's own name counts as its define, its method, its let
 //! or that call: a use of it is bound to a copy in the same way
-//! (`#fn_name_per_call`).
+//! (`#fn_name_per_call`). The default of a field is copied like a generic
+//! function, once for each set of its type's arguments that a constructor call
+//! fills it in at, and that call is bound to the copy.
 //!
 //! On the way, each instance tells the dependency pass what it uses: the
 //! instances it calls, and the impl entry each method call runs
@@ -63,8 +65,10 @@ pub struct Program {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// One copy of a function's code, at one set of type arguments.
+/// One copy of a function's code, or of a field's default, at one set of type
+/// arguments.
 pub struct Instance {
+    /// The struct or enum, for a field's default.
     pub owner: Owner,
     /// Its type arguments, one group for each generic on its path: a
     /// method's trait, then the method (`#method_text`). A generic with none
@@ -240,7 +244,7 @@ pub fn monomorphize(
             }
         } else {
             let from = Node::Code(Owner::Item(id));
-            let v = m.body(value, &Subst::new(), from);
+            let v = m.value(value, from);
             if returned == Some(id) {
                 let last = match &v.kind {
                     E::Do(items) => items.last(),
@@ -311,8 +315,9 @@ impl Mono<'_> {
 
     /// The instance for a key, made and queued the first time.
     /// `generic`: the code has parameters, so this copy gets a node of its
-    /// own in the dependency graph. `targs`: a define's type arguments, or
-    /// a trait's, then those of a method's own (`#method_forall`).
+    /// own in the dependency graph. `targs`: the type arguments of a define,
+    /// or of the struct or enum of a field, or a trait's, then those of a
+    /// method's own (`#method_forall`).
     /// `known`: whether the growth graph has the call that asks for a key.
     #[allow(clippy::too_many_arguments)]
     fn instance(
@@ -447,6 +452,40 @@ impl Mono<'_> {
             s,
             span,
             // a define is known where it is called
+            &|_| true,
+        )
+    }
+
+    /// The instance of a field's default, at its type's arguments. None if it
+    /// has no default, or if no more copies are made. Each copy has a node of
+    /// its own in the dependency graph, even if the type has no parameters: a
+    /// method that a default calls counts only for the code that fills that
+    /// default in (`#method_dependencies`).
+    fn default_instance(
+        &mut self,
+        adt: Adt,
+        variant: usize,
+        field: usize,
+        targs: &[GArg],
+        span: Span,
+    ) -> Option<InstId> {
+        let typed = self.typed;
+        // no built-in type has a default
+        let Adt::Item(item) = adt else {
+            return None;
+        };
+        let info = typed.adts.get(&adt)?;
+        let template = info.variants[variant].fields[field].default.as_ref()?;
+        let params = info.params.iter().copied();
+        self.instance(
+            Key::Default(adt, variant, field, targs.to_vec()),
+            true,
+            Owner::Item(item),
+            [targs, &[]],
+            template,
+            params.zip(targs.iter().cloned()).collect(),
+            span,
+            // the growth graph has every default that a call fills in
             &|_| true,
         )
     }
@@ -586,14 +625,12 @@ impl Mono<'_> {
         }
     }
 
-    /// An expression that is no part of a fn's body, with its parameters
-    /// filled in and the generic fn literals in it given their copies: a
-    /// define's value, or the default of a field.
-    fn body(&mut self, e: &Expr, s: &Subst, from: Node) -> Expr {
-        let saved = std::mem::take(&mut self.generic_uses);
-        let mut out = self.expr(e, s, from);
-        self.fill_copies(&mut out, s, from);
-        self.generic_uses = saved;
+    /// The value of a define that is no fn literal, with the generic fn
+    /// literals in it given their copies.
+    fn value(&mut self, e: &Expr, from: Node) -> Expr {
+        let s = Subst::new();
+        let mut out = self.expr(e, &s, from);
+        self.fill_copies(&mut out, &s, from);
         out
     }
 
@@ -638,8 +675,7 @@ impl Mono<'_> {
         } = &mut e.kind
         {
             let literal = template.recur;
-            // none for one in the default of a field, which has its copies
-            // already
+            // none for one that nothing uses
             let mut k = 0;
             while let Some(targs) = self
                 .generic_uses
@@ -987,7 +1023,8 @@ impl Mono<'_> {
                     .map(|(i, a)| (*i, self.expr(a, s, from)))
                     .collect();
                 let copy = c.copy.as_ref().map(|x| self.expr(x, s, from));
-                // a constructor's defaults, at its type arguments
+                // the defaults of the fields that a constructor call leaves
+                // out
                 let mut defaults = Vec::new();
                 if let Callee::Fn(FnRef::Ctor {
                     adt,
@@ -995,23 +1032,16 @@ impl Mono<'_> {
                     targs,
                 }) = &callee
                     && copy.is_none()
-                    && let Some(info) = self.typed.adts.get(adt)
                 {
-                    let cs: Subst = info
-                        .params
-                        .iter()
-                        .copied()
-                        .zip(targs.iter().cloned())
-                        .collect();
-                    let fields = info.variants[variant.unwrap_or(0)].fields.clone();
-                    for (i, f) in fields.iter().enumerate() {
+                    let variant = variant.unwrap_or(0);
+                    for i in 0..c.arity {
                         if args.iter().any(|(k, _)| *k == i) {
                             continue;
                         }
-                        if let Some(d) = &f.default {
-                            // it sees only the fields before it, so it uses
-                            // no generic fn literal of the code around the call
-                            defaults.push((i, self.body(d, &cs, from)));
+                        if let Some(id) = self.default_instance(*adt, variant, i, targs, span) {
+                            let node = self.instances[id.0 as usize].node;
+                            self.deps.add_use(from, node);
+                            defaults.push((i, id));
                         }
                     }
                 }

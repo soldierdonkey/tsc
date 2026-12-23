@@ -15,7 +15,9 @@
 //! (`#monomorphization`), so each instance is a node of its own
 //! ([`Dependencies::add_instance`]). It uses what its generic code mentions,
 //! through an edge to that code's node, and the impls and instances its own
-//! calls reach.
+//! calls reach. So is each copy of a field's default, under the name of its
+//! struct or enum: a method that a default calls is used only by the code that
+//! fills that default in.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 

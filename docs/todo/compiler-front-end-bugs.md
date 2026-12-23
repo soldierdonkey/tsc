@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 2/13 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 3/13 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -18,7 +18,7 @@ are accepted, then valid programs that are refused, then messages.
 | Bug | What happens | Where in `compiler/check/src` |
 | --- | --- | --- |
 | [A generic fn literal called where it is written](#a-generic-fn-literal-called-where-it-is-written) | Fixed: the interpreter crashed | `typeck/call.rs`, `value_target`; `mono.rs` |
-| [A field default that builds its own type](#a-field-default-that-builds-its-own-type) | The compiler's stack overflows | `mono.rs`, the constructor's defaults in `expr` |
+| [A field default that builds its own type](#a-field-default-that-builds-its-own-type) | Fixed: the compiler's stack overflowed | `mono.rs`, the constructor's defaults in `expr`; `compiler/eval/src/interp.rs`, `construct` |
 | [The text of a fn in a generic type's default](#the-text-of-a-fn-in-a-generic-types-default) | Two different functions have one text | `typeck/items.rs`, the field defaults |
 | [The text of a fn whose type holds a generic one](#the-text-of-a-fn-whose-type-holds-a-generic-one) | One function has two texts | `mono.rs`; `compiler/eval/src/text.rs` |
 | [A generic fn literal used as a value](#a-generic-fn-literal-used-as-a-value) | Accepted, and may crash the interpreter | `typeck/expr.rs`, `settled` |
@@ -63,10 +63,10 @@ too, without which the copies of some programs would have no end.
     (print (to_string m.n)))})
 ```
 
-It ends with "fatal runtime error: stack overflow, aborting", before the
-program runs. It should print `1`. `(Node)` leaves `make` out, so it takes its
-default (`#field_defaults`), which is a function that nothing calls. Two
-structs whose defaults build each other do the same.
+Fixed. It ended with "fatal runtime error: stack overflow, aborting", before the
+program ran. It prints `1`. `(Node)` leaves `make` out, so it takes its default
+(`#field_defaults`), which is a function that nothing calls. Two structs whose
+defaults build each other did the same.
 
 A default can also build its own type each time:
 
@@ -75,13 +75,21 @@ A default can also build its own type each time:
 (define main = {fn |-> Unit| (if false (do (S) ()) ())})
 ```
 
-This fails in the same way, and should print nothing. If `(S)` ran, it would
-never end, and should panic with kind `stack_overflow` (`#resource_panics`).
+This failed in the same way, and prints nothing.
 
-`mono.rs` writes each default out again at every constructor call that leaves
-it out, and the calls inside the default too, without end. Likely fix: make
-each default once for its type arguments, as the instances of a fn are, and
-have the call refer to it.
+There were two faults. The first was in `mono.rs`, which wrote each default out
+again at every constructor call that left it out, and the calls inside the
+default too, without end. Now a default is a fn that takes the fields before it.
+It is made once for each set of its type's arguments, as the instances of a
+generic fn are, and the call refers to it. Each copy has a node of its own in
+the dependency graph, so a cycle through a method that a default calls now names
+the struct: "cycle D -> S -> grow -> D".
+
+The second was in the evaluator. It ran a default as a part of the code around
+it, and only a call checks the stack. So if `(S)` ran above, the interpreter
+would have aborted too, once the first fault was fixed. It should panic with
+kind `stack_overflow`, at the constructor call that ran out
+(`#resource_panics`). Now `construct` runs each default as a call.
 
 ### The text of a fn in a generic type's default
 
@@ -155,6 +163,12 @@ settles U; write id [U]".
 A literal as an item of a list, as a field's value or as a fn's result is
 accepted too. So is one that a do, an if or a match in the callee's place gives,
 which crashes: `({do {fn [forall T] |x : T -> Unit| (debug x)}} 1_u8)`.
+
+A field's default is not checked at all, not even for a name: with `id` as
+above, `(struct S |f : [[forall T] T -> T] = id|)` is accepted, and so is `(S)`.
+As the default of a parameter, `id` is an error. `check_field_defaults` in
+`typeck/items.rs` never calls `settled`, though `bind_params` does.
+
 `settled` in `typeck/expr.rs` leaves out every fn literal, though only the value
 of a let or a define, or the callee itself, may be a generic one. The temporary
 choice on generic function values in `compiler/README.md` can then go.
@@ -392,7 +406,7 @@ One commit or a few for each, with a test that fails before the fix.
 
 - [x] [A generic fn literal called where it is
       written](#a-generic-fn-literal-called-where-it-is-written).
-- [ ] [A field default that builds its own
+- [x] [A field default that builds its own
       type](#a-field-default-that-builds-its-own-type).
 - [ ] [The text of a fn in a generic type's
       default](#the-text-of-a-fn-in-a-generic-types-default).
@@ -426,10 +440,12 @@ One commit or a few for each, with a test that fails before the fix.
 - `compiler/check/src/typeck/call.rs`, `compiler/check/src/typeck/expr.rs`,
   `compiler/check/src/typeck/items.rs`, `compiler/check/src/typeck/lookup.rs`,
   `compiler/check/src/typeck/mod.rs`, `compiler/check/src/mono.rs`,
-  `compiler/check/src/ty.rs`
+  `compiler/check/src/growth.rs`, `compiler/check/src/ir.rs`,
+  `compiler/check/src/deps.rs`, `compiler/check/src/ty.rs`
 - `compiler/eval/src/text.rs`, `compiler/eval/src/interp.rs`
 - Tests in `compiler/check/tests/` and `compiler/eval/tests/`
 - `compiler/README.md`
+- `spec/declarations.tscd`, for a default that builds its own type
 - `spec/value-parameters.tscd`, for nested value arguments in a pattern
 
 ## Open questions
@@ -480,3 +496,24 @@ None.
 - 2026-12-22, the guard of a ditto arm: a let-bound generic fn in it whose
   default reads what the pattern binds crashed the interpreter. Found and fixed
   with the step above.
+- 2026-12-22, a field default that builds its own type: considered (a) a hidden
+  fn for each default, (b) a table of default expressions with ids of their own,
+  and (c) one fn for each constructor, whose parameters have the defaults.
+  Inferred: (a), one instance for each set of the type's arguments (mirrors
+  `define_instance` in `mono.rs`, `#monomorphization`). (b) needs a second kind
+  of copy everywhere, and its own stack check. (c) makes copies of defaults that
+  no call fills in, which may have no end.
+- 2026-12-22, what tells the copies of defaults apart: Inferred: the type, the
+  variant, the field and the type arguments (mirrors `Code::Default` in
+  `growth.rs`).
+- 2026-12-22, defaults in the dependency graph: Inferred: each copy has a node
+  of its own, even for a struct with no parameters, and a cycle through it names
+  the struct (mirrors "cycle DEFAULT -> Config -> DEFAULT" in
+  `compiler/check/tests/deps.rs`, `#method_dependencies`). With one node for all
+  defaults of a struct, a call that fills in one would use the methods of all.
+- 2026-12-22, a default that runs out of stack: found with the step above, and
+  fixed in it. Inferred: the panic is at the constructor call (mirrors
+  `call_fn` in `interp.rs`, `#resource_panics`).
+- 2026-12-22, the spec on such a default: Inferred: `#struct_construction` gets
+  two examples and no new rule (mirrors the example of a generic fn called
+  directly in `spec/generics.tscd`).

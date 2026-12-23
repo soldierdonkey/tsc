@@ -165,10 +165,11 @@ pub struct Call {
     /// `..source` (`#copying_fields`): the fields no argument binds are
     /// copied from it.
     pub copy: Option<Expr>,
-    /// A constructor's defaults, for the fields left out, in field order.
-    /// They run after the arguments, with the fields bound to their locals
-    /// (`#default_evaluation`). A fn's defaults are in its [`FnDef`].
-    pub defaults: Vec<(usize, Expr)>,
+    /// The instance that gives each field a constructor call leaves out, in
+    /// field order. Each takes the fields before its own, and they run after
+    /// the arguments (`#default_evaluation`). Filled in by monomorphization.
+    /// A fn's defaults are in its [`FnDef`].
+    pub defaults: Vec<(usize, InstId)>,
     /// How many parameters the callee has. A call may leave out a trait
     /// method's optional parameters (`#optional_parameters`).
     pub arity: usize,
@@ -221,7 +222,8 @@ pub enum FnRef {
     ValueOf(Val),
 }
 
-/// A fn literal.
+/// A fn literal, or the default of a field, as a fn that takes the fields
+/// before it ([`crate::typeck::FieldInfo::default`]).
 #[derive(Clone, Debug)]
 pub struct FnDef {
     /// Its path (`#function_path`, `#define_fn_path`,
@@ -395,9 +397,6 @@ pub fn walk<'e>(e: &'e Expr, f: &mut impl FnMut(&'e Expr)) {
             if let Some(x) = &c.copy {
                 f(x);
             }
-            for (_, d) in &c.defaults {
-                f(d);
-            }
         }
         E::Do(items) => items.iter().for_each(f),
         E::Let { value, .. } => f(value),
@@ -468,9 +467,6 @@ pub fn walk_mut(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
             }
             if let Some(x) = &mut c.copy {
                 f(x);
-            }
-            for (_, d) in &mut c.defaults {
-                f(d);
             }
         }
         E::Do(items) => items.iter_mut().for_each(f),

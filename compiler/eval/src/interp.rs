@@ -12,7 +12,7 @@ use check::ir::{
 };
 use check::mono::Program;
 use check::resolve::{ItemId, LocalId};
-use check::ty::{Adt, Ty, Val};
+use check::ty::{Ty, Val};
 use syntax::Span;
 use syntax::token::FancyPart;
 
@@ -522,7 +522,7 @@ impl<'a> Interp<'a> {
     fn call_expr<'e>(&mut self, c: &'e Call, span: Span, f: &mut Frame<'e>) -> R<Value> {
         // #call_evaluation_order: the callee, then the arguments as written
         match &c.callee {
-            Callee::Fn(FnRef::Ctor { adt, variant, .. }) => self.construct(c, *adt, *variant, f),
+            Callee::Fn(FnRef::Ctor { variant, .. }) => self.construct(c, *variant, f, span),
             Callee::Fn(r) => {
                 let slots = self.args(c, f)?;
                 self.apply_ref(r, slots, span)
@@ -561,14 +561,14 @@ impl<'a> Interp<'a> {
 
     /// A constructor call: its ..source, then its arguments, as written
     /// (`#call_evaluation_order`), then the defaults of the fields left
-    /// out, in field order, each seeing the fields before it
+    /// out, in field order, each a call that takes the fields before it
     /// (`#default_evaluation`).
     fn construct<'e>(
         &mut self,
         c: &'e Call,
-        adt: Adt,
         variant: Option<usize>,
         f: &mut Frame<'e>,
+        span: Span,
     ) -> R<Value> {
         let mut slots: Vec<Option<Value>> = vec![None; c.arity];
         if let Some(src) = &c.copy {
@@ -587,25 +587,10 @@ impl<'a> Interp<'a> {
                 *s = Some(v);
             }
         }
-        if !c.defaults.is_empty() {
-            let program = self.program;
-            let Some(info) = program.adts.get(&adt) else {
-                bug("a constructor of an unknown type")
-            };
-            let fields = &info.variants[variant.unwrap_or(0)].fields;
-            let mut g = Frame::new(None);
-            for (s, field) in slots.iter().zip(fields) {
-                if let (Some(v), Some(l)) = (s, field.local) {
-                    g.set(l, v.clone());
-                }
-            }
-            for (i, d) in &c.defaults {
-                let v = self.eval(d, &mut g)?;
-                if let Some(l) = fields[*i].local {
-                    g.set(l, v.clone());
-                }
-                slots[*i] = Some(v);
-            }
+        for (i, id) in &c.defaults {
+            // #defaults_see_earlier_parameters: all of them have a value by now
+            let before = slots[..*i].to_vec();
+            slots[*i] = Some(self.apply_ref(&FnRef::Instance(*id), before, span)?);
         }
         Ok(Value::data(variant.unwrap_or(0) as u32, filled(slots)))
     }

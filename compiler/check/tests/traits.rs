@@ -902,6 +902,36 @@ fn every_instance_of_one_function_is_followed() {
     assert_eq!(order(&t), ["C", "A", "main"]);
 }
 
+#[test]
+fn a_method_in_a_default_counts_where_the_default_is_filled_in() {
+    // #method_dependencies, #field_defaults: grow reads D
+    let program = |call: &str| {
+        typed(&format!(
+            "(trait [Grow T] grow : [T -> u8])\n\
+             (impl [Grow u8] grow = {{fn |x : u8 -> u8| D}})\n\
+             (struct S |a : u8 b : u8 = (grow 1_u8)|)\n\
+             (define D : u8 = (do (let s = {call}) s.a))\n\
+             (define made = {{fn |-> S| (S a = 1)}})"
+        ))
+    };
+    // only the S that made builds takes the default
+    assert_errors(&program("(S a = 1 b = 2)"), &[]);
+    assert_eq!(
+        program("(S a = 1)").reports,
+        ["src/main.tsc:4: error (cycle): cycle D -> S -> grow -> D"]
+    );
+    // #define_order_walk: A fills in a default, whose method reads B
+    let t = typed(
+        "(trait [Grow T] grow : [T -> u8])\n\
+         (impl [Grow u8] grow = {fn |x : u8 -> u8| B})\n\
+         (struct S |a : u8 b : u8 = (grow a)|)\n\
+         (define A : u8 = (do (let s = (S a = 1)) s.b))\n\
+         (define B : u8 = 2)",
+    );
+    assert_errors(&t, &[]);
+    assert_eq!(order(&t), ["B", "A", "main"]);
+}
+
 /// The names of a checked program's defines, in the order they are
 /// evaluated.
 fn order(t: &common::Typed) -> Vec<&str> {
@@ -1114,11 +1144,6 @@ fn a_closure_knows_its_path_and_its_captures() {
             E::If { then, els, .. } => {
                 walk(then, out);
                 walk(els, out);
-            }
-            E::Call(c) => {
-                for (_, d) in &c.defaults {
-                    walk(d, out);
-                }
             }
             _ => {}
         }
