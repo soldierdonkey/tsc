@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 13/25 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 14/25 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -33,7 +33,7 @@ only the spec has to say.
 | [An alias nested in itself](#an-alias-nested-in-itself) | Fixed: it was accepted | `ty.rs`, `same_in` and `fill_errors` |
 | [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind) | Fixed: it was accepted | `ty.rs`, `Val::fault`; `typeck/call.rs`, `flat`; `typeck/items.rs`, `expand_alias` |
 | [A subtraction that no bound proves safe](#a-subtraction-that-no-bound-proves-safe) | Fixed: it was accepted, and could crash the interpreter | `typeck/mod.rs`, `written`; `typeck/lookup.rs`, `Facts` |
-| [A name after given that is no parameter](#a-name-after-given-that-is-no-parameter) | The compiler crashes on an invalid program | `typeck/items.rs`, the check of `given` |
+| [A name after given that is no parameter](#a-name-after-given-that-is-no-parameter) | Fixed: the compiler crashed on an invalid program | `typeck/items.rs`, `trait_info`; `typeck/lookup.rs`, `find_in` |
 | [The supertraits of an impl](#the-supertraits-of-an-impl) | Accepted, and may crash the interpreter | `typeck/items.rs`, `check_impl_entries`; `typeck/lookup.rs`, `prove` |
 | [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
@@ -523,10 +523,21 @@ impl](#the-supertraits-of-an-impl).
 (define main = {fn |-> Unit| (print "hi")})
 ```
 
-The compiler panics, "range end index 3 out of range for slice of length 2". It
-should give an error at U: each name after given is a parameter of the header
-(`#given_list`). The check that the inputs come first runs after the one on the
-names, and takes as many parameters as there are names.
+Fixed. The compiler panicked, "range end index 3 out of range for slice of
+length 2". It is an error at U now, "U is not a parameter of Pad": each name
+after given is a parameter of the header (`#given_list`). The check that the
+inputs come first ran after the one on the names, and took as many parameters as
+there were names. Only names that are parameters count now.
+
+With as many names as parameters, or fewer, there was no crash, but false
+reports: `given T U` named "every parameter". More followed at impls and calls,
+such as "nothing settles M", since which parameters are inputs was a guess. It
+counts as not known now, unless the only mistake is a name written twice. A goal
+of such a trait has no report until its given is right.
+
+A trait whose header has no brackets, such as `(trait Pad given T ...)`, crashed
+the compiler too. It had two reports without a given, and more at each use. It
+has one now.
 
 ### The supertraits of an impl
 
@@ -943,7 +954,7 @@ One commit or a few for each, with a test that fails before the fix.
       safe](#a-subtraction-that-no-bound-proves-safe). Take
       `#subtraction_needs_bound` and `#no_subtraction_in_headers` out of Checks
       left for later in `compiler/README.md`.
-- [ ] [A name after given that is no
+- [x] [A name after given that is no
       parameter](#a-name-after-given-that-is-no-parameter).
 - [ ] [The supertraits of an impl](#the-supertraits-of-an-impl). Take
       `#supertraits_required` and the sentence on it out of Checks left for
@@ -998,7 +1009,7 @@ One commit or a few for each, with a test that fails before the fix.
   offsets, names that cancel, the parameters that a call counts, where an
   expression may appear, where a value that does not fit is an error, and where
   a subtraction is proved
-- `spec/traits.tscd`, for an expression in a bound
+- `spec/traits.tscd`, for an expression in a bound, and for a name after given
 
 ## Open questions
 
@@ -1490,3 +1501,22 @@ None.
   reported (mirrors `Proof::Meant` in `typeck/lookup.rs`, for an impl with an
   error of its own). An unbound name for a value parameter has one report too
   (mirrors `lower_ty` for an unbound type).
+- 2026-12-23, a name after given that is no parameter: Inferred: it is reported
+  at each place, and never as named twice (mirrors `resolve_name` in
+  `compiler/check/src/resolve.rs`). Each repeat of a parameter is reported too
+  (mirrors `declare_param` in `typeck/mod.rs`).
+- 2026-12-23, the order of the inputs: Inferred: it is not checked where a name
+  is no parameter, or the header has a name twice, since either may be why it
+  looks wrong (mirrors `check_impl_entries` in `typeck/items.rs`, where an error
+  in the header leaves what follows unknown). That given names every parameter
+  is still said beside such a name, as it is wrong whatever that name means.
+- 2026-12-23, a trait whose given is wrong: considered a guess at its inputs, as
+  before, and none. Inferred: none, so a goal of it is neither proved nor
+  reported (mirrors `ImplInfo::refused` and `Proof::Meant`). Any guess gives
+  false reports for some program.
+- 2026-12-23, a trait whose header has no brackets: Inferred: it has only the
+  report of the parser, and a use of it none (mirrors a header with brackets and
+  no parameters).
+- 2026-12-23, a second given: Inferred: its message is "a trait has at most one
+  given" (mirrors the words of `#given_list`). It was "given comes before with",
+  also where there is no with.

@@ -283,14 +283,6 @@ pub struct TypeHeader {
     pub span: Span,
 }
 
-impl TypeHeader {
-    /// Whether it is `[Name]`, which the parser reports. What its parameters
-    /// were meant to be is not known.
-    pub fn lacks_parameters(&self) -> bool {
-        self.bracketed && self.params.is_empty()
-    }
-}
-
 // ---- patterns (#patterns) ----
 
 #[derive(Clone, Debug, PartialEq)]

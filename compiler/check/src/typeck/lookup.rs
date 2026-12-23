@@ -34,7 +34,9 @@ pub enum Proof {
     FnCanonical,
     /// None: only an impl with an error of its own ([`ImplInfo::refused`]) may
     /// prove it, or one that needs such an impl. Or the goal is of a bound with
-    /// an error ([`TraitRef::Error`]). Each output is an error type.
+    /// an error ([`TraitRef::Error`]), or of a trait whose given is wrong
+    /// ([`TraitInfo::inputs_unknown`]): all its arguments count as outputs.
+    /// Each output is an error type.
     Meant,
 }
 
@@ -189,7 +191,11 @@ impl Solver<'_> {
 
     fn find_in(&self, g: &Goal, stack: &mut Vec<Goal>) -> Result<Found, LookupErr> {
         let n = inputs_of(self.traits, g.tr).min(g.args.len());
-        if g.tr == TraitRef::Error {
+        let unknown = match g.tr {
+            TraitRef::Item(t) => self.traits.get(&t).is_some_and(TraitInfo::inputs_unknown),
+            tr => tr == TraitRef::Error,
+        };
+        if unknown {
             return Ok(Found {
                 outputs: g.args.iter().map(|_| GArg::Ty(Ty::Error)).collect(),
                 proof: Proof::Meant,

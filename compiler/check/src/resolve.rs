@@ -286,7 +286,7 @@ struct Resolver<'a> {
     /// Whose code is being resolved, for its mentions.
     owner: Option<Owner>,
     /// Whether the header of the item being resolved lacks its parameters
-    /// ([`TypeHeader::lacks_parameters`]), so an unbound type may be one.
+    /// ([`Resolver::lacks_parameters`]), so an unbound type may be one.
     lacks_parameters: bool,
 }
 
@@ -760,9 +760,9 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    /// Whether an item's header, or that of the trait whose method it is, has
-    /// brackets and no parameters. The parser reports that, and a use of the
-    /// item would only repeat it.
+    /// Whether an item's header, or that of the trait whose method it is, lacks
+    /// its parameters: `[Name]`, or `Name` for a trait. The parser reports
+    /// that, and a use of the item would only repeat it.
     fn lacks_parameters(&self, id: ItemId) -> bool {
         let item = match self.item(id) {
             &ItemInfo {
@@ -775,8 +775,9 @@ impl<'a> Resolver<'a> {
         match &module.items[item.index].kind {
             AstItem::Struct { header, .. }
             | AstItem::Enum { header, .. }
-            | AstItem::Alias { header, .. }
-            | AstItem::Trait { header, .. } => header.lacks_parameters(),
+            | AstItem::Alias { header, .. } => header.bracketed && header.params.is_empty(),
+            // #trait_header
+            AstItem::Trait { header, .. } => header.params.is_empty(),
             _ => false,
         }
     }
@@ -988,7 +989,8 @@ impl<'a> Resolver<'a> {
                     self.header(header);
                     for g in given {
                         // #given_list: each names a parameter of the header.
-                        if self.lookup_local(&g.name, Ns::Type).is_none() {
+                        if !self.lacks_parameters && self.lookup_local(&g.name, Ns::Type).is_none()
+                        {
                             self.error(
                                 category::NAME,
                                 g.span,

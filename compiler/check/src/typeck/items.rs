@@ -94,10 +94,17 @@ pub struct TraitInfo {
     pub path: String,
     pub params: Vec<ParamId>,
     /// How many of its parameters are inputs; they come first
-    /// (`#trait_inputs`, `#given_list`).
+    /// (`#trait_inputs`, `#given_list`). 0 if its given is wrong.
     pub inputs: usize,
     pub supertraits: Vec<Goal>,
     pub methods: Vec<MethodInfo>,
+}
+
+impl TraitInfo {
+    /// Whether its given is wrong, so which parameters are inputs is not known.
+    pub fn inputs_unknown(&self) -> bool {
+        self.inputs == 0 && !self.params.is_empty()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -601,10 +608,10 @@ impl<'a> Checker<'a> {
         let params = self.adt_params(t);
         let module = self.res.item(t).module;
         let AstItem::Trait {
-            header,
             given,
             supertraits,
             entries,
+            ..
         } = &self.item_ast(t).kind
         else {
             unreachable!()
@@ -620,21 +627,18 @@ impl<'a> Checker<'a> {
                 let n = c.params.name(*p).to_string();
                 c.cx.param_names.push(n);
             }
-            if !header.bracketed {
-                // #trait_header
-                c.error(
-                    category::TYPE,
-                    header.span,
-                    "a trait needs a header with its type parameters",
-                );
-            }
             // #given_list
             let mut inputs = params.len();
             if !given.is_empty() {
                 let names: Vec<String> = params.iter().map(|p| c.params.name(*p).to_string()).collect();
-                let mut seen = HashSet::new();
-                for g in given {
-                    if !seen.insert(g.name.clone()) {
+                // name resolution reports a name that is no parameter, and the
+                // header one that it has twice. Which parameters were meant is
+                // not known then
+                let distinct = names.iter().collect::<HashSet<_>>().len() == names.len();
+                let mut clear = distinct && given.iter().all(|g| names.contains(&g.name));
+                let mut named = HashSet::new();
+                for g in given.iter().filter(|g| names.contains(&g.name)) {
+                    if !named.insert(g.name.as_str()) {
                         c.error(
                             category::TYPE,
                             g.span,
@@ -642,20 +646,24 @@ impl<'a> Checker<'a> {
                         );
                     }
                 }
-                if seen.len() == names.len() {
+                let is_named = |n: &&String| named.contains(n.as_str());
+                let first = names.iter().take_while(is_named).count();
+                if distinct && !names.is_empty() && first == names.len() {
+                    clear = false;
                     c.error(
                         category::TYPE,
                         given[0].span,
                         "given names every parameter",
                     );
-                } else if !names[..seen.len()].iter().all(|n| seen.contains(n)) {
+                } else if clear && first < named.len() {
+                    clear = false;
                     c.error(
                         category::TYPE,
                         given[0].span,
                         "the inputs come first in the header, and the outputs after them",
                     );
                 }
-                inputs = seen.len().min(names.len());
+                inputs = if clear { first } else { 0 };
             }
             let mut sups = Vec::new();
             let mut held = Vec::new();

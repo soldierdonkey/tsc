@@ -85,6 +85,170 @@ fn an_impl_whose_header_fails_is_reported_once() {
 }
 
 #[test]
+fn each_wrong_name_after_given_is_reported_once() {
+    // #given_list, #no_reused_type_parameters
+    let no = |n: &str| format!("name: {n} is not a parameter of Pad");
+    let twice = |n: &str| format!("type: {n} is named twice after given");
+    let reused = || "type: T is already a type parameter here".to_string();
+    let every = || "type: given names every parameter".to_string();
+    let order =
+        || "type: the inputs come first in the header, and the outputs after them".to_string();
+    let bare = || "syntax: a trait's header is written [Name T...]".to_string();
+    let empty = || "syntax: a header in [ ] declares one or more parameters".to_string();
+    let pad = "[Pad T (M : usize)]";
+    let table = [
+        (pad, "T", vec![]),
+        (pad, "U T", vec![no("U")]),
+        (pad, "T U", vec![no("U")]),
+        (pad, "M U", vec![no("U")]),
+        (pad, "U", vec![no("U")]),
+        (pad, "U V", vec![no("U"), no("V")]),
+        (pad, "U V W", vec![no("U"), no("V"), no("W")]),
+        (pad, "T U U", vec![no("U"), no("U")]),
+        (pad, "T U M", vec![no("U"), every()]),
+        (pad, "T M U", vec![no("U"), every()]),
+        (pad, "U T M", vec![no("U"), every()]),
+        (pad, "T u8", vec![no("u8")]),
+        (pad, "T Pad", vec![no("Pad")]),
+        (pad, "T T", vec![twice("T")]),
+        (pad, "T T T", vec![twice("T"), twice("T")]),
+        (pad, "T M T", vec![twice("T"), every()]),
+        (pad, "M M", vec![twice("M"), order()]),
+        (pad, "T M", vec![every()]),
+        (pad, "M T", vec![every()]),
+        (pad, "M", vec![order()]),
+        (pad, "T T U", vec![no("U"), twice("T")]),
+        ("[Pad T]", "T", vec![every()]),
+        ("[Pad T T]", "T", vec![reused()]),
+        ("[Pad T T]", "T T", vec![reused(), twice("T")]),
+        ("[Pad T T (M : usize)]", "T", vec![reused()]),
+        ("[Pad T T (M : usize)]", "T M", vec![reused()]),
+        ("[Pad A B C]", "A B", vec![]),
+        ("[Pad A B C]", "B A", vec![]),
+        ("[Pad A B C]", "A C", vec![order()]),
+        ("[Pad A B C]", "U B", vec![no("U")]),
+        // the parameters are what is missing
+        ("[Pad]", "T", vec![empty()]),
+        ("[Pad]", "T T", vec![empty()]),
+        ("Pad", "T", vec![bare()]),
+        ("Pad", "T U", vec![bare()]),
+    ];
+    for (header, given, want) in table {
+        let output = match header.contains("M :") {
+            true => "[Array u8 M]",
+            false => "u8",
+        };
+        let t = typed(&format!(
+            "(trait {header} given {given} pad : [u8 -> {output}])"
+        ));
+        let want: Vec<String> = want
+            .iter()
+            .map(|w| {
+                let (category, message) = w.split_once(": ").unwrap();
+                format!("src/main.tsc:1: error ({category}): {message}")
+            })
+            .collect();
+        assert_eq!(t.reports, want, "{header} given {given}");
+    }
+}
+
+#[test]
+fn a_wrong_given_leaves_its_uses_quiet() {
+    // #given_list: which parameters are inputs is not known, so no goal of the
+    // trait has a report of its own
+    let uses = "
+(impl [Pad u8 2] pad = {fn |x : u8 -> [Array u8 2]| (array x x)})
+(define a = (pad 1_u8))
+(define b : u8 = (at [0] (pad 1_u8)))
+(define c = {fn [forall T (M : usize) with [Pad T M]] |x : T -> [Array u8 M]| (pad x)})
+(define d = (c 1_u8))
+(define e = (pad true))";
+    let with = |header: &str, given: &str, uses: &str| {
+        typed(&format!(
+            "(trait {header} given {given} pad : [T -> [Array u8 M]]){uses}"
+        ))
+    };
+    let pad = "[Pad T (M : usize)]";
+    let unknown = "src/main.tsc:1: error (name): U is not a parameter of Pad";
+    let every = "src/main.tsc:1: error (type): given names every parameter";
+    let order = "src/main.tsc:1: error (type): the inputs come first in the header, and the outputs after them";
+    let no_impl = "src/main.tsc:7: error (impl): bool has no Pad impl";
+    for (given, want) in [
+        ("T U", vec![unknown]),
+        ("U", vec![unknown]),
+        ("T M", vec![every]),
+        ("M", vec![order]),
+        ("T U M", vec![unknown, every]),
+        // a repeat leaves no doubt
+        (
+            "T T",
+            vec![
+                "src/main.tsc:1: error (type): T is named twice after given",
+                no_impl,
+            ],
+        ),
+        ("T", vec![no_impl]),
+    ] {
+        assert_eq!(with(pad, given, uses).reports, want, "given {given}");
+    }
+    // so has a trait whose header lacks its parameters
+    let t = with("Pad", "T", uses);
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:1: error (syntax): a trait's header is written [Name T...]"]
+    );
+
+    // a wrong output is no reason for an entry's error
+    let t = with(
+        pad,
+        "T U",
+        "\n(impl [Pad u8 2] pad = {fn |x : u8 -> u8| x})",
+    );
+    assert_errors(&t, &["1 name", "2 impl"]);
+
+    // inputs that come last
+    let t = typed(
+        "(trait [Blend Out L R] given L R blend : [L R -> Out])
+(impl [Blend f64 u8 u8] blend = {fn |a : u8 b : u8 -> f64| 1.0})
+(impl [Blend f64 u8 bool] blend = {fn |a : u8 b : bool -> f64| 1.0})
+(define a = (blend 1_u8 true))
+(define b = {fn [forall O L R with [Blend O L R]] |x : L y : R -> O| (blend x y)})
+(define c = (b 1_u8 2_u8))",
+    );
+    assert_eq!(t.reports, [order]);
+}
+
+#[test]
+fn a_bound_on_a_trait_with_a_wrong_given_is_quiet() {
+    // #given_list, #lookup_by_inputs, #supertraits_implied: an impl whose
+    // bound has such a trait, a supertrait, and a use with no call
+    let with = |given: &str| {
+        typed(&format!(
+            "(trait [Pad T (M : usize)] given {given} pad : [T -> [Array u8 M]])
+(impl [Pad u8 2] pad = {{fn |x : u8 -> [Array u8 2]| (array x x)}})
+(trait [Sh T] sh : [T -> usize])
+(impl [Sh u8] sh = {{fn |x : u8 -> usize| 1}})
+(impl [forall T with [Pad T 2]] [Sh [List T]]
+    sh = {{fn |x : [List T] -> usize| (len x)}})
+(define a = (sh (list 1_u8)))
+(define b = (sh 1_u8))
+(trait [Sub T (M : usize)] given T with [Pad T M] sub : [T -> [Array u8 M]])
+(impl [Sub u8 2] sub = {{fn |x : u8 -> [Array u8 2]| (pad x)}})
+(define c = (sub 1_u8))
+(define d = {{fn [forall T (M : usize) with [Sub T M]] |x : T -> [Array u8 M]| (pad x)}})
+(define e = (d 1_u8))
+(define f = {{do (let f = pad [u8] [2]) f}})
+(define g : u8 = (at [0] (f 1)))"
+        ))
+    };
+    assert_errors(&with("T"), &[]);
+    assert_eq!(
+        with("T U").reports,
+        ["src/main.tsc:1: error (name): U is not a parameter of Pad"]
+    );
+}
+
+#[test]
 fn an_impl_entry_has_the_kinds_of_the_method() {
     // #impl_method_types, #generic_function_type
     let mut t = typed(
