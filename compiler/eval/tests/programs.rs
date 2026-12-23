@@ -1685,3 +1685,66 @@ fn a_repeated_goal_leaves_the_other_impls() {
         assert_eq!(r.ok(), "its own\n");
     }
 }
+
+#[test]
+fn a_generic_fn_that_never_comes_to_exist_is_never_called() {
+    // #unsettled_type_parameter: no generic function can be passed, stored or
+    // returned, so the code that calls one is made, but what should give it
+    // never returns (#never_fits_anywhere)
+    let programs = [
+        // a parameter
+        "(define h = {fn |g : [[forall T] T -> T] -> u8| (g (g 1_u8))})
+         (define main = {fn |-> Unit| (debug (h (panic \"x\")))})",
+        // one of a generic fn, and of a literal called where it is written
+        "(define h = {fn [forall A] |g : [[forall T] T -> T] a : A -> A| (g a)})
+         (define main = {fn |-> Unit| (debug (h (panic \"x\") 1_u8))})",
+        "(define main = {fn |-> Unit|
+             (debug ({fn [forall A] |g : [[forall T] T -> T] a : A -> A| (g a)}
+                 (panic \"x\") 1_u8))})",
+        // a captured one, also in a generic fn
+        "(define h = {fn |g : [[forall T] T -> T] -> [-> u8]| {fn |-> u8| (g 1_u8)}})
+         (define main = {fn |-> Unit| (debug ({h (panic \"x\")}))})",
+        "(define h = {fn |g : [[forall T] T -> T] -> u8| (do
+             (let k = {fn [forall U] |x : U -> U| (g x)})
+             (k 1_u8))})
+         (define main = {fn |-> Unit| (debug (h (panic \"x\")))})",
+        // a parameter's default, a let and a define
+        "(define h = {fn |g : [[forall T] T -> T] = (panic \"x\") -> u8| (g 1_u8)})
+         (define main = {fn |-> Unit| (debug (h))})",
+        "(define main = {fn |-> Unit| (do
+             (let g : [[forall T] T -> T] = (panic \"x\"))
+             (debug (g 1_u8)))})",
+        "(define g : [[forall T] T -> T] = (panic \"x\"))
+         (define main = {fn |-> Unit| (debug (g 1_u8))})",
+        // a field, read and in a pattern, and its default
+        "(struct S |f : [[forall T] T -> T]|)
+         (define h = {fn |s : S -> u8| (s.f 1_u8)})
+         (define main = {fn |-> Unit| (debug (h (S f = (panic \"x\"))))})",
+        "(struct S |f : [[forall T] T -> T]|)
+         (define h = {fn |s : S -> u8| (match s (S f = g) => (g 1_u8))})
+         (define main = {fn |-> Unit| (debug (h (S f = (panic \"x\"))))})",
+        "(struct S |f : [[forall T] T -> T] = (panic \"x\")|)
+         (define main = {fn |-> Unit| (do (let s = (S)) (debug (s.f 1_u8)))})",
+        // what a fn, a generic fn, a loop and a method give
+        "(define make = {fn |-> [[forall T] T -> T]| (panic \"x\")})
+         (define main = {fn |-> Unit| (debug ({make} 1_u8))})",
+        "(define make = {fn [forall A] |a : A -> [[forall T] T -> T]| (panic \"x\")})
+         (define main = {fn |-> Unit| (debug ({make 1_u8} 2_u8))})",
+        "(define main = {fn |-> Unit|
+             (debug ({loop |n : u8 = 1 -> [[forall T] T -> T]| (panic \"x\")} 1_u8))})",
+        "(trait [Mk A] mk : [A -> [[forall T] T -> T]])
+         (impl [Mk u8] mk = {fn |a : u8 -> [[forall T] T -> T]| (panic \"x\")})
+         (define main = {fn |-> Unit| (debug ({mk 1_u8} 2_u8))})",
+    ];
+    for p in programs {
+        let r = run(p);
+        r.panics("explicit");
+        assert_eq!(r.err, "", "{p}");
+    }
+    // one that calls itself forever
+    let r = run("(define make = {fn |n : u8 -> [[forall T] T -> T]| (do
+             (debug ({make n} 1_u8))
+             (panic \"x\"))})
+         (define main = {fn |-> Unit| (debug ({make 1} 1_u8))})");
+    r.panics("stack_overflow");
+}

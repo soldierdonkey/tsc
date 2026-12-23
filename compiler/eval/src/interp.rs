@@ -303,18 +303,10 @@ impl<'a> Interp<'a> {
                 captures: captured(template, f),
                 copies: instances.clone(),
             })),
-            E::Instantiate { value, index, .. } => {
-                let v = self.eval(value, f)?;
-                // else the own name of a fn literal with one body
-                // (Mono::expr): the fn that runs
-                Ok(match generic_parts(&v) {
-                    Some(_) => Value::func(Func::Copy {
-                        generic: v,
-                        index: *index,
-                    }),
-                    None => v,
-                })
-            }
+            E::Instantiate { value, index, .. } => Ok(Value::func(Func::Copy {
+                generic: self.eval(value, f)?,
+                index: *index,
+            })),
             E::Fancy { parts, params } => Ok(Value::func(Func::Fancy {
                 parts: parts.clone(),
                 params: params.clone(),
@@ -537,10 +529,8 @@ impl<'a> Interp<'a> {
                 let fv = self.eval(v, f)?;
                 let slots = self.args(c, f)?;
                 match copy {
-                    Some(index) if generic_parts(&fv).is_some() => {
-                        self.call_copy(&fv, index, slots, span)
-                    }
-                    _ => self.apply(&fv, slots, span),
+                    Some(index) => self.call_copy(&fv, index, slots, span),
+                    None => self.apply(&fv, slots, span),
                 }
             }
         }
@@ -759,24 +749,16 @@ fn closure(def: &Rc<FnDef>, f: &Frame) -> Value {
     })
 }
 
-/// The copies and the captures of a generic fn literal's value, or None for any
-/// other value.
-fn generic_parts(v: &Value) -> Option<(&[Rc<FnDef>], &[Value])> {
-    let Value::Func(rc) = v else {
-        return None;
-    };
-    match &**rc {
-        Func::Generic {
-            copies, captures, ..
-        } => Some((copies, captures)),
-        _ => None,
-    }
-}
-
 /// One copy of a generic fn literal's value: its code, and what it captured.
 pub(crate) fn generic_copy(v: &Value, index: usize) -> (&Rc<FnDef>, &[Value]) {
-    let Some((copies, captures)) = generic_parts(v) else {
-        bug("a copy of a value that is not a generic fn")
+    let Value::Func(rc) = v else {
+        bug("a copy of a value that is not a function")
+    };
+    let Func::Generic {
+        copies, captures, ..
+    } = &**rc
+    else {
+        bug("a copy of a function that is not a generic fn")
     };
     match copies.get(index) {
         Some(def) => (def, captures),

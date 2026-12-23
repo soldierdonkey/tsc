@@ -1212,22 +1212,20 @@ impl Mono<'_> {
                         E::GenericClosure { template, .. } => Some(template.recur),
                         _ => local.and_then(|l| self.literals.get(l)).copied(),
                     };
-                    // None for the own name of a fn literal that is no
-                    // define's, method's or let's value, nor called where it is
-                    // written: it has one body, and no copies (Temporary
-                    // choices, in compiler/README.md)
-                    let index = match literal {
-                        Some(literal) => {
-                            let uses = self.generic_uses.entry(literal).or_default();
-                            match uses.iter().position(|u| *u == targs) {
-                                Some(k) => k,
-                                None => {
-                                    uses.push(targs.clone());
-                                    uses.len() - 1
-                                }
-                            }
+                    // A generic fn literal used any other way is an error
+                    // (#unsettled_type_parameter). A call of a parameter or a
+                    // field with a generic type is no Instantiate: no function
+                    // can be passed there, so it never runs
+                    let Some(literal) = literal else {
+                        unreachable!("type arguments for a fn literal that has no copies")
+                    };
+                    let uses = self.generic_uses.entry(literal).or_default();
+                    let index = match uses.iter().position(|u| *u == targs) {
+                        Some(k) => k,
+                        None => {
+                            uses.push(targs.clone());
+                            uses.len() - 1
                         }
-                        None => 0,
                     };
                     E::Instantiate {
                         value: Box::new(self.expr(value, s, from)),
