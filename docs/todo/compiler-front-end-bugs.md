@@ -249,9 +249,18 @@ So does a generic function used as a value, with these two:
     |a : [Array u8 N] b : [Array u8 M] -> Unit| (shown join [(max N 3)] [M])})
 ```
 
+An alias's expansion is not checked either, where a type is written. This
+prints `hi`, but `[Up (max M 3)]` is an error (`#alias_value_flattening`):
+
+```
+(type [Up (N : usize)] = [Array u8 (+ N 1)])
+(define f = {fn [forall (M : usize)] |b : [Up (max M 3)] -> Unit| ()})
+(define main = {fn |-> Unit| (print "hi")})
+```
+
 `check_flat` runs only on the result of a call. `nested` in `apply` then finds
 such a type in an argument, and leaves the bounds unproved. Once each of the
-three places runs `check_flat` and gives an error type, `nested` can go. Where
+four places runs `check_flat` and gives an error type, `nested` can go. Where
 a pattern reports it is [open](#where-a-pattern-reports-it).
 
 ### Expressions in a bound
