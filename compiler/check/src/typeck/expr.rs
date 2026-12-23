@@ -1045,7 +1045,7 @@ impl<'a> Checker<'a> {
             self.cx.param_names.push(n);
         }
         for b in sig.bounds.clone() {
-            self.push_bound(b);
+            self.push_listed(&sig.forall, b);
         }
         self.cx.fn_scopes.push(FnScope::default());
         let recur = self.new_recur();

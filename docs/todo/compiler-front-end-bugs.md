@@ -1520,3 +1520,13 @@ None.
 - 2026-12-23, a second given: Inferred: its message is "a trait has at most one
   given" (mirrors the words of `#given_list`). It was "given comes before with",
   also where there is no with.
+- 2026-12-23, a goal that a wrong bound in scope may have been meant to prove,
+  as the `[PartialEq T]` of a bound `[Key T]` where Key's header has no
+  parameters: it had a second report, "no [PartialEq T] bound". The review of
+  the step on a name after given found it, and the same for any wrong bound,
+  which is older. Inferred: where nothing else proves such a goal, it is neither
+  proved nor reported, if it or what it needs names a parameter that the bound
+  may be about: one of its forall list, or one that it names (mirrors
+  `Proof::Meant` in `typeck/lookup.rs`). A supertrait with an error counts as
+  such a bound. The goal that a `-` needs counts as such a goal. What is quiet
+  has its report once the bound is right.

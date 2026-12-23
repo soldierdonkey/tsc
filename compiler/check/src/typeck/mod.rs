@@ -859,7 +859,7 @@ impl<'a> Checker<'a> {
         if let Some(around) = w.unproved.take() {
             let mut facts: Vec<Goal> = Vec::new();
             for g in self.cx.bounds.iter().chain(&around) {
-                if matches!(g.tr, TraitRef::Lt | TraitRef::Le) && !facts.contains(g) {
+                if !matches!(g.tr, TraitRef::Item(_)) && !facts.contains(g) {
                     facts.push(g.clone());
                 }
             }
@@ -893,17 +893,18 @@ impl<'a> Checker<'a> {
     }
 
     /// The goal that a - needs, `[Le B A]` for `(- A B)`, if the facts do not
-    /// prove it. The normal form counts: `(- N N)` is 0.
+    /// prove it, and none of them has an error that may be why. The normal form
+    /// counts: `(- N N)` is 0.
     fn unproved_difference(&self, v: &Val, facts: &[Goal]) -> Option<Goal> {
         let Val::Op(ValOp::Sub, xs) = v else {
             return None;
         };
         let mut solver = self.solver();
         solver.scope = facts;
-        (!solver.fact(false, &xs[1], &xs[0])).then(|| Goal {
-            tr: TraitRef::Le,
-            args: vec![GArg::Val(xs[1].clone()), GArg::Val(xs[0].clone())],
-        })
+        let args = vec![GArg::Val(xs[1].clone()), GArg::Val(xs[0].clone())];
+        let quiet = solver.fact(false, &xs[1], &xs[0]) || solver.about_wrong_bound(&args);
+        let tr = TraitRef::Le;
+        (!quiet).then_some(Goal { tr, args })
     }
 
     /// Reports a - whose goal is not proved, with the bound that would prove it.
@@ -1115,14 +1116,12 @@ impl<'a> Checker<'a> {
                         format!("the bound {} names no type parameter", self.show_goal(&g)),
                     );
                 }
-                self.push_bound(g.clone());
+                self.push_listed(&ps, g.clone());
                 bounds.push(g);
             } else {
-                // reported, and it may have settled any of them
-                bounds.push(Goal {
-                    tr: TraitRef::Error,
-                    args: ty::param_args(&ps),
-                });
+                let g = self.wrong_bound(&ps, b);
+                self.push_bound(g.clone());
+                bounds.push(g);
             }
         }
         // the whole list is in scope for each of its bounds (#facts_in_scope)
@@ -1217,6 +1216,52 @@ impl<'a> Checker<'a> {
             lookup::supertraits_of(&self.traits, g)
         });
         self.cx.bounds = bounds;
+    }
+
+    /// Puts a bound of the forall list `ps` in scope. An error in it may hide
+    /// what it is about, so it is there as one with an error too.
+    fn push_listed(&mut self, ps: &[ParamId], g: Goal) {
+        if g.args.iter().any(GArg::has_error) {
+            let mut args = ty::param_args(ps);
+            args.extend(g.args.iter().cloned());
+            let tr = TraitRef::Error;
+            self.push_bound(Goal { tr, args });
+        }
+        self.push_bound(g);
+    }
+
+    /// What stands for a bound that [`Checker::lower_bound`] gives nothing for,
+    /// in the list that declares `ps`. It may be about any of them, or settle
+    /// it, and about any other parameter that it names.
+    fn wrong_bound(&self, ps: &[ParamId], b: &ast::Bound) -> Goal {
+        let mut args = ty::param_args(ps);
+        for a in &b.args {
+            self.params_named(a, &mut args);
+        }
+        let tr = TraitRef::Error;
+        Goal { tr, args }
+    }
+
+    /// Adds the parameters that a written type names to `out`.
+    fn params_named(&self, t: &ast::Type, out: &mut Vec<GArg>) {
+        match &t.kind {
+            ast::TypeKind::Name(n) => {
+                if let Some(Res::Local(l)) = self.res.name(n).map(|r| r.res)
+                    && let Some(p) = self.local_params.get(&l)
+                    && !out.contains(&p.arg())
+                {
+                    out.push(p.arg());
+                }
+            }
+            ast::TypeKind::App { args, .. } | ast::TypeKind::Op { operands: args, .. } => {
+                args.iter().for_each(|a| self.params_named(a, out));
+            }
+            ast::TypeKind::Fn { params, output, .. } => {
+                params.iter().for_each(|p| self.params_named(&p.ty, out));
+                self.params_named(output, out);
+            }
+            ast::TypeKind::Literal(_) => {}
+        }
     }
 
     /// Reports each argument of a bound or an impl's input that holds an

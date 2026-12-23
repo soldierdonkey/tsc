@@ -35,8 +35,9 @@ pub enum Proof {
     /// None: only an impl with an error of its own ([`ImplInfo::refused`]) may
     /// prove it, or one that needs such an impl. Or the goal is of a bound with
     /// an error ([`TraitRef::Error`]), or of a trait whose given is wrong
-    /// ([`TraitInfo::inputs_unknown`]): all its arguments count as outputs.
-    /// Each output is an error type.
+    /// ([`TraitInfo::inputs_unknown`]): all its arguments count as outputs. Or
+    /// a bound in scope with an error may be the one that was meant to prove it
+    /// ([`Solver::about_wrong_bound`]). Each output is an error type.
     Meant,
 }
 
@@ -87,6 +88,16 @@ pub enum LookupErr {
         output: usize,
         found: Box<Found>,
     },
+}
+
+impl LookupErr {
+    /// The goal that fails: the one asked for, or one that it needs.
+    fn goal(&self) -> &Goal {
+        match self {
+            LookupErr::NoImpl(g) | LookupErr::Repeat(g) | LookupErr::NotProved(g) => g,
+            LookupErr::Output { bound: g, .. } | LookupErr::Value { goal: g, .. } => g,
+        }
+    }
 }
 
 /// The type parameters that nothing settled where a function is used.
@@ -186,7 +197,33 @@ pub fn supertraits_of(traits: &HashMap<ItemId, TraitInfo>, g: &Goal) -> Vec<Goal
 
 impl Solver<'_> {
     pub fn find(&self, g: &Goal) -> Result<Found, LookupErr> {
-        self.find_in(g, &mut Vec::new())
+        self.find_in(g, &mut Vec::new()).or_else(|e| {
+            // what the goal needs may name a parameter that it does not, which
+            // an output on the way gave
+            if self.about_wrong_bound(&g.args) || self.about_wrong_bound(&e.goal().args) {
+                Ok(self.meant(g))
+            } else {
+                Err(e)
+            }
+        })
+    }
+
+    /// Whether a bound in scope with an error ([`TraitRef::Error`]) may be about
+    /// a parameter in `args`. What it asks for is not known, so what fails there
+    /// may only follow from that error, which has a report.
+    pub(super) fn about_wrong_bound(&self, args: &[GArg]) -> bool {
+        let mut wrong = self.scope.iter().filter(|b| b.tr == TraitRef::Error);
+        wrong.any(|b| !free_params(&b.args).is_disjoint(&free_params(args)))
+    }
+
+    /// What lookup gives for a goal that is neither proved nor reported.
+    fn meant(&self, g: &Goal) -> Found {
+        let n = inputs_of(self.traits, g.tr).min(g.args.len());
+        Found {
+            outputs: g.args[n..].iter().map(|_| GArg::Ty(Ty::Error)).collect(),
+            proof: Proof::Meant,
+            fits: true,
+        }
     }
 
     fn find_in(&self, g: &Goal, stack: &mut Vec<Goal>) -> Result<Found, LookupErr> {
@@ -196,11 +233,7 @@ impl Solver<'_> {
             tr => tr == TraitRef::Error,
         };
         if unknown {
-            return Ok(Found {
-                outputs: g.args.iter().map(|_| GArg::Ty(Ty::Error)).collect(),
-                proof: Proof::Meant,
-                fits: true,
-            });
+            return Ok(self.meant(g));
         }
         if g.args[..n]
             .iter()
@@ -399,11 +432,7 @@ impl Solver<'_> {
             return Ok(found);
         }
         if meant {
-            return Ok(Found {
-                outputs: g.args[n..].iter().map(|_| GArg::Ty(Ty::Error)).collect(),
-                proof: Proof::Meant,
-                fits: true,
-            });
+            return Ok(self.meant(g));
         }
         let failed = value.or(failed);
         Err(failed.unwrap_or_else(|| LookupErr::NoImpl(g.clone())))

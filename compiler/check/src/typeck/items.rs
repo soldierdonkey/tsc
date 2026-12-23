@@ -672,7 +672,13 @@ impl<'a> Checker<'a> {
                     if !c.no_expression(&g.args, &b.args, A_BOUND) {
                         held.extend(values);
                     }
+                    if g.args.iter().any(GArg::has_error) {
+                        // it may hide which parameter was meant
+                        sups.push(c.wrong_bound(&params, b));
+                    }
                     sups.push(g);
+                } else {
+                    sups.push(c.wrong_bound(&params, b));
                 }
             }
             let own: Goal = Goal {
@@ -1017,7 +1023,7 @@ impl<'a> Checker<'a> {
                     }
                 }
                 for b in bounds {
-                    c.push_bound(b);
+                    c.push_listed(&info.forall, b);
                 }
                 let sig = c.fn_sig(f, e.value.span);
                 let mut got = sig.ty.clone();

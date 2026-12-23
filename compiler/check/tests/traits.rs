@@ -249,6 +249,137 @@ fn a_bound_on_a_trait_with_a_wrong_given_is_quiet() {
 }
 
 #[test]
+fn what_a_wrong_bound_may_prove_is_quiet() {
+    // #bounds_prove_in_body, #supertraits_implied, #facts_in_scope: what a
+    // bound with an error asks for is not known, so a goal on a parameter that
+    // it may be about has no report
+    let at = |line: usize, message: &str| format!("src/main.tsc:{line}: error {message}");
+    let name = |line: usize, n: &str| at(line, &format!("(name): {n} is not bound"));
+    let shw = "(trait [Shw T] shw : [T -> string])
+(impl [Shw u8] shw = {fn |x : u8 -> string| \"a\"})
+(impl [forall T with [Shw T]] [Shw [List T]] shw = {fn |x : [List T] -> string| \"b\"})
+(trait [Cut T Out] given T cut : [T -> Out])
+(trait [Leng T (N : usize)] given T leng : [T -> [Array u8 N]])
+";
+    let empty = "(syntax): a header in [ ] declares one or more parameters";
+    let bare = "(syntax): a trait's header is written [Name T...]";
+    for (text, want) in [
+        // a trait whose header lacks its parameters, in a bound
+        (
+            "(trait [Key] with [PartialEq T] key : [T -> u8])
+(define same = {fn [forall T with [Key T]] |a : T b : T -> bool| (== a b)})
+(define z = (same 1_u8 2_u8))",
+            vec![at(6, empty)],
+        ),
+        (
+            "(trait Key with [PartialEq T] key : [T -> u8])
+(define same = {fn [forall T with [Key T]] |a : T b : T -> bool| (== a b)})",
+            vec![at(6, bare)],
+        ),
+        // of an impl
+        (
+            "(trait [Key] with [Shw T] key : [T -> u8])
+(struct [P T] |t : T|)
+(impl [forall T with [Key T]] [Shw [P T]] shw = {fn |p : [P T] -> string| (shw p.t)})",
+            vec![at(6, empty)],
+        ),
+        // as a supertrait: in the trait's own bodies, and through a bound
+        (
+            "(trait [Key] with [Shw T] key : [T -> u8])
+(trait [Sub T] with [Key T] sub : [T -> u8]
+    go = {fn |x : T -> string| (shw x)})
+(trait [Low U] with [Sub U] low : [U -> u8])
+(define a = {fn [forall T with [Low T]] |x : T -> string| (shw x)})
+(define b = {fn [forall T with [Sub [Option T]]] |x : T -> string| (shw x)})",
+            vec![at(6, empty)],
+        ),
+        // a bound that is wrong in some other way
+        (
+            "(define a = {fn [forall T with [Shww T]] |x : T -> string| (shw x)})
+(define b = (a 1_u8))",
+            vec![name(6, "Shww")],
+        ),
+        (
+            "(define a = {fn [forall T with [Shw T T]] |x : T -> string| (shw x)})",
+            vec![at(6, "(type): Shw takes one type argument")],
+        ),
+        (
+            "(define a = {fn [forall T with [shw T]] |x : T -> string| (shw x)})",
+            vec![at(6, "(type): shw is not a trait")],
+        ),
+        // the parameter is what is wrong
+        (
+            "(define a = {fn [forall T with [Shw Tt]] |x : T -> string| (shw x)})",
+            vec![name(6, "Tt")],
+        ),
+        (
+            "(trait [Sub T] with [Shw Tt] go = {fn |x : T -> string| (shw x)})
+(define a = {fn [forall T with [Sub T]] |x : T -> string| (shw x)})",
+            vec![name(6, "Tt")],
+        ),
+        // an impl may need what it proves, and its output is not known
+        (
+            "(define a = {fn [forall T with [Shww T]] |x : T -> string| (shw (list x))})
+(define b = {fn [forall T with [Cutt T]] |x : T -> u8| (cut x)})
+(define c = {fn [forall T with [Cut u8 T] [Shww T]] |x : u8 -> string| (shw (cut x))})",
+            vec![name(6, "Shww"), name(7, "Cutt"), name(8, "Shww")],
+        ),
+        // a bound of a fn inside may be about a parameter of the one around it
+        (
+            "(define a = {fn [forall T] |x : T -> string| (do
+    (let g = {fn [forall U with [Shww T U]] |u : U -> string| (shw x)})
+    (g 1_u8))})",
+            vec![name(7, "Shww")],
+        ),
+        // Lt and Le
+        (
+            "(define a = {fn [forall (N : usize) with [Ltt 0 N]] |xs : [Array u8 N] -> u8| (at [0] xs)})
+(define b = {fn [forall (N : usize) with [Ltt 0 N]] |xs : [Array u8 N] -> usize| (value_of [(- N 1)])})
+(define c = {fn [forall (N : usize) with [Lt 0 M]] |xs : [Array u8 N] -> [Array u8 (- N 1)]| (panic \"\")})
+(define d = {fn [forall (N : usize) with [Ltt 0 N]] |xs : [Array u8 N] -> u8| (match xs (array a ..) => a)})
+(type R = [[forall (N : usize) with [Ltt 0 N]] [Array u8 N] -> [Array u8 (- N 1)]])
+(define e = {fn |r : R -> u8| 1})",
+            vec![
+                name(6, "Ltt"),
+                name(7, "Ltt"),
+                name(8, "M"),
+                name(9, "Ltt"),
+                name(10, "Ltt"),
+            ],
+        ),
+    ] {
+        let t = typed(&format!("{shw}{text}"));
+        assert_eq!(t.reports, want, "{text}");
+    }
+
+    // what it can't be about has its report: a parameter of a list inside, or
+    // no parameter. So has a type that differs
+    let t = typed(&format!(
+        "{shw}(define a = {{fn [forall T with [Shww T]] |x : T -> string| (do
+    (let g = {{fn [forall U] |u : U -> string| (shw u)}})
+    (g x))}})
+(define b = {{fn [forall T with [Shww T]] |x : T -> string| (shw true)}})
+(define c = {{fn [forall T with [Shww T]] |x : T -> u8| x}})
+(define d = {{fn [forall T] |x : T -> string| (shw x)}})"
+    ));
+    assert_eq!(
+        t.reports,
+        [
+            name(6, "Shww"),
+            name(9, "Shww"),
+            name(10, "Shww"),
+            at(7, "(impl): no [Shw U] bound"),
+            at(9, "(impl): bool has no Shw impl"),
+            at(
+                10,
+                "(type_mismatch): expected a u8 for the fn's output, found a T"
+            ),
+            at(11, "(impl): no [Shw T] bound"),
+        ]
+    );
+}
+
+#[test]
 fn an_impl_entry_has_the_kinds_of_the_method() {
     // #impl_method_types, #generic_function_type
     let mut t = typed(
