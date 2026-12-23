@@ -586,11 +586,11 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 ; - #alias_expansion The expansion may be any <Type>, a generic function
 ;   type with its own forall list and bounds included. Its forall list may
 ;   not reuse the header's names (#no_reused_type_parameters). Each use of the
-;   alias has a forall list of its own, so a type argument may hold a type
-;   parameter of the same name, or the same alias, and what it means stays
-;   the same (#generic_function_type). Where such a type may not appear, as in
-;   an impl header or a bound (#no_generic_function_headers,
-;   #no_generic_function_bounds), an alias of it may not either.
+;   alias has a forall list of its own, whose names never clash with those of
+;   type parameters in scope or in a type argument (#generic_function_type).
+;   Where such a type may not appear, as in an impl header or a bound
+;   (#no_generic_function_headers, #no_generic_function_bounds), an alias of
+;   it may not either.
 ; - #recursive_alias An alias whose expansion reaches itself, directly or
 ;   through other aliases, is an error at its declaration. The error names
 ;   every alias in the cycle, as an import cycle's does (#import_cycles). A
