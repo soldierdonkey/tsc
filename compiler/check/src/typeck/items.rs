@@ -94,14 +94,15 @@ pub struct TraitInfo {
     pub path: String,
     pub params: Vec<ParamId>,
     /// How many of its parameters are inputs; they come first
-    /// (`#trait_inputs`, `#given_list`). 0 if its given is wrong.
+    /// (`#trait_inputs`, `#given_list`). 0 if its given leaves them unknown.
     pub inputs: usize,
     pub supertraits: Vec<Goal>,
     pub methods: Vec<MethodInfo>,
 }
 
 impl TraitInfo {
-    /// Whether its given is wrong, so which parameters are inputs is not known.
+    /// Whether its given is wrong in a way that leaves unknown which parameters
+    /// are inputs. A name that it only has twice does not.
     pub fn inputs_unknown(&self) -> bool {
         self.inputs == 0 && !self.params.is_empty()
     }

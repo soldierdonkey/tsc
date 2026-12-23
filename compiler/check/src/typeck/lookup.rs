@@ -34,10 +34,11 @@ pub enum Proof {
     FnCanonical,
     /// None: only an impl with an error of its own ([`ImplInfo::refused`]) may
     /// prove it, or one that needs such an impl. Or the goal is of a bound with
-    /// an error ([`TraitRef::Error`]), or of a trait whose given is wrong
-    /// ([`TraitInfo::inputs_unknown`]): all its arguments count as outputs. Or
-    /// a bound in scope with an error may be the one that was meant to prove it
-    /// ([`Solver::about_wrong_bound`]). Each output is an error type.
+    /// an error ([`TraitRef::Error`]), or of a trait whose given leaves its
+    /// inputs unknown ([`TraitInfo::inputs_unknown`]): all its arguments count
+    /// as outputs. Or a bound in scope with an error may be the one that was
+    /// meant to prove it ([`Solver::about_wrong_bound`]). Each output is an
+    /// error type.
     Meant,
 }
 
