@@ -92,10 +92,11 @@ pub fn type_text(program: &Program, t: &Ty) -> String {
 /// A type or value argument. A value argument is in its normal form
 /// (`#value_argument_text`).
 ///
-/// Temporary choice (The evaluator, in compiler/README.md): in a type
-/// argument, and in the item type of an empty list or array, the type
-/// parameters of a generic function's type have the names that the place gives
-/// them.
+/// Temporary choice (The evaluator, in compiler/README.md): a type argument
+/// can hold the type of a generic function, whose type parameters have names.
+/// For data, the item type of an empty list or array included, they are the
+/// names that its place gives. The groups on a function's path keep the names
+/// of the call that made the function.
 fn arg_text(program: &Program, a: &GArg) -> String {
     match a {
         GArg::Ty(t) => type_text(program, t),
