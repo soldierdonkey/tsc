@@ -1247,13 +1247,22 @@ impl<'a> Checker<'a> {
             Res::Builtin(b) => b.kind() == BuiltinKind::Bound,
             _ => false,
         });
-        let mut named = Vec::new();
+        // with the trait's name left out, a parameter is in its place
+        let mut named = Vec::from_iter(self.param_named(&b.trait_name));
         let mut clear = !is_trait;
         for a in &b.args {
             clear &= self.params_named(a, &mut named);
         }
         let any = !clear || named.is_empty();
         wrong_goal(ps, named, any)
+    }
+
+    /// The parameter that a name is, if it is one.
+    fn param_named(&self, n: &ast::Name) -> Option<GArg> {
+        let Res::Local(l) = self.res.name(n)?.res else {
+            return None;
+        };
+        self.local_params.get(&l).map(|p| p.arg())
     }
 
     /// Adds the parameters that a written type names to `out`. Gives false if a
@@ -1264,14 +1273,12 @@ impl<'a> Checker<'a> {
         };
         match &t.kind {
             ast::TypeKind::Name(n) => {
-                let res = self.res.name(n).map(|r| r.res);
-                if let Some(Res::Local(l)) = res
-                    && let Some(p) = self.local_params.get(&l)
-                    && !out.contains(&p.arg())
+                if let Some(p) = self.param_named(n)
+                    && !out.contains(&p)
                 {
-                    out.push(p.arg());
+                    out.push(p);
                 }
-                res.is_some()
+                self.res.name(n).is_some()
             }
             ast::TypeKind::App { head, args } => {
                 each(&mut args.iter()) && self.res.name(head).is_some()

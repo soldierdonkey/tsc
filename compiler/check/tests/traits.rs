@@ -434,6 +434,20 @@ fn a_bound_with_only_its_trait_wrong_is_about_what_it_names() {
             both("[shw T]"),
             vec![at(6, "(type): shw is not a trait"), no_shw(6, "U")],
         ),
+        // the trait's name is left out, or comes last
+        (
+            both("[T]"),
+            vec![at(6, "(type): T is not a trait"), no_shw(6, "U")],
+        ),
+        (
+            both("[T Shw]"),
+            vec![at(6, "(type): T is not a trait"), no_shw(6, "U")],
+        ),
+        (
+            "(define a = {fn [forall T (N : usize) with [T N]] |x : T -> [Array u8 N]| (leng x)})"
+                .into(),
+            vec![at(6, "(type): T is not a trait")],
+        ),
         (
             format!("(trait [Key] key : [T -> u8])\n{}", both("[Key T]")),
             vec![
