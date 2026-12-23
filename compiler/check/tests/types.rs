@@ -434,3 +434,24 @@ fn a_constructor_takes_its_value_arguments() {
     assert_eq!(t.ty("d"), "[Dial 10]");
     assert_eq!(t.ty("m"), "usize");
 }
+
+// ---- #nested_expressions_flatten ----
+
+#[test]
+fn an_operand_that_changes_nothing_goes() {
+    // #nested_expressions_flatten, #normal_form: also when another operand is
+    // an expression, whatever the order of the two
+    let t = typed(
+        "(struct [By (N : usize) (K : usize)] |xs : [Array u8 (+ N K)]|)
+(struct [On (A : bool)] |n : u8|)
+(struct [Gate (A : bool) (B : bool)] |on : [On (and A B)]|)
+(define a = {fn [forall (M : usize)] |b : [By (max M 3) 0] -> [Array u8 (max M 3)]| (By.xs b)})
+(define b = {fn [forall (M : usize)] |b : [By (max M 3) 0] -> [Array u8 (max M 3)]| b.xs})
+(define c = {fn [forall (M : usize)] |a : [Array u8 (max M 3)] b : [Array u8 0] -> [Array u8 (max M 3)]|
+    (append a b)})
+(define d = {fn [forall (A : bool) (B : bool)] |g : [Gate (or A B) false] -> [On false]| (Gate.on g)})
+(define e = {fn [forall (A : bool) (B : bool)] |g : [Gate false (or A B)] -> [On false]| (Gate.on g)})
+(define f = {fn [forall (A : bool) (B : bool)] |g : [Gate true (or A B)] -> [On (or A B)]| (Gate.on g)})",
+    );
+    assert_eq!(t.reports, [] as [&str; 0]);
+}

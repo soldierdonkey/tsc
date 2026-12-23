@@ -132,8 +132,8 @@ pub enum Val {
     Bool(bool),
     Param(ParamId),
     /// An operator over literals and value parameters (`#value_operators`).
-    /// After normalizing, every operand is an atom; one that is not could
-    /// not be flattened (`#nested_expressions_flatten`).
+    /// After normalizing, an operand that is no atom could not be flattened
+    /// (`#nested_expressions_flatten`): see [`Val::is_flat`].
     Op(ValOp, Vec<Val>),
 }
 
@@ -468,9 +468,10 @@ impl Val {
     }
 
     /// The normal form (`#normal_form`), flattening what one expression can
-    /// hold (`#nested_expressions_flatten`). An error is a value that
-    /// underflows (`#value_argument_fits_kind`) or cannot be one
-    /// expression.
+    /// hold (`#nested_expressions_flatten`). An operand that is an expression
+    /// of another operator is kept whole, so the result may still be nested
+    /// ([`Val::is_flat`]). An error is a value that does not fit its kind
+    /// (`#value_argument_fits_kind`).
     pub fn normalize(&self) -> Result<Val, ValError> {
         match self {
             Val::Op(op, xs) => {
@@ -495,40 +496,34 @@ pub enum ValError {
     /// The largest value a usize kind holds on every target is 2^32 - 1
     /// (`#value_argument_fits_kind`).
     Overflow,
-    Nested,
 }
 
 /// The largest value of kind usize (`#value_argument_fits_kind`).
 pub const USIZE_KIND_MAX: u64 = u32::MAX as u64;
 
-/// A sum of atoms plus an offset, which may be negative.
-fn sum_terms(xs: Vec<Val>) -> Result<(Vec<Val>, i128), ValError> {
+/// Takes a sum apart into its terms and an offset, which may be negative. An
+/// operand that is neither a sum nor a literal offset is a term.
+fn sum_terms(xs: Vec<Val>) -> (Vec<Val>, i128) {
     let mut terms = Vec::new();
     let mut offset: i128 = 0;
     for x in xs {
         match x {
             Val::Nat(n) => offset += n as i128,
             Val::Op(ValOp::Add, ys) => {
-                for y in ys {
-                    match y {
-                        Val::Nat(n) => offset += n as i128,
-                        y if y.is_atom() => terms.push(y),
-                        _ => return Err(ValError::Nested),
-                    }
-                }
+                let (more, by) = sum_terms(ys);
+                terms.extend(more);
+                offset += by;
             }
-            Val::Op(ValOp::Sub, ys) => match (&ys[0], &ys[1]) {
-                (a, Val::Nat(c)) if a.is_atom() => {
-                    terms.push(a.clone());
-                    offset -= *c as i128;
-                }
-                _ => return Err(ValError::Nested),
-            },
-            x if x.is_atom() => terms.push(x),
-            _ => return Err(ValError::Nested),
+            Val::Op(ValOp::Sub, mut ys) if matches!(ys[1], Val::Nat(_)) => {
+                let c = ys.pop().and_then(|c| c.as_nat()).unwrap_or(0);
+                let (more, by) = sum_terms(ys);
+                terms.extend(more);
+                offset += by - c as i128;
+            }
+            x => terms.push(x),
         }
     }
-    Ok((terms, offset))
+    (terms, offset)
 }
 
 fn from_sum(mut terms: Vec<Val>, offset: i128) -> Result<Val, ValError> {
@@ -542,28 +537,25 @@ fn from_sum(mut terms: Vec<Val>, offset: i128) -> Result<Val, ValError> {
         }
         return Ok(Val::Nat(offset as u64));
     }
-    if offset < 0 {
-        if terms.len() == 1 {
-            return Ok(Val::Op(
-                ValOp::Sub,
-                vec![terms.pop().unwrap(), Val::Nat((-offset) as u64)],
-            ));
-        }
-        return Err(ValError::Nested);
-    }
     if offset > 0 {
         terms.insert(0, Val::Nat(offset as u64));
     }
-    if terms.len() == 1 {
-        return Ok(terms.pop().unwrap());
+    let sum = match terms.len() {
+        1 => terms.pop().unwrap(),
+        _ => Val::Op(ValOp::Add, terms),
+    };
+    if offset < 0 {
+        // of several terms, this is not one expression
+        let c = Val::Nat((-offset) as u64);
+        return Ok(Val::Op(ValOp::Sub, vec![sum, c]));
     }
-    Ok(Val::Op(ValOp::Add, terms))
+    Ok(sum)
 }
 
 fn norm_op(op: ValOp, xs: Vec<Val>) -> Result<Val, ValError> {
     match op {
         ValOp::Add => {
-            let (terms, offset) = sum_terms(xs)?;
+            let (terms, offset) = sum_terms(xs);
             from_sum(terms, offset)
         }
         ValOp::Sub => {
@@ -573,15 +565,14 @@ fn norm_op(op: ValOp, xs: Vec<Val>) -> Result<Val, ValError> {
             }
             match b {
                 Val::Nat(c) => {
-                    let (terms, offset) = sum_terms(vec![a])?;
+                    let (terms, offset) = sum_terms(vec![a]);
                     from_sum(terms, offset - c as i128)
                 }
-                b if b.is_atom() && a.is_atom() => Ok(Val::Op(ValOp::Sub, vec![a, b])),
-                _ => Err(ValError::Nested),
+                b => Ok(Val::Op(ValOp::Sub, vec![a, b])),
             }
         }
         ValOp::Min | ValOp::Max => {
-            let mut atoms: Vec<Val> = Vec::new();
+            let mut operands: Vec<Val> = Vec::new();
             let mut lit: Option<u64> = None;
             for x in xs {
                 let parts = match x {
@@ -597,12 +588,11 @@ fn norm_op(op: ValOp, xs: Vec<Val>) -> Result<Val, ValError> {
                                 Some(m) => m.max(n),
                             })
                         }
-                        y if y.is_atom() => {
-                            if !atoms.contains(&y) {
-                                atoms.push(y)
+                        y => {
+                            if !operands.contains(&y) {
+                                operands.push(y)
                             }
                         }
-                        _ => return Err(ValError::Nested),
                     }
                 }
             }
@@ -611,21 +601,21 @@ fn norm_op(op: ValOp, xs: Vec<Val>) -> Result<Val, ValError> {
                 (ValOp::Max, Some(0)) => lit = None,
                 _ => {}
             }
-            atoms.sort();
+            operands.sort();
             if let Some(n) = lit {
-                if atoms.is_empty() {
+                if operands.is_empty() {
                     return Ok(Val::Nat(n));
                 }
-                atoms.insert(0, Val::Nat(n));
+                operands.insert(0, Val::Nat(n));
             }
-            if atoms.len() == 1 {
-                return Ok(atoms.pop().unwrap());
+            if operands.len() == 1 {
+                return Ok(operands.pop().unwrap());
             }
-            Ok(Val::Op(op, atoms))
+            Ok(Val::Op(op, operands))
         }
         ValOp::And | ValOp::Or => {
             let absorbing = op == ValOp::Or;
-            let mut atoms: Vec<Val> = Vec::new();
+            let mut operands: Vec<Val> = Vec::new();
             for x in xs {
                 let parts = match x {
                     Val::Op(o, ys) if o == op => ys,
@@ -635,27 +625,25 @@ fn norm_op(op: ValOp, xs: Vec<Val>) -> Result<Val, ValError> {
                     match y {
                         Val::Bool(b) if b == absorbing => return Ok(Val::Bool(b)),
                         Val::Bool(_) => {}
-                        y if y.is_atom() || matches!(&y, Val::Op(ValOp::Not, _)) => {
-                            if !atoms.contains(&y) {
-                                atoms.push(y)
+                        y => {
+                            if !operands.contains(&y) {
+                                operands.push(y)
                             }
                         }
-                        _ => return Err(ValError::Nested),
                     }
                 }
             }
-            atoms.sort();
-            match atoms.len() {
+            operands.sort();
+            match operands.len() {
                 0 => Ok(Val::Bool(!absorbing)),
-                1 => Ok(atoms.pop().unwrap()),
-                _ => Ok(Val::Op(op, atoms)),
+                1 => Ok(operands.pop().unwrap()),
+                _ => Ok(Val::Op(op, operands)),
             }
         }
         ValOp::Not => match xs.into_iter().next().unwrap() {
             Val::Bool(b) => Ok(Val::Bool(!b)),
             Val::Op(ValOp::Not, mut ys) => Ok(ys.pop().unwrap()),
-            a if a.is_atom() => Ok(Val::Op(ValOp::Not, vec![a])),
-            _ => Err(ValError::Nested),
+            a => Ok(Val::Op(ValOp::Not, vec![a])),
         },
     }
 }
@@ -1078,7 +1066,7 @@ mod tests {
             Ok(n.clone())
         );
         let nm_minus = op(ValOp::Sub, vec![nm, Val::Nat(1)]);
-        assert_eq!(nm_minus.normalize(), Err(ValError::Nested));
+        assert!(!nm_minus.normalize().unwrap().is_flat());
         let n_minus = op(ValOp::Sub, vec![n.clone(), Val::Nat(1)]);
         assert_eq!(
             op(ValOp::Sub, vec![n_minus, Val::Nat(1)]).normalize(),
@@ -1087,5 +1075,47 @@ mod tests {
         let b = p(3);
         let nn = op(ValOp::Not, vec![op(ValOp::Not, vec![b.clone()])]);
         assert_eq!(nn.normalize(), Ok(b));
+    }
+
+    #[test]
+    fn an_operand_that_is_an_expression_follows_the_other_rules() {
+        // #nested_expressions_flatten, #normal_form
+        let (n, m) = (p(0), p(1));
+        let nat = Val::Nat;
+        let max = op(ValOp::Max, vec![nat(3), n.clone()]);
+        let both = |o: ValOp, x: &Val, y: &Val| {
+            let one = op(o, vec![x.clone(), y.clone()]).normalize();
+            assert_eq!(one, op(o, vec![y.clone(), x.clone()]).normalize());
+            one
+        };
+        assert_eq!(both(ValOp::Add, &max, &nat(0)), Ok(max.clone()));
+        assert_eq!(
+            op(ValOp::Sub, vec![max.clone(), nat(0)]).normalize(),
+            Ok(max.clone())
+        );
+        let sum = op(ValOp::Add, vec![nat(1), n.clone()]);
+        assert_eq!(both(ValOp::Max, &sum, &nat(0)), Ok(sum.clone()));
+        assert_eq!(both(ValOp::Max, &sum, &sum), Ok(sum.clone()));
+        assert_eq!(both(ValOp::Min, &sum, &nat(0)), Ok(nat(0)));
+        let plus = both(ValOp::Add, &max, &nat(1)).unwrap();
+        assert!(!plus.is_flat());
+        assert_eq!(op(ValOp::Sub, vec![plus, nat(1)]).normalize(), Ok(max));
+        let less = both(ValOp::Add, &n, &m).unwrap();
+        let less = op(ValOp::Sub, vec![less, nat(1)]).normalize().unwrap();
+        assert_eq!(both(ValOp::Add, &less, &nat(1)), both(ValOp::Add, &n, &m));
+
+        let flag = |index| {
+            Val::Param(ParamId {
+                index,
+                kind: Kind::Bool,
+            })
+        };
+        let or = op(ValOp::Or, vec![flag(0), flag(1)]);
+        assert_eq!(
+            both(ValOp::And, &or, &Val::Bool(false)),
+            Ok(Val::Bool(false))
+        );
+        assert_eq!(both(ValOp::And, &or, &Val::Bool(true)), Ok(or.clone()));
+        assert!(!op(ValOp::Not, vec![or]).normalize().unwrap().is_flat());
     }
 }

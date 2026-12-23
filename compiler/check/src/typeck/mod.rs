@@ -767,10 +767,6 @@ impl<'a> Checker<'a> {
                 );
                 None
             }
-            Err(ValError::Nested) => {
-                self.error(category::TYPE, a.span, "the value cannot be one expression");
-                None
-            }
         }
     }
 
