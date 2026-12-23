@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 1/13 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 2/13 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -17,7 +17,7 @@ are accepted, then valid programs that are refused, then messages.
 
 | Bug | What happens | Where in `compiler/check/src` |
 | --- | --- | --- |
-| [A generic fn literal called where it is written](#a-generic-fn-literal-called-where-it-is-written) | The interpreter crashes | `typeck/call.rs`, `value_target`; `mono.rs` |
+| [A generic fn literal called where it is written](#a-generic-fn-literal-called-where-it-is-written) | Fixed: the interpreter crashed | `typeck/call.rs`, `value_target`; `mono.rs` |
 | [A field default that builds its own type](#a-field-default-that-builds-its-own-type) | The compiler's stack overflows | `mono.rs`, the constructor's defaults in `expr` |
 | [The text of a fn in a generic type's default](#the-text-of-a-fn-in-a-generic-types-default) | Two different functions have one text | `typeck/items.rs`, the field defaults |
 | [The text of a fn whose type holds a generic one](#the-text-of-a-fn-whose-type-holds-a-generic-one) | One function has two texts | `mono.rs`; `compiler/eval/src/text.rs` |
@@ -40,20 +40,19 @@ are accepted, then valid programs that are refused, then messages.
     ({fn [forall T] |x : T -> Unit| (debug x)} 1_u8)})
 ```
 
-It stops with "tsc interpreter bug: a value does not have the type its text is
-made from". With `(debug (list [T]))` as the body, it is "a type parameter is
-left after monomorphization". It should print `1`. The call is valid: its
-argument settles T (`#type_parameters_per_call`, `#settled_by_arguments`), and
-`#names_known_at_call` names a fn literal called directly.
+Fixed. It stopped with "tsc interpreter bug: a value does not have the type its
+text is made from". With `(debug (list [T]))` as the body, it was "a type
+parameter is left after monomorphization". It prints `1`. The call is valid: its
+argument settles T (`#type_parameters_per_call`, `#settled_by_arguments`). The
+callee's names are not known, so it binds by position and leaves out no default
+(`#names_known_at_call`).
 
-The checker gives such a callee no type arguments, so the one body runs with T
-not filled in. It only works when nothing in the body depends on T. A generic
-fn literal is made into copies only as the value of a define or a let, which
-`compiler/README.md` lists under [Temporary
-choices](../../compiler/README.md#temporary-choices). Likely fix: make a copy
-for the call, as for a let. The fn's own name must then stand for that code too,
-as a let's fn's name does (`lets` in `mono.rs`), since the fn may call itself at
-other types (`#fn_name_per_call`). Until then its own name runs the one body.
+The checker gave such a callee no type arguments, so the one body ran with T not
+filled in. It only worked when nothing in the body depended on T. Now
+`value_target` makes the literal what a let's is, and the call holds its type
+arguments. Monomorphization makes the copies of both in one way, for the call
+and for the fn's own name (`#fn_name_per_call`). The growth graph has the call
+too, without which the copies of some programs would have no end.
 
 ### A field default that builds its own type
 
@@ -154,9 +153,11 @@ it must be bound first. Whether a function may be passed without them is
 settles U; write id [U]".
 
 A literal as an item of a list, as a field's value or as a fn's result is
-accepted too. `settled` in `typeck/expr.rs` leaves out every fn literal, though
-only the value of a let or a define may be a generic one. The temporary choice
-on generic function values in `compiler/README.md` can then go.
+accepted too. So is one that a do, an if or a match in the callee's place gives,
+which crashes: `({do {fn [forall T] |x : T -> Unit| (debug x)}} 1_u8)`.
+`settled` in `typeck/expr.rs` leaves out every fn literal, though only the value
+of a let or a define, or the callee itself, may be a generic one. The temporary
+choice on generic function values in `compiler/README.md` can then go.
 
 ### A generic fn whose value is dropped
 
@@ -389,7 +390,7 @@ Settled on 2026-12-22. Change them here if the plan changes.
 
 One commit or a few for each, with a test that fails before the fix.
 
-- [ ] [A generic fn literal called where it is
+- [x] [A generic fn literal called where it is
       written](#a-generic-fn-literal-called-where-it-is-written).
 - [ ] [A field default that builds its own
       type](#a-field-default-that-builds-its-own-type).
@@ -461,3 +462,21 @@ None.
   agree (`#accessor_functions`), and (b) refuses programs that never use the
   field. It is any pattern other than `_`, not only a binding, since one such as
   `(array x ..)` works with the nested length too.
+- 2026-12-22, a generic fn literal called where it is written: Inferred: it is
+  instantiated as a let's is (mirrors `fill_copies` in `mono.rs`,
+  `#monomorphization`). Considered a hidden let around the call, and a second
+  way to make copies for a literal with no name. Chose one way for both, with
+  the literal as the key: a hidden let has no name for messages.
+- 2026-12-22, names in such a call: Inferred: it takes no named arguments and
+  leaves out no default, generic or not (mirrors `#names_known_at_call`).
+- 2026-12-22, type parameters that such a call leaves open: Inferred: the
+  message says to bind the fn first (mirrors the example of `#dot_left_side` in
+  `spec/generics.tscd`).
+- 2026-12-22, growth through such a call: Inferred: a literal with a name of its
+  own is reported by it, and one without as the generic fn around it (mirrors
+  how the growth graph names a let; the wording is `#open_diagnostic_wording`).
+- 2026-12-22, the spec on such a call: Inferred: `#generic_functions` gets an
+  example and no new rule (mirrors the examples of `apply` there).
+- 2026-12-22, the guard of a ditto arm: a let-bound generic fn in it whose
+  default reads what the pattern binds crashed the interpreter. Found and fixed
+  with the step above.

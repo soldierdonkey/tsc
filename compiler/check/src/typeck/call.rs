@@ -11,7 +11,7 @@ use syntax::Span;
 use syntax::ast::{self, Arg, ExprKind as AstExpr};
 use syntax::diag::category;
 
-use super::expr::{FnMaker, a, builtin_adt, ctor_ty, param_arg};
+use super::expr::{FnMaker, a, builtin_adt, ctor_ty, generic_closure, param_arg};
 use super::lookup::Open;
 use super::{Checker, SigParam, name_text};
 use crate::builtins::{BuiltinId, BuiltinKind};
@@ -35,7 +35,9 @@ enum Target {
         /// A variant with no fields (`#option_none_constructor`).
         fieldless: bool,
     },
-    /// A computed function value. `generic`: a let-bound generic fn.
+    /// A computed function value. `generic`: a let-bound generic fn, a
+    /// generic fn's own name, or a generic fn literal called where it is
+    /// written.
     Value {
         value: ir::Expr,
         sig: FnTy,
@@ -195,13 +197,15 @@ impl<'a> Checker<'a> {
                     Some(n) => ((**n).clone(), true),
                     None => (anonymous(&f), false),
                 };
+                // its type arguments are settled at the call. A generic local
+                // never gets here (Checker::callee_target)
+                let generic = matches!(&v.kind, E::Closure(d) if !d.forall.is_empty());
                 Some(Target::Value {
-                    value: v,
+                    value: if generic { generic_closure(v) } else { v },
                     sig: f,
                     params,
                     names_known,
-                    // a generic local never gets here (Checker::callee_target)
-                    generic: false,
+                    generic,
                 })
             }
             Ty::Error => None,

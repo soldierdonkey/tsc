@@ -161,10 +161,11 @@ pub enum Func {
         parts: Vec<FancyPart>,
         params: Vec<String>,
     },
-    /// A let bound to a generic fn literal: the literal with the values it
-    /// captured, as a closure has them, and in `copies` the code of each
-    /// instance its uses need (`#monomorphization`). They all have the same
-    /// captures. It is not run itself, only written (`#generic_fn_text`).
+    /// A generic fn literal that a let is bound to, or that is called where
+    /// it is written: the literal with the values it captured, as a closure
+    /// has them, and in `copies` the code of each instance its uses need
+    /// (`#monomorphization`). They all have the same captures. It is not run
+    /// itself, only written (`#generic_fn_text`).
     Generic {
         def: Rc<FnDef>,
         captures: Vec<Value>,

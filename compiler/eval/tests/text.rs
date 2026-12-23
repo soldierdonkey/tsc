@@ -1072,6 +1072,12 @@ fn a_generic_fns_own_name_is_written() {
             format!("(do (let r = 5_u8) (let f = {given}) (f 1_u8 \"x\"))"),
             "<fn main::main::go [string u8] [string u8 -> Unit]>\n",
         ),
+        // called where it is written, it has the path that it has in a let
+        (
+            String::new(),
+            format!("({given} 1_u8 \"x\")"),
+            "<fn main::main::go [string u8] [string u8 -> Unit]>\n",
+        ),
         // a copy of a let has the let's captures
         (
             String::new(),
@@ -1116,6 +1122,21 @@ fn a_generic_fns_own_name_is_written() {
     b = \"x\"
     go = <fn main::main::go [[forall A B] A B u32 -> Unit]>
     n = 1|>\n\"x\"\n",
+        ),
+        (
+            String::new(),
+            format!("({captured} 1_u8 \"x\" 1_u32)"),
+            "<fn main::main::go::fn.0 [u8 string] [-> Unit] |
+    a = 1
+    b = \"x\"
+    go = <fn main::main::go [[forall A B] A B u32 -> Unit]>
+    n = 1|>\n\"x\"\n",
+        ),
+        // a fn made in one with no name has its type arguments too
+        (
+            String::new(),
+            "(debug {{fn [forall T] |x : T -> [-> T]| {fn |-> T| x}} 1_u8})".into(),
+            "<fn main::main::fn.0::fn.0 [u8] [-> u8] |x = 1|>\n",
         ),
     ] {
         let r = run_main(&items, &body);

@@ -56,7 +56,7 @@ pub(crate) fn bug(what: &str) -> ! {
 enum Me {
     Inst(InstId),
     Value(Value),
-    /// A copy of a generic let: the let's value, and which copy.
+    /// A copy of a generic fn literal: the literal's value, and which copy.
     Copy(Value, usize),
 }
 
@@ -528,8 +528,8 @@ impl<'a> Interp<'a> {
                 self.apply_ref(r, slots, span)
             }
             Callee::Value(v) => {
-                // a copy of a generic let that is called right here needs no
-                // value of its own
+                // a copy of a generic fn literal that is called right here
+                // needs no value of its own
                 let (v, copy) = match &v.kind {
                     E::Instantiate { value, index, .. } => (&**value, Some(*index)),
                     _ => (v, None),
@@ -664,7 +664,7 @@ impl<'a> Interp<'a> {
         }
     }
 
-    /// Calls one copy of a generic let, whose value is `generic`.
+    /// Calls one copy of a generic fn literal, whose value is `generic`.
     fn call_copy(
         &mut self,
         generic: &Value,
@@ -774,8 +774,8 @@ fn closure(def: &Rc<FnDef>, f: &Frame) -> Value {
     })
 }
 
-/// The copies and the captures of a generic let's value, or None for any other
-/// value.
+/// The copies and the captures of a generic fn literal's value, or None for any
+/// other value.
 fn generic_parts(v: &Value) -> Option<(&[Rc<FnDef>], &[Value])> {
     let Value::Func(rc) = v else {
         return None;
@@ -788,7 +788,7 @@ fn generic_parts(v: &Value) -> Option<(&[Rc<FnDef>], &[Value])> {
     }
 }
 
-/// One copy of a generic let's value: its code, and what it captured.
+/// One copy of a generic fn literal's value: its code, and what it captured.
 pub(crate) fn generic_copy(v: &Value, index: usize) -> (&Rc<FnDef>, &[Value]) {
     let Some((copies, captures)) = generic_parts(v) else {
         bug("a copy of a value that is not a generic fn")

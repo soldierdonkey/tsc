@@ -129,8 +129,9 @@ names.
   `#unsettled_type_parameter`.
 - A generic function value is instantiated only when it is a define's, a
   method's or a let's own fn literal, by its name or by the fn's own
-  (`#fn_name_per_call`). Monomorphization does not follow one that reaches
-  its use another way, such as a function's result.
+  (`#fn_name_per_call`), or a fn literal called where it is written.
+  Monomorphization does not follow one that reaches its use another way,
+  such as a function's result.
 - Impl lookup searches every impl of the program, not only the module's
   search scope (`#impl_search_scope`). By the orphan rule the two agree for
   a program that compiles.

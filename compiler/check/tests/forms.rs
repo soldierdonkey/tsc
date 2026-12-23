@@ -537,6 +537,38 @@ fn a_let_bound_generic_fn_is_instantiated_where_it_is_used() {
 }
 
 #[test]
+fn a_generic_fn_literal_called_directly_gets_copies() {
+    // #type_parameters_per_call, #fn_name_per_call, #monomorphization: one for
+    // the call, and one for the other types it calls itself at
+    use check::ir::{Callee, ExprKind as E};
+    let t = typed(
+        "(define main = {fn |-> Unit|
+            ({fn go [forall A B] |a : A b : B n : u32 -> Unit|
+                (if (== n 0_u32) () (go b a (- n 1_u32)))} 1_u8 \"x\" 1_u32)})",
+    );
+    assert_errors(&t, &[]);
+    let p = t.c.program.as_ref().unwrap();
+    let inst = p
+        .instances
+        .iter()
+        .find(|i| i.def.path == "main::main")
+        .unwrap();
+    let E::Call(c) = &inst.def.body.kind else {
+        panic!()
+    };
+    let Callee::Value(v) = &c.callee else {
+        panic!()
+    };
+    let E::Instantiate { value, index, .. } = &v.kind else {
+        panic!()
+    };
+    let E::GenericClosure { instances, .. } = &value.kind else {
+        panic!()
+    };
+    assert_eq!((*index, instances.len()), (0, 2));
+}
+
+#[test]
 fn a_generic_fns_own_name_makes_no_copy_of_its_own() {
     // #fn_name_per_call, #monomorphization: a call by the fn's own name and
     // one by its define's or its method's run the same copy. Each program

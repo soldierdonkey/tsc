@@ -4,8 +4,10 @@
 //! trait method is bound to an instance, and every method to the impl
 //! lookup finds for it (`#impl_lookup`), so the evaluator meets no type
 //! parameter but those a captured generic fn's type declares itself
-//! (`#generic_fn_text`). A generic fn's own name counts as its define, its
-//! method or its let: a use of it is bound to a copy in the same way
+//! (`#generic_fn_text`). A generic fn literal that a let is bound to, or that
+//! is called where it is written, gets its copies where it is, beside its
+//! captures. A generic fn's own name counts as its define, its method, its let
+//! or that call: a use of it is bound to a copy in the same way
 //! (`#fn_name_per_call`).
 //!
 //! On the way, each instance tells the dependency pass what it uses: the
@@ -33,7 +35,9 @@ use syntax::{Diagnostic, Span};
 
 use crate::deps::{Dependencies, Node};
 use crate::growth::{self, Graph, Key, MethodCode};
-use crate::ir::{self, Callee, Expr, ExprKind as E, FnDef, FnRef, InstId, PatKind as P, walk_mut};
+use crate::ir::{
+    self, Callee, Expr, ExprKind as E, FnDef, FnRef, InstId, PatKind as P, RecurId, walk_mut,
+};
 use crate::resolve::{ItemId, ItemKind, LocalId, Owner, Resolution};
 use crate::ty::{self, Adt, FnTy, GArg, Goal, ParamId, Params, Subst, TraitRef, Ty, Val};
 use crate::typeck::lookup::Solver;
@@ -160,17 +164,18 @@ struct Mono<'t> {
     keys: HashMap<Key, InstId>,
     queue: Vec<(InstId, Rc<FnDef>, Subst)>,
     diags: Vec<Diagnostic>,
-    /// For each let bound to a generic fn, the type arguments of each use met
-    /// so far, in the code being built: by the let's name, or by the fn's own
-    /// name. It is taken out once the let has its copies
-    /// ([`Mono::fill_lets`]).
-    generic_uses: HashMap<LocalId, Vec<Vec<GArg>>>,
+    /// For each generic fn literal that has its copies where it is, the type
+    /// arguments of each use met so far, in the code being built: by the let's
+    /// name, by the fn's own, or by the call where it is written. It is taken
+    /// out once the literal has its copies ([`Mono::fill_copies`]).
+    generic_uses: HashMap<RecurId, Vec<Vec<GArg>>>,
     /// The code of each generic fn with a name of its own that is a define's
     /// value, an impl's entry or a trait's own body, by that name.
     own_fns: HashMap<LocalId, Owner>,
-    /// The let that each name of a generic let stands for: the let's own, and
-    /// that of its fn. A let is met before any use of it.
-    lets: HashMap<LocalId, LocalId>,
+    /// The generic fn literal, among those in `generic_uses`, that each name
+    /// stands for: a let's, or the fn's own. A literal is met before any use
+    /// of a name of it. Its `recur` tells it apart, since it may have no name.
+    literals: HashMap<LocalId, RecurId>,
     texts: Vec<TextUse>,
     /// Each fn literal that captures something, once for each type and
     /// captures' types.
@@ -211,7 +216,7 @@ pub fn monomorphize(
         diags: Vec::new(),
         generic_uses: HashMap::new(),
         own_fns: own_fns(typed),
-        lets: HashMap::new(),
+        literals: HashMap::new(),
         texts: Vec::new(),
         closures: Vec::new(),
         canonical_impls: HashMap::new(),
@@ -405,8 +410,8 @@ impl Mono<'_> {
 
     /// The call that made the types bigger, for a copy of this weight asked
     /// for at `span`: on the way up from it, the first one in code that is
-    /// smaller itself, and not in the prelude. One in a generic let counts
-    /// as a call of the copy around the let.
+    /// smaller itself, and not in the prelude. One in a generic fn literal that
+    /// has its copies where it is counts as a call of the copy around it.
     fn grew_at(&self, weight: u64, span: Span) -> Span {
         let mut at = span;
         for id in self.askers() {
@@ -475,7 +480,7 @@ impl Mono<'_> {
                 (&imp.forall, args)
             }
         };
-        // s may also fill in those of a generic let around the use
+        // s may also fill in those of a generic fn literal around the use
         let subst = outer.iter().filter_map(|p| Some((*p, s.get(p)?.clone())));
         let MethodCode::Fn {
             key,
@@ -549,8 +554,8 @@ impl Mono<'_> {
         }
     }
 
-    /// A fn literal with its parameters filled in. Its generic lets have no
-    /// copies yet ([`Mono::fill_lets`]).
+    /// A fn literal with its parameters filled in. The generic fn literals in
+    /// it have no copies yet ([`Mono::fill_copies`]).
     fn fn_def(&mut self, d: &FnDef, s: &Subst, from: Node) -> FnDef {
         let params: Vec<ir::Param> = d
             .params
@@ -582,61 +587,66 @@ impl Mono<'_> {
     }
 
     /// An expression that is no part of a fn's body, with its parameters
-    /// filled in and its generic lets given their copies: a define's value,
-    /// or the default of a field.
+    /// filled in and the generic fn literals in it given their copies: a
+    /// define's value, or the default of a field.
     fn body(&mut self, e: &Expr, s: &Subst, from: Node) -> Expr {
         let saved = std::mem::take(&mut self.generic_uses);
         let mut out = self.expr(e, s, from);
-        self.fill_lets(&mut out, s, from);
+        self.fill_copies(&mut out, s, from);
         self.generic_uses = saved;
         out
     }
 
-    /// Gives the generic lets of a fn its copies, as [`Mono::fill_lets`]
-    /// does.
+    /// Gives the generic fn literals in a fn their copies, as
+    /// [`Mono::fill_copies`] does.
     fn fill_def(&mut self, d: &mut FnDef, s: &Subst, from: Node) {
         for p in &mut d.params {
             if let Some(x) = &mut p.default {
-                self.fill_lets(x, s, from);
+                self.fill_copies(x, s, from);
             }
         }
-        self.fill_lets(&mut d.body, s, from);
+        self.fill_copies(&mut d.body, s, from);
     }
 
-    /// Makes the copies of each generic let in `e`, one for each set of type
+    /// Makes the copies of each generic fn literal in `e` that a let is bound
+    /// to or that is called where it is written, one for each set of type
     /// arguments it is used with (`#monomorphization`). `s` fills in the
     /// parameters around it.
     ///
     /// A copy may use the lets before it, never one after it, so the items
     /// of a do are taken from the last to the first: every use of a let
-    /// outside its own fn is then known when its copies are made. A copy may
-    /// use the let itself, by the fn's own name, so its uses are added to while
-    /// its copies are made. The lets inside a copy are used only there, so they
-    /// get their copies, and lose their uses, before the next copy is made.
+    /// outside its own fn is then known when its copies are made. For a
+    /// literal called where it is written, that call is the only one. A copy
+    /// may use the literal itself, by the fn's own name, so its uses are added
+    /// to while its copies are made. The literals inside a copy are used only
+    /// there, so they get their copies, and lose their uses, before the next
+    /// copy is made.
     ///
-    /// Each copy is made once, and a let's copies ask for finitely many more,
-    /// since the growth graph has every use of an own name. What is left to
-    /// look at is otherwise a part of the code before it, so this ends.
-    fn fill_lets(&mut self, e: &mut Expr, s: &Subst, from: Node) {
+    /// Each copy is made once, and a literal's copies ask for finitely many
+    /// more, since the growth graph has every use of a literal. What is left
+    /// to look at is otherwise a part of the code before it, so this ends.
+    fn fill_copies(&mut self, e: &mut Expr, s: &Subst, from: Node) {
         if let E::Do(items) = &mut e.kind {
             for x in items.iter_mut().rev() {
-                self.fill_lets(x, s, from);
+                self.fill_copies(x, s, from);
             }
             return;
         }
-        if let E::Let {
-            local: Some(l),
-            value,
+        if let E::GenericClosure {
+            template,
+            instances,
         } = &mut e.kind
-            && let E::GenericClosure {
-                template,
-                instances,
-            } = &mut value.kind
         {
-            // none for a let in the default of a field, which has its copies
+            let literal = template.recur;
+            // none for one in the default of a field, which has its copies
             // already
             let mut k = 0;
-            while let Some(targs) = self.generic_uses.get(l).and_then(|u| u.get(k)).cloned() {
+            while let Some(targs) = self
+                .generic_uses
+                .get(&literal)
+                .and_then(|u| u.get(k))
+                .cloned()
+            {
                 k += 1;
                 let mut s2 = s.clone();
                 for (p, a) in template.forall.iter().zip(&targs) {
@@ -647,10 +657,10 @@ impl Mono<'_> {
                 d.type_args.push(targs);
                 instances.push(Rc::new(d));
             }
-            self.generic_uses.remove(l);
+            self.generic_uses.remove(&literal);
             return;
         }
-        walk_mut(e, &mut |x| self.fill_lets(x, s, from));
+        walk_mut(e, &mut |x| self.fill_copies(x, s, from));
     }
 
     // ---- canonical text ----
@@ -1000,7 +1010,7 @@ impl Mono<'_> {
                         }
                         if let Some(d) = &f.default {
                             // it sees only the fields before it, so it uses
-                            // no generic let of the code around the call
+                            // no generic fn literal of the code around the call
                             defaults.push((i, self.body(d, &cs, from)));
                         }
                     }
@@ -1016,10 +1026,7 @@ impl Mono<'_> {
             E::Do(items) => E::Do(items.iter().map(|x| self.expr(x, s, from)).collect()),
             E::Let { local, value } => {
                 if let (Some(l), E::GenericClosure { template, .. }) = (local, &value.kind) {
-                    self.lets.insert(*l, *l);
-                    if let Some(own) = template.self_local {
-                        self.lets.insert(own, *l);
-                    }
+                    self.literals.insert(*l, template.recur);
                 }
                 E::Let {
                     local: *local,
@@ -1069,6 +1076,9 @@ impl Mono<'_> {
             },
             E::Closure(d) => E::Closure(Rc::new(self.fn_def(d, s, from))),
             E::GenericClosure { template, .. } => {
+                if let Some(own) = template.self_local {
+                    self.literals.insert(own, template.recur);
+                }
                 let captures = captures_at(template, s);
                 self.captures(&ty, &captures);
                 E::GenericClosure {
@@ -1101,12 +1111,18 @@ impl Mono<'_> {
                         None => E::Error,
                     }
                 } else {
+                    let literal = match &value.kind {
+                        // called where it is written
+                        E::GenericClosure { template, .. } => Some(template.recur),
+                        _ => local.and_then(|l| self.literals.get(l)).copied(),
+                    };
                     // None for the own name of a fn literal that is no
-                    // define's, method's or let's value: it has one body, and
-                    // no copies (Temporary choices, in compiler/README.md)
-                    let index = match local.and_then(|l| self.lets.get(l)) {
-                        Some(l) => {
-                            let uses = self.generic_uses.entry(*l).or_default();
+                    // define's, method's or let's value, nor called where it is
+                    // written: it has one body, and no copies (Temporary
+                    // choices, in compiler/README.md)
+                    let index = match literal {
+                        Some(literal) => {
+                            let uses = self.generic_uses.entry(literal).or_default();
                             match uses.iter().position(|u| *u == targs) {
                                 Some(k) => k,
                                 None => {
@@ -1183,7 +1199,7 @@ impl Mono<'_> {
 }
 
 /// The code that each generic fn's own name stands for, but for the names of
-/// generic lets ([`Mono::lets`]).
+/// the literals that have their copies where they are ([`Mono::literals`]).
 fn own_fns(typed: &Typed) -> HashMap<LocalId, Owner> {
     let defines = typed.define_values.iter();
     let entries = typed.impl_entries.iter();

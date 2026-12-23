@@ -241,6 +241,38 @@ fn growth_through_a_fns_own_name() {
 }
 
 #[test]
+fn growth_through_a_fn_literal_called_where_it_is_written() {
+    // #no_growing_recursion: the call gives the literal's parameters their
+    // arguments. A literal with no name is reported as the fn around it
+    let g = |inner: &str, arg: &str| {
+        format!(
+            "(define g = {{fn [forall T] |x : T n : u32 -> u32| (if (== n 0_u32) 0
+                 ({{fn [forall U] |u : U -> u32|
+                     (g {inner} (- n 1_u32))}} {arg}))}})
+             (define main = {{fn |-> Unit| (print (to_string (g 1_u8 3_u32)))}})"
+        )
+    };
+    assert_grows(&g("(list u)", "x"), &[(3, "g", "T", "[List U]")]);
+    assert_grows(&g("u", "(list x)"), &[(2, "g", "U", "[List T]")]);
+    assert_grows(&g("u", "x"), &[]);
+    // one that calls itself by its own name
+    assert_grows(
+        "(define main = {fn |-> Unit| (print (to_string
+             ({fn go [forall T] |x : T n : u32 -> u32|
+                 (if (== n 0_u32) 0 (go (list x) (- n 1_u32)))} 1_u8 3_u32)))})",
+        &[(3, "go", "T", "[List T]")],
+    );
+    // one inside a generic let is reported as the let
+    assert_grows(
+        "(define main = {fn |-> Unit| (do
+             (let h = {fn go [forall U] |u : U n : u32 -> u32| (if (== n 0_u32) 0
+                 ({fn [forall V] |v : V -> u32| (go v (- n 1_u32))} (list u)))})
+             (print (to_string (h 1_u8 3_u32))))})",
+        &[(3, "h", "V", "[List U]")],
+    );
+}
+
+#[test]
 fn growth_through_other_code() {
     // two defines are one group, so one report, at the first call that grows
     assert_grows(

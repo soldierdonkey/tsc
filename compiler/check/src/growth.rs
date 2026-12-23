@@ -20,7 +20,7 @@ use syntax::diag::category;
 use syntax::{Diagnostic, Span};
 
 use crate::builtins::{BUILTINS, BuiltinId, intrinsic};
-use crate::ir::{self, Callee, Expr, ExprKind as E, FnRef, PatKind};
+use crate::ir::{self, Callee, Expr, ExprKind as E, FnDef, FnRef, PatKind};
 use crate::resolve::{ItemId, ItemKind, LocalId, Owner, Resolution};
 use crate::ty::{self, Adt, GArg, Goal, ParamId, Subst, TraitRef, Ty, Val};
 use crate::typeck::lookup::{Proof, Solver, add_bound, supertraits_of};
@@ -194,9 +194,12 @@ pub struct Graph {
     nodes: Vec<(Code, ParamId)>,
     index: HashMap<(Code, ParamId), usize>,
     edges: Vec<Edge>,
-    /// The let each parameter of a generic let belongs to. The let is a
-    /// generic fn of its own, in the code around it.
-    lets: HashMap<ParamId, LocalId>,
+    /// The name that each parameter of a generic let, or of a generic fn
+    /// literal called where it is written, is reported under: the let's, or
+    /// the fn's own. The fn is a generic fn of its own, in the code around it.
+    /// One with no name has that of the nearest such fn around it, and is not
+    /// here if there is none.
+    names: HashMap<ParamId, LocalId>,
     /// The copies of methods that the code at each place asks for, over the
     /// parameters around it.
     known: HashMap<Span, Vec<Key>>,
@@ -211,6 +214,7 @@ pub fn graph<'t>(typed: &'t Typed, res: &'t Resolution) -> Graph {
         graph: Graph::default(),
         code: Code::Owner(Owner::Item(ItemId(0))),
         bounds: Vec::new(),
+        within: None,
         foralls: HashMap::new(),
         growing: HashMap::new(),
     };
@@ -270,10 +274,14 @@ struct Builder<'t> {
     typed: &'t Typed,
     res: &'t Resolution,
     graph: Graph,
-    /// The code being walked. The generic lets inside it are part of it.
+    /// The code being walked. The generic fn literals inside it are part of
+    /// it.
     code: Code,
     /// The bounds in scope, supertraits added.
     bounds: Vec<Goal>,
+    /// What the generic fn literal around the walk is reported as
+    /// ([`Graph::names`]).
+    within: Option<LocalId>,
     /// The forall list of each generic let and of each generic fn's own name
     /// (`#fn_name_binding`) met so far.
     foralls: HashMap<LocalId, &'t [ParamId]>,
@@ -286,6 +294,7 @@ impl<'t> Builder<'t> {
     fn body(&mut self, code: Code, bounds: &[Goal], e: &'t Expr) {
         self.code = code;
         self.bounds.clear();
+        self.within = None;
         self.in_scope(bounds);
         self.expr(e);
     }
@@ -308,13 +317,18 @@ impl<'t> Builder<'t> {
 
     fn expr(&mut self, e: &'t Expr) {
         let bounds = self.bounds.len();
+        let within = self.within;
         match &e.kind {
             E::Func(r) => self.fn_ref(r, e.span),
             E::Call(c) => self.call(c, e.span),
             E::Instantiate { value, targs, .. } => {
-                if let E::Local(l) = &value.kind
-                    && let Some(&params) = self.foralls.get(l)
-                {
+                let params = match &value.kind {
+                    E::Local(l) => self.foralls.get(l).copied(),
+                    // called where it is written
+                    E::GenericClosure { template, .. } => Some(&template.forall[..]),
+                    _ => None,
+                };
+                if let Some(params) = params {
                     self.edges(self.code, params, targs, e.span);
                 }
             }
@@ -324,9 +338,8 @@ impl<'t> Builder<'t> {
             } => {
                 if let E::GenericClosure { template, .. } = &value.kind {
                     self.foralls.insert(*l, &template.forall);
-                    for p in &template.forall {
-                        self.graph.lets.insert(*p, *l);
-                    }
+                    let params = template.forall.iter();
+                    self.graph.names.extend(params.map(|p| (*p, *l)));
                 }
             }
             E::Match { arms, .. } => {
@@ -347,11 +360,26 @@ impl<'t> Builder<'t> {
                         self.foralls.insert(l, &d.forall);
                     }
                 }
+                if let E::GenericClosure { .. } = &e.kind {
+                    self.name(d);
+                }
             }
             _ => {}
         }
         ir::walk(e, &mut |x| self.expr(x));
         self.bounds.truncate(bounds);
+        self.within = within;
+    }
+
+    /// Picks what a generic fn literal that is about to be walked is reported
+    /// as ([`Graph::names`]).
+    fn name(&mut self, d: &FnDef) {
+        let names = &mut self.graph.names;
+        let of_let = d.forall.first().and_then(|p| names.get(p).copied());
+        self.within = of_let.or(d.self_local).or(self.within);
+        if let Some(l) = self.within {
+            names.extend(d.forall.iter().map(|p| (*p, l)));
+        }
     }
 
     fn call(&mut self, c: &'t ir::Call, span: Span) {
@@ -546,7 +574,7 @@ impl Graph {
     /// The generic fn whose parameter a node is.
     fn function(&self, n: usize) -> (Code, Option<LocalId>) {
         let (code, p) = self.nodes[n];
-        (code, self.lets.get(&p).copied())
+        (code, self.names.get(&p).copied())
     }
 
     /// The name of the generic fn whose parameter a node is, as a call writes

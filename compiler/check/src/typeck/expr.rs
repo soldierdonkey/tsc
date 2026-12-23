@@ -984,17 +984,7 @@ impl<'a> Checker<'a> {
             );
         }
         let value = if generic_literal {
-            let E::Closure(def) = v.kind else {
-                unreachable!()
-            };
-            ir::Expr {
-                kind: E::GenericClosure {
-                    template: def,
-                    instances: Vec::new(),
-                },
-                ty: v.ty,
-                span: v.span,
-            }
+            generic_closure(v)
         } else {
             v
         };
@@ -1452,6 +1442,22 @@ impl FnMaker {
             FnMaker::Accessor(adt, access) => FnRef::Accessor { adt, access, targs },
             FnMaker::Value(()) => unreachable!(),
         }
+    }
+}
+
+/// A generic fn literal in one of the two places where every use of it is
+/// known, so that monomorphization can make its copies: as a let's value, or
+/// called where it is written.
+pub(super) fn generic_closure(v: ir::Expr) -> ir::Expr {
+    let E::Closure(def) = v.kind else {
+        unreachable!()
+    };
+    ir::Expr {
+        kind: E::GenericClosure {
+            template: def,
+            instances: Vec::new(),
+        },
+        ..v
     }
 }
 
