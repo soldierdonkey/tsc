@@ -891,6 +891,76 @@ fn an_annotated_generic_fn_keeps_its_own_type() {
 }
 
 #[test]
+fn an_annotation_must_have_the_kinds_of_the_fn() {
+    // #generic_function_type, #value_parameter_syntax: a type, a usize and a
+    // bool are three kinds of parameter. The let keeps the literal's own type,
+    // so a use that fits it is not reported again
+    let t = typed(
+        "(define f = {fn |-> u8| (do
+            (let f : [[forall (N : usize)] u8 -> u8] = {fn [forall T] |x : u8 -> u8| x})
+            (f [bool] 1))})
+         (define g : [[forall (B : bool)] u8 -> u8] = {fn [forall (N : usize)] |x : u8 -> u8| x})
+         (define h : [[forall (N : usize) T] u8 -> u8] =
+             {fn [forall T (N : usize)] |x : u8 -> u8| x})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:2: error (type_mismatch): expected a [[forall (N : usize)] u8 -> u8] for the let's annotation, found a [[forall T] u8 -> u8]",
+            "src/main.tsc:4: error (type_mismatch): expected a [[forall (B : bool)] u8 -> u8] for the define's annotation, found a [[forall (N : usize)] u8 -> u8]",
+            "src/main.tsc:6: error (type_mismatch): expected a [[forall (N : usize) T] u8 -> u8] for the define's annotation, found a [[forall T (N : usize)] u8 -> u8]",
+        ]
+    );
+}
+
+#[test]
+fn a_kind_inside_a_type_is_compared() {
+    // #generic_function_type: wherever two types meet, they differ when a
+    // generic function type inside them has another kind of parameter
+    let t = typed(
+        "(define k = {fn |g : [[forall (N : usize)] u8 -> u8] -> u8| 1})
+         (define m = {fn |g : [[forall (B : bool)] u8 -> u8] -> u8| 2})
+         (define h = {fn |g : [[[forall T] u8 -> u8] -> u8] -> u8| 1})
+         (struct S |f : [[[forall T] u8 -> u8] -> u8]|)
+         (type Al = [[[forall T] u8 -> u8] -> u8])
+         (enum E
+             A |f : [[[forall T] u8 -> u8] -> u8]|
+             B |f : [[[forall (N : usize)] u8 -> u8] -> u8]|)
+         (define two = {fn [forall U] |x : U y : U -> U| x})
+         (define a1 = {fn |-> u8| (h k)})
+         (define a2 = {fn |-> S| (S f = k)})
+         (define a3 = {fn |-> [[[forall T] u8 -> u8] -> u8]| k})
+         (define a4 = {fn |c : bool -> u8| (do (let x = {if c k m}) 1)})
+         (define a5 = {fn |c : bool -> u8| (do (let x = {match c true => k false => m}) 1)})
+         (define a6 = {fn |-> u8| (do (let x = (list k m)) 1)})
+         (define a7 = {fn |-> u8| (do (let x : [List Al] = (list k)) 1)})
+         (define a8 = {fn |-> u8| (do {two k m} 1)})
+         (define a9 = {fn |e : E -> Unit| (do (let x = e.f) ())})
+         (define b1 : Al = k)",
+    );
+    assert_errors(
+        &t,
+        &[
+            "10 type_mismatch",
+            "11 type_mismatch",
+            "12 type_mismatch",
+            "13 type_mismatch",
+            "14 type_mismatch",
+            "15 type_mismatch",
+            "16 type_mismatch",
+            "17 type_mismatch",
+            "18 type",
+            "19 type_mismatch",
+        ],
+    );
+    // the message shows where they differ
+    assert_eq!(
+        t.reports[3],
+        "src/main.tsc:13: error (type_mismatch): the branches are a [[[forall (N : usize)] u8 -> u8] -> u8] and a [[[forall (B : bool)] u8 -> u8] -> u8]"
+    );
+}
+
+#[test]
 fn names_in_a_forall_list_do_not_count() {
     // #generic_function_type, #forall_bounds: two generic function types that
     // differ only in the names of their parameters are one type. The last one

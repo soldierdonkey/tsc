@@ -158,7 +158,13 @@ Never  ; a type with no values
 ; - #emptiest_function_type [-> Unit] takes nothing and returns Unit. It is
 ;   the emptiest function type.
 ; - #generic_function_type The type of a generic function starts with its
-;   forall list: [[forall T] T -> T] (#generic_functions).
+;   forall list: [[forall T] T -> T] (#generic_functions). The names in the
+;   list are not part of the type, but the order of its parameters is, and so
+;   is what each takes: a type, or a value of a kind
+;   (#value_parameter_syntax).
+;   why?: type arguments are given by position (#type_argument_order), and one
+;   that fits a type parameter never fits a value parameter
+;   (#parameter_kind_errors)
 ; - #functions_not_comparable Function values cannot be compared: no
 ;   function type has ==, and none ever will (#equality). The one exception
 ;   is canonical text (#function_text): returns: and assert_eq compare two
@@ -188,6 +194,9 @@ Never  ; a type with no values
 (if true {fn |-> u32| 1} {fn |-> u32| 2})  ; error: the value is a [-> u32]; write {if ...}  [#function_values_in_braces]
 {fn |-> Unit| ()}               ; type: [-> Unit]                                            [#emptiest_function_type]
 {fn [forall T] |x : T -> T| x}  ; type: [[forall T] T -> T]                                  [#generic_function_type]
+(let id : [[forall T] T -> T] = {fn [forall U] |x : U -> U| x})  ; ok: only the names differ  [#generic_function_type]
+(let f : [[forall (N : usize)] u8 -> u8] = {fn [forall T] |x : u8 -> u8| x})
+    ; error: the fn takes a type where the annotation takes a usize value  [#generic_function_type]
 (== {fn |-> u32| 1} {fn |-> u32| 1})  ; error: functions cannot be compared                  [#functions_not_comparable]
 (== {make_adder 1} {make_adder 1})         ; error: functions cannot be compared             [#functions_not_comparable]
 (assert_eq {make_adder 1} {make_adder 1})  ; returns: (); the same text                      [#functions_not_comparable]

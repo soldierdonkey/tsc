@@ -660,12 +660,15 @@ fn norm_op(op: ValOp, xs: Vec<Val>) -> Result<Val, ValError> {
     }
 }
 
-/// Whether two types are the same type. Two generic function types are
-/// the same when they differ only in the names of their parameters.
+/// Whether two types are the same type. Two generic function types are the
+/// same when they differ only in the names of their parameters: what each
+/// parameter takes is a part of the type (`#generic_function_type`).
 pub fn same(a: &Ty, b: &Ty) -> bool {
     match (a, b) {
         (Ty::Fn(x), Ty::Fn(y)) => {
-            if x.forall.len() != y.forall.len()
+            // their kinds, and so their lengths
+            let kinds = y.forall.iter().map(|p| p.kind);
+            if !x.forall.iter().map(|p| p.kind).eq(kinds)
                 || x.params.len() != y.params.len()
                 || x.optional != y.optional
             {

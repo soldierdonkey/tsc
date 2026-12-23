@@ -62,6 +62,28 @@ fn an_impl_gives_every_required_method_at_its_type() {
 }
 
 #[test]
+fn an_impl_entry_has_the_kinds_of_the_method() {
+    // #impl_method_types, #generic_function_type
+    let mut t = typed(
+        "(trait [Tr A]
+            go : [[forall U] A u8 -> u8]
+            og : [[forall (N : usize)] A u8 -> u8])
+         (impl [Tr u8]
+            go = {fn [forall (N : usize)] |a : u8 x : u8 -> u8| x}
+            og = {fn [forall (B : bool)] |a : u8 x : u8 -> u8| x})",
+    );
+    // the entries of an impl are checked in no fixed order
+    t.reports.sort();
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:5: error (impl): go must be a [[forall U] u8 u8 -> u8]",
+            "src/main.tsc:6: error (impl): og must be a [[forall (N : usize)] u8 u8 -> u8]",
+        ]
+    );
+}
+
+#[test]
 fn a_generic_body_calls_methods_its_bounds_cover() {
     // #bounds_permit_calls, #bounds_prove_in_body, #forall_bounds,
     // #type_argument_conflicts

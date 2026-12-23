@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 6/13 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 7/13 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -23,7 +23,7 @@ are accepted, then valid programs that are refused, then messages.
 | [The text of a fn whose type holds a generic one](#the-text-of-a-fn-whose-type-holds-a-generic-one) | Fixed: one function had two texts | `compiler/eval/src/text.rs`, `func`; `mono.rs` |
 | [A generic fn literal used as a value](#a-generic-fn-literal-used-as-a-value) | Fixed: it was accepted, and could crash the interpreter | `typeck/expr.rs`, `expr` and `settled` |
 | [A generic fn whose value is dropped](#a-generic-fn-whose-value-is-dropped) | Fixed: it was accepted, or the message was wrong | `typeck/expr.rs`, `expr` and `settled` |
-| [Annotations that differ in kind](#annotations-that-differ-in-kind) | Accepted | `ty.rs`, `same` |
+| [Annotations that differ in kind](#annotations-that-differ-in-kind) | Fixed: it was accepted | `ty.rs`, `same` |
 | [Nested value arguments from an impl's output](#nested-value-arguments-from-an-impls-output) | Accepted | `typeck/call.rs`, `apply` |
 | [Nested value arguments with no call](#nested-value-arguments-with-no-call) | Accepted, and bounds are not proved | `typeck/call.rs`, `apply` |
 | [Expressions in a bound](#expressions-in-a-bound) | Accepted | `typeck/mod.rs`, `lower_bound` |
@@ -217,16 +217,21 @@ It had the same cause: `do_expr` called `settled` for no item.
     (print (to_string (f [bool] 1))))})
 ```
 
-It prints `1`. It should be an error at the let: the annotation has a value
+Fixed. It printed `1`. It is an error at the let: the annotation has a value
 parameter where the fn has a type parameter, and a parameter's kind is part of
 the type (`#generic_function_type`, `#value_parameter_syntax`). An annotation
-`[[forall (B : bool)] u8 -> u8]` for a `{fn [forall (N : usize)] ...}` is
-accepted too. A use written as the annotation has it, `(f [3] 1)`, is an error,
+`[[forall (B : bool)] u8 -> u8]` for a `{fn [forall (N : usize)] ...}` was
+accepted too. A use written as the annotation has it, `(f [3] 1)`, was an error,
 "T expects a type, found a usize value".
 
-`same` in `ty.rs` compares the lengths of the two forall lists, then renames
-one to the other. It never compares the kinds, which it has no way to see: they
-are in the checker's `params`, not in the type.
+The same happened wherever a type holds a generic one: an argument, a field's
+value, a fn's output, the branches of an if, the items of a list, a doc example.
+An impl's entry could differ so from the trait's method, and ran.
+
+It only went wrong for a parameter that the rest of the type does not use, as T
+here. `same` in `ty.rs` compared the lengths of the two forall lists, then
+renamed one to the other. It had no way to see the kinds, which were in the
+checker's `params`, not in the type. Now a parameter's id has its kind.
 
 ### Nested value arguments from an impl's output
 
@@ -441,7 +446,7 @@ One commit or a few for each, with a test that fails before the fix.
       value](#a-generic-fn-literal-used-as-a-value), and [one whose value is
       dropped](#a-generic-fn-whose-value-is-dropped). Update the temporary
       choice in `compiler/README.md`.
-- [ ] [Annotations that differ in kind](#annotations-that-differ-in-kind).
+- [x] [Annotations that differ in kind](#annotations-that-differ-in-kind).
 - [ ] Nested value arguments, [from an impl's
       output](#nested-value-arguments-from-an-impls-output) and [with no
       call](#nested-value-arguments-with-no-call). Add patterns to
@@ -473,6 +478,7 @@ One commit or a few for each, with a test that fails before the fix.
 - `compiler/README.md`
 - `spec/generics.tscd`, for what uses a generic function as a value, and
   `spec/conventions.tscd`, for examples that are only one
+- `spec/types.tscd`, for the kinds in a forall list
 - `spec/declarations.tscd`, for a default that builds its own type
 - `spec/canonical-text.tscd`, for a fn in a generic type's default, and for a fn
   whose type holds a generic one
@@ -564,6 +570,33 @@ category matters, since a doc example states it (`#outcome_category`).
   Leaning: (a). In `expr`, an annotation, an output and a parameter are one
   check, since the type written there is known. A branch, an arm and a list item
   need the type of the other one.
+
+### When two lists of bounds are the same
+
+The bounds of a generic function are part of its type (`#forall_bounds`), but no
+rule says when two lists of them are the same. The compiler compares them one by
+one, in order, so both of these are type mismatches:
+
+```
+(trait [Aa T] aa : [T -> u8])
+(trait [Bb T] bb : [T -> u8])
+(define a : [[forall T with [Aa T] [Bb T]] T -> u8] =
+    {fn [forall T with [Bb T] [Aa T]] |x : T -> u8| (aa x)})
+(define b : [[forall T with [Aa T] [Aa T]] T -> u8] =
+    {fn [forall T with [Aa T]] |x : T -> u8| (aa x)})
+```
+
+- [ ] Do the order of the bounds and a repeated bound count? The options:
+  - (a) Leave it, as an open question of the spec with its own row in the
+    roadmap.
+  - (b) Both count, as in the compiler now. The spec says so at
+    `#forall_bounds`.
+  - (c) Neither counts: the lists are compared as sets.
+
+  Leaning: (b). It is one sentence, and the order already has a meaning: it says
+  which bound settles an output (`#bounds_settle_outputs`). But
+  `#duplicate_bounds` says that a repeated bound "means the same", so the
+  sentence must say that the type still differs.
 
 ## Notes
 
@@ -711,3 +744,16 @@ category matters, since a doc example states it (`#outcome_category`).
   (mirrors the warnings that `#examples_are_fragments` does not show, which now
   says so). At first only `type:` in `#example_outcomes` was made looser, which
   left out most of them.
+- 2026-12-22, when two generic function types are the same: Inferred: the kind
+  and the order of the parameters are part of the type, and their names are not
+  (mirrors `#type_argument_order`, `#parameter_kind_errors` and the example of
+  `measure` at `#text_describes_value`). `#generic_function_type` says so now,
+  since no rule did. It says nothing of the bounds: see [when two lists of
+  bounds are the same](#when-two-lists-of-bounds-are-the-same).
+- 2026-12-22, where a parameter's kind is kept: considered (a) beside each
+  parameter in a forall list, (b) in the table of parameters, which `same` would
+  then take, and (c) in the parameter's id. Inferred: (c) (mirrors
+  `ValOp::kind`). (a) changes every list of parameters, and (b) some 25 calls
+  that have no use for the table.
+- 2026-12-22, an impl's entry whose kinds differ from the method's: Inferred: it
+  is the error of any other type that differs (mirrors `#impl_method_types`).

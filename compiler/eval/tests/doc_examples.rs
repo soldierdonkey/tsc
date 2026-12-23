@@ -417,6 +417,18 @@ fn types_and_errors_are_checked() {
         r,
         "src/main.tsc:8: error (doc): type: u8: the item is a [List [List u8]]\n2 passed, 1 failed\n"
     );
+    // #generic_function_type: what each type parameter takes is compared too
+    let r = report(&format!(
+        ";: Ones.\n;: example:\n\
+         ;:   (define g = {{fn [forall T] |x : u8 -> u8| x}})  ; g : [[forall (N : usize)] u8 -> u8]\n\
+         ;: example:\n\
+         ;:   (define g = {{fn [forall T] |x : u8 -> u8| x}})  ; g : [[forall U] u8 -> u8]\n\
+         {ONE}"
+    ));
+    assert_eq!(
+        r,
+        "src/main.tsc:3: error (doc): name : T [[forall (N : usize)] u8 -> u8]: the item is a [[forall T] u8 -> u8]\n1 passed, 1 failed\n"
+    );
     // #errors_stated: an error: that does not happen fails
     let r = report(&format!(
         ";: Ones.\n;: example main:\n;:   (uno)  ; error: arity\n{ONE}"
