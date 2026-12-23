@@ -636,6 +636,57 @@ fn literal_offsets_combine_on_both_sides_of_a_subtraction() {
 }
 
 #[test]
+fn a_name_that_is_added_and_subtracted_cancels() {
+    // #nested_expressions_flatten: what is left is in normal form
+    let t = typed(&format!(
+        "{UP_DOWN}(struct [Row (K : usize) (J : usize)] |xs : [Array u8 (+ K J)]|)
+(define a = {{fn [forall (N : usize) with [Le N 8]]
+    |pad : [Array u8 (- 8 N)] xs : [Array u8 N] -> [Array u8 8]|
+    (append pad xs)}})
+(define b = {{fn [forall (N : usize) (M : usize)] |x : [Dn (+ N M) M] -> [Array u8 N]| x}})
+(define c = {{fn [forall (N : usize)] |x : [Dn (+ N N) N] -> [Array u8 N]| x}})
+(define d = {{fn [forall (N : usize)] |x : [Dn (+ N 3) (+ N 1)] -> [Array u8 2]| x}})
+(define e = {{fn [forall (N : usize) (M : usize) (L : usize) with [Le L N]] |x : [Dn (+ N M) (+ M L)] -> [Array u8 (- N L)]| x}})
+(define f = {{fn [forall (N : usize) with [Le N 8]] |r : [Row (- 8 N) N] -> [Array u8 8]| r.xs}})"
+    ));
+    assert_eq!(t.reports, [] as [&str; 0]);
+    let refused = [
+        // below 0 whatever N is
+        ("[Dn N (+ N 1)]", "(- N (+ 1 N))"),
+        // more than one name is left
+        ("[Dn (+ N M) (+ L 1)]", "(- (+ M N) (+ 1 L))"),
+    ];
+    for (ty, shown) in refused {
+        let t = typed(&format!(
+            "{UP_DOWN}(define f = {{fn [forall (N : usize) (M : usize) (L : usize)] |x : {ty} -> Unit| ()}})"
+        ));
+        let want = format!("src/main.tsc:3: error (type): {shown} cannot be one expression");
+        assert_eq!(t.reports, [want], "{ty}");
+    }
+}
+
+#[test]
+fn a_name_that_cancels_still_needs_its_bound() {
+    // #nested_expressions_flatten, #bounds_proved_at_call: the length is 8
+    // for every N, but the bound that (- 8 N) needs is not met
+    let t = typed(
+        "(define f = {fn [forall (N : usize) with [Le N 8]]
+    |pad : [Array u8 (- 8 N)] xs : [Array u8 N] -> [Array u8 8]|
+    (append pad xs)})
+(define g = {fn |xs : [Array u8 9] -> [Array u8 8]| (f [9] (panic \"\") xs)})
+(define h = {fn [forall (M : usize)] |a : [Array u8 (- 8 M)] xs : [Array u8 M] -> [Array u8 8]|
+    (f [M] a xs)})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:4: error (impl): [Le 9 8] does not hold",
+            "src/main.tsc:6: error (impl): [Le M 8] is not proved",
+        ]
+    );
+}
+
+#[test]
 fn an_alias_that_nests_is_reported_where_it_is_used() {
     // #alias_value_flattening, #nested_expressions_flatten: one error, at the
     // use, wherever a type is written

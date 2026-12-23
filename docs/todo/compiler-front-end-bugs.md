@@ -400,7 +400,8 @@ An alias can also hide such a value. With `[Up (K : usize) (J : usize)]` for
 `[Array u8 (+ K J)]` and `(type [Q (A : usize)] = [Up (- A 1) 1])`, the
 expansion of `[Q 0]` holds `(- 0 1)`, so it is an error (`#alias_is_expansion`).
 It is accepted, since the expansion of Q is flattened to `[Array u8 A]` before
-A is filled in.
+A is filled in. A name that cancels hides one in the same way: `[P 8 9]` with
+`(type [P (A : usize) (B : usize)] = [Pair [Array u8 B] [Up (- A B) B]])`.
 
 ### Some type arguments for a let-bound generic fn
 
@@ -481,6 +482,10 @@ sum or a difference apart, into what is added, what is taken away and one
 literal offset (`Sum` in `ty.rs`), and makes one expression of them if there is
 one. A result that is below 0 whatever its parameters are, such as
 `(- 1 (+ N 3))`, is still an error.
+
+A name that is added and then subtracted cancels too, as [decided](#decisions).
+It was an error, so padding to a fixed length was refused. With a pad of
+`(- 8 N)` items and N items in `xs`, `(append pad xs)` has 8 now.
 
 ### When two lists of bounds are the same
 
@@ -654,6 +659,7 @@ Settled on 2026-12-22. Change them here if the plan changes.
 | Nested value arguments in a pattern | The error is at the pattern that reads the field: any pattern other than `_` on a field whose type is left nested. `_` and `..` read nothing, so they are fine, and so is the type `[Bx (max M 3)]` where it is written. `#nested_expressions_flatten` gets patterns in its list of places, with an example. |
 | Parameters that a call gives nothing | They do not count: a call counts the parameters that it gives, and its result. A parameter that is left out, or a field that `..source` copies, may have a type that stays nested. `#nested_expressions_flatten` says so. |
 | Literal offsets | They combine with a literal on the left of `-` too: `(+ (- 8 N) 1)` is `(- 9 N)`, and `(- 9 (+ N 1))` is `(- 8 N)`. `#nested_expressions_flatten` lists them. |
+| Names that cancel | A name that is added and then subtracted cancels: `(+ (- 8 N) N)` is 8, and `(- (+ N M) M)` is N. `#nested_expressions_flatten` says so. |
 | Two lists of bounds | They are compared as sets: neither the order nor a repeated bound makes two generic function types differ. `#forall_bounds` says so. |
 | The names in a type argument | Left open, as an open question of the spec that is deferred past 1.0. The compiler keeps its temporary choice. |
 | Type arguments for a parameter of a generic type | `(g [u8] 1)` stays an error, with a note at `#open_generic_function_values`. |
@@ -683,8 +689,8 @@ One commit or a few for each, with a test that fails before the fix.
       checked everywhere, take `#nested_expressions_flatten` out of Checks left
       for later in `compiler/README.md`.
 - [ ] Value arguments, as [decided](#decisions): [literal offsets on the left of
-      a subtraction](#literal-offsets-on-the-left-of-a-subtraction), and what
-      the spec says of [parameters that a call gives
+      a subtraction](#literal-offsets-on-the-left-of-a-subtraction), names that
+      cancel, and what the spec says of [parameters that a call gives
       nothing](#parameters-that-a-call-gives-nothing).
 - [ ] [Expressions in a bound](#expressions-in-a-bound), and [in an
       impl's input](#an-expression-in-an-impls-input). Take
@@ -1009,3 +1015,14 @@ None.
   (mirrors `(+ (- N 1) 1)`, which was N already). The inner subtraction needs
   its own bound where it is written (`#subtraction_needs_bound`), which the call
   fails, and the outer one is the same number as before.
+- 2026-12-22, names that cancel: considered (a) that a name that is added and
+  then subtracted cancels, (b) that it stays an error, with a line in the spec,
+  and (c) leaving it open past 1.0. Chose (a).
+- 2026-12-22, what cancels: Inferred: an expression does too, as in
+  `(- (+ (max N 3) 1) (max N 3))`, which is 1 (mirrors `(- N N)` at
+  `#normal_form`, which held for an expression already). Each cancels once for
+  each time that it is subtracted: `(- (+ N N) N)` is N.
+- 2026-12-22, whether cancelling hides an underflow: no more than an offset
+  does. At N = 9, `(+ (- 8 N) N)` is still 8, but the bound that `(- 8 N)` needs
+  where it is written fails at the call, and a test keeps that. Of two valid
+  operands, the result is below 0 exactly where it was before.

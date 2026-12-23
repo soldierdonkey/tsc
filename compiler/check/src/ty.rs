@@ -535,10 +535,18 @@ impl Sum {
     /// below 0 whatever its parameters are, or a literal too large to write.
     fn value(self) -> Result<Val, ValError> {
         let Sum {
-            plus,
-            minus,
+            mut plus,
+            mut minus,
             offset,
         } = self;
+        // a term on both sides cancels, once for each time that it is on both
+        minus.retain(|x| match plus.iter().position(|y| y == x) {
+            Some(i) => {
+                plus.swap_remove(i);
+                false
+            }
+            None => true,
+        });
         if minus.is_empty() {
             return from_sum(plus, offset);
         }
@@ -547,11 +555,7 @@ impl Sum {
         }
         let a = from_sum(plus, offset.max(0))?;
         let b = from_sum(minus, (-offset).max(0))?;
-        Ok(if a == b {
-            Val::Nat(0)
-        } else {
-            Val::Op(ValOp::Sub, vec![a, b])
-        })
+        Ok(Val::Op(ValOp::Sub, vec![a, b]))
     }
 }
 
@@ -1236,6 +1240,51 @@ mod tests {
             add(&less(8, &n), &nat(USIZE_KIND_MAX)).normalize(),
             Err(ValError::Overflow)
         );
+    }
+
+    #[test]
+    fn what_is_added_and_subtracted_cancels() {
+        // #nested_expressions_flatten
+        let (n, m, l) = (p(0), p(1), p(2));
+        let nat = Val::Nat;
+        let add = |x: &Val, y: &Val| op(ValOp::Add, vec![x.clone(), y.clone()]);
+        let sub = |x: &Val, y: &Val| op(ValOp::Sub, vec![x.clone(), y.clone()]);
+        let less = |c: u64, x: &Val| sub(&nat(c), x);
+        let max = op(ValOp::Max, vec![nat(3), n.clone()]);
+        let cases = [
+            (add(&less(8, &n), &n), nat(8)),
+            (add(&n, &less(8, &n)), nat(8)),
+            (sub(&add(&n, &m), &m), n.clone()),
+            (add(&sub(&n, &m), &m), n.clone()),
+            (sub(&n, &sub(&n, &m)), m.clone()),
+            (add(&sub(&n, &m), &sub(&m, &l)), sub(&n, &l)),
+            (sub(&add(&n, &nat(3)), &add(&n, &nat(1))), nat(2)),
+            (sub(&add(&n, &m), &add(&m, &nat(1))), sub(&n, &nat(1))),
+            (sub(&add(&n, &m), &add(&l, &m)), sub(&n, &l)),
+            (add(&sub(&n, &m), &sub(&m, &n)), nat(0)),
+            // one at a time, so the other n is left
+            (sub(&add(&n, &n), &n), n.clone()),
+            (sub(&n, &add(&n, &n)), less(0, &n)),
+            (sub(&n, &add(&n, &m)), less(0, &m)),
+            // an expression cancels as a name does
+            (sub(&add(&max, &nat(1)), &max), nat(1)),
+            (sub(&add(&max, &m), &m), max.clone()),
+        ];
+        for (v, want) in cases {
+            assert_eq!(v.normalize(), Ok(want), "{v:?}");
+        }
+        // below 0 whatever n is
+        for v in [
+            sub(&n, &add(&n, &nat(1))),
+            sub(&sub(&n, &nat(1)), &n),
+            sub(&less(8, &n), &less(9, &n)),
+        ] {
+            assert_eq!(v.normalize(), Err(ValError::Underflow), "{v:?}");
+        }
+        // two names on one side are left
+        let one = sub(&add(&n, &m), &add(&l, &nat(1))).normalize().unwrap();
+        assert!(!one.is_flat());
+        assert_eq!(one.normalize(), Ok(one));
     }
 
     #[test]

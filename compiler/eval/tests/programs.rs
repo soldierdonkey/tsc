@@ -1898,6 +1898,22 @@ fn literal_offsets_combine_in_a_program_that_runs() {
 }
 
 #[test]
+fn padding_to_a_fixed_length_runs() {
+    // #nested_expressions_flatten: (+ (- 8 N) N) is 8
+    let r = run("(define f = {fn [forall (N : usize) with [Le N 8]]
+             |pad : [Array u8 (- 8 N)] xs : [Array u8 N] -> [Array u8 8]|
+             (append pad xs)})
+         (define wide = {fn [forall (N : usize)] |xs : [Array u8 N] -> usize| (value_of [N])})
+         (define main = {fn |-> Unit| (do
+             (let three : [Array u8 3] = (array [u8] 7 8 9))
+             (let all = (f [3] (array [u8] 0 0 0 0 0) three))
+             (print (to_string all.7))
+             (print (to_string (wide all)))
+             (print (to_string (wide (f [0] all (array [u8]))))))})");
+    assert_eq!(r.ok(), "9\n8\n8\n");
+}
+
+#[test]
 fn a_struct_whose_field_has_no_type_in_generic_code_runs() {
     // #nested_expressions_flatten: in f and g the length of xs is no one
     // expression, but neither reads it. Every copy has a number there
