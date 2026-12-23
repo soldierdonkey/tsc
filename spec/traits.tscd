@@ -123,6 +123,8 @@
     same : [A -> B])               ; error: given names every parameter  [#given_list]
 (trait [Tint L R Out] given L L
     tint : [L R -> Out])           ; error: L is named twice after given  [#given_list]
+(trait [Stain L Out] given Dye
+    stain : [L -> Out])            ; error: Dye is not a parameter of Stain  [#given_list]
 (trait [Paint L R Out] with [Show L] given L R
     paint : [L R -> Out])          ; error: given comes before with  [#given_before_with]
 (trait [Width T (Bits : usize)] given T)
