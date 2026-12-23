@@ -1493,7 +1493,10 @@ None.
 - 2026-12-23, what follows from such a header: Inferred: nothing is reported. A
   mention of the item stays unresolved, and so does an unbound type in its body,
   which may be a parameter that is missing (mirrors a variant that its enum does
-  not have, in `resolve_name` in `compiler/check/src/resolve.rs`).
+  not have, in `resolve_name` in `compiler/check/src/resolve.rs`). One report is
+  left, which any operand with an error gives, whatever the error, and which is
+  older: in `(+ s.a 1)` the literal alone settles the type, so "found an i32"
+  follows where a u8 is expected.
 - 2026-12-23, a bound with an error, such as one on a trait that is not bound: a
   call then said "nothing settles M" of a parameter that the bound might settle.
   Found where the trait's header has no parameters, and older than this todo.
@@ -1513,7 +1516,8 @@ None.
 - 2026-12-23, a trait whose given is wrong: considered a guess at its inputs, as
   before, and none. Inferred: none, so a goal of it is neither proved nor
   reported (mirrors `ImplInfo::refused` and `Proof::Meant`). Any guess gives
-  false reports for some program.
+  false reports for some program. Where a name is only written twice, the inputs
+  are known, and a goal has its reports.
 - 2026-12-23, a trait whose header has no brackets: Inferred: it has only the
   report of the parser, and a use of it none (mirrors a header with brackets and
   no parameters).
