@@ -145,7 +145,11 @@ and overlap (`#coherence`, `#latent_overlap`), `#bounds_must_not_grow`,
 the order check of `#bounds_settle_outputs`, `#recursive_groups`,
 `#no_inline_recursion`, `#uninhabited`, `#contradictory_bounds`,
 `#redundant_value_parameters`, `#subtraction_needs_bound` in a signature,
-`#sum_overflow`, `#private_in_public`, and every lint and warning. Where two
+`#sum_overflow`, `#private_in_public`, and every lint and warning. Two rules
+are checked only in part, which
+[compiler-front-end-bugs](../docs/todo/compiler-front-end-bugs.md) is to fix:
+`#bound_value_arguments` for Lt and Le, but not in a trait's bound, and
+`#nested_expressions_flatten` for a call's result, but nowhere else. Where two
 impls overlap, lookup takes the first whose bounds hold, so a generic body and
 its copy may use different ones, and such a program may crash. The overlap
 check, once built, has to prove the bounds of each impl as goals of their own,

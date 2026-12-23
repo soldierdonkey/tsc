@@ -271,8 +271,8 @@ a pattern reports it is [open](#where-a-pattern-reports-it).
 It prints `hi`. Both bounds should be errors, "a bound holds no expression", as
 in a bound with Lt or Le: a bound's value arguments are literals and value
 parameters (`#bound_value_arguments`). A trait's bound is not checked for it in
-`lower_bound`. The list under Checks left for later in `compiler/README.md`
-does not name the rule either.
+`lower_bound`. Until it is, `compiler/README.md` names the rule under [Checks
+left for later](../../compiler/README.md#checks-left-for-later).
 
 ### Some type arguments for a let-bound generic fn
 
@@ -394,8 +394,12 @@ One commit or a few for each, with a test that fails before the fix.
 - [ ] [Annotations that differ in kind](#annotations-that-differ-in-kind).
 - [ ] Nested value arguments, [from an impl's
       output](#nested-value-arguments-from-an-impls-output) and [with no
-      call](#nested-value-arguments-with-no-call).
-- [ ] [Expressions in a bound](#expressions-in-a-bound).
+      call](#nested-value-arguments-with-no-call). Once the rule is checked
+      everywhere, take `#nested_expressions_flatten` out of Checks left for
+      later in `compiler/README.md`.
+- [ ] [Expressions in a bound](#expressions-in-a-bound). Take
+      `#bound_value_arguments` out of the same sentence there. The step that
+      takes out the last of the two rules deletes the sentence.
 - [x] A call of a let-bound generic fn, with [some type
       arguments](#some-type-arguments-for-a-let-bound-generic-fn) and with
       [named arguments](#named-arguments-for-a-let-bound-generic-fn).
