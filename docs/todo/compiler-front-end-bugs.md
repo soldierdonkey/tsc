@@ -533,10 +533,10 @@ takes one.
   of f".
 - 2026-12-22, where a pattern reports a nested value argument: considered (a) at
   the pattern that reads the field, and (b) at the type, where it is written,
-  for any field that it leaves nested. Chose (a): a pattern and a field read then
-  agree (`#accessor_functions`), and (b) refuses programs that never use the
-  field. It is any pattern other than `_`, not only a binding, since one such as
-  `(array x ..)` works with the nested length too.
+  for any field that it leaves nested. Chose (a): a pattern and a field read
+  then agree (`#accessor_functions`), and (b) refuses programs that never use
+  the field. It is any pattern other than `_`, not only a binding, since one
+  such as `(array x ..)` works with the nested length too.
 - 2026-12-22, a generic fn literal called where it is written: Inferred: it is
   instantiated as a let's is (mirrors `fill_copies` in `mono.rs`,
   `#monomorphization`). Considered a hidden let around the call, and a second
