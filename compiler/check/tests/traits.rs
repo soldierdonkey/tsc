@@ -700,6 +700,108 @@ fn a_function_type_with_a_wrong_bound_is_not_compared() {
 }
 
 #[test]
+fn what_a_wrong_impl_header_may_prove_is_quiet() {
+    // #impl_header, #impl_lookup: an impl whose header has a report may be the
+    // one that was meant to prove a goal
+    let program = "(struct Rod |long : f64|)
+(struct [Crate T] |item : T|)
+(struct [Pr A] |a : A|)
+(trait [Shape T])
+(define need = {fn [forall T with [Shape T]] |x : T -> Unit| ()})
+(define rod = (Rod long = 1.0))
+(trait [Conv T Out] given T conv = {fn |x : T -> Out| (panic \"\")})";
+    let not_bound = |n: &str| format!("name: {n} is not bound");
+    let one = || "type: Shape takes one type argument".to_string();
+    let no = |t: &str| format!("impl: {t} has no Shape impl");
+    let rods = "(need rod)";
+    let crates = "(need (Crate item = true))";
+    let table = [
+        ("[Shape Rodd]", rods, vec![not_bound("Rodd")]),
+        ("[Shpe Rod]", rods, vec![not_bound("Shpe")]),
+        ("[Shape Rod Rod]", rods, vec![one()]),
+        ("[Shape]", rods, vec![one()]),
+        ("[Shape [Array u8 zz]]", rods, vec![not_bound("zz")]),
+        (
+            "[forall T] [Shpe [Crate T]]",
+            crates,
+            vec![not_bound("Shpe")],
+        ),
+        ("[forall T] [Shape [Crate T] T]", crates, vec![one()]),
+        ("[Shape [Crate boool]]", crates, vec![not_bound("boool")]),
+        // an output of it is not known
+        (
+            "[Conw Rod f64]",
+            "(let x : string = (conv rod))",
+            vec![not_bound("Conw")],
+        ),
+        (
+            "[Conv Rodd f64]",
+            "(let x : string = (conv rod))",
+            vec![not_bound("Rodd")],
+        ),
+        (
+            "[Conv Rod]",
+            "(conv rod)",
+            vec!["type: Conv takes two type arguments".into()],
+        ),
+        // what its arguments write has no report that a right header would not
+        // give
+        (
+            "[forall (N : usize)] [Shpe [Array u8 (- N 1)]]",
+            "(need (array [u8]))",
+            vec![not_bound("Shpe")],
+        ),
+        ("[Shpe 3]", rods, vec![not_bound("Shpe")]),
+        // it is about none of these
+        (
+            "[Shpe Rod]",
+            "(need 1.0)",
+            vec![not_bound("Shpe"), no("f64")],
+        ),
+        ("[Shpe Rod f64]", rods, vec![not_bound("Shpe"), no("Rod")]),
+        (
+            "[Shape [Pr Rodd]]",
+            rods,
+            vec![not_bound("Rodd"), no("Rod")],
+        ),
+        (
+            "[forall T] [Shpe [Pr T]]",
+            crates,
+            vec![not_bound("Shpe"), no("[Crate bool]")],
+        ),
+    ];
+    for (header, uses, want) in table {
+        let imp = format!("(impl {header})");
+        let body = format!("(define use = {{fn |-> Unit| (do {uses} ())}})");
+        // whichever comes first
+        for (items, at) in [([&imp, &body], [8, 9]), ([&body, &imp], [9, 8])] {
+            let t = typed(&format!("{program}\n{}\n{}", items[0], items[1]));
+            let lines = want.iter().zip(at).map(|(w, line)| {
+                let (category, message) = w.split_once(": ").unwrap();
+                format!("src/main.tsc:{line}: error ({category}): {message}")
+            });
+            assert_eq!(t.reports, Vec::from_iter(lines), "{header} {uses}");
+        }
+    }
+    // one that is right is taken, whichever comes first
+    let right = "(impl [Conv Rod f64])";
+    for wrong in [
+        "(impl [Conv Rodd bool])",
+        "(impl [Conw Rod bool])",
+        "(impl [Conv Rod])",
+    ] {
+        for impls in [[right, wrong], [wrong, right]] {
+            let t = typed(&format!(
+                "{program}\n{}\n(define a = (conv rod))",
+                impls.concat()
+            ));
+            assert_eq!(t.errors.len(), 1, "{}", t.reports.join("\n"));
+            assert_eq!(t.ty("a"), "f64");
+        }
+    }
+}
+
+#[test]
 fn an_impl_entry_has_the_kinds_of_the_method() {
     // #impl_method_types, #generic_function_type
     let mut t = typed(

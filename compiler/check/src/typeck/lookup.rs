@@ -393,7 +393,7 @@ impl Solver<'_> {
     /// taken. In a copy, some impls are passed over or come last
     /// ([`Solver::copy`]).
     ///
-    /// An impl with an error in its inputs or bounds ([`ImplInfo::refused`])
+    /// An impl whose header or bounds have an error ([`ImplInfo::refused`])
     /// proves nothing, and nor does one whose bounds hold only through such an
     /// impl. But where no other impl holds and it may be the one that was
     /// meant, the goal has no error of its own: [`Proof::Meant`].
@@ -403,7 +403,9 @@ impl Solver<'_> {
         let mut meant = false;
         let mut unfit = None;
         for (index, imp) in self.impls.iter().enumerate() {
-            if imp.header.tr != g.tr {
+            // one whose trait is not bound may be of any with as many types
+            let any = imp.header.tr == TraitRef::Error && imp.header.args.len() == g.args.len();
+            if imp.header.tr != g.tr && !any {
                 continue;
             }
             let vars: HashSet<ParamId> = imp.forall.iter().copied().collect();

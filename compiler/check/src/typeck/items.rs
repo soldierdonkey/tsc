@@ -13,7 +13,7 @@ use syntax::diag::category;
 use super::expr::join_path;
 use super::{A_BOUND, Checker, LocalTy, Values, Written, fn_segments, name_text};
 use crate::ir;
-use crate::resolve::{ItemId, ItemKind, LocalId, ModuleId};
+use crate::resolve::{ItemId, ItemKind, LocalId, ModuleId, Res};
 use crate::ty::{self, Adt, FnTy, GArg, Goal, Kind, ParamId, TraitRef, Ty, ValError};
 
 /// A struct or an enum: a struct has one variant, named as the struct.
@@ -128,8 +128,10 @@ pub struct ImplInfo {
     pub header: Goal,
     /// For each of the trait's methods, by index, the entry that gives it.
     pub entries: HashMap<usize, usize>,
-    /// Whether an input of its header or one of its bounds holds an
-    /// expression, which is reported (`#where_expressions_appear`).
+    /// Whether it has a report that leaves open what it proves: its header is
+    /// wrong or an input of it has an error, or an input or one of its bounds
+    /// holds an expression (`#where_expressions_appear`). If its trait is not
+    /// known, that is [`TraitRef::Error`].
     pub refused: bool,
 }
 
@@ -838,8 +840,10 @@ impl<'a> Checker<'a> {
 
     // ---- impls (#impls) ----
 
-    /// An impl, read once, by its index in `impls`. None if its header has an
-    /// error, which is reported then.
+    /// An impl, read once, by its index in `impls`. None if its header does not
+    /// say which trait it is of, or gives it another number of types. That is
+    /// reported then, and `impls` may hold an impl that stands for it
+    /// ([`Checker::wrong_header`]).
     pub(super) fn impl_info(&mut self, id: ItemId) -> Option<usize> {
         if let Some(&i) = self.impl_of.get(&id) {
             return i;
@@ -858,7 +862,16 @@ impl<'a> Checker<'a> {
                 Some(f) => c.forall(f),
                 None => (Vec::new(), Vec::new()),
             };
-            let (goal, held) = c.lower_bound(header, true)?;
+            let Some((goal, held)) = c.lower_bound(header, true) else {
+                return Err(c.wrong_header(header).map(|header| ImplInfo {
+                    item: id,
+                    forall: fa,
+                    bounds,
+                    header,
+                    entries: HashMap::new(),
+                    refused: true,
+                }));
+            };
             let TraitRef::Item(t) = goal.tr else {
                 // #lt_le_built_in
                 c.error(
@@ -869,7 +882,7 @@ impl<'a> Checker<'a> {
                         name_text(&header.trait_name)
                     ),
                 );
-                return None;
+                return Err(None);
             };
             // #impl_parameters_in_header
             let mut free = HashSet::new();
@@ -888,7 +901,9 @@ impl<'a> Checker<'a> {
                     );
                 }
             }
-            let info = c.trait_info(t)?.clone();
+            let Some(info) = c.trait_info(t).cloned() else {
+                return Err(None);
+            };
             // #impl_value_arguments
             let inputs = &goal.args[..info.inputs.min(goal.args.len())];
             if !c.no_expression(inputs, &header.args, "an impl's input") {
@@ -897,7 +912,8 @@ impl<'a> Checker<'a> {
                 }
             }
             let mut held = inputs.iter().chain(bounds.iter().flat_map(|b| &b.args));
-            let refused = held.any(|a| ty::expression(a).is_some());
+            let refused =
+                held.any(|a| ty::expression(a).is_some()) || inputs.iter().any(GArg::has_error);
             let mut map = HashMap::new();
             for (ei, e) in entries.iter().enumerate() {
                 let Some(mi) = info.methods.iter().position(|m| m.name == e.name.name) else {
@@ -921,7 +937,7 @@ impl<'a> Checker<'a> {
                     );
                 }
             }
-            Some(ImplInfo {
+            Ok(ImplInfo {
                 item: id,
                 forall: fa,
                 bounds,
@@ -930,12 +946,40 @@ impl<'a> Checker<'a> {
                 refused,
             })
         });
-        let i = made.map(|info| {
-            self.impls.push(info);
-            self.impls.len() - 1
-        });
+        let i = made.is_ok().then_some(self.impls.len());
+        self.impls.extend(made.map_or_else(|wrong| wrong, Some));
         self.impl_of.insert(id, i);
         i
+    }
+
+    /// What stands for an impl's header that [`Checker::lower_bound`] gives
+    /// nothing for, so that the goals it may have been meant to prove are quiet.
+    /// If its trait is not bound, what it says of its types still counts. If
+    /// their number is wrong, which one is for which parameter is not known.
+    /// None if its name is bound to no trait.
+    fn wrong_header(&mut self, header: &ast::Bound) -> Option<Goal> {
+        let Some(name) = self.res.name(&header.trait_name) else {
+            // the right trait may prove a - in them, or have a value where a
+            // type is written
+            let outer = std::mem::replace(&mut self.cx.values, Values::Held(Vec::new()));
+            let mut args = Vec::new();
+            for a in &header.args {
+                args.push(GArg::Ty(match self.value_arg_shape(a) {
+                    Some(_) => Ty::Error,
+                    None => self.lower_ty(a),
+                }));
+            }
+            self.cx.values = outer;
+            let tr = TraitRef::Error;
+            return Some(Goal { tr, args });
+        };
+        match name.res {
+            Res::Item(t) if self.res.item(t).kind == ItemKind::Trait => Some(Goal {
+                tr: TraitRef::Item(t),
+                args: vec![GArg::Ty(Ty::Error); self.adt_params(t).len()],
+            }),
+            _ => None,
+        }
     }
 
     /// Checks each impl entry: its type is the trait's, with the header's
