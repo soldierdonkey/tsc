@@ -567,6 +567,31 @@ fn a_field_read_is_reported_once() {
 }
 
 #[test]
+fn an_operand_that_changes_nothing_stays_if_it_is_alone() {
+    // #normal_form: every operand of these changes nothing, so the value is
+    // that operand, written or once the parameters are filled in
+    let t = typed(&format!(
+        "{BX}(type [Up (N : usize)] = [Array u8 (+ N 1)])
+(struct [Two (N : usize) (M : usize)] |b : [Bx (max N M)]|)
+(struct [On (A : bool)] |n : u8|)
+(struct [Sum (N : usize) (M : usize)] |xs : [Array u8 (+ N M)]|)
+(struct [Gate (A : bool) (B : bool)] |all : [On (and A B)] any : [On (or A B)]|)
+(define a = {{fn |x : [Array u8 (max 0 0)] -> [Array u8 0]| x}})
+(define b = {{fn |x : [Up (max 0 0)] -> [Array u8 1]| x}})
+(define c = {{fn |t : [Two 0 0] -> u8| t.b.xs.0}})
+(define d = {{fn |t : [Two 0 0] -> u8| (match t (Two b = (Bx xs = (array x))) => x)}})
+(define wide = {{fn [forall (N : usize) (M : usize)]
+    |a : [Array u8 N] b : [Array u8 M] -> [Bx (max N M)]| (panic \"\")}})
+(define e = {{fn |x : [Array u8 0] -> [Array u8 1]| (do (let b = (wide x x)) b.xs)}})
+(define f = {{fn [forall (N : usize)] |t : [Two (- N N) (- N N)] -> [Array u8 1]| t.b.xs}})
+(define g = {{fn |s : [Sum 0 0] -> [Array u8 0]| s.xs}})
+(define h = {{fn |g : [Gate true true] -> [On true]| g.all}})
+(define i = {{fn |g : [Gate false false] -> [On false]| g.any}})"
+    ));
+    assert_eq!(t.reports, [] as [&str; 0]);
+}
+
+#[test]
 fn an_alias_that_nests_is_reported_where_it_is_used() {
     // #alias_value_flattening, #nested_expressions_flatten: one error, at the
     // use, wherever a type is written

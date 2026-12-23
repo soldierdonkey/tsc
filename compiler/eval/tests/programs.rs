@@ -1862,6 +1862,23 @@ fn a_generic_fn_that_never_comes_to_exist_is_never_called() {
 }
 
 #[test]
+fn a_max_of_zeros_is_zero() {
+    // #normal_form, #value_of: in the copy for two empty arrays
+    let r = run("(struct [Bx (N : usize)] |xs : [Array u8 (+ N 1)]|)
+         (define longer = {fn [forall (N : usize) (M : usize)]
+             |a : [Array u8 N] b : [Array u8 M] -> usize| (value_of [(max N M)])})
+         (struct [Two (N : usize) (M : usize)] |b : [Bx (max N M)]|)
+         (define wide = {fn [forall (N : usize) (M : usize)]
+             |t : [Two N M] -> [Bx (max N M)]| t.b})
+         (define main = {fn |-> Unit| (do
+             (let none : [Array u8 0] = (array [u8]))
+             (print (to_string (longer none none)))
+             (let b = (wide (Two [0] [0] b = (Bx [0] xs = (array 7_u8)))))
+             (print (to_string b.xs.0)))})");
+    assert_eq!(r.ok(), "0\n7\n");
+}
+
+#[test]
 fn a_struct_whose_field_has_no_type_in_generic_code_runs() {
     // #nested_expressions_flatten: in f and g the length of xs is no one
     // expression, but neither reads it. Every copy has a number there

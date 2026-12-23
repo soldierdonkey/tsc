@@ -875,3 +875,13 @@ arguments](#nested-value-arguments-with-no-call), and is not one of them:
 - 2026-12-22, a type with an error in an alias, a bound or a header: Inferred: a
   parameter that it does not show is not reported as missing (mirrors
   "an error is reported where it is" in `typeck/lookup.rs`).
+- 2026-12-22, a max of zeros: the commit that ended the step on nested values,
+  66ad300, says that no valid program is newly refused. That was wrong. The
+  compiler dropped each 0 of a `max`, also when nothing else was left, so
+  `(max 0 0)` was a `max` with no operands and not 0 (`#normal_form`). That is
+  older: such a type did not equal one with a 0, and `value_of` crashed the
+  interpreter there. But since the step, a sum over it was refused as nested,
+  such as the field `xs` of what a function gives for two empty arrays, with
+  the output `[Bx (max N M)]`. The 1117 programs compared had no such `max`.
+  The other operators were right: a sum of zeros, an `and` of trues and an `or`
+  of falses.

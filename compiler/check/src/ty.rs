@@ -598,7 +598,8 @@ fn norm_op(op: ValOp, xs: Vec<Val>) -> Result<Val, ValError> {
             }
             match (op, lit) {
                 (ValOp::Min, Some(0)) => return Ok(Val::Nat(0)),
-                (ValOp::Max, Some(0)) => lit = None,
+                // it changes nothing, but alone it is the value
+                (ValOp::Max, Some(0)) if !operands.is_empty() => lit = None,
                 _ => {}
             }
             operands.sort();
