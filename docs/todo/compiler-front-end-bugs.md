@@ -1324,11 +1324,11 @@ None.
   that names another output does not hold). (a) crashes on a generic body that
   took the impl whose sum overflows. (c) would need the choice for each bound
   too, handed on from call to call.
-  Two cases stay, both only where a sum overflows in the copy, so in a program
-  that `#sum_overflow` refuses. If two impls give the same outputs, the copy may
-  take the other one. If an impl's output is an expression, such as `(+ N 1)`,
-  it does not settle the N of a bound, so the message may be "no impl runs who
-  here".
+  Two cases stay, both only in a wrong program: a sum overflows in the copy
+  (`#sum_overflow`), or two impls overlap (`#no_overlap`). If two impls give the
+  same outputs, the copy may take the other one. If an impl's output is an
+  expression, such as `(+ N 1)`, it does not settle the N of a bound, so the
+  message may be "no impl runs who here".
 - 2026-12-23, a sum that overflows twice in a copy: it counted as nested, so
   lookup refused it, with "no impl runs show2 here". Inferred: it is left alone
   like any other (mirrors the note above on an impl's output in a copy).
