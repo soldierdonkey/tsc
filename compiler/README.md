@@ -199,6 +199,11 @@ a type may be refused. Of the rules of docs, only example entries are read:
 - No signaling NaN can arise, since no operation makes one, so nothing
   checks for one (`#nan_comparison`).
 - A value too deep to write as text panics with kind `stack_overflow`.
+- In canonical text, a type argument that holds the type of a generic function
+  has the names of type parameters that its place gives. So an empty `(list
+  [[[forall A] A -> A] -> u8])` that is passed as a list of
+  `[[[forall B] B -> B] -> u8]` is written with B
+  ([compiler-front-end-bugs](../docs/todo/compiler-front-end-bugs.md#the-names-in-a-type-argument)).
 
 ### The prelude
 

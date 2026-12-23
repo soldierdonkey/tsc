@@ -411,9 +411,8 @@ impl<'a> Checker<'a> {
                             recur: c.new_recur(),
                             span: d.span,
                         };
-                        let inputs = def.params.iter().map(|p| p.ty.clone()).collect();
                         defaults.push(Some(ir::Expr {
-                            ty: Ty::func(inputs, f.ty.clone()),
+                            ty: def.ty(),
                             kind: ir::ExprKind::Closure(Rc::new(def)),
                             span: d.span,
                         }));

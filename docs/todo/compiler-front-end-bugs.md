@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 4/13 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 5/13 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -20,7 +20,7 @@ are accepted, then valid programs that are refused, then messages.
 | [A generic fn literal called where it is written](#a-generic-fn-literal-called-where-it-is-written) | Fixed: the interpreter crashed | `typeck/call.rs`, `value_target`; `mono.rs` |
 | [A field default that builds its own type](#a-field-default-that-builds-its-own-type) | Fixed: the compiler's stack overflowed | `mono.rs`, the constructor's defaults in `expr`; `compiler/eval/src/interp.rs`, `construct` |
 | [The text of a fn in a generic type's default](#the-text-of-a-fn-in-a-generic-types-default) | Fixed: two different functions had one text | `typeck/items.rs`, the field defaults |
-| [The text of a fn whose type holds a generic one](#the-text-of-a-fn-whose-type-holds-a-generic-one) | One function has two texts | `mono.rs`; `compiler/eval/src/text.rs` |
+| [The text of a fn whose type holds a generic one](#the-text-of-a-fn-whose-type-holds-a-generic-one) | Fixed: one function had two texts | `compiler/eval/src/text.rs`, `func`; `mono.rs` |
 | [A generic fn literal used as a value](#a-generic-fn-literal-used-as-a-value) | Accepted, and may crash the interpreter | `typeck/expr.rs`, `settled` |
 | [A generic fn whose value is dropped](#a-generic-fn-whose-value-is-dropped) | Accepted, or the message is wrong | `typeck/expr.rs`, `do_expr` |
 | [Annotations that differ in kind](#annotations-that-differ-in-kind) | Accepted | `ty.rs`, `same` |
@@ -128,7 +128,7 @@ output that was written is shown, not `_`.
     (show_it f))})
 ```
 
-It prints two texts for one function:
+Fixed. It printed two texts for one function:
 
 ```
 <fn main::main::fn.0 [[[forall U] U -> U] -> u8]>
@@ -136,14 +136,29 @@ It prints two texts for one function:
 ```
 
 The text describes the value, not the name it was reached through: "one
-function, one text" (`#text_describes_value`). So both should have the U of the
+function, one text" (`#text_describes_value`). So both now have the U of the
 literal, as a generic fn's text has the names its author gave
-(`#generic_fn_text`). A let with a type annotation has the same fault: its text
-has the annotation's names.
+(`#generic_fn_text`).
 
-The text is made from the type that the place gives the value, and two function
+The text was made from the type that the place gives the value, and two function
 types that differ only in the names of their type parameters count as the same.
-Likely fix: write the type that the fn literal has, not the one of the place.
+So it was wrong wherever a function met a type that was written again, not only
+at a parameter:
+
+- the annotation of a let or a define, also on a copy of a generic fn;
+- the output of a fn, a field, and the item type of a list;
+- a trait's method, which had the names of the trait outside the impl, and those
+  of the impl by the fn's own name inside it;
+- a constructor, an accessor, a built-in and an intrinsic method that was passed
+  on, which have no literal: their text had the names of the parameter, in place
+  of those of their declaration.
+
+Now the text has the function's own type: that of its fn literal, or that of its
+declaration, with the type arguments filled in. A value still holds no type.
+`Program::type_of` in `mono.rs` works it out from what the value refers to.
+
+What a type argument holds is not settled by this: see [the names in a type
+argument](#the-names-in-a-type-argument).
 
 ### A generic fn literal used as a value
 
@@ -412,7 +427,7 @@ One commit or a few for each, with a test that fails before the fix.
       type](#a-field-default-that-builds-its-own-type).
 - [x] [The text of a fn in a generic type's
       default](#the-text-of-a-fn-in-a-generic-types-default).
-- [ ] [The text of a fn whose type holds a generic
+- [x] [The text of a fn whose type holds a generic
       one](#the-text-of-a-fn-whose-type-holds-a-generic-one).
 - [ ] [A generic fn literal used as a
       value](#a-generic-fn-literal-used-as-a-value), and [one whose value is
@@ -435,7 +450,8 @@ One commit or a few for each, with a test that fails before the fix.
       settle](#a-let-bound-generic-fn-that-its-bounds-settle).
 - [ ] [Advice that drops type arguments](#advice-that-drops-type-arguments).
 - [ ] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
-- [ ] Delete this todo with its `docs/TODO.md` row and its row in the roadmap.
+- [ ] Settle the [open question](#open-questions), then delete this todo with
+      its `docs/TODO.md` row and its row in the roadmap.
 
 ## Files
 
@@ -448,12 +464,52 @@ One commit or a few for each, with a test that fails before the fix.
 - Tests in `compiler/check/tests/` and `compiler/eval/tests/`
 - `compiler/README.md`
 - `spec/declarations.tscd`, for a default that builds its own type
-- `spec/canonical-text.tscd`, for a fn in a generic type's default
+- `spec/canonical-text.tscd`, for a fn in a generic type's default, and for a fn
+  whose type holds a generic one
 - `spec/value-parameters.tscd`, for nested value arguments in a pattern
 
 ## Open questions
 
-None.
+It blocks no step, but must be settled before the last one, which deletes this
+todo.
+
+### The names in a type argument
+
+Canonical text also writes types that are no function's own: the item type of an
+empty list or array, the type arguments of a struct or variant, and the groups
+on a function's path. One of them can hold the type of a generic function, whose
+type parameters have names. Two types that differ only in those names are one
+type.
+
+For data, the names are those of the place, since a value holds no type. So one
+empty list has two texts, though a value has the same text in every module
+(`#full_paths`). For the groups of a function, they are those of the call that
+made it. So each function has one text, but these two calls give different texts,
+and `assert_eq` fails on them:
+
+```
+(define keep = {fn [forall T] |x : T -> [-> T]| {fn |-> T| x}})
+{keep [[[[forall A] A -> A] -> u8]] f}
+{keep [[[[forall B] B -> B] -> u8]] f}
+```
+
+It hardly matters today. A generic function can't be passed without its type
+arguments (`#unsettled_type_parameter`), so no call can run a function that
+takes one.
+
+- [ ] Whose names of type parameters does a type argument have in canonical
+      text? The options:
+  - (a) Leave it, as an open question of the spec that is deferred past 1.0,
+    beside `#open_generic_function_values`. The compiler keeps its temporary
+    choice, the names of the place.
+  - (b) Fixed names, given by position. One type then has one text, but it is a
+    new form of text, with names that nobody wrote.
+  - (c) Say in the spec that they are those of the place. It is cheap, but one
+    value then has several texts.
+
+  Leaning: (a). It can only matter once a generic function can be passed, and
+  that design has to say how such types compare. If it is settled now, (b) is
+  the only one that gives one value one text.
 
 ## Notes
 
@@ -537,3 +593,25 @@ None.
   parameter that is left open, which stops the second report, but it has none
   to put for a value parameter. Every generic callee did this but one: a
   constructor in a default of its own type. It now does so too.
+- 2026-12-22, how the text gets a fn's own type: considered (a) working it out
+  from what the value refers to, (b) a type in each function value, (c) putting
+  the literal's type in the places that the fn passes through, and (d) fixed
+  names in every type. Inferred: (a) (mirrors Types at run time in
+  `compiler/README.md`). (b) puts a type in a value, which that decision rules
+  out. (c) can't work, since one parameter gets many functions. (d) drops the
+  names that the author gave (`#generic_fn_text`).
+- 2026-12-22, the names of a trait's method: considered those of the trait's
+  declaration, since the path is the trait's, and those of the fn literal that
+  runs, the impl's or the trait's own body. Inferred: the literal's (mirrors a
+  captured generic method in `a_captured_generic_fn_is_written` in
+  `compiler/eval/tests/text.rs`). One rule then covers all fns. Cost accepted:
+  one method at two types may differ in these names, but those are two
+  functions.
+- 2026-12-22, the names of a function with no fn literal: Inferred: a
+  constructor, an accessor, a built-in and an intrinsic method have those of
+  their declaration (mirrors `#builtin_function_text`). A shared field of an
+  enum keeps those that `shared_field` gives, as before (mirrors `adt_name` in
+  `typeck/expr.rs`).
+- 2026-12-22, the spec on these names: Inferred: `#text_describes_value` says
+  whose they are, with an example, since no rule did and two compilers must
+  agree (mirrors `#alias_canonical_text`, which says it for aliases).

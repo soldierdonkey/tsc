@@ -4,6 +4,7 @@
 
 mod common;
 
+use check::builtins::{BUILTINS, BuiltinKind, intrinsic, lookup};
 use common::{check_main, typed};
 
 /// The rendered reports of a program, which must be exactly these.
@@ -204,4 +205,20 @@ fn functions_still_cannot_be_compared() {
         "(define f = {fn |-> u8| 1_u8})\n(define a = (== f f))",
         &["src/main.tsc:2: error (impl): functions cannot be compared"],
     );
+}
+
+#[test]
+fn every_built_in_that_can_be_a_value_has_a_type() {
+    // #builtin_function_text, #method_text: its text has its type. value_of
+    // has a type for each kind, and panic_kind is never a value
+    let t = typed("");
+    let types = &t.c.program.as_ref().unwrap().builtin_types;
+    for b in BUILTINS {
+        let id = match b.kind {
+            BuiltinKind::Function if b.name != "value_of" => lookup(b.name),
+            BuiltinKind::Intrinsic if b.name != "panic_kind" => intrinsic(b.name),
+            _ => continue,
+        };
+        assert!(types.contains_key(&id.unwrap()), "{} has no type", b.name);
+    }
 }

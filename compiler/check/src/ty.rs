@@ -338,6 +338,20 @@ impl Ty {
 }
 
 impl FnTy {
+    /// The type of a generic function given all its type arguments.
+    pub fn filled(&self, targs: &[GArg]) -> Ty {
+        let s: Subst = self
+            .forall
+            .iter()
+            .copied()
+            .zip(targs.iter().cloned())
+            .collect();
+        Ty::func(
+            self.params.iter().map(|p| p.subst(&s)).collect(),
+            self.output.subst(&s),
+        )
+    }
+
     pub fn subst(&self, s: &Subst) -> FnTy {
         let inner: Subst;
         let s = if self.forall.iter().any(|p| s.contains_key(p)) {

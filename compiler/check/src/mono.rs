@@ -33,17 +33,20 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use syntax::diag::category;
+use syntax::token::NumType;
 use syntax::{Diagnostic, Span};
 
+use crate::builtins::{self, BUILTINS, BuiltinId};
 use crate::deps::{Dependencies, Node};
 use crate::growth::{self, Graph, Key, MethodCode};
 use crate::ir::{
-    self, Callee, Expr, ExprKind as E, FnDef, FnRef, InstId, PatKind as P, RecurId, walk_mut,
+    self, Access, Callee, Expr, ExprKind as E, FnDef, FnRef, InstId, PatKind as P, RecurId,
+    walk_mut,
 };
 use crate::resolve::{ItemId, ItemKind, LocalId, Owner, Resolution};
 use crate::ty::{self, Adt, FnTy, GArg, Goal, ParamId, Params, Subst, TraitRef, Ty, Val};
 use crate::typeck::lookup::Solver;
-use crate::typeck::{AdtInfo, Typed};
+use crate::typeck::{AdtInfo, Typed, accessor_ty, ctor_ty};
 
 /// A program ready to run.
 pub struct Program {
@@ -52,8 +55,8 @@ pub struct Program {
     pub globals: HashMap<ItemId, Expr>,
     /// Every struct and enum, the built-in ones included.
     pub adts: HashMap<Adt, AdtInfo>,
-    /// The names and kinds of the type parameters, for the type of a captured
-    /// generic fn (`#generic_fn_text`).
+    /// The names and kinds of the type parameters, for the types in canonical
+    /// text (`#generic_fn_text`, `#text_describes_value`).
     pub params: Params,
     /// How the bounds in such a type name each trait
     /// ([`crate::typeck::TraitInfo::path`]).
@@ -62,6 +65,10 @@ pub struct Program {
     /// canonical text can reach one (`#magic_per_part`). A type that is not
     /// here has a built-in impl or magic, which write the same form.
     pub canonical_impls: HashMap<Ty, InstId>,
+    /// The type of each built-in function and intrinsic method, as a generic
+    /// function, for the text of one used as a value
+    /// (`#builtin_function_text`, `#method_text`).
+    pub builtin_types: HashMap<BuiltinId, FnTy>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -91,6 +98,64 @@ impl Program {
             .position(|i| i.owner == Owner::Item(item) && i.targs.is_empty())
             .map(|i| InstId(i as u32))
     }
+
+    /// The type of a function known where it was written. The type parameters
+    /// inside it have the names that its own fn literal gives them, or its
+    /// declaration if it has no literal, which its text has too
+    /// (`#text_describes_value`). None if it is not bound to an instance.
+    pub fn type_of(&self, r: &FnRef) -> Option<Ty> {
+        Some(match r {
+            FnRef::Instance(id) => self.instance(*id).def.ty(),
+            FnRef::Builtin { id, targs, .. } => self.builtin_types.get(id)?.filled(targs),
+            FnRef::Ctor {
+                adt,
+                variant,
+                targs,
+            } => {
+                let info = self.adts.get(adt)?;
+                ctor_ty(info, variant.unwrap_or(0), &self.params).filled(targs)
+            }
+            FnRef::Accessor { adt, access, targs } => {
+                let info = self.adts.get(adt)?;
+                let fields = &info.variants[0].fields;
+                let field = match access {
+                    Access::Field(i) => fields[*i].ty.clone(),
+                    Access::Shared(idx) => info.shared_field(&fields[idx[0]].name)?.0,
+                    Access::ListIndex(_) | Access::ArrayIndex(_) => return None,
+                };
+                accessor_ty(info, field, &self.params).filled(targs)
+            }
+            // #value_of: it takes nothing, and gives a value of N's kind
+            FnRef::ValueOf(v) => {
+                let v = v.normalize().unwrap_or_else(|_| v.clone());
+                let output = match v {
+                    Val::Bool(_) => Ty::Bool,
+                    _ => Ty::Num(NumType::Usize),
+                };
+                Ty::func(Vec::new(), output)
+            }
+            FnRef::Define { .. } | FnRef::Method { .. } => return None,
+        })
+    }
+}
+
+/// The type of each built-in function, and of the prelude's method for each
+/// intrinsic operation, whose type arguments are the trait's, then the
+/// method's own, as [`FnRef::Builtin`] has them.
+fn builtin_types(typed: &Typed, res: &Resolution) -> HashMap<BuiltinId, FnTy> {
+    let mut types = typed.builtin_sigs.clone();
+    for b in BUILTINS {
+        // panic_kind has no method, and is never a value (#panic_kind)
+        if let Some(id) = builtins::intrinsic(b.name)
+            && let Some(item) = res.prelude_item(b.name)
+            && let ItemKind::Method { trait_item, .. } = res.item(item).kind
+            && let Some(t) = typed.traits.get(&trait_item)
+            && let Some(m) = t.methods.iter().find(|m| m.item == item)
+        {
+            types.insert(id, m.ty.clone());
+        }
+    }
+    types
 }
 
 /// How often the copies of one method may ask for each other, each at bigger
@@ -275,6 +340,7 @@ pub fn monomorphize(
             .map(|(id, t)| (*id, t.path.clone()))
             .collect(),
         canonical_impls: m.canonical_impls,
+        builtin_types: builtin_types(typed, res),
         diagnostics: m.diags,
     }
 }
@@ -609,9 +675,7 @@ impl Mono<'_> {
         let body = self.expr(&d.body, s, from);
         let output = d.output.subst(s);
         let captures = captures_at(d, s);
-        let inputs = params.iter().map(|p| p.ty.clone()).collect();
-        self.captures(&Ty::func(inputs, output.clone()), &captures);
-        FnDef {
+        let def = FnDef {
             path: d.path.clone(),
             self_local: d.self_local,
             params,
@@ -622,7 +686,9 @@ impl Mono<'_> {
             type_args: type_args_at(d, s),
             recur: d.recur,
             span: d.span,
-        }
+        };
+        self.captures(&def.ty(), &def.captures);
+        def
     }
 
     /// The value of a define that is no fn literal, with the generic fn

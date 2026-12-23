@@ -659,13 +659,6 @@ impl<'a> Checker<'a> {
             self.error(category::TYPE, span, format!("{what} cannot be indexed"));
             return ir::Expr::error(span);
         };
-        let whole = Ty::Adt(
-            adt,
-            info.params
-                .iter()
-                .map(|p| param_arg(*p, self.params.get(*p).kind))
-                .collect(),
-        );
         let (access, fty) = if info.is_enum {
             match info.shared_field(&field.name) {
                 Some((t, idx)) => (Access::Shared(idx), t),
@@ -703,13 +696,7 @@ impl<'a> Checker<'a> {
             );
             return ir::Expr::error(span);
         }
-        let f = FnTy {
-            forall: info.params.clone(),
-            bounds: vec![],
-            params: vec![whole],
-            optional: 0,
-            output: fty,
-        };
+        let f = accessor_ty(&info, fty, &self.params);
         let text = format!("{what}.{}", field.name);
         self.func_value(FnMaker::Accessor(adt, access), &f, &text, targs, span)
     }
@@ -1483,16 +1470,6 @@ pub(crate) fn builtin_adt(name: &str) -> Adt {
 /// A constructor's function type: its fields to its type, with the type's
 /// own parameters, value parameters as values (`#value_parameters`).
 pub(crate) fn ctor_ty(info: &super::AdtInfo, variant: usize, params: &ty::Params) -> FnTy {
-    let output = Ty::Adt(
-        info.adt,
-        info.params
-            .iter()
-            .map(|p| match params.get(*p).kind {
-                Kind::Type => GArg::Ty(Ty::Param(*p)),
-                Kind::Usize | Kind::Bool => GArg::Val(Val::Param(*p)),
-            })
-            .collect(),
-    );
     FnTy {
         forall: info.params.clone(),
         bounds: vec![],
@@ -1502,8 +1479,30 @@ pub(crate) fn ctor_ty(info: &super::AdtInfo, variant: usize, params: &ty::Params
             .map(|f| f.ty.clone())
             .collect(),
         optional: 0,
-        output,
+        output: whole_ty(info, params),
     }
+}
+
+/// A field accessor's function type (`#accessor_functions`,
+/// `#shared_fields`): the struct or enum to the field's type, `field`, with
+/// the type's own parameters.
+pub(crate) fn accessor_ty(info: &super::AdtInfo, field: Ty, params: &ty::Params) -> FnTy {
+    FnTy {
+        forall: info.params.clone(),
+        bounds: vec![],
+        params: vec![whole_ty(info, params)],
+        optional: 0,
+        output: field,
+    }
+}
+
+/// A struct or enum at its own parameters.
+fn whole_ty(info: &super::AdtInfo, params: &ty::Params) -> Ty {
+    let args = info.params.iter();
+    Ty::Adt(
+        info.adt,
+        args.map(|p| param_arg(*p, params.get(*p).kind)).collect(),
+    )
 }
 
 /// Marks the recurs in tail position that start `id` again

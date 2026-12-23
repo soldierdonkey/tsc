@@ -228,6 +228,11 @@ fn functions() {
         text("Couple.first [u8] [string]"),
         "<fn main::Couple.first [u8] [string] [[main::Couple u8 string] -> u8]>"
     );
+    // #shared_fields: of an enum too
+    let shape = "(enum Shape Dot |x : u8| Line |y : i32 x : u8|)";
+    let r = run_main(shape, "(debug Shape.x)");
+    r.ok();
+    assert_eq!(r.err, "<fn main::Shape.x [main::Shape -> u8]>\n");
     // #example_fn_path: a closure in main's own body
     assert_eq!(
         text("{fn |n : u8 -> u8| n}"),
@@ -603,6 +608,7 @@ fn built_in_functions_have_no_path() {
         ("at [1] [i32] [5]", "at [1 i32 5] [[Array i32 5] -> i32]"),
         ("at [2] [i32] [5]", "at [2 i32 5] [[Array i32 5] -> i32]"),
         ("value_of [4]", "value_of [4] [-> usize]"),
+        ("value_of [true]", "value_of [true] [-> bool]"),
     ] {
         assert_eq!(text(expr), format!("<fn {want}>"), "{expr}");
     }
@@ -657,6 +663,154 @@ fn prelude_methods_have_a_path() {
         r.err,
         "<fn std::prelude::+ [main::Vec2] [main::Vec2 main::Vec2 -> main::Vec2]>\n"
     );
+}
+
+/// The type of a function that takes a generic one, whose type parameter has
+/// this name.
+fn takes_generic(name: &str) -> String {
+    format!("[[[forall {name}] {name} -> {name}] -> u8]")
+}
+
+/// `text` with each `X[A]` written out by [`takes_generic`], for any name.
+fn with_types(text: &str) -> String {
+    let mut parts = text.split("X[");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for p in parts {
+        let (name, rest) = p.split_once(']').expect("X[ is closed");
+        out.push_str(&takes_generic(name));
+        out.push_str(rest);
+    }
+    out
+}
+
+#[test]
+fn a_functions_type_has_its_own_names() {
+    // #text_describes_value: the names that its fn literal gives the type
+    // parameters inside its type, or its declaration, not those of the place
+    // it was reached through
+    let items = "(define show = {fn |f : X[Z] -> Unit| (debug f)})
+        (define ann : X[A] = {fn |_ : [[forall U] U -> U] -> u8| 1})
+        (define again : X[B] = ann)
+        (define give = {fn |-> X[A]| {fn |_ : [[forall U] U -> U] -> u8| 1}})
+        (struct S |run : X[A]|)
+        (define show_new = {fn |f : [X[Z] -> S] -> Unit| (debug f)})
+        (define show_run = {fn |f : [S -> X[Z]] -> Unit| (debug f)})
+        (define show_box = {fn |f : [X[Z] -> [Box X[Z]]] -> Unit| (debug f)})
+        (define show_len = {fn |f : [[List X[Z]] -> usize] -> Unit| (debug f)})
+        (define sized : [[[forall (M : usize)] [Array u8 M] -> u8] -> u8] =
+            {fn |_ : [[forall (N : usize)] [Array u8 N] -> u8] -> u8| 1})
+        (define deep : [X[A] -> u8] = {fn |_ : X[U] -> u8| 1})
+        (define bounded : [[[forall A with [Canonical A]] A -> string] -> u8] =
+            {fn |_ : [[forall U with [Canonical U]] U -> string] -> u8| 1})
+        (define poly = {fn [forall T] |x : T -> [[[forall A] A T -> A] -> u8]|
+            {fn |_ : [[forall U] U T -> U] -> u8| (do (let _ = x) 1)}})";
+    for (body, want) in [
+        // passed to a parameter
+        (
+            "(do (let f = {fn |g : [[forall U] U -> U] -> u8| 1_u8}) (debug f) (show f))",
+            "<fn main::main::fn.0 X[U]>\n<fn main::main::fn.0 X[U]>",
+        ),
+        // a define's or a let's annotation
+        ("(debug ann)", "<fn main::ann X[U]>"),
+        ("(debug again)", "<fn main::ann X[U]>"),
+        ("(show ann)", "<fn main::ann X[U]>"),
+        (
+            "(do (let f : X[A] = {fn |_ : [[forall U] U -> U] -> u8| 1}) (debug f))",
+            "<fn main::main::fn.0 X[U]>",
+        ),
+        // an output, a field, a list's items
+        ("(debug {give})", "<fn main::give::fn.0 X[U]>"),
+        (
+            "(debug (S run = ann))",
+            "(main::S\n    run = <fn main::ann X[U]>)",
+        ),
+        (
+            "(debug (list ann {give}))",
+            "(list\n    <fn main::ann X[U]>\n    <fn main::give::fn.0 X[U]>)",
+        ),
+        // a capture
+        (
+            "(do (let f : X[A] = {fn |_ : [[forall U] U -> U] -> u8| 1})
+                (debug {fn |-> Unit| (show f)}))",
+            "<fn main::main::fn.1 [-> Unit] |\n    f = <fn main::main::fn.0 X[U]>|>",
+        ),
+        // a constructor, an accessor, a built-in and an intrinsic method
+        // have the names of their declaration
+        ("(show_new S)", "<fn main::S [X[A] -> main::S]>"),
+        ("(show_run S.run)", "<fn main::S.run [main::S -> X[A]]>"),
+        (
+            "(show_box box [X[A]])",
+            "<fn box [X[A]] [X[A] -> [Box X[A]]]>",
+        ),
+        (
+            "(show_len len [List X[A]])",
+            "<fn std::prelude::len [[List X[A]]] [[List X[A]] -> usize]>",
+        ),
+        // value parameters, a generic type further inside, and bounds
+        (
+            "(debug sized)",
+            "<fn main::sized [[[forall (N : usize)] [Array u8 N] -> u8] -> u8]>",
+        ),
+        ("(debug deep)", "<fn main::deep [X[U] -> u8]>"),
+        (
+            "(debug bounded)",
+            "<fn main::bounded [[[forall U with [Canonical U]] U -> string] -> u8]>",
+        ),
+        // in a copy of a generic fn, a define's or a let's
+        (
+            "(debug {poly [u8] 1})",
+            "<fn main::poly::fn.0 [u8] [[[forall U] U u8 -> U] -> u8] |x = 1|>",
+        ),
+        (
+            "(do (let gen = {fn [forall T] |x : T _ : [[forall U] U T -> U] -> T| x})
+                (let cp : [u8 [[forall A] A u8 -> A] -> u8] = gen [u8])
+                (debug cp))",
+            "<fn main::main::fn.0 [u8] [u8 [[forall U] U u8 -> U] -> u8]>",
+        ),
+    ] {
+        let r = run_main(&with_types(items), &with_types(body));
+        r.ok();
+        assert_eq!(r.err, format!("{}\n", with_types(want)), "{body}");
+    }
+    // so it is one function wherever it comes from
+    run_main(&with_types(items), "(assert_eq ann again)").ok();
+}
+
+#[test]
+fn a_methods_type_has_the_names_of_its_fn() {
+    // #text_describes_value, #method_text: the names of the fn literal that
+    // runs, by the method's name and by the fn's own
+    let items = "(trait [Mk T]
+            mk : [T -> X[A]]
+            other = {fn |x : T -> X[W]| {mk x}})
+        (impl [Mk u8] mk = {fn me |x : u8 -> X[U]|
+            {do (debug me) {fn |_ : [[forall V] V -> V] -> u8| x}}})";
+    let r = run_main(
+        &with_types(items),
+        "(do (debug mk [u8]) (debug {mk 1_u8}) (debug other [u8]))",
+    );
+    r.ok();
+    let want = "<fn main::mk [u8] [u8 -> X[U]]>
+<fn main::mk [u8] [u8 -> X[U]]>
+<fn main::mk::fn.0 [u8] X[V] |x = 1|>
+<fn main::other [u8] [u8 -> X[W]]>
+";
+    assert_eq!(r.err, with_types(want));
+}
+
+#[test]
+fn a_programs_impl_writes_a_function_with_its_own_names() {
+    // #magic_per_part, #text_describes_value
+    let items = "(define ann : X[A] = {fn |_ : [[forall U] U -> U] -> u8| 1})
+        (define again : X[B] = ann)
+        (struct [W T] |v : T n : u8|)
+        (impl [forall T with [Canonical T]] [Canonical [W T]]
+            canonical = {fn |w : [W T] -> string| (canonical w.v)})";
+    let r = run_main(
+        &with_types(items),
+        "(print (canonical (W v = again n = 1)))",
+    );
+    assert_eq!(r.ok(), with_types("<fn main::ann X[U]>\n"));
 }
 
 // ---- a program's own Canonical impls (#canonical_and_magic) ----

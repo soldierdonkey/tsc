@@ -328,6 +328,16 @@ pub enum ListPat {
     Rest,
 }
 
+impl FnDef {
+    /// The type of a fn with no type parameters of its own left, such as a
+    /// copy. The type parameters inside it have the names that the fn literal
+    /// gives them, which the fn's text has too (`#text_describes_value`).
+    pub fn ty(&self) -> Ty {
+        let params = self.params.iter().map(|p| p.ty.clone()).collect();
+        Ty::func(params, self.output.clone())
+    }
+}
+
 impl FnRef {
     /// Whether its type arguments hold a type or value parameter.
     pub fn has_params(&self) -> bool {

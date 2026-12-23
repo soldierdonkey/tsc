@@ -5,7 +5,9 @@
 //! The text is built from a value and its type. The value alone cannot give
 //! an empty list's item type or a variant's type arguments
 //! (`#constructed_value_text`), so each place that makes text passes the
-//! type the typed IR gives it.
+//! type the typed IR gives it. A function is the exception: it knows its own
+//! type, whose type parameters may have other names than the place gives them
+//! (`#text_describes_value`).
 //!
 //! A part whose type has a program's own Canonical impl is written by it
 //! (`#magic_per_part`): the evaluator calls the instance that
@@ -89,6 +91,11 @@ pub fn type_text(program: &Program, t: &Ty) -> String {
 
 /// A type or value argument. A value argument is in its normal form
 /// (`#value_argument_text`).
+///
+/// Temporary choice (The evaluator, in compiler/README.md): in a type
+/// argument, and in the item type of an empty list or array, the type
+/// parameters of a generic function's type have the names that the place gives
+/// them.
 fn arg_text(program: &Program, a: &GArg) -> String {
     match a {
         GArg::Ty(t) => type_text(program, t),
@@ -206,9 +213,27 @@ impl Writer<'_, '_> {
     }
 
     /// A function value (`#function_text_form`): `<fn`, its path, its type
-    /// arguments, its type, then what it captured.
+    /// arguments, its type, then what it captured. `t`: the type of the
+    /// place it was reached through.
     fn func(&mut self, f: &Func, t: &Ty) -> Result<Text, Failure> {
-        let ty = type_text(self.program, t);
+        let generic = matches!(t, Ty::Fn(f) if !f.forall.is_empty());
+        // The type is the function's own, not the place's, which may name the
+        // type parameters inside it otherwise (#text_describes_value)
+        let own = match f {
+            // A whole generic fn is in a capture, whose type is that of the
+            // literal already (#generic_fn_text)
+            _ if generic => t.clone(),
+            // its text has no type (#fancy_string_text)
+            Func::Fancy { .. } => t.clone(),
+            Func::Static(r) => match self.program.type_of(r) {
+                Some(own) => own,
+                None => bug("a function value was not bound to an instance"),
+            },
+            Func::Closure { def, .. } => def.ty(),
+            Func::Copy { generic, index } => generic_copy(generic, *index).0.ty(),
+            Func::Generic { .. } => bug("a generic fn does not have a generic type"),
+        };
+        let ty = type_text(self.program, &own);
         let head = |path: String, targs: String| format!("{path}{targs} {ty}");
         let literal = |def: &FnDef, groups: &[Vec<GArg>]| {
             head(def.path.clone(), path_groups(self.program, groups))
@@ -223,7 +248,7 @@ impl Writer<'_, '_> {
                         // the generic fn of a define or a method, used inside
                         // it: it stands for the generic fn, so the instance's
                         // own group, the last, is left out (#generic_fn_text)
-                        if matches!(t, Ty::Fn(f) if !f.forall.is_empty()) {
+                        if generic {
                             groups = groups.split_last().map_or(groups, |(_, around)| around);
                         }
                         literal(def, groups)

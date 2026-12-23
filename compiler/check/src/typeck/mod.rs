@@ -34,6 +34,7 @@ use crate::ty::{
     self, Adt, FnTy, GArg, Goal, Kind, Namer, ParamId, Params, TraitRef, Ty, Val, ValError, ValOp,
 };
 
+pub(crate) use expr::{accessor_ty, ctor_ty};
 pub use items::{AdtInfo, FieldInfo, ImplInfo, MethodInfo, TraitInfo, VariantInfo};
 
 /// The result of the type pass.
@@ -58,6 +59,9 @@ pub struct Typed {
     /// What each alias with no type parameters expands to
     /// (`#alias_is_expansion`).
     pub alias_types: HashMap<ItemId, Ty>,
+    /// The type of each built-in function and special form that has one
+    /// ([`Sigs`]).
+    pub builtin_sigs: HashMap<BuiltinId, FnTy>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -153,6 +157,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
                 _ => None,
             })
             .collect(),
+        builtin_sigs: c.sigs.sigs,
         diagnostics: c.diags,
     }
 }
