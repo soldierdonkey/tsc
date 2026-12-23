@@ -379,6 +379,184 @@ fn what_a_wrong_bound_may_prove_is_quiet() {
     );
 }
 
+/// Items for the tests of wrong bounds below, on lines 1 to 5.
+const SHW: &str = "(trait [Shw T] shw : [T -> string])
+(impl [Shw u8] shw = {fn |x : u8 -> string| \"a\"})
+(impl [forall (N : usize) with [Lt 5 N]] [Shw [Array u8 N]] shw = {fn |x : [Array u8 N] -> string| \"b\"})
+(trait [Leng T (N : usize)] given T leng : [T -> [Array u8 N]])
+(struct [Two T U] |t : T u : U|)
+";
+
+#[test]
+fn a_bound_with_only_its_trait_wrong_is_about_what_it_names() {
+    // #bounds_prove_in_body, #facts_in_scope: whatever the trait was meant to
+    // be, the bound proves nothing of a parameter that it does not name
+    let at = |line: usize, message: &str| format!("src/main.tsc:{line}: error {message}");
+    let name = |line: usize, n: &str| at(line, &format!("(name): {n} is not bound"));
+    let no_shw = |line: usize, p: &str| at(line, &format!("(impl): no [Shw {p}] bound"));
+    let unproved = |line: usize, g: &str| at(line, &format!("(impl): {g} is not proved"));
+    let a = |forall: &str, sig: &str, body: &str| {
+        format!("(define a = {{fn [forall {forall}] |{sig}| {body}}})")
+    };
+    // a fn that needs [Shw T] and [Shw U]
+    let both = |bound: &str| {
+        let forall = format!("T U with {bound}");
+        a(&forall, "x : T y : U -> string", "(+ (shw x) (shw y))")
+    };
+    for (text, want) in [
+        // the size beside a type parameter
+        (
+            a(
+                "T (N : usize) with [Shww T]",
+                "xs : [Array T N] -> string",
+                "(shw (at [5] xs))",
+            ),
+            vec![name(6, "Shww"), unproved(6, "[Lt 5 N]")],
+        ),
+        (
+            a(
+                "T (N : usize) with [Shww T]",
+                "xs : [Array T N] -> [Array T (- N 1)]",
+                "(panic \"\")",
+            ),
+            vec![
+                name(6, "Shww"),
+                at(6, "(type): (- N 1) may underflow; add [Lt 0 N]"),
+            ],
+        ),
+        // not bound, not a trait, and a header with no parameters
+        (both("[Shww T]"), vec![name(6, "Shww"), no_shw(6, "U")]),
+        (
+            both("[Shww [List [T -> u8]]]"),
+            vec![name(6, "Shww"), no_shw(6, "U")],
+        ),
+        (
+            both("[shw T]"),
+            vec![at(6, "(type): shw is not a trait"), no_shw(6, "U")],
+        ),
+        (
+            format!("(trait [Key] key : [T -> u8])\n{}", both("[Key T]")),
+            vec![
+                at(
+                    6,
+                    "(syntax): a header in [ ] declares one or more parameters",
+                ),
+                no_shw(7, "U"),
+            ],
+        ),
+        // a supertrait, in the trait's own bodies and through a bound
+        (
+            format!(
+                "(trait [Sub T U] with [Shww T] sub : [T U -> u8]
+    go = {{fn |x : T y : U -> string| (+ (shw x) (shw y))}})\n{}",
+                both("[Sub [List T] U]")
+            ),
+            vec![name(6, "Shww"), no_shw(7, "U"), no_shw(8, "U")],
+        ),
+        // an alias shows whether the bound names its parameter
+        (
+            "(type [A T] = [[forall U with [Nope U]] U -> u8])
+(type [B T] = [[forall U with [Nope T U]] U -> u8])
+(type [C T] = [[forall U with [Shw Tt]] U -> u8])"
+                .into(),
+            vec![
+                name(6, "Nope"),
+                name(7, "Nope"),
+                name(8, "Tt"),
+                at(6, "(type): T is not used in the expansion of A"),
+            ],
+        ),
+        // an argument or their count is wrong, so it may be about any of them
+        (both("[Shw Tt]"), vec![name(6, "Tt")]),
+        (both("[Shw [List Tt]]"), vec![name(6, "Tt")]),
+        (
+            both("[Shww [Lst T]]"),
+            vec![name(6, "Shww"), name(6, "Lst")],
+        ),
+        (
+            both("[Shw T T]"),
+            vec![at(6, "(type): Shw takes one type argument")],
+        ),
+        (both("[Shww]"), vec![name(6, "Shww")]),
+        (both("[Shww u8]"), vec![name(6, "Shww")]),
+        // it may settle one that it does not name
+        (
+            "(define a = {fn [forall T (M : usize) with [Lengg T]] |x : T -> [Array u8 M]| (leng x)})
+(define b = (a 1_u8))"
+                .into(),
+            vec![name(6, "Lengg")],
+        ),
+    ] {
+        let t = typed(&format!("{SHW}{text}"));
+        assert_eq!(t.reports, want, "{text}");
+    }
+
+    // the facts in scope carry what it may say of M on to N, one way only
+    let sizes = |bounds: &str, output: &str, body: &str| {
+        let forall = format!("(M : usize) (N : usize) (K : usize) with {bounds}");
+        let sig = format!("m : [Array u8 M] n : [Array u8 N] k : [Array u8 K] -> {output}");
+        let t = typed(&format!("{SHW}{}", a(&forall, &sig, body)));
+        assert_eq!(t.reports[0], name(6, "Ltt"), "{bounds}");
+        t.reports[1..].to_vec()
+    };
+    for (bounds, output, body, goal) in [
+        ("[Ltt 5 M] [Le M N]", "u8", "(at [5] n)", None),
+        ("[Ltt 5 M] [Le M K] [Lt K N]", "u8", "(at [5] n)", None),
+        ("[Ltt 5 M] [Le M N]", "string", "(shw n)", None),
+        (
+            "[Ltt M 5] [Le N M]",
+            "u8",
+            "(at [N] (array 1_u8 1_u8 1_u8 1_u8 1_u8))",
+            None,
+        ),
+        (
+            "[Ltt 5 M] [Le M N]",
+            "[Array u8 (- N 1)]",
+            "(panic \"\")",
+            None,
+        ),
+        // N is at most what M is, and K has nothing to do with it
+        (
+            "[Ltt 5 M] [Le N M]",
+            "u8",
+            "(at [5] n)",
+            Some("[Lt 5 N] is not proved"),
+        ),
+        (
+            "[Ltt M 5] [Le M N]",
+            "u8",
+            "(at [N] (array 1_u8 1_u8 1_u8 1_u8 1_u8))",
+            Some("[Lt N 5] is not proved"),
+        ),
+        (
+            "[Ltt 5 M] [Le M N]",
+            "u8",
+            "(at [5] k)",
+            Some("[Lt 5 K] is not proved"),
+        ),
+    ] {
+        let want: Vec<String> = goal
+            .iter()
+            .map(|g| at(6, &format!("(impl): {g}")))
+            .collect();
+        assert_eq!(sizes(bounds, output, body), want, "{bounds} {body}");
+    }
+    // a - asks the opposite of what it takes away
+    let less = |bounds: &str| {
+        let bounds = format!("[Le N 3] [Le 3 K] {bounds}");
+        sizes(
+            &bounds,
+            "[[Array u8 (- K N)] -> u8]",
+            "{fn |x : [Array u8 (- K N)] -> u8| (at [1] x)}",
+        )
+    };
+    assert_eq!(less("[Ltt M 5] [Le N M]"), Vec::<String>::new());
+    assert_eq!(
+        less("[Ltt 5 M] [Le M N]"),
+        [at(6, "(impl): [Lt 1 (- K N)] is not proved")]
+    );
+}
+
 #[test]
 fn a_function_type_with_a_wrong_bound_is_not_compared() {
     // #impl_method_types, #lookup_by_inputs, #generic_function_type: what the

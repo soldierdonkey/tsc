@@ -201,7 +201,7 @@ impl Solver<'_> {
         self.find_in(g, &mut Vec::new()).or_else(|e| {
             // what the goal needs may name a parameter that it does not, which
             // an output on the way gave
-            if self.about_wrong_bound(&g.args) || self.about_wrong_bound(&e.goal().args) {
+            if self.about_wrong_bound(g) || self.about_wrong_bound(e.goal()) {
                 Ok(self.meant(g))
             } else {
                 Err(e)
@@ -210,11 +210,52 @@ impl Solver<'_> {
     }
 
     /// Whether a bound in scope with an error ([`TraitRef::Error`]) may be about
-    /// a parameter in `args`. What it asks for is not known, so what fails there
-    /// may only follow from that error, which has a report.
-    pub(super) fn about_wrong_bound(&self, args: &[GArg]) -> bool {
-        let mut wrong = self.scope.iter().filter(|b| b.tr == TraitRef::Error);
-        wrong.any(|b| !free_params(&b.args).is_disjoint(&free_params(args)))
+    /// a parameter that would help to prove the goal. What it asks for is not
+    /// known, so the goal may only fail for that error, which has a report.
+    pub(super) fn about_wrong_bound(&self, g: &Goal) -> bool {
+        let mut wrong = self
+            .scope
+            .iter()
+            .filter(|b| b.tr == TraitRef::Error)
+            .peekable();
+        if wrong.peek().is_none() {
+            return false;
+        }
+        let helpful = self.helpful(g);
+        wrong.any(|b| !free_params(&b.args).is_disjoint(&helpful))
+    }
+
+    /// The parameters that a bound can be about and help to prove a goal: those
+    /// that it names, and for Lt and Le those that the facts in scope join to
+    /// them. With `[Le M N]`, what is less than M is less than N.
+    fn helpful(&self, g: &Goal) -> HashSet<ParamId> {
+        let mut found = free_params(&g.args);
+        let (TraitRef::Lt | TraitRef::Le, [GArg::Val(x), GArg::Val(y)]) = (g.tr, &g.args[..])
+        else {
+            return found;
+        };
+        // each with whether the goal asks what it is at most, or at least
+        let mut todo = Vec::new();
+        sides(x, true, &mut todo);
+        sides(y, false, &mut todo);
+        let mut seen = HashSet::new();
+        while let Some((p, most)) = todo.pop() {
+            if !seen.insert((p, most)) {
+                continue;
+            }
+            found.insert(p);
+            for f in self.scope {
+                if let TraitRef::Lt | TraitRef::Le = f.tr
+                    && let [GArg::Val(Val::Param(a)), GArg::Val(Val::Param(b))] = f.args[..]
+                {
+                    let (from, to) = if most { (a, b) } else { (b, a) };
+                    if from == p {
+                        todo.push((to, most));
+                    }
+                }
+            }
+        }
+        found
     }
 
     /// What lookup gives for a goal that is neither proved nor reported.
@@ -502,6 +543,12 @@ impl Solver<'_> {
             if unsettled.is_empty() {
                 break;
             }
+            if b.tr == TraitRef::Error {
+                // it may have been meant to settle any of them, also one that
+                // it does not name
+                failed.extend(unsettled);
+                continue;
+            }
             let g = b.subst(s);
             let n = inputs_of(self.traits, g.tr).min(g.args.len());
             let free = free_params(&g.args[..n]);
@@ -733,6 +780,21 @@ fn offset(v: &Val) -> (Val, i128) {
             None => (v.clone(), 0),
         },
         _ => (v.clone(), 0),
+    }
+}
+
+/// The parameters in a value, for a goal that asks what the value is at most, or
+/// at least without `most`. Each has which of the two it asks of the parameter:
+/// the other one for what a - takes away.
+fn sides(v: &Val, most: bool, out: &mut Vec<(ParamId, bool)>) {
+    match v {
+        Val::Param(p) => out.push((*p, most)),
+        Val::Op(ValOp::Sub, xs) => {
+            sides(&xs[0], most, out);
+            sides(&xs[1], !most, out);
+        }
+        Val::Op(_, xs) => xs.iter().for_each(|x| sides(x, most, out)),
+        _ => {}
     }
 }
 

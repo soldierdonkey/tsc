@@ -905,10 +905,12 @@ impl<'a> Checker<'a> {
         };
         let mut solver = self.solver();
         solver.scope = facts;
-        let args = vec![GArg::Val(xs[1].clone()), GArg::Val(xs[0].clone())];
-        let quiet = solver.fact(false, &xs[1], &xs[0]) || solver.about_wrong_bound(&args);
-        let tr = TraitRef::Le;
-        (!quiet).then_some(Goal { tr, args })
+        let goal = Goal {
+            tr: TraitRef::Le,
+            args: vec![GArg::Val(xs[1].clone()), GArg::Val(xs[0].clone())],
+        };
+        let quiet = solver.fact(false, &xs[1], &xs[0]) || solver.about_wrong_bound(&goal);
+        (!quiet).then_some(goal)
     }
 
     /// Reports a - whose goal is not proved, with the bound that would prove it.
@@ -1222,49 +1224,64 @@ impl<'a> Checker<'a> {
         self.cx.bounds = bounds;
     }
 
-    /// Puts a bound of the forall list `ps` in scope. An error in it may hide
-    /// what it is about, so it is there as one with an error too.
+    /// Puts a bound of the forall list `ps` in scope. One with an error in it is
+    /// there as a wrong one too.
     fn push_listed(&mut self, ps: &[ParamId], g: Goal) {
-        if g.args.iter().any(GArg::has_error) {
-            let mut args = ty::param_args(ps);
-            args.extend(g.args.iter().cloned());
-            let tr = TraitRef::Error;
-            self.push_bound(Goal { tr, args });
+        if let Some(w) = refused_goal(ps, &g) {
+            self.push_bound(w);
         }
         self.push_bound(g);
     }
 
     /// What stands for a bound that [`Checker::lower_bound`] gives nothing for,
-    /// in the list that declares `ps`. It may be about any of them, or settle
-    /// it, and about any other parameter that it names.
+    /// in the list that declares `ps`. If only its trait is wrong, it is about
+    /// the parameters that it names. Whatever that trait was meant to be, the
+    /// bound proves nothing of the others.
     fn wrong_bound(&self, ps: &[ParamId], b: &ast::Bound) -> Goal {
-        let mut args = ty::param_args(ps);
+        let is_trait = self.res.name(&b.trait_name).is_some_and(|n| match n.res {
+            Res::Item(t) => self.res.item(t).kind == ItemKind::Trait,
+            Res::Builtin(b) => b.kind() == BuiltinKind::Bound,
+            _ => false,
+        });
+        let mut named = Vec::new();
+        let mut clear = !is_trait;
         for a in &b.args {
-            self.params_named(a, &mut args);
+            clear &= self.params_named(a, &mut named);
         }
-        let tr = TraitRef::Error;
-        Goal { tr, args }
+        let any = !clear || named.is_empty();
+        wrong_goal(ps, named, any)
     }
 
-    /// Adds the parameters that a written type names to `out`.
-    fn params_named(&self, t: &ast::Type, out: &mut Vec<GArg>) {
+    /// Adds the parameters that a written type names to `out`. Gives false if a
+    /// name in it is not bound, or it has a forall list, which is not read here.
+    fn params_named(&self, t: &ast::Type, out: &mut Vec<GArg>) -> bool {
+        let mut each = |ts: &mut dyn Iterator<Item = &ast::Type>| {
+            ts.fold(true, |clear, t| self.params_named(t, out) && clear)
+        };
         match &t.kind {
             ast::TypeKind::Name(n) => {
-                if let Some(Res::Local(l)) = self.res.name(n).map(|r| r.res)
+                let res = self.res.name(n).map(|r| r.res);
+                if let Some(Res::Local(l)) = res
                     && let Some(p) = self.local_params.get(&l)
                     && !out.contains(&p.arg())
                 {
                     out.push(p.arg());
                 }
+                res.is_some()
             }
-            ast::TypeKind::App { args, .. } | ast::TypeKind::Op { operands: args, .. } => {
-                args.iter().for_each(|a| self.params_named(a, out));
+            ast::TypeKind::App { head, args } => {
+                each(&mut args.iter()) && self.res.name(head).is_some()
             }
-            ast::TypeKind::Fn { params, output, .. } => {
-                params.iter().for_each(|p| self.params_named(&p.ty, out));
-                self.params_named(output, out);
+            ast::TypeKind::Op { operands, .. } => each(&mut operands.iter()),
+            ast::TypeKind::Fn {
+                forall,
+                params,
+                output,
+            } => {
+                let types = params.iter().map(|p| &p.ty);
+                each(&mut types.chain([&**output])) && forall.is_none()
             }
-            ast::TypeKind::Literal(_) => {}
+            ast::TypeKind::Literal(_) => true,
         }
     }
 
@@ -1511,6 +1528,24 @@ impl<'a> Checker<'a> {
             _ => None,
         }
     }
+}
+
+/// A bound with an error, in the list that declares `ps`. It may be about the
+/// parameters in `args`, and about any of the list if `any`.
+fn wrong_goal(ps: &[ParamId], mut args: Vec<GArg>, any: bool) -> Goal {
+    if any {
+        args.extend(ty::param_args(ps));
+        args.push(GArg::Ty(Ty::Error));
+    }
+    let tr = TraitRef::Error;
+    Goal { tr, args }
+}
+
+/// What stands beside a bound of the list that declares `ps` if an argument of
+/// it has an error, which may hide which parameter it is about.
+fn refused_goal(ps: &[ParamId], g: &Goal) -> Option<Goal> {
+    let hidden = g.tr != TraitRef::Error && g.args.iter().any(GArg::has_error);
+    hidden.then(|| wrong_goal(ps, g.args.clone(), true))
 }
 
 /// How a message names a form.

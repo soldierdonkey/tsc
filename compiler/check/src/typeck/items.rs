@@ -517,10 +517,12 @@ impl<'a> Checker<'a> {
             return None;
         }
         // #alias_parameters: each parameter appears in the expansion. One with
-        // an error may not show it, and is reported where it is
+        // an error type may not show it, and is reported where it is. So does a
+        // wrong bound that may be about more than it names
         let mut free = HashSet::new();
         expansion.free_params(&mut free);
-        let unknown = expansion.has_error();
+        let mut unknown = false;
+        expansion.walk(&mut |t| unknown |= t.is_error());
         for (p, written) in params.iter().zip(&header.params) {
             if !unknown && !free.contains(p) {
                 let span = match written {
@@ -673,10 +675,7 @@ impl<'a> Checker<'a> {
                     if !c.no_expression(&g.args, &b.args, A_BOUND) {
                         held.extend(values);
                     }
-                    if g.args.iter().any(GArg::has_error) {
-                        // it may hide which parameter was meant
-                        sups.push(c.wrong_bound(&params, b));
-                    }
+                    sups.extend(super::refused_goal(&params, &g));
                     sups.push(g);
                 } else {
                     sups.push(c.wrong_bound(&params, b));

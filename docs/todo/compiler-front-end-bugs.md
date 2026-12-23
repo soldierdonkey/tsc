@@ -1530,10 +1530,20 @@ None.
   the step on a name after given found it, and the same for any wrong bound,
   which is older. Inferred: where nothing else proves such a goal, it is neither
   proved nor reported, if it or what it needs names a parameter that the bound
-  may be about: one of its forall list, or one that it names (mirrors
-  `Proof::Meant` in `typeck/lookup.rs`). A supertrait with an error counts as
-  such a bound. The goal that a `-` needs counts as such a goal. What is quiet
-  has its report once the bound is right.
+  may be about (mirrors `Proof::Meant` in `typeck/lookup.rs`). A supertrait with
+  an error counts as such a bound. The goal that a `-` needs counts as such a
+  goal. What is quiet has its report once the bound is right.
+- 2026-12-23, which parameters a wrong bound may be about: it was any of its
+  forall list. So one mistyped trait, `[Shww T]`, hid that `[Lt 5 N]` is not
+  proved for the N beside T. The review of the fixes above found it. Inferred:
+  where only the trait is wrong, they are those that the bound names, as it
+  proves nothing of the others, whatever trait was meant. Where an argument or
+  their number is wrong, or the bound names no parameter, they are any of the
+  list too (mirrors `#bound_names`). With `[Le M N]` in scope, a wrong bound on
+  M may also be why `[Lt 5 N]` is not proved (mirrors `#facts_in_scope`). A call
+  still says nothing of a parameter that nothing settles, whatever a wrong bound
+  in the list names. A goal that names two parameters is quiet if a wrong bound
+  names one of them.
 - 2026-12-23, a function type with a wrong bound: an impl's entry had a second
   report, "tw must be a [[forall U with [? U]] i32 U -> U]", where the bound was
   in the trait's method or in the entry, and a goal on such a type "has no Q

@@ -223,7 +223,9 @@ pub enum TraitRef {
     Lt,
     Le,
     /// A bound with an error, which has a report. What it asks for is not
-    /// known, so a goal for it is not proved, and has no report.
+    /// known, so a goal for it is not proved, and has no report. Its arguments
+    /// say which parameters it may be about. One of them is an error type where
+    /// it may be about any of its list.
     Error,
 }
 
