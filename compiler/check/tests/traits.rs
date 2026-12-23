@@ -275,14 +275,16 @@ fn an_output_says_why_its_bound_fails() {
 #[test]
 fn a_missing_bound_leaves_an_open_output_blank() {
     // #bounds_permit_calls, #lookup_by_inputs: an output that nothing gives
-    // is `_`, also when the function calls itself
+    // is `_`, also when the function calls itself; one that is written is
+    // shown, in a field's default too
     let t = typed(
         "(trait [Mix L R Out] given L R mix : [L R -> Out])
 (define a = {fn [forall T U] |x : T y : U -> Unit| (do (mix x y) ())})
 (define b = {fn [forall T] |x : T -> Unit| (do (mix (list x) 1) ())})
 (define c = {fn [forall T U] |x : T y : U -> i32| (mix [T] [U] [i32] x y)})
 (define d = {fn [forall T] |x : T -> Unit| (do (map x to_string [u8]) ())})
-(define e = {fn [forall S T U with [Mix S T U]] |x : S y : T -> Unit| (e y x)})",
+(define e = {fn [forall S T U with [Mix S T U]] |x : S y : T -> Unit| (e y x)})
+(struct [P T U] |x : T y : U z : T = (mix [T] [U] [T] x y)|)",
     );
     assert_eq!(
         t.reports,
@@ -291,7 +293,8 @@ fn a_missing_bound_leaves_an_open_output_blank() {
             "src/main.tsc:3: error (impl): no [Mix [List T] i32 _] bound",
             "src/main.tsc:4: error (impl): no [Mix T U i32] bound",
             "src/main.tsc:5: error (impl): no [MapItems T [u8 -> string] _] bound",
-            "src/main.tsc:6: error (impl): no [Mix T S _] bound"
+            "src/main.tsc:6: error (impl): no [Mix T S _] bound",
+            "src/main.tsc:7: error (impl): no [Mix T U T] bound"
         ]
     );
 }

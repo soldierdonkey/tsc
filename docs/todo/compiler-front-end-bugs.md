@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 3/13 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 4/13 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -19,7 +19,7 @@ are accepted, then valid programs that are refused, then messages.
 | --- | --- | --- |
 | [A generic fn literal called where it is written](#a-generic-fn-literal-called-where-it-is-written) | Fixed: the interpreter crashed | `typeck/call.rs`, `value_target`; `mono.rs` |
 | [A field default that builds its own type](#a-field-default-that-builds-its-own-type) | Fixed: the compiler's stack overflowed | `mono.rs`, the constructor's defaults in `expr`; `compiler/eval/src/interp.rs`, `construct` |
-| [The text of a fn in a generic type's default](#the-text-of-a-fn-in-a-generic-types-default) | Two different functions have one text | `typeck/items.rs`, the field defaults |
+| [The text of a fn in a generic type's default](#the-text-of-a-fn-in-a-generic-types-default) | Fixed: two different functions had one text | `typeck/items.rs`, the field defaults |
 | [The text of a fn whose type holds a generic one](#the-text-of-a-fn-whose-type-holds-a-generic-one) | One function has two texts | `mono.rs`; `compiler/eval/src/text.rs` |
 | [A generic fn literal used as a value](#a-generic-fn-literal-used-as-a-value) | Accepted, and may crash the interpreter | `typeck/expr.rs`, `settled` |
 | [A generic fn whose value is dropped](#a-generic-fn-whose-value-is-dropped) | Accepted, or the message is wrong | `typeck/expr.rs`, `do_expr` |
@@ -103,18 +103,20 @@ kind `stack_overflow`, at the constructor call that ran out
     (print (to_string (+ (a.f) (b.f)))))})
 ```
 
-It prints `<fn main::S::f::=fn.0 [-> i32]>` twice, then `(list [u8])`,
+Fixed. It printed `<fn main::S::f::=fn.0 [-> i32]>` twice, then `(list [u8])`,
 `(list [bool])` and `2`. The two functions do different things, so they need
-different texts, and `(assert_eq a.f b.f)` passes. `#function_text_form` asks
+different texts, but `(assert_eq a.f b.f)` passed. `#function_text_form` asks
 for a group of type arguments for each generic on the path that the function
 was made in, so that two functions have the same text only when they run the
-same code. So the texts should be `<fn main::S::f::=fn.0 [u8] [-> i32]>` and
-`<fn main::S::f::=fn.0 [bool] [-> i32]>`. A closure inside such a default lacks
-the group too.
+same code. Now the texts are `<fn main::S::f::=fn.0 [u8] [-> i32]>` and
+`<fn main::S::f::=fn.0 [bool] [-> i32]>`. A closure inside such a default
+lacked the group too, and so did a generic fn that one captures.
 
-`typeck/items.rs` checks the defaults with the struct's name on the path
-(`#default_fn_path`), but does not add its parameters to `cx.generics`, from
-which `fn_def` takes the groups.
+`typeck/items.rs` checked the defaults with the struct's name on the path
+(`#default_fn_path`), but did not add its parameters to `cx.generics`, from
+which `fn_literal` takes the groups. Now it adds them. They are then in scope
+for messages too, so a missing bound in a default is reported as in a fn: an
+output that was written is shown, not `_`.
 
 ### The text of a fn whose type holds a generic one
 
@@ -408,7 +410,7 @@ One commit or a few for each, with a test that fails before the fix.
       written](#a-generic-fn-literal-called-where-it-is-written).
 - [x] [A field default that builds its own
       type](#a-field-default-that-builds-its-own-type).
-- [ ] [The text of a fn in a generic type's
+- [x] [The text of a fn in a generic type's
       default](#the-text-of-a-fn-in-a-generic-types-default).
 - [ ] [The text of a fn whose type holds a generic
       one](#the-text-of-a-fn-whose-type-holds-a-generic-one).
@@ -446,6 +448,7 @@ One commit or a few for each, with a test that fails before the fix.
 - Tests in `compiler/check/tests/` and `compiler/eval/tests/`
 - `compiler/README.md`
 - `spec/declarations.tscd`, for a default that builds its own type
+- `spec/canonical-text.tscd`, for a fn in a generic type's default
 - `spec/value-parameters.tscd`, for nested value arguments in a pattern
 
 ## Open questions
@@ -517,3 +520,20 @@ None.
 - 2026-12-22, the spec on such a default: Inferred: `#struct_construction` gets
   two examples and no new rule (mirrors the example of a generic fn called
   directly in `spec/generics.tscd`).
+- 2026-12-22, the text of a fn in a generic type's default: Inferred: the
+  parameters of the struct or enum are one group, in the order of its header,
+  value parameters included, before the groups of the generic fns inside the
+  default (mirrors `#function_text_form`, and the trait's types in
+  `check_trait_bodies`). A type with no parameters adds no group (mirrors
+  `fn_literal` in `typeck/expr.rs`).
+- 2026-12-22, the spec on such a text: Inferred: `#function_text` gets an
+  example and no new rule (mirrors the examples of `#struct_construction`).
+- 2026-12-22, a missing bound in a default: Inferred: an output that was written
+  is shown (mirrors the same call in a generic fn, `#lookup_by_inputs`).
+- 2026-12-22, a second report for one mistake: found with the step above, and
+  left. With `xs` an `[Array u8 (+ N 1)]`, a call that leaves N open says
+  "nothing settles N", then also "expected an [Array u8 (+ 1 N)] for xs, found
+  an [Array u8 (+ 1 N)]". `apply` puts an error type in place of a type
+  parameter that is left open, which stops the second report, but it has none
+  to put for a value parameter. Every generic callee did this but one: a
+  constructor in a default of its own type. It now does so too.

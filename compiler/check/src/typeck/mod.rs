@@ -227,9 +227,10 @@ struct Ctx {
     /// captures found so far (`#closures`).
     fn_scopes: Vec<FnScope>,
     /// The type arguments of each generic on the path, outermost first: a
-    /// generic fn's forall list, or the trait's types around a method's
-    /// entry. A fn literal's text names them (`#function_text_form`,
-    /// `#example_fn_path`); monomorphization fills them in.
+    /// generic fn's forall list, the trait's types around a method's entry,
+    /// or the parameters of a struct or enum around a field's default. A fn
+    /// literal's text names them (`#function_text_form`, `#example_fn_path`,
+    /// `#default_fn_path`); monomorphization fills them in.
     generics: Vec<Vec<GArg>>,
 }
 

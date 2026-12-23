@@ -459,6 +459,135 @@ fn a_methods_own_type_arguments_are_a_group() {
 }
 
 #[test]
+fn a_fn_in_a_generic_types_default_has_the_types_group() {
+    // #function_text_form, #default_fn_path: a struct or enum with type
+    // parameters is a generic on the path
+    let two = "(struct [Two A B] |a : A b : B @ f : [-> i32] = {fn |-> i32| 1}|)
+        (define swap = {fn [forall A B] |a : A b : B -> Unit|
+            (do (let t = (Two b a)) (debug t.f))})";
+    for (items, body, want) in [
+        (
+            "(struct [Tag T] |v : T @ f : [-> i32] = {fn |-> i32| 1}|)",
+            "(debug {Tag.f (Tag 1_u8)})",
+            "<fn main::Tag::f::=fn.0 [u8] [-> i32]>",
+        ),
+        (
+            "(struct [Tag T] |v : T @ f : [-> i32] = {fn |-> i32| 1}|)",
+            "(debug {Tag.f (Tag (list 1_u8))})",
+            "<fn main::Tag::f::=fn.0 [[List u8]] [-> i32]>",
+        ),
+        // a value parameter is in the group too
+        (
+            "(struct [Flag (On : bool)] |n : u8 @ f : [-> bool] = {fn |-> bool| (value_of [On])}|)",
+            "(debug {Flag.f (Flag [true] 1)})",
+            "<fn main::Flag::f::=fn.0 [true] [-> bool]>",
+        ),
+        (
+            "(enum [E T (Size : usize)]
+                V |v : [Array T Size] @ f : [-> usize] = {fn go |-> usize| (value_of [Size])}|
+                W)",
+            "(match (E.V (array 1_u8 2_u8)) (E.V f = f ..) => (debug f) _ => ())",
+            "<fn main::E::V::f::=go [u8 2] [-> usize]>",
+        ),
+        // so has a fn inside the default's fn
+        (
+            "(struct [In T] |v : T @ f : [-> [-> T]] = {fn |-> [-> T]| {fn |-> T| v}}|)",
+            "(do (let i = (In 1_u8)) (debug {i.f}))",
+            "<fn main::In::f::=fn.0::fn.0 [u8] [-> u8] |v = 1|>",
+        ),
+        // the group is the struct's, not that of the fn that builds it
+        (
+            two,
+            "(swap 1_u8 true)",
+            "<fn main::Two::f::=fn.0 [bool u8] [-> i32]>",
+        ),
+        // #generic_fn_text: a captured generic fn has it too
+        (
+            "(struct [L T] |v : T @ f : [-> T] = {do
+                (let id = {fn same [forall U] |x : U -> U| x})
+                {fn hold |-> T| (id v)}}|)",
+            "(debug {L.f (L 1_u8)})",
+            "<fn main::L::f::=hold [u8] [-> u8] |
+    id = <fn main::L::f::=same [u8] [[forall U] U -> U]>
+    v = 1|>",
+        ),
+        // a generic fn inside the default adds its group after the type's
+        (
+            "(struct [Copied T] |v : T @ f : [i32 -> i32] = {do
+                (let id = {fn same [forall U] |x : U -> U| x})
+                id [i32]}|)",
+            "(debug {Copied.f (Copied 1_u8)})",
+            "<fn main::Copied::f::=same [u8] [i32] [i32 -> i32]>",
+        ),
+        (
+            "(struct [Direct T] |v : T @ f : [-> i32] =
+                {{fn [forall U] |y : U -> [-> U]| {fn |-> U| y}} 7}|)",
+            "(debug {Direct.f (Direct 1_u8)})",
+            "<fn main::Direct::f::=fn.0::fn.0 [u8] [i32] [-> i32] |y = 7|>",
+        ),
+        // the default of a parameter, inside the default of a field
+        (
+            "(struct [Deep T] |v : T @ f : [-> i32] = {do
+                (let k = {fn kk |g : [-> i32] = {fn |-> i32| 1} -> [-> i32]| g})
+                {k}}|)",
+            "(debug {Deep.f (Deep 1_u8)})",
+            "<fn main::Deep::f::=kk::g::=fn.0 [u8] [-> i32]>",
+        ),
+        // a default that builds its own type at other arguments
+        (
+            "(struct [N T (Size : usize)] |x : T last : bool @ f : [-> usize] = {fn |-> usize|
+                (do (if last () (debug {N.f (N [T] [3] x true)})) (value_of [Size]))}|)",
+            "(do (let n = (N [u8] [4] 1 false)) (debug n.f) (n.f) ())",
+            "<fn main::N::f::=fn.0 [u8 4] [-> usize] |last = false x = 1|>
+<fn main::N::f::=fn.0 [u8 3] [-> usize] |last = true x = 1|>",
+        ),
+    ] {
+        let r = run_main(items, body);
+        r.ok();
+        assert_eq!(r.err, format!("{want}\n"), "{body}");
+    }
+    // so two functions that do different things have different texts
+    let items = "(struct [S T] |v : T @ f : [-> i32] = {fn |-> i32| (do (debug (list [T])) 1)}|)";
+    let lets = "(let a = (S 1_u8)) (let b = (S true))";
+    let r = run_main(items, &format!("(do {lets} (assert_eq a.f b.f))"));
+    r.panics("assertion");
+    let r = run_main(
+        items,
+        &format!("(do {lets} (debug a.f) (debug b.f) (print (to_string (+ (a.f) (b.f)))))"),
+    );
+    assert_eq!(r.ok(), "2\n");
+    assert_eq!(
+        r.err,
+        "<fn main::S::f::=fn.0 [u8] [-> i32]>\n<fn main::S::f::=fn.0 [bool] [-> i32]>\n\
+         (list [u8])\n(list [bool])\n"
+    );
+}
+
+#[test]
+fn a_default_that_is_a_fn_from_elsewhere_keeps_its_text() {
+    // #text_describes_value: it was not made in the struct, so it has no
+    // group for it
+    for (items, body, want) in [
+        (
+            "(define helper = {fn |-> i32| 1})
+            (struct [Named T] |v : T @ f : [-> i32] = helper|)",
+            "(debug {Named.f (Named 1_u8)})",
+            "<fn main::helper [-> i32]>",
+        ),
+        (
+            "(define mk = {fn [forall U] |x : U -> [-> U]| {fn |-> U| x}})
+            (struct [Made T] |v : T @ f : [-> T] = {mk v}|)",
+            "(debug {Made.f (Made 1_u8)})",
+            "<fn main::mk::fn.0 [u8] [-> u8] |x = 1|>",
+        ),
+    ] {
+        let r = run_main(items, body);
+        r.ok();
+        assert_eq!(r.err, format!("{want}\n"), "{body}");
+    }
+}
+
+#[test]
 fn built_in_functions_have_no_path() {
     // #builtin_function_text: their type arguments are one group, so two
     // functions that differ only there have different text

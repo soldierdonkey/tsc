@@ -371,6 +371,11 @@ impl<'a> Checker<'a> {
                     let n = c.params.get(*p).name.clone();
                     c.cx.param_names.push(n);
                 }
+                // #function_text_form: the type's own parameters, as one group
+                if !params.is_empty() {
+                    let own = c.param_args(&params);
+                    c.cx.generics.push(own);
+                }
                 c.cx.path.push(name.clone());
                 if let Some(v) = &variant {
                     c.cx.path.push(v.clone());
