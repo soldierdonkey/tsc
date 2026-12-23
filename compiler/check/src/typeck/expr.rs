@@ -885,9 +885,9 @@ impl<'a> Checker<'a> {
 
     /// Reports a generic function used as a value with a type parameter
     /// left unsettled (`#unsettled_type_parameter`), and a variant with no
-    /// fields used bare where its type is not known yet. A fn literal has not
-    /// been settled by its bounds yet, so that is done here. `v` is what `e`
-    /// was checked to.
+    /// fields used bare where its type is not known yet. A fn literal, a
+    /// let-bound generic fn and a generic fn's own name have not been settled by
+    /// their bounds yet, so that is done here. `v` is what `e` was checked to.
     fn settled(&mut self, e: &ast::Expr, v: ir::Expr) -> ir::Expr {
         let Ty::Fn(f) = &v.ty else {
             return v;
@@ -898,6 +898,13 @@ impl<'a> Checker<'a> {
         if let AstExpr::Fn(_) = &e.kind {
             let (f, span) = (f.clone(), v.span);
             return self.instantiate(generic_closure(v), &f, UNNAMED, &[], span);
+        }
+        // not a parameter with a generic type, which has no copies
+        if let E::Local(l) = &v.kind
+            && self.locals.get(l).is_some_and(|info| info.generic)
+        {
+            let (f, what, span) = (f.clone(), self.src(v.span), v.span);
+            return self.instantiate(v, &f, &what, &[], span);
         }
         // A bound with an error has its report, and what it may have been meant
         // to settle needs none, as for a define's fn

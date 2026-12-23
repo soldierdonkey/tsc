@@ -281,6 +281,28 @@ fn growth_through_a_fn_literal_called_where_it_is_written() {
          (define main = {fn |-> Unit| (print (to_string (g 1_u8 3_u32)))})",
         &[(5, "g", "E", "[W T]")],
     );
+    // a let used as a value: E grows at the use, and the let is what is named
+    assert_grows(
+        "(struct [W T] |v : T|)
+         (trait [Mk C E] given C mk : [C -> E])
+         (impl [forall T] [Mk T [W T]] mk = {fn |x : T -> [W T]| (W v = x)})
+         (define g = {fn [forall T] |x : T n : u32 -> u32| (if (== n 0_u32) 0 (do
+             (let h = {fn [forall E with [Mk T E]] |c : T -> u32| (g (mk c) (- n 1_u32))})
+             (let k = h)
+             (k x)))})
+         (define main = {fn |-> Unit| (print (to_string (g 1_u8 3_u32)))})",
+        &[(6, "h", "E", "[W T]")],
+    );
+    // a fn's own name used as a value has the copy that runs
+    assert_grows(
+        "(trait [Mk C E] given C mk : [C -> E])
+         (impl [Mk u8 string] mk = {fn |x : u8 -> string| \"m\"})
+         (define g = {fn go [forall E with [Mk u8 E]] |x : u8 -> E| (do
+             (let h = go)
+             (if (== x 0_u8) (mk x) (h (- x 1_u8))))})
+         (define main = {fn |-> Unit| (print (g 1_u8))})",
+        &[],
+    );
 }
 
 #[test]

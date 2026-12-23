@@ -1799,6 +1799,229 @@ fn a_generic_fn_literal_that_its_bounds_settle_is_a_value() {
 }
 
 #[test]
+fn a_let_bound_generic_fn_that_its_bounds_settle_is_a_value() {
+    // #unsettled_type_parameter, #bounds_settle_outputs, #monomorphization: the
+    // let's name needs no type argument, wherever it is used
+    let traits = "(trait [Un C E] given C un : [C -> E])
+        (struct [Bx T] |v : T|)
+        (impl [Un u8 string] un = {fn |x : u8 -> string| \"u\"})
+        (impl [Un string char] un = {fn |x : string -> char| 'c'})
+        (impl [forall T] [Un [Bx T] T] un = {fn |b : [Bx T] -> T| b.v})
+        (define run = {fn |g : [u8 -> string] -> string| (g 1)})
+        (define yes = true)";
+    // the let around most of the bodies below
+    let c = "(let c = {fn [forall E with [Un u8 E]] |x : u8 -> E| (un x)})";
+    for (items, body, want) in [
+        // an argument, a list's item, a field and a dropped item
+        ("", "(do LET (debug (map (list 1_u8) c)))", "(list \"u\")\n"),
+        ("", "(do LET (debug (run g = c)))", "\"u\"\n"),
+        (
+            "",
+            "(do LET (debug (map (list c c) run)))",
+            "(list \"u\" \"u\")\n",
+        ),
+        (
+            "(struct S |f : [u8 -> string]|)",
+            "(do LET (let s = (S f = c)) (debug (s.f 1)))",
+            "\"u\"\n",
+        ),
+        ("", "(do LET c (debug 1))", "1\n"),
+        // a let, with and without a type, and the let's own name again
+        (
+            "",
+            "(do LET (let d = c) (let e : [u8 -> string] = c) (let c = c)
+                (debug (list (d 1) (e 1) (c 1))))",
+            "(list \"u\" \"u\" \"u\")\n",
+        ),
+        // a branch, the value of a do, and a do in the callee's place
+        ("", "(do LET (debug (run {if yes c c})))", "\"u\"\n"),
+        (
+            "",
+            "(do LET (debug (run {match yes true => c _ => c})))",
+            "\"u\"\n",
+        ),
+        ("", "(debug (run {do LET c}))", "\"u\"\n"),
+        ("", "(do LET (debug ({do c} 1)))", "\"u\"\n"),
+        // a default, a loop, and in a closure
+        (
+            "",
+            "(do LET (let h = {fn |g : [u8 -> string] = c -> string| (g 1)}) (debug (h)))",
+            "\"u\"\n",
+        ),
+        (
+            "",
+            "(do LET (debug (loop |g : [u8 -> string] = c n : i32 = 0 -> string|
+                (if (== n 0) (recur c 1) (g 1)))))",
+            "\"u\"\n",
+        ),
+        (
+            "",
+            "(do LET (let k = {fn |-> [u8 -> string]| c}) (debug (run {k})))",
+            "\"u\"\n",
+        ),
+        // the guards of a ditto arm and of its target
+        (
+            "(define f = {fn [forall T] |o : [Option T] n : u8 -> string| (do
+                LET
+                (match o
+                    (Option.Some v) if (do (let d = c) (== (d n) \"z\")) => ditto
+                    (Option.Some v) if (== (run c) \"u\") => \"some\"
+                    _ => \"none\"))})",
+            "(do (debug (f (Option.Some 1) 1)) (debug (f (Option.Some 'c') 1)))",
+            "\"some\"\n\"some\"\n",
+        ),
+        (
+            "(define f = {fn [forall T] |o : [Option T] -> bool| (match o
+                (Option.Some v) if (do
+                    (let c = {fn [forall E with [Un [Bx T] E]] |b : [Bx T] -> E| (un b)})
+                    (let d = c)
+                    (d (Bx v = v))
+                    true) => ditto
+                (Option.Some v) => true
+                _ => false)})",
+            "(do (debug (f (Option.Some 1))) (debug (f (Option.Some 'c'))))",
+            "true\ntrue\n",
+        ),
+        // its text is that of the fn with its type argument
+        // (#function_text_form)
+        (
+            "",
+            "(do LET (debug c) (debug c [string]))",
+            "<fn main::main::fn.0 [string] [u8 -> string]>\n\
+             <fn main::main::fn.0 [string] [u8 -> string]>\n",
+        ),
+        // one parameter settles the next
+        (
+            "",
+            "(do
+                (let k = {fn [forall A B with [Un u8 A] [Un A B]] |x : u8 -> B| (un (un x))})
+                (let d = k)
+                (debug (d 1)))",
+            "'c'\n",
+        ),
+        // a value parameter
+        (
+            "(trait [Leng T (N : usize)] given T)
+             (impl [Leng u8 5])",
+            "(do
+                (let k = {fn [forall (N : usize) with [Leng u8 N]] |-> usize| (value_of [N])})
+                (let d = k)
+                (debug (d)))",
+            "5\n",
+        ),
+        // in a generic fn: by an impl, and by a bound of that fn
+        (
+            "(define h = {fn [forall T] |x : T -> T| (do
+                (let k = {fn [forall E with [Un [Bx T] E]] |b : [Bx T] -> E| (un b)})
+                (let d = k)
+                (d (Bx v = x)))})",
+            "(do (debug (h 1_u8)) (debug (h true)))",
+            "1\ntrue\n",
+        ),
+        (
+            "(define h = {fn [forall T V with [Un T V]] |x : T -> [List V]| (do
+                (let k = {fn [forall E with [Un T E]] |y : T -> [List E]| (list [E])})
+                (let d = k)
+                (d x))})",
+            "(do (debug (h 1_u8)) (debug (h \"s\")))",
+            "(list [string])\n(list [char])\n",
+        ),
+    ] {
+        let fill = |text: &str| text.replace("LET", c);
+        let r = run_main(&format!("{traits}\n{}", fill(items)), &fill(body));
+        r.ok();
+        assert_eq!(r.err, want, "{body}");
+    }
+}
+
+#[test]
+fn a_generic_fns_own_name_that_its_bounds_settle_is_a_value() {
+    // #fn_name_per_call, #bounds_prove_in_body: the copy that runs, wherever the
+    // fn is
+    let traits = "(trait [Un C E] given C un : [C -> E])
+        (impl [Un u8 string] un = {fn |x : u8 -> string| \"u\"})";
+    let go = "{fn go [forall E with [Un u8 E]] |n : u8 -> E| (do
+        (let h = go)
+        (if (== n 0_u8) (un n) (h (- n 1_u8))))}";
+    for (items, body, want) in [
+        ("(define c = GO)", "(debug (c 2))", "\"u\"\n"),
+        ("", "(do (let c = GO) (debug (c 2)))", "\"u\"\n"),
+        ("", "(do (let c = GO) (let d = c) (debug (d 2)))", "\"u\"\n"),
+        ("", "(debug (GO 2))", "\"u\"\n"),
+        // in an impl's entry with a forall list of its own
+        (
+            "(trait [Rr T] rr : [[forall E with [Un u8 E]] T u8 -> E])
+             (impl [Rr bool] rr = {fn go [forall E with [Un u8 E]] |t : bool n : u8 -> E| (do
+                (let h = go)
+                (if (== n 0_u8) (un n) (h t (- n 1_u8))))})",
+            "(debug (rr true 2_u8))",
+            "\"u\"\n",
+        ),
+        // in a closure, and in another generic fn, which has more copies
+        (
+            "",
+            "(do
+                (let c = {fn go [forall E with [Un u8 E]] |n : u8 -> E| (do
+                    (let k = {fn |m : u8 -> E| (do (let h = go) (h m))})
+                    (if (== n 0_u8) (un n) (k (- n 1_u8))))})
+                (debug (c 2)))",
+            "\"u\"\n",
+        ),
+        (
+            "",
+            "(do
+                (let c = {fn go [forall E with [Un u8 E]] |n : u8 -> E| (do
+                    (let k = {fn [forall A] |a : A m : u8 -> E| (do
+                        (debug a)
+                        (let h = go)
+                        (h m))})
+                    (if (== n 0_u8) (un n) (k true 0)))})
+                (let d = c)
+                (debug (d 2)))",
+            "true\n\"u\"\n",
+        ),
+    ] {
+        let fill = |text: &str| text.replace("GO", go);
+        let r = run_main(&format!("{traits}\n{}", fill(items)), &fill(body));
+        r.ok();
+        assert_eq!(r.err, want, "{body}");
+    }
+}
+
+#[test]
+fn a_let_bound_generic_fn_as_a_value_uses_the_impl_the_types_chose() {
+    // #bounds_settle_outputs: in f, only the second impl holds, so U is u8. In
+    // its copy at u8 both do, and the copy keeps to U
+    let items = |body: &str| {
+        format!(
+            "(trait [Pick T Out] given T pick : [T -> Out])
+             (trait [Sh T])
+             (impl [Sh u8])
+             (struct [W T] |v : T|)
+             (impl [forall T with [Sh T]] [Pick [W T] string] pick = {{fn |x : [W T] -> string| \"s\"}})
+             (impl [forall T] [Pick [W T] u8] pick = {{fn |x : [W T] -> u8| 7}})
+             (define g = {{fn [forall T U with [Pick [W T] U]] |y : [W T] -> U| (pick y)}})
+             (define f = {{fn [forall T] |x : T -> u8| (do
+                (let c = {{fn go [forall U with [Pick [W T] U]] |y : [W T] n : u8 = 0 -> U| (do
+                    (let h = go)
+                    (if (== n 0_u8) (pick y) (h y 0)))}})
+                {body})}})"
+        )
+    };
+    for body in [
+        "(c (W v = x))",
+        "(let d = c) (d (W v = x) 0)",
+        "(let d = c) (d (W v = x) 1)",
+        "({do c} (W v = x) 1)",
+        "(let d = g [T]) (d (W v = x))",
+    ] {
+        let r = run_main(&items(body), "(debug (f 1_u8))");
+        r.ok();
+        assert_eq!(r.err, "7\n", "{body}");
+    }
+}
+
+#[test]
 fn a_generic_fn_that_never_comes_to_exist_is_never_called() {
     // #unsettled_type_parameter: no generic function can be passed, stored or
     // returned, so the code that calls one is made, but what should give it

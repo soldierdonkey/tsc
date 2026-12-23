@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 15/25 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 16/25 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -37,7 +37,7 @@ only the spec has to say.
 | [The supertraits of an impl](#the-supertraits-of-an-impl) | Fixed: it was accepted, and could crash the interpreter | `typeck/items.rs`, `check_supertraits`; `typeck/lookup.rs`, `prove_supertrait` |
 | [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
-| [A let-bound generic fn that its bounds settle](#a-let-bound-generic-fn-that-its-bounds-settle) | A valid use is refused | `typeck/expr.rs`, `settled` |
+| [A let-bound generic fn that its bounds settle](#a-let-bound-generic-fn-that-its-bounds-settle) | Fixed: a valid use was refused | `typeck/expr.rs`, `settled` |
 | [Literal offsets on the left of a subtraction](#literal-offsets-on-the-left-of-a-subtraction) | Fixed: a valid program was refused | `ty.rs`, `norm_op` |
 | [When two lists of bounds are the same](#when-two-lists-of-bounds-are-the-same) | A valid program is refused | `ty.rs`, `same` |
 | [An expression is at most itself](#an-expression-is-at-most-itself) | A valid program is refused, as the spec has it | `typeck/lookup.rs`, `Facts` |
@@ -610,21 +610,22 @@ local only, and by then the callee was an instance of one.
     (print (to_string (len texts))))})
 ```
 
-It is refused, "nothing settles U; write c [U]". It should print `1`: a generic
-function used as a value needs only the type arguments that no dependency
-settles (`#unsettled_type_parameter`), and `[Open u8 U]` settles U. It does
-when `c` is a define.
+Fixed. It was refused, "nothing settles U; write c [U]". It prints `1`: a
+generic function used as a value needs only the type arguments that no
+dependency settles (`#unsettled_type_parameter`), and `[Open u8 U]` settles U.
+It already did when `c` was a define. A generic fn's own name used as a value,
+as in `(let h = go)`, was refused in the same way, in a define too.
 
 A define's fn goes through `func_value`, which settles by bounds. A local with
-no type arguments goes to `settled` as it is. A generic fn's own name, used as a
-value without type arguments, is such a local too, and is refused in the same
-way.
+no type arguments went to `settled` as it was, which only reported it. Now
+`settled` gives a let-bound generic fn and a generic fn's own name to
+`instantiate`, as it did for a literal already. So a bound that fails has the
+report that a define's use has, and only what the bounds leave open is asked
+for.
 
-A fn literal used as a value had the same fault. Now `settled` gives it to
-`instantiate`, which settles by bounds, with no type arguments. `instantiate`
-takes a local too, so the names in `settled` can do the same when the local is
-generic (`LocalTy::generic`). A parameter with a generic type is not. A pinned
-name calls `name_expr`, not `settled`, so it would keep its message.
+A parameter, a field or a call's result with a generic type is still no value,
+also where its bounds settle all of it (`#open_generic_function_values`). A
+pinned name, `^c`, calls `name_expr`, not `settled`, so it keeps its message.
 
 ### Literal offsets on the left of a subtraction
 
@@ -968,7 +969,7 @@ One commit or a few for each, with a test that fails before the fix.
 - [x] A call of a let-bound generic fn, with [some type
       arguments](#some-type-arguments-for-a-let-bound-generic-fn) and with
       [named arguments](#named-arguments-for-a-let-bound-generic-fn).
-- [ ] [A let-bound generic fn that its bounds
+- [x] [A let-bound generic fn that its bounds
       settle](#a-let-bound-generic-fn-that-its-bounds-settle).
 - [ ] [When two lists of bounds are the
       same](#when-two-lists-of-bounds-are-the-same).
@@ -1633,3 +1634,20 @@ One commit or a few for each, with a test that fails before the fix.
   fn, and `settle_outputs` in `typeck/lookup.rs`). That goes for a wrong type in
   a bound too, for a field, and for what a call gives. A wrong bound that says
   nothing of what is open, as `[Lt (+ N 1) M]`, hides nothing.
+- 2026-12-23, a let-bound generic fn used as a value: Inferred: it is settled by
+  its bounds, and so is a generic fn's own name (mirrors `func_value` in
+  `typeck/expr.rs`, `#unsettled_type_parameter`, `#fn_name_per_call`). A bound
+  that fails is reported at each use, not at the let (mirrors
+  `#bounds_proved_at_call`).
+- 2026-12-23, a parameter, a field or a call's result with a generic type whose
+  bounds settle it: Inferred: it is still refused as a value (mirrors the
+  decision on type arguments for such a parameter, and
+  `#open_generic_function_values`). No generic function can be passed there, so
+  no program that runs is refused.
+- 2026-12-23, a pinned let-bound generic fn: Inferred: `^c` keeps its message,
+  "expected a [u8 -> string] for the pattern" (mirrors `compare_pat`, which
+  calls `name_expr`). With a define it is "functions cannot be compared", so it
+  is an error in both.
+- 2026-12-23, the spec on such a value: Inferred: no example and no rule is
+  added, since `#unsettled_type_parameter` names a let already (mirrors the step
+  on calls of a let-bound generic fn).

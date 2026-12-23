@@ -755,13 +755,14 @@ fn a_generic_fn_used_as_a_value_needs_its_type_arguments() {
 }
 
 #[test]
-fn a_generic_fn_literal_used_as_a_value_settles_by_its_bounds() {
-    // #unsettled_type_parameter, #bounds_settle_outputs: with an error in a
-    // bound, a literal and a define's fn have the same one. #dot_left_side:
-    // only what a literal is told to do about a parameter left open differs
+fn a_generic_fn_used_as_a_value_settles_by_its_bounds() {
+    // #unsettled_type_parameter, #bounds_settle_outputs: where a bound fails, a
+    // literal, a let-bound fn and a define's have the same error, at the use.
+    // #dot_left_side: only what a literal is told to do about a parameter left
+    // open differs
     let literal = |params: &str, open: &str| {
         let items = "(trait [Open T Out] given T open : [T -> Out])
-(trait [No A])
+(trait [No A]) (trait [Leng T (N : usize)] given T) (impl [Leng u8 3]) (impl [Leng bool 9])
 (struct [W T] |v : T|)
 (impl [Open u8 string] open = {fn |x : u8 -> string| \"u\"})";
         let fun = format!("{{fn [forall {params}] |x : u8 -> Unit| ()}}");
@@ -772,11 +773,15 @@ fn a_generic_fn_literal_used_as_a_value_settles_by_its_bounds() {
         let named = typed(&format!(
             "{items}\n(define z = {fun})\n(define f = {{fn |-> [u8 -> Unit]| z}})"
         ));
+        let bound = typed(&format!(
+            "{items}\n(define f = {{fn |-> [u8 -> Unit]| {{do (let z = {fun})\nz}}}})"
+        ));
         let report = |r: &str| match r {
             "" => Vec::new(),
             r => vec![format!("src/main.tsc:6: error {r}")],
         };
         assert_eq!(named.reports, report(open), "{params}");
+        assert_eq!(bound.reports, report(open), "{params}");
         let bind = "type arguments follow a name, so bind the fn first";
         let open = match open.split_once("write z") {
             Some((start, _)) => format!("{start}{bind}"),
@@ -792,10 +797,102 @@ fn a_generic_fn_literal_used_as_a_value_settles_by_its_bounds() {
         "(type_mismatch): Out is [W U] in the bound [Open u8 [W U]], \
          but the impl [Open u8 string] gives string",
     );
-    // only what the bounds leave open is named
+    // a value parameter, and a bound on what another settles
+    literal("(N : usize) with [Leng u8 N] [Lt N 5]", "");
+    literal(
+        "(N : usize) with [Leng bool N] [Lt N 5]",
+        "(impl): [Lt 9 5] does not hold",
+    );
+    // only what the bounds leave open is named. An Lt settles nothing
     literal(
         "T U with [Open u8 U]",
         "(type): nothing settles T; write z [T]",
+    );
+    literal(
+        "(N : usize) with [Lt N 1]",
+        "(type): nothing settles N; write z [N]",
+    );
+}
+
+#[test]
+fn a_let_bound_generic_fn_with_a_wrong_bound_has_one_report() {
+    // #unsettled_type_parameter: what the bound was meant to settle is not
+    // known, so no use of the fn asks for it
+    for params in ["U", "T U", "U T"] {
+        let t = typed(&format!(
+            "(define f = {{fn |-> Unit| (do
+    (let c = {{fn go [forall {params} with [Opn u8 U]] |x : u8 -> U| (do (let h = go) (h x))}})
+    (let d = c)
+    (list c c)
+    ())}})"
+        ));
+        let want = ["src/main.tsc:2: error (name): Opn is not bound"];
+        assert_eq!(t.reports, want, "{params}");
+    }
+}
+
+#[test]
+fn a_generic_fns_own_name_settles_by_its_bounds() {
+    // #fn_name_per_call, #bounds_prove_in_body: as a value, the name takes what
+    // the bounds of its own list settle
+    let reports = |params: &str| {
+        let go = format!(
+            "{{fn go [forall {params}] |x : u8 -> U| (do
+    (let h = go)
+    (h x))}}"
+        );
+        let traits = "(trait [Open T Out] given T open : [T -> Out]) \
+            (impl [Open u8 string] open = {fn |x : u8 -> string| \"u\"})";
+        [
+            format!("{traits} (define f = {go})"),
+            format!("{traits} (define f = {{fn |-> Unit| (do (let c = {go}) ())}})"),
+            // called where it is written
+            format!("{traits} (define f = {{fn |-> string| ({go} 1)}})"),
+        ]
+        .map(|text| typed(&text).reports)
+    };
+    let none: [Vec<String>; 3] = Default::default();
+    assert_eq!(reports("U with [Open u8 U]"), none);
+    let open = "src/main.tsc:2: error (type): nothing settles T; write go [T]".to_string();
+    // nor does the call settle it, where there is one
+    let call = "src/main.tsc:1: error (type): nothing settles T; \
+        type arguments follow a name, so bind the fn first";
+    let want = [
+        vec![open.clone()],
+        vec![open.clone()],
+        vec![open, call.to_string()],
+    ];
+    assert_eq!(reports("T U with [Open u8 U]"), want);
+}
+
+#[test]
+fn a_let_bound_generic_fn_in_a_generic_fn_settles_by_the_outer_bounds() {
+    // #bounds_prove_in_body, #bounds_proved_at_call: used as a value, its
+    // bounds are proved from those of the fn around it
+    let t = typed(
+        "(trait [Open T Out] given T open : [T -> Out])
+(trait [Leng T (N : usize)] given T)
+(define a = {fn [forall T] |x : T -> Unit| (do
+    (let c = {fn [forall U with [Open T U]] |y : T -> U| (open y)})
+    (let d = c)
+    ())})
+(define b = {fn [forall T V with [Open T V]] |x : T -> [List V]| (do
+    (let c = {fn [forall U with [Open T U]] |y : T -> [List U]| (list [U])})
+    (let d = c)
+    (d x))})
+(define e = {fn [forall T (M : usize) with [Leng T M] [Lt M 5]] |x : T -> usize| (do
+    (let c = {fn [forall (N : usize) with [Leng T N] [Lt N 6]] |y : T -> usize| (value_of [N])})
+    (let d = {fn [forall (N : usize) with [Leng T N] [Lt N 4]] |y : T -> usize| (value_of [N])})
+    (let g = c)
+    (let h = d)
+    (g x))})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:5: error (impl): no [Open T _] bound",
+            "src/main.tsc:15: error (impl): [Lt M 4] is not proved",
+        ]
     );
 }
 
