@@ -95,8 +95,10 @@
 ;   Every other example in the spec is only read, never run, so its
 ;   outcomes are looser: error:, warning: and panics: give only an
 ;   explanation, without a category (#outcome_category), an outcome may sit
-;   on any line, and prints: may list several lines of output on one line,
-;   separated by commas.
+;   on any line, prints: may list several lines of output on one line,
+;   separated by commas, and type: may give the type of a generic function
+;   that has no type arguments, which a program could not use there
+;   (#unsettled_type_parameter).
 ; - #rule_tags A tag such as [#header_levels] at the end of the comment
 ;   names the rule the example exercises. A tag such as
 ;   [#header_levels, #references] names several.
