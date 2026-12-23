@@ -437,9 +437,9 @@ One commit or a few for each, with a test that fails before the fix.
 - [ ] Nested value arguments, [from an impl's
       output](#nested-value-arguments-from-an-impls-output) and [with no
       call](#nested-value-arguments-with-no-call). Add patterns to
-      `#nested_expressions_flatten`, as [decided](#decisions). Once the rule is checked
-      everywhere, take `#nested_expressions_flatten` out of Checks left for
-      later in `compiler/README.md`.
+      `#nested_expressions_flatten`, as [decided](#decisions). Once the rule is
+      checked everywhere, take `#nested_expressions_flatten` out of Checks left
+      for later in `compiler/README.md`.
 - [ ] [Expressions in a bound](#expressions-in-a-bound). Take
       `#bound_value_arguments` out of the same sentence there. The step that
       takes out the last of the two rules deletes the sentence.
@@ -532,8 +532,8 @@ takes one.
   parameter's name, as for a define: "expected a u8 for x", not "for argument 1
   of f".
 - 2026-12-22, where a pattern reports a nested value argument: considered (a) at
-  the pattern that reads the field, and (b) at the type, where it is written, for
-  any field that it leaves nested. Chose (a): a pattern and a field read then
+  the pattern that reads the field, and (b) at the type, where it is written,
+  for any field that it leaves nested. Chose (a): a pattern and a field read then
   agree (`#accessor_functions`), and (b) refuses programs that never use the
   field. It is any pattern other than `_`, not only a binding, since one such as
   `(array x ..)` works with the nested length too.
