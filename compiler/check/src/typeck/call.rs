@@ -742,24 +742,6 @@ impl<'a> Checker<'a> {
             }
             v
         });
-        // whether an argument's type holds a value argument that cannot be
-        // one expression (#nested_expressions_flatten). Nothing has reported
-        // it: this is from a function used as a value, where it is not checked
-        // yet
-        let nested = s.values().any(|g| match g {
-            GArg::Ty(t) => {
-                let mut bad = false;
-                t.walk(&mut |x| {
-                    if let Ty::Adt(_, args) = x {
-                        bad |= args
-                            .iter()
-                            .any(|a| matches!(a, GArg::Val(v) if !v.is_flat()));
-                    }
-                });
-                bad
-            }
-            GArg::Val(v) => !v.is_flat(),
-        });
         // outputs settled by lookup (#lookup_by_inputs)
         let open = self.settle_by_bounds(&sig.bounds, &mut s, &vars);
         let arg_error = irs.iter().any(|(_, v, _)| v.ty.has_error());
@@ -777,34 +759,44 @@ impl<'a> Checker<'a> {
         for p in open.missing.iter().chain(&open.failed) {
             s.insert(*p, GArg::Ty(Ty::Error));
         }
-        // every argument fits its parameter
+        // every argument fits its parameter. None can fit one whose type is
+        // left nested (#nested_expressions_flatten), so that is the error
         let mut out_args = Vec::new();
+        let mut nested = None;
         for (pi, v, conflicted) in irs {
             let want = sig.params[pi].subst(&s);
-            if !conflicted && !want.has_error() {
+            let bad = ty::nested(&want);
+            if bad.is_none() && !conflicted && !want.has_error() {
                 let place = match &params[pi].name {
                     Some(n) => n.clone(),
                     None => format!("argument {} of {text}", pi + 1),
                 };
                 self.coerce(&v, &want, &place);
             }
+            nested = nested.or(bad);
             out_args.push((pi, v));
         }
         // the bounds, at the settled types (#bounds_proved_at_call). Only an
         // error type, which has a report, lets a failed output go without one
-        let provable = !nested || !open.failed.is_empty();
-        if provable && !explained && !known.values().any(GArg::has_error) {
+        if !explained && !known.values().any(GArg::has_error) {
             self.prove_at_use(text, &sig.forall, &sig.bounds, &known, &open, span);
         }
         // a call whose arguments do not bind has no type to go on with
         let malformed = self.diags[before..]
             .iter()
             .any(|d| d.category == category::ARITY);
-        let output = if malformed {
-            Ty::Error
-        } else {
-            self.flat(sig.output.subst(&s), span)
-        };
+        let mut output = sig.output.subst(&s);
+        nested = nested.or_else(|| ty::nested(&output));
+        if malformed || nested.is_some() {
+            output = Ty::Error;
+        }
+        // one error for the call. What is open is reported, and may be why
+        if let Some(v) = nested
+            && !malformed
+            && open.is_empty()
+        {
+            self.nested_error(v, span);
+        }
         let targs_out: Vec<GArg> = sig
             .forall
             .iter()
@@ -852,13 +844,17 @@ impl<'a> Checker<'a> {
         let Some(v) = ty::nested(&t) else {
             return t;
         };
+        self.nested_error(v, span);
+        Ty::Error
+    }
+
+    fn nested_error(&mut self, v: Val, span: Span) {
         let shown = self.show_arg(&GArg::Val(v));
         self.error(
             category::TYPE,
             span,
             format!("{shown} cannot be one expression"),
         );
-        Ty::Error
     }
 
     /// `(list ...)` and `(array ...)` (`#list_builtin`, `#array_builtin`).

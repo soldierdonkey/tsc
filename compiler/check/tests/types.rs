@@ -617,3 +617,51 @@ fn an_error_in_a_type_is_not_reported_as_a_missing_parameter() {
         ]
     );
 }
+
+#[test]
+fn a_generic_function_used_as_a_value_is_flat() {
+    // #nested_expressions_flatten: its whole type is, its parameters too
+    let t = typed(&format!(
+        "{BX}(trait [Mk T] mk : [[forall (N : usize)] T [Array u8 N] -> [Array u8 (+ N 1)]])
+(impl [Mk u8] mk = {{fn [forall (N : usize)] |x : u8 a : [Array u8 N] -> [Array u8 (+ N 1)]| (fill [(+ N 1)] x)}})
+(define longer = {{fn go [forall (N : usize)] |a : [Array u8 N] b : [Array u8 (+ N 1)] -> Unit| (do
+    (let fine = go [(+ N 1)])
+    (let own = go [(max N 3)])
+    ())}})
+(define f = {{fn [forall (M : usize)] |a : [Array u8 M] -> Unit| (do
+    (let k = {{fn [forall (N : usize)] |a : [Array u8 N] -> [Array u8 (+ N 1)]| (fill [(+ N 1)] 0_u8)}})
+    k [M] mk [u8] [M] Bx.xs [M] append [u8] [M] [1]
+    (let whole = longer [(max M 3)])
+    (let built_in = append [u8] [(max M 3)] [1])
+    (let method = mk [u8] [(max M 3)])
+    (let ctor = Bx [(max M 3)])
+    (let accessor = Bx.xs [(max M 3)])
+    (let local = k [(max M 3)])
+    ())}})"
+    ));
+    let nests = |n: u32, m: &str| {
+        format!("src/main.tsc:{n}: error (type): (+ 1 (max 3 {m})) cannot be one expression")
+    };
+    let mut want = vec![nests(6, "N")];
+    want.extend([11, 12, 13, 14, 15, 16].map(|n| nests(n, "M")));
+    assert_eq!(t.reports, want);
+}
+
+#[test]
+fn a_parameter_that_nests_is_reported_at_the_call() {
+    // #nested_expressions_flatten: no argument can fit it, so what was given
+    // is not compared, and it is not only the result that counts
+    let t = typed(&format!(
+        "{BX}(struct [By (N : usize) (K : usize)] |xs : [Array u8 (+ N K)]|)
+(define g = {{fn [forall (N : usize)] |f : [Array u8 (+ N 1)] n : [Array u8 N] -> Unit| ()}})
+(define both = {{fn [forall (N : usize)] |n : [Array u8 N] f : [Array u8 (+ N 1)] -> [Array u8 (+ N 1)]| f}})
+(define f = {{fn [forall (M : usize)] |n : [Array u8 (max M 3)] b : [By (max M 3) 0] -> Unit| (do
+    (g (array 1_u8) n)
+    (Bx [(max M 3)] xs = (panic \"\"))
+    (both n (array 1_u8))
+    (let fine = (By.xs [(max M 3)] b))
+    ())}})"
+    ));
+    let want = [6, 7, 8].map(|n| format!("src/main.tsc:{n}: {BX_NESTS}"));
+    assert_eq!(t.reports, want);
+}

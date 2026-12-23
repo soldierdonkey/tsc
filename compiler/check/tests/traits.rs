@@ -421,34 +421,21 @@ const NESTED: &str = "(trait [Open T Out] given T open : [T -> Out])
 fn a_nested_argument_is_reported_where_it_is_made() {
     // #nested_expressions_flatten: and the bounds that it cannot meet are not
     // reported too. Also if nothing calls f, where no copy is made
-    let flat = "error (type): (+ 1 (max 3 M)) cannot be one expression";
     let cases = [
-        ("|b : [Bx (max M 3)] -> Unit| (do (open b.xs) ())", flat),
-        (
-            "|b : [Bx (max M 3)] -> Unit| (do (let q = (open b.xs)) (+ q \"a\") ())",
-            flat,
-        ),
-        (
-            "|b : [Bx (max M 3)] -> Unit| (match b (Bx xs = q) => (do (open q) ()))",
-            flat,
-        ),
-        (
-            "|b : [Bx (max M 3)] -> Unit| (opened app [(max M 3)] [1])",
-            "error (impl): no [Open [[Array u8 (max 3 M)] [Array u8 1] -> [Array u8 (+ 1 (max 3 M))]] _] bound",
-        ),
-        (
-            "|b : [Bx (max M 3)] -> Unit| (do (zip b.xs (list 1) + [i32]) ())",
-            flat,
-        ),
+        "|b : [Bx (max M 3)] -> Unit| (do (open b.xs) ())",
+        "|b : [Bx (max M 3)] -> Unit| (do (let q = (open b.xs)) (+ q \"a\") ())",
+        "|b : [Bx (max M 3)] -> Unit| (match b (Bx xs = q) => (do (open q) ()))",
+        "|b : [Bx (max M 3)] -> Unit| (opened app [(max M 3)] [1])",
+        "|b : [Bx (max M 3)] -> Unit| (do (zip b.xs (list 1) + [i32]) ())",
     ];
     let call = "(define main = {fn |-> Unit|
     (f [2] (Bx [3] xs = (array 1_u8 2_u8 3_u8 4_u8)))})";
-    for (body, report) in cases {
+    for body in cases {
         for main in ["", call] {
             let t = typed(&format!(
                 "{NESTED}(define f = {{fn [forall (M : usize)] {body}}})\n{main}"
             ));
-            let want = format!("src/main.tsc:6: {report}");
+            let want = "src/main.tsc:6: error (type): (+ 1 (max 3 M)) cannot be one expression";
             assert_eq!(t.reports, [want], "{body} {main}");
         }
     }

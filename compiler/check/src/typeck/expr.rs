@@ -746,11 +746,13 @@ impl<'a> Checker<'a> {
             .map(|p| s.get(p).cloned().unwrap_or_else(|| p.arg()))
             .collect();
         let ty = if left.is_empty() {
-            Ty::func(
+            let ty = Ty::func(
                 f.params.iter().map(|p| p.subst(&s)).collect(),
                 f.output.subst(&s),
-            )
+            );
+            self.flat(ty, span)
         } else {
+            // what fills in the rest may still flatten a nested value
             Ty::Fn(Box::new(FnTy {
                 forall: left,
                 bounds: f.bounds.iter().map(|b| b.subst(&s)).collect(),
@@ -799,6 +801,7 @@ impl<'a> Checker<'a> {
             f.params.iter().map(|p| p.subst(&s)).collect(),
             f.output.subst(&s),
         );
+        let ty = self.flat(ty, span);
         ir::Expr {
             kind: E::Instantiate {
                 value: Box::new(generic),
