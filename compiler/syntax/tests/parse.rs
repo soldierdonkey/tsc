@@ -737,10 +737,19 @@ fn module_docs_and_lints() {
 
 #[test]
 fn better_messages_for_misplaced_words() {
-    // #given_before_with, #only_functions_take_bounds, #dot_left_side
+    // #given_before_with, #given_list, #only_functions_take_bounds,
+    // #dot_left_side
     error_with(
         "(trait [Paint L R Out] with [Show L] given L R\n    paint : [L R -> Out])",
         "given comes before with",
+    );
+    error_with(
+        "(trait [Pad T U] given T given U pad : [T -> U])",
+        "a trait has at most one given",
+    );
+    error_with(
+        "(trait [Pad T U] given T with [Show T] given U pad : [T -> U])",
+        "a trait has at most one given",
     );
     error_with(
         "(struct [Sheet T with [Shape T]] |items : [List T]|)",

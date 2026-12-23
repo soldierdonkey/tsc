@@ -457,8 +457,11 @@ impl<'t> Parser<'t, '_> {
             }
         }
         if self.at(&TokenKind::Keyword(Keyword::Given)) {
-            // #given_before_with
-            return self.fail("given comes before with");
+            // #given_list, #given_before_with
+            return self.fail(match given.is_empty() {
+                true => "given comes before with",
+                false => "a trait has at most one given",
+            });
         }
         let mut entries = Vec::new();
         while self.pos < close {
