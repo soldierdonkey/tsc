@@ -729,6 +729,143 @@ fn a_type_with_an_error_inside_still_differs_elsewhere() {
 }
 
 #[test]
+fn two_types_that_fit_say_together_what_each_says() {
+    // #type_mismatch, #never_fits_anywhere: branches, arms, items and arguments
+    // take from each type the part that is no error. So a later mistake is
+    // reported, and nothing that only follows from an error
+    let list = "|a : [List P] b : [List u8] -> Unit|";
+    let pairs = "|p : [Pair P u8] q : [Pair P P] r : [Pair u8 string] s : [Pair u8 P] -> Unit|";
+    let lists = "|f : [List [[forall A] P -> A]] g : [List [[forall B] B -> P]] -> Unit|";
+    let cases = [
+        // a Never changes nothing
+        (list, "(list a (panic \"\") b)", ""),
+        (list, "(array a (panic \"\") b)", ""),
+        (
+            "|a : [List P] -> [List [List P]]|",
+            "(list a (panic \"\"))",
+            "",
+        ),
+        (
+            list,
+            "(let c : [List [List u8]] = (list a (panic \"\")))",
+            "",
+        ),
+        (
+            list,
+            "(list a (panic \"\") 5_u8)",
+            "a [List ?] and a u8 in one list",
+        ),
+        (
+            "|o : [Option u8] -> Unit|",
+            "(match 1 0 => Option.None [P] 1 => (panic \"\") _ => o)",
+            "Option.None [?] is a constructor; write (Option.None [?])",
+        ),
+        // nor does an error
+        (
+            list,
+            "(list a nope 5_u8)",
+            "a [List ?] and a u8 in one list",
+        ),
+        (
+            list,
+            "(match 1 0 => a 1 => nope _ => 5_u8)",
+            "the arms are a [List ?] and a u8",
+        ),
+        (
+            list,
+            "(one3 a nope 5_u8)",
+            "T is [List ?] from a but u8 from 5_u8",
+        ),
+        // and any other type takes its place
+        (
+            "|b : u8 -> Unit|",
+            "(let c : [List string] = (list nope b))",
+            "expected a [List string] for the let's annotation, found a [List u8]",
+        ),
+        (
+            "|b : u8 -> Unit|",
+            "(let c : string = (if true nope b))",
+            "expected a string for the let's annotation, found a u8",
+        ),
+        (
+            "|-> Unit|",
+            "(list nope 1_u8 \"s\")",
+            "a u8 and a string in one list",
+        ),
+        (
+            "|-> Unit|",
+            "(match 1 0 => nope 1 => 1_u8 _ => \"s\")",
+            "the arms are a u8 and a string",
+        ),
+        (
+            "|-> Unit|",
+            "(one3 nope 1_u8 \"s\")",
+            "T is u8 from 1_u8 but string from \"s\"",
+        ),
+        // a type with more errors, or with others
+        (
+            pairs,
+            "(list p q r)",
+            "a [Pair ? u8] and a [Pair u8 string] in one list",
+        ),
+        (
+            pairs,
+            "(match 1 0 => p 1 => q _ => r)",
+            "the arms are a [Pair ? u8] and a [Pair u8 string]",
+        ),
+        (
+            pairs,
+            "(one3 p q r)",
+            "T is [Pair ? u8] from p but [Pair u8 string] from r",
+        ),
+        (
+            pairs,
+            "(let c : [Pair u8 string] = (if true p q))",
+            "expected a [Pair u8 string] for the let's annotation, found a [Pair ? u8]",
+        ),
+        (
+            pairs,
+            "(list s p r)",
+            "a [Pair u8 u8] and a [Pair u8 string] in one list",
+        ),
+        // in a generic function's type, whose parameters have other names
+        (
+            lists,
+            "(let c : [List u8] = (if true f g))",
+            "expected a [List u8] for the let's annotation, found a [List [[forall A] A -> A]]",
+        ),
+        (
+            lists,
+            "(let c : [List [[forall C] C -> C]] = (if true f g))",
+            "",
+        ),
+    ];
+    for (head, item, mistake) in cases {
+        let body = match head.contains("Unit") {
+            true => format!("(do {item} ())"),
+            false => item.to_string(),
+        };
+        let f = format!("(define f = {{fn {head} {body}}})");
+        let t = typed(&format!(
+            "(define one3 = {{fn [forall T] |x : T y : T z : T -> Unit| ()}})\n{}",
+            f.replace('P', "[Array u8]")
+                .replace("[Array u8]air", "Pair")
+        ));
+        // each error has its own report
+        let mut want = vec!["nope is not bound"; item.matches("nope").count()];
+        let bad = f.matches('P').count() - f.matches("Pair").count();
+        want.extend(vec!["Array takes two type arguments"; bad]);
+        want.extend(Some(mistake).filter(|m| !m.is_empty()));
+        let mut got: Vec<&str> = (t.reports.iter())
+            .map(|r| r.split_once("): ").unwrap().1)
+            .collect();
+        got.sort();
+        want.sort();
+        assert_eq!(got, want, "{item}");
+    }
+}
+
+#[test]
 fn an_error_in_a_type_is_not_reported_as_a_missing_parameter() {
     // #alias_parameters, #bound_names, #impl_parameters_in_header: the type
     // that has the error may be what names the parameter

@@ -931,8 +931,11 @@ impl<'a> Checker<'a> {
                     }
                 }
                 // an error in a type says nothing, so the next may say more
-                Some((t, _)) if given.is_none() && t.has_error() && !t.is_error() => {
-                    item = Some((v.ty.clone(), v.span));
+                Some((t, _)) if given.is_none() && t.has_error() => {
+                    let merged = ty::merge(t, &v.ty);
+                    if merged != *t {
+                        item = Some((merged, v.span));
+                    }
                 }
                 _ => {}
             }

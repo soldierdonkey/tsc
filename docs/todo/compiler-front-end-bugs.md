@@ -947,11 +947,21 @@ None.
   as a call does for a parameter, and (b) letting only the part with the error
   fit anything. Inferred: (b) (mirrors `match_in` in `ty.rs`, where an error
   settles nothing, wherever it is). (a) loses a second mistake, such as a u8
-  where that list is expected. Of two branches, arms, items or arguments, the
-  type without the error then stands for both, so a third that differs is still
-  reported. A type parameter that a call leaves open is an error in its result
-  too, so that has one report now as well. What a call says of an open value
-  parameter is another matter, noted above, and stays.
+  where that list is expected. A type parameter that a call leaves open is an
+  error in its result too, so that has one report now as well. What a call says
+  of an open value parameter is another matter, noted above, and stays.
+- 2026-12-22, what stands for two types that fit, one with an error inside: of
+  two branches, arms, items or arguments, the second type took the place of the
+  first. That lost what only the first said, so `(list a nope 5_u8)` with a
+  `[List [Array u8]]` for `a` no longer said that a u8 is no such list, and a
+  Never as the second made a `[List Never]`. Considered (a) taking the second
+  only if it has no error, and (b) taking from each the part that is no error.
+  Inferred: (b), in `merge` in `ty.rs` (mirrors `match_in` there): (a) loses the
+  u8 of a `[Pair u8 [Array u8]]` beside a `[Pair [Array u8] u8]`. A Never
+  changes nothing (`#never_fits_anywhere`), and a type that is an error as a
+  whole gives way to any other. So a third that differs from what the two say
+  together is reported, also after a first that is an error, as in
+  `(list nope 1_u8 "s")`, which was not reported before.
 - 2026-12-22, parameters that a call gives nothing: considered (a) that they do
   not count, (b) that they do, and (c) that a copied field does and a left-out
   parameter does not. Chose (a): `..` in a pattern does not read a field either,

@@ -191,16 +191,8 @@ impl<'a> Checker<'a> {
     /// (`#if_branch_types`, `#arm_types`). A Never fits either
     /// (`#never_fits_anywhere`).
     fn join(&mut self, x: &ir::Expr, y: &ir::Expr, what: &str) -> Ty {
-        if matches!(x.ty, Ty::Never) {
-            return y.ty.clone();
-        }
-        if matches!(y.ty, Ty::Never | Ty::Error) || x.ty.is_error() {
-            return x.ty.clone();
-        }
-        if ty::fits(&y.ty, &x.ty) {
-            // an error in a type says nothing, so the other may say more
-            let t = if x.ty.has_error() { &y.ty } else { &x.ty };
-            return t.clone();
+        if matches!(x.ty, Ty::Never) || ty::fits(&y.ty, &x.ty) {
+            return ty::merge(&x.ty, &y.ty);
         }
         if let Some(call) = self.uncalled_variant(y, &x.ty) {
             self.error(
@@ -1344,11 +1336,13 @@ impl<'a> Checker<'a> {
                         Some(first) => {
                             let first = first.clone();
                             let t = self.join(&first, &v, "the arms");
-                            // the next arms are compared with a type that has
-                            // no error, if there is one
+                            // the next arms are compared with all that the
+                            // arms so far say
                             let vague = first.ty.has_error() && !t.is_error();
                             if vague || matches!(first.ty, Ty::Never) {
-                                ty = Some(ir::Expr { ty: t, ..v.clone() });
+                                let says_nothing = matches!(v.ty, Ty::Never | Ty::Error);
+                                let by = if says_nothing { first } else { v.clone() };
+                                ty = Some(ir::Expr { ty: t, ..by });
                             }
                         }
                     }

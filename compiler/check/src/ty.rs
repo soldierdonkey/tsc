@@ -751,6 +751,50 @@ pub fn fits(found: &Ty, want: &Ty) -> bool {
     matches!(found, Ty::Never) || same_in(found, want, false)
 }
 
+/// The type that stands for two that fit each other, such as those of two
+/// branches: `a`, but with what `b` says where `a` has an error. A Never says
+/// nothing of the other type (`#never_fits_anywhere`).
+pub fn merge(a: &Ty, b: &Ty) -> Ty {
+    match (a, b) {
+        (Ty::Never, _) => b.clone(),
+        (_, Ty::Never) => a.clone(),
+        _ => fill_errors(a, b),
+    }
+}
+
+/// `a` with each error in it replaced by what `b`, which fits it, has there.
+/// Without an error it is `a`, with the names of its parameters.
+fn fill_errors(a: &Ty, b: &Ty) -> Ty {
+    match (a, b) {
+        (Ty::Error, _) => b.clone(),
+        (Ty::Fn(x), Ty::Fn(y)) => {
+            let y = rename_params(y, &x.forall);
+            let mut f = (**x).clone();
+            for (p, q) in f.params.iter_mut().zip(&y.params) {
+                *p = fill_errors(p, q);
+            }
+            f.output = fill_errors(&f.output, &y.output);
+            for (g, h) in f.bounds.iter_mut().zip(&y.bounds) {
+                g.args = fill_args(&g.args, &h.args);
+            }
+            Ty::Fn(Box::new(f))
+        }
+        (Ty::Adt(adt, xs), Ty::Adt(_, ys)) => Ty::Adt(*adt, fill_args(xs, ys)),
+        _ => a.clone(),
+    }
+}
+
+fn fill_args(xs: &[GArg], ys: &[GArg]) -> Vec<GArg> {
+    xs.iter().zip(ys).map(|(x, y)| fill_arg(x, y)).collect()
+}
+
+fn fill_arg(a: &GArg, b: &GArg) -> GArg {
+    match (a, b) {
+        (GArg::Ty(x), GArg::Ty(y)) => GArg::Ty(fill_errors(x, y)),
+        _ => a.clone(),
+    }
+}
+
 /// Matches `pattern` against `actual`, binding the parameters in `vars`
 /// that `pattern` holds bare (`#settled_by_arguments`). A value parameter
 /// inside an expression is never settled by matching: 4 against (+ N 1) is
@@ -825,16 +869,14 @@ fn bind(
     exact: bool,
     out: &mut Subst,
 ) -> Result<(), (ParamId, GArg, GArg)> {
-    if let Some(old) = out.get(&p) {
-        let error = matches!(old, GArg::Ty(Ty::Error));
-        if !error && !same_arg_in(old, &value, exact) {
-            return Err((p, old.clone(), value));
+    let value = match out.get(&p) {
+        None => value,
+        // an error settles nothing, so the other type may say more there
+        Some(old) if matches!(old, GArg::Ty(Ty::Error)) || same_arg_in(old, &value, exact) => {
+            fill_arg(old, &value)
         }
-        // an error settles nothing, so a type that has one gives way
-        if !old.has_error() {
-            return Ok(());
-        }
-    }
+        Some(old) => return Err((p, old.clone(), value)),
+    };
     out.insert(p, value);
     Ok(())
 }
