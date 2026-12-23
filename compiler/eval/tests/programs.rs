@@ -2000,12 +2000,12 @@ fn a_copy_passes_over_an_impl_whose_output_does_not_fit() {
          (define main = {{fn |-> Unit| (use (Option.None [u8]))}})"
     ));
     assert_eq!(r.ok(), "second\n");
-    // below 0. The subtraction has no bound (#subtraction_needs_bound), which
-    // is not checked yet
+    // it would be below 0, but the bound that proves the - fails first
+    // (#subtraction_needs_bound)
     let r = run("(struct [W T] |inner : T|)
          (trait [Leng T (N : usize)] given T)
          (impl [Leng u8 0])
-         (impl [forall T (N : usize) with [Leng T N]] [Leng [W T] (- N 1)])
+         (impl [forall T (N : usize) with [Leng T N] [Lt 0 N]] [Leng [W T] (- N 1)])
          (trait [Who T U (N : usize)] given T who : [T -> U])
          (impl [forall T (N : usize) with [Leng [W T] N]] [Who [Option T] u8 N]
              who = {fn |x : [Option T] -> u8| 1})
@@ -2024,6 +2024,22 @@ fn a_copy_passes_over_an_impl_whose_output_does_not_fit() {
     ));
     assert_eq!(r.ok(), "");
     assert_eq!(r.err, "(main::W [u8] inner = 1)\nown\n");
+}
+
+#[test]
+fn a_method_subtracts_by_the_bound_of_its_trait() {
+    // #subtraction_needs_bound, #supertraits_implied, #method_is_generic
+    let r = run("(trait [Items T (N : usize)] given T with [Lt 0 N]
+             items : [T -> [Array u8 N]]
+             others : [T -> [Array u8 (- N 1)]]
+             last = {fn |x : T -> [Array u8 1]| (take [1] [(- N 1)] (items x))})
+         (impl [Items bool 2]
+             items = {fn |b : bool -> [Array u8 2]| (array [u8] 1 2)}
+             others = {fn |b : bool -> [Array u8 1]| (rest (items b))})
+         (define main = {fn |-> Unit| (do
+             (print (to_string (at [0] (others true))))
+             (print (to_string (at [0] (last true)))))})");
+    assert_eq!(r.ok(), "2\n1\n");
 }
 
 #[test]

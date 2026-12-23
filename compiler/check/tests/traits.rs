@@ -1233,6 +1233,102 @@ fn an_output_that_fails_gives_one_report() {
 }
 
 #[test]
+fn a_subtraction_in_an_impl_or_a_trait() {
+    // #subtraction_needs_bound: the facts are the impl's bounds, or the
+    // trait's supertraits (#supertraits_implied, #method_is_generic)
+    let may = |line: u32, shown: &str, bound: &str| {
+        vec![format!(
+            "src/main.tsc:{line}: error (type): {shown} may underflow; add {bound}"
+        )]
+    };
+    let head = "(struct [W T] |inner : T|)
+(trait [Leng T (N : usize)] given T)
+(trait [Cut A B C] given A B cut : [A B -> C])
+(trait [Show T] show : [T -> string])
+(type [Up (K : usize) (J : usize)] = [Array u8 (+ K J)])
+(type [Q (A : usize)] = [Up (- A 1) 1])
+";
+    let cut = "(impl [forall (N : usize) (M : usize)BOUND] [Cut [Array u8 N] [Array u8 M] [Array u8 (- N M)]]
+    cut = {fn |a : [Array u8 N] b : [Array u8 M] -> [Array u8 (- N M)]| (panic \"\")})";
+    let cases = [
+        // an output, with what the entry writes, or alone
+        (
+            cut,
+            [may(7, "(- N M)", "[Le M N]"), may(8, "(- N M)", "[Le M N]")].concat(),
+            "[Le M N]",
+        ),
+        (
+            "(impl [forall T (N : usize) with [Leng T N]MORE] [Leng [W T] (- N 1)])",
+            may(7, "(- N 1)", "[Lt 0 N]"),
+            "[Lt 0 N]",
+        ),
+        // an input, where an alias hides it
+        (
+            "(impl [forall (N : usize)BOUND] [Show [Q N]] show = {fn |x : [Array u8 N] -> string| \"\"})",
+            may(7, "(- N 1)", "[Lt 0 N]"),
+            "[Lt 0 N]",
+        ),
+        // a supertrait, a required method and an auto-implemented one, whose
+        // signature is read once
+        (
+            "(trait [S T (N : usize)] given T with [Leng T N]MORE [Show [Q N]])",
+            may(7, "(- N 1)", "[Lt 0 N]"),
+            "[Lt 0 N]",
+        ),
+        (
+            "(trait [Items T (N : usize)] given TBOUND others : [T -> [Array u8 (- N 1)]])",
+            may(7, "(- N 1)", "[Lt 0 N]"),
+            "[Lt 0 N]",
+        ),
+        (
+            "(trait [Items T (N : usize)] given TBOUND others = {fn |x : T -> [Array u8 (- N 1)]| (panic \"\")})",
+            may(7, "(- N 1)", "[Lt 0 N]"),
+            "[Lt 0 N]",
+        ),
+        (
+            "(trait [Items T (N : usize)] given TBOUND n = {fn |x : T -> usize| (value_of [(- N 1)])})",
+            may(7, "(- N 1)", "[Lt 0 N]"),
+            "[Lt 0 N]",
+        ),
+    ];
+    for (item, want, bound) in cases {
+        let with = |bound: &str| {
+            let list = match bound {
+                "" => String::new(),
+                _ => format!(" with {bound}"),
+            };
+            let item = item.replace("BOUND", &list).replace("MORE", bound);
+            typed(&format!("{head}{item}")).reports
+        };
+        assert_eq!(with(""), want, "{item}");
+        assert_eq!(with(bound), [] as [&str; 0], "{item}");
+    }
+    // an input that shows it has one report
+    let t = typed(&format!(
+        "{head}(impl [forall (N : usize)] [Leng [Array u8 (- N 1)] 3])"
+    ));
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:7: error (type): an impl's input holds no expression, and [Array u8 (- N 1)] holds (- N 1)"
+        ]
+    );
+}
+
+#[test]
+fn traits_that_name_each_other_know_their_supertraits() {
+    // #supertraits_implied: B is read while A is, and its method counts on
+    // the supertrait of A
+    let a = "(trait [A T (N : usize)] given T with [Lt 0 N]
+    a : [[forall U with [B U N]] T U -> u8])";
+    let b = "(trait [B T (N : usize)] given T
+    b : [[forall U with [A U N]] T U -> [Array u8 (- N 1)]])";
+    for text in [format!("{a}\n{b}"), format!("{b}\n{a}")] {
+        assert_eq!(typed(&text).reports, [] as [&str; 0]);
+    }
+}
+
+#[test]
 fn an_impl_that_nests_is_passed_over() {
     // #several_headers_match: what the first impl's bound reads is nested, but
     // the second impl holds. With no other impl, the nested output is named,

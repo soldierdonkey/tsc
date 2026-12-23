@@ -488,7 +488,7 @@ the freeze at the latest.
 | [3](#3-compiler) | `#open_float_from_integer` | Whether an integer literal can take a float type |
 | [3](#3-compiler) | `#open_number_literals` | How far a written type reaches, and literals too large for an i64 |
 | [3](#3-compiler) | `#open_size_type_widths` | Size type literals and the target's width, 16-bit targets, the width in code |
-| [3](#3-compiler) | [compiler-front-end-bugs](todo/compiler-front-end-bugs.md) | More bugs in the front end, whose names of type parameters a type argument has in canonical text, and an impl's entry that needs an expression in a bound |
+| [3](#3-compiler) | [compiler-front-end-bugs](todo/compiler-front-end-bugs.md) | More bugs in the front end, whose names of type parameters a type argument has in canonical text, an impl's entry that needs an expression in a bound, and where the supertraits of an impl are checked (`#supertraits_required`) |
 | [3](#3-compiler) | [compiler-slow-lookups](todo/compiler-slow-lookups.md) | How far slow impl lookups are made fast |
 | [3](#3-compiler) | [lints-memory-lints](todo/lints-memory-lints.md) | When a value is used again, writing in place, and the memory lints |
 | [4](#4-macros) | `#open_macros`, [macros-macro-tokens](todo/macros-macro-tokens.md), [macros-definition-expansion](todo/macros-definition-expansion.md) | Macros: their tokens, what they run, and when |

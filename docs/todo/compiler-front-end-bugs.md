@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 12/22 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 13/22 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -32,7 +32,7 @@ only the spec has to say.
 | [An expression in an impl's input](#an-expression-in-an-impls-input) | Fixed: it was accepted | `typeck/items.rs`, `impl_info`; `typeck/lookup.rs`, `by_impl` |
 | [An alias nested in itself](#an-alias-nested-in-itself) | Fixed: it was accepted | `ty.rs`, `same_in` and `fill_errors` |
 | [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind) | Fixed: it was accepted | `ty.rs`, `Val::fault`; `typeck/call.rs`, `flat`; `typeck/items.rs`, `expand_alias` |
-| [A subtraction that no bound proves safe](#a-subtraction-that-no-bound-proves-safe) | Accepted, and may crash the interpreter | nowhere yet; the bound solver in `typeck/lookup.rs` |
+| [A subtraction that no bound proves safe](#a-subtraction-that-no-bound-proves-safe) | Fixed: it was accepted, and could crash the interpreter | `typeck/mod.rs`, `written`; `typeck/lookup.rs`, `Facts` |
 | [A name after given that is no parameter](#a-name-after-given-that-is-no-parameter) | The compiler crashes on an invalid program | `typeck/items.rs`, the check of `given` |
 | [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
@@ -484,19 +484,33 @@ one that gives the outputs that the type pass found.
     (print (to_string (len (to_list a)))))})
 ```
 
-It prints `9`, then `8`: the array holds fewer items than its type says. `(at
-[8] a)` then crashes the interpreter, "at past the end of an array". It should
-be an error in `f`, "(- 8 N) may underflow; add [Le N 8]": in generic code, a
+Fixed. It printed `9`, then `8`: the array held fewer items than its type says.
+`(at [8] a)` then crashed the interpreter, "at past the end of an array". It is
+an error in `f` now, "(- 8 N) may underflow; add [Le N 8]": in generic code, a
 subtraction needs a bound that proves it (`#subtraction_needs_bound`). A type
 header has no bounds, so a field can't subtract from or with a value parameter
 at all (`#no_subtraction_in_headers`).
 
-Neither rule is checked anywhere: not in a signature, a body, a field's type or
+Neither rule was checked anywhere: not in a signature, a body, a field's type or
 its default, nor in an impl's output. `(fill [(- 8 N)] 0_u8)` as a default
-crashes the interpreter too. The gap is older than this todo. But since [literal
-offsets](#literal-offsets-on-the-left-of-a-subtraction) combine and names
-cancel, some of these programs are accepted that were refused before, because
-their length stayed nested.
+crashed the interpreter too. The gap was older than this todo. But since
+[literal offsets](#literal-offsets-on-the-left-of-a-subtraction) combine and
+names cancel, some of these programs were accepted that were refused before,
+because their length stayed nested.
+
+Now `written` checks each value argument where it is written, and each one that
+an alias writes where the alias is used. A call checks none again: it proves the
+callee's bounds. A bound is checked once its whole list has been read, since a
+later bound may prove it. The methods of a trait see its supertraits.
+
+The solver did not have all the rules of `#facts_in_scope`, so some valid
+programs would have been refused. It has them now (`Facts`): the interval of
+each parameter and expression, and what each operator says of its operands. So
+`[Le (+ N M) 64]` follows from `[Le N 32]` and `[Le M 32]`.
+
+What still crashes the interpreter is a body that counts on a supertrait that an
+impl does not meet: see [the supertraits of an
+impl](#the-supertraits-of-an-impl).
 
 ### A name after given that is no parameter
 
@@ -865,7 +879,7 @@ One commit or a few for each, with a test that fails before the fix.
 - [x] [An alias nested in itself](#an-alias-nested-in-itself).
 - [x] [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind).
       Take `#value_argument_fits_kind` out of that sentence too.
-- [ ] [A subtraction that no bound proves
+- [x] [A subtraction that no bound proves
       safe](#a-subtraction-that-no-bound-proves-safe). Take
       `#subtraction_needs_bound` and `#no_subtraction_in_headers` out of Checks
       left for later in `compiler/README.md`.
@@ -912,12 +926,42 @@ One commit or a few for each, with a test that fails before the fix.
   whose type holds a generic one
 - `spec/value-parameters.tscd`, for nested value arguments in a pattern, literal
   offsets, names that cancel, the parameters that a call counts, where an
-  expression may appear, and where a value that does not fit is an error
+  expression may appear, where a value that does not fit is an error, and where
+  a subtraction is proved
 - `spec/traits.tscd`, for an expression in a bound
 
 ## Open questions
 
-None.
+### The supertraits of an impl
+
+Must be settled before this todo closes. An impl of a trait is an error unless
+each supertrait of the trait can be proved from the impl's bounds and the
+program's impls (`#supertraits_required`). That is not checked, and this program
+crashes the interpreter through it, "at past the end of an array":
+
+```
+(trait [Items T (N : usize)] given T with [Lt 0 N]
+    items : [T -> [Array u8 N]]
+    fewer = {fn |t : T -> [Array u8 1]| (take [1] [(- N 1)] (items t))})
+(impl [Items bool 0] items = {fn |b : bool -> [Array u8 0]| (array [u8])})
+(define main = {fn |-> Unit| (print (to_string (at [0] (fewer true))))})
+```
+
+The body of `fewer` is right: `[Lt 0 N]` proves `(- N 1)`. The impl is wrong,
+since 0 is not less than 0. It should be an error there, "[Lt 0 0] does not
+hold", as in the example of `#lt_le_supertraits`.
+
+- [ ] Where is `#supertraits_required` checked?
+  - (a) In a step of its own in this todo, after [a name after given that is no
+    parameter](#a-name-after-given-that-is-no-parameter): each supertrait is
+    proved at the impl.
+  - (b) Not here. `compiler/README.md` lists the rule under Checks left for
+    later, and says that such a program may crash.
+  - (c) In a todo of its own, with the coherence checks.
+  - Leaning: (a). It looks small, since `prove` in `typeck/lookup.rs` can do it
+    where the entries of an impl are checked. The other crashes that were found
+    on the way have a step here too. Until it is answered, `compiler/README.md`
+    says what (b) does.
 
 ## Notes
 
@@ -1344,3 +1388,39 @@ None.
   open, and the rest must be the same (mirrors `#lookup_by_inputs`, "names
   another output"). A bound compares once its output is matched, as in the type
   pass.
+- 2026-12-23, what the solver proves: Inferred: all the rules of
+  `#facts_in_scope`, not only those that a written `-` needs (mirrors that
+  entry, "this list is complete"). A `-` that an alias hides, or a goal at a
+  call, can have any of the operators in it. A true goal that no rule reaches
+  stays unproved, such as `[Le (+ N M) (+ N L)]` with `[Le M L]`.
+- 2026-12-23, where a `-` is proved: Inferred: where it is written, and where an
+  alias that writes it is used, but not again at a call that fills it in
+  (mirrors `#checked_once`, `#goals_at_call`). The callee's bound is a goal
+  there, and what proves it also proves the filled-in `-`.
+- 2026-12-23, what counts as a `-`: Inferred: the normal form, so `(- N N)` and
+  `(- N 0)` need no bound (mirrors `#where_expressions_appear`). The range of
+  its kind proves `(- 4294967295 N)`, also in a type header, where no bound can.
+- 2026-12-23, a `-` in a field's function type: Inferred: that type's own list
+  proves it, and in a field's default the list of a fn inside it (mirrors the
+  reason in `#no_subtraction_in_headers`, which is that a header has no bounds).
+  The default itself is like a field, with the same words.
+- 2026-12-23, the facts for a trait's method: Inferred: the supertraits of the
+  trait, in its signature too (mirrors `#method_is_generic`,
+  `#supertraits_implied`). They are known before the methods are read, so two
+  traits whose methods name each other both have them.
+- 2026-12-23, the facts for a bound: Inferred: its whole list, also the bounds
+  after it (mirrors `#facts_in_scope`, "every forall list in scope").
+- 2026-12-23, a `-` in an alias that no use can prove: it stands under a forall
+  list of the alias's own, and no parameter of the alias is in it or in that
+  list's bounds, as in `T1` in `compiler/check/tests/types.rs`. Inferred: it is
+  an error of the alias, and a use has none (mirrors the note above on an error
+  of an alias's own). What the alias's own list proves is proved for all uses
+  (mirrors `[Wf 3]` in the same file).
+- 2026-12-23, what follows from a `-` that is not proved: Inferred: it leaves an
+  error type, so its type has no more reports (mirrors `lower_val` for a value
+  that underflows).
+- 2026-12-23, the bound that the message suggests: Inferred: none is suggested
+  where it would hold an expression, or a parameter that has no name at the use
+  of an alias. Then the message says which goal is not proved (mirrors
+  `#bound_value_arguments`). The category is `type` (mirrors `value_error` in
+  `typeck/call.rs`).

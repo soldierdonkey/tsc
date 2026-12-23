@@ -225,12 +225,18 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;   facts in scope prove [Le B A] (#bound_facts). The error suggests that
 ;   bound, in its preferred spelling (#literal_bound): [Le M N] for (- N M),
 ;   and [Lt 0 N] for (- N 1).
+;   It is checked where it is written, and where an alias that writes it is
+;   used (#alias_value_flattening). One that a call fills in needs no proof
+;   of its own: the callee's bounds are goals there (#goals_at_call).
 ;   why: a fault in the callee is reported in the callee (#checked_once),
 ;   and the bound states what every caller must give
 ; - #no_subtraction_in_headers A type header takes no bounds
 ;   (#only_functions_take_bounds), so a field cannot use - on a value
 ;   parameter. A type that needs a smaller number takes it as a parameter of
 ;   its own.
+;   A field's default has no bounds either, and an alias in a field hides
+;   no -. A function type in a field may have bounds of its own
+;   (#forall_bounds), which prove a - there as anywhere.
 ;   Allowing bounds in type headers later would let fields use -, and
 ;   breaks nothing.
 ; - #sum_overflow + needs no bound. A sum that does not fit is an error
@@ -257,8 +263,16 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
     ; ok: ends is not read  [#value_argument_fits_kind]
 {fn [forall T (N : usize)] |xs : [Array T N] -> [Array T (- N 1)]| ...}
     ; error: (- N 1) may underflow; add [Lt 0 N]  [#subtraction_needs_bound]
+{fn [forall (N : usize)] |xs : [Array u8 8] -> [Array u8 N]| (take [N] [(- 8 N)] xs)}
+    ; error: (- 8 N) may underflow; add [Le N 8]  [#subtraction_needs_bound]
 (struct [Shorter (N : usize)] |xs : [Array u8 (- N 1)]|)
     ; error: a type header has no bounds, so (- N 1) cannot be proved  [#no_subtraction_in_headers]
+(struct [Padded (N : usize)]
+    |xs : [Array u8 N] all : [Array u8 8] = (append (fill [(- 8 N)] 0_u8) xs)|)
+    ; error: a type header has no bounds, so (- 8 N) cannot be proved  [#no_subtraction_in_headers]
+(struct [Cutter (N : usize)]
+    |cut : [[forall (K : usize) with [Le N K]] [Array u8 K] -> [Array u8 (- K N)]]|)
+    ; ok: the function's own bound proves (- K N)  [#no_subtraction_in_headers]
 ; with big : [Array u8 4294967295]
 (append big big)
     ; error: (+ N M) overflows at N = M = 4294967295, in append  [#sum_overflow]

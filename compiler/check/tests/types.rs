@@ -627,7 +627,7 @@ fn literal_offsets_combine_on_both_sides_of_a_subtraction() {
     ];
     for (ty, shown) in refused {
         let t = typed(&format!(
-            "{UP_DOWN}(define f = {{fn [forall (N : usize) (M : usize)] |x : {ty} -> Unit| ()}})"
+            "{UP_DOWN}(define f = {{fn [forall (N : usize) (M : usize) with [Le N 8] [Le M N]] |x : {ty} -> Unit| ()}})"
         ));
         let want = format!("src/main.tsc:3: error (type): {shown} cannot be one expression");
         assert_eq!(t.reports, [want], "{ty}");
@@ -660,14 +660,15 @@ fn a_name_that_is_added_and_subtracted_cancels() {
 #[test]
 fn a_name_that_cancels_still_needs_its_bound() {
     // #nested_expressions_flatten, #bounds_proved_at_call: the length is 8
-    // for every N, but the bound that (- 8 N) needs is not met
+    // for every N, but the bound that (- 8 N) needs is not met. A call gives
+    // that report, and none for the (- 8 9) or (- 8 M) that it fills in
     let t = typed(
         "(define f = {fn [forall (N : usize) with [Le N 8]]
     |pad : [Array u8 (- 8 N)] xs : [Array u8 N] -> [Array u8 8]|
     (append pad xs)})
 (define g = {fn |xs : [Array u8 9] -> [Array u8 8]| (f [9] (panic \"\") xs)})
-(define h = {fn [forall (M : usize)] |a : [Array u8 (- 8 M)] xs : [Array u8 M] -> [Array u8 8]|
-    (f [M] a xs)})",
+(define h = {fn [forall (M : usize)] |xs : [Array u8 M] -> [Array u8 8]|
+    (f [M] (panic \"\") xs)})",
     );
     assert_eq!(
         t.reports,
@@ -827,6 +828,311 @@ fn bounds_are_proved_by_every_rule() {
         more,
         ["src/main.tsc:5: error (impl): [Le (+ M N) (+ L N)] is not proved"]
     );
+}
+
+// ---- #subtraction_needs_bound ----
+
+/// The reports for `code`, a fn after its forall list of N and M with `bounds`,
+/// on line 3.
+fn with_bounds(bounds: &str, code: &str) -> Vec<String> {
+    let list = match bounds {
+        "" => String::new(),
+        _ => format!(" with {bounds}"),
+    };
+    typed(&format!(
+        "{UP_DOWN}(define f = {{fn [forall (N : usize) (M : usize){list}] {code}}})"
+    ))
+    .reports
+}
+
+#[test]
+fn a_subtraction_that_no_bound_proves_is_an_error() {
+    // #subtraction_needs_bound: one report, wherever a type or a value
+    // argument is written. The bound that it names is enough
+    let cases = [
+        (
+            "|-> [Array u8 (- N 1)]| (panic \"\")",
+            "(- N 1)",
+            "[Lt 0 N]",
+        ),
+        (
+            "|-> [Array u8 (- N 3)]| (panic \"\")",
+            "(- N 3)",
+            "[Lt 2 N]",
+        ),
+        ("|x : [Array u8 (- 8 N)] -> Unit| ()", "(- 8 N)", "[Le N 8]"),
+        ("|x : [Array u8 (- N M)] -> Unit| ()", "(- N M)", "[Le M N]"),
+        (
+            "|xs : [Array u8 8] -> [Array u8 N]| (take [N] [(- 8 N)] xs)",
+            "(- 8 N)",
+            "[Le N 8]",
+        ),
+        ("|-> usize| (value_of [(- N 1)])", "(- N 1)", "[Lt 0 N]"),
+        (
+            "|-> Unit| (do (let x : [Array u8 (- N 1)] = (panic \"\")) ())",
+            "(- N 1)",
+            "[Lt 0 N]",
+        ),
+        (
+            "|a : usize b : usize = (value_of [(- N 1)]) -> Unit| ()",
+            "(- N 1)",
+            "[Lt 0 N]",
+        ),
+        (
+            "|-> Unit| (do (let x = (Option.None [[Array u8 (- N 1)]])) ())",
+            "(- N 1)",
+            "[Lt 0 N]",
+        ),
+        (
+            "|g : [[forall (K : usize)] [Array u8 K] -> [Array u8 (- N 1)]] -> Unit| ()",
+            "(- N 1)",
+            "[Lt 0 N]",
+        ),
+        // #runtime_tests_add_no_facts
+        (
+            "|-> usize| (if (> (value_of [N]) 0_usize) (value_of [(- N 1)]) 0)",
+            "(- N 1)",
+            "[Lt 0 N]",
+        ),
+        // in a fn inside, the list around it is in scope too
+        (
+            "|-> Unit| (do (let g = {fn |-> usize| (value_of [(- N 1)])}) ())",
+            "(- N 1)",
+            "[Lt 0 N]",
+        ),
+    ];
+    for (code, shown, bound) in cases {
+        let want = format!("src/main.tsc:3: error (type): {shown} may underflow; add {bound}");
+        assert_eq!(with_bounds("", code), [want], "{code}");
+        assert_eq!(with_bounds(bound, code), [] as [&str; 0], "{code}");
+    }
+    let inner = |bounds: &str| {
+        format!(
+            "|-> Unit| (do (let g = {{fn [forall (K : usize){bounds}] |-> usize| (value_of [(- K 1)])}}) ())"
+        )
+    };
+    assert_eq!(
+        with_bounds("[Lt 0 N]", &inner("")),
+        ["src/main.tsc:3: error (type): (- K 1) may underflow; add [Lt 0 K]"]
+    );
+    assert_eq!(with_bounds("", &inner(" with [Lt 0 K]")), [] as [&str; 0]);
+}
+
+#[test]
+fn what_the_facts_prove_needs_no_bound_of_its_own() {
+    // #subtraction_needs_bound, #facts_in_scope, #normal_form
+    let cases = [
+        ("[Le N 8]", "(- 9 N)"),
+        ("[Lt N 8]", "(- 8 N)"),
+        ("[Le N M] [Le M 8]", "(- 8 N)"),
+        ("[Lt 1 N]", "(- N 2)"),
+        ("[Le N 8] [Lt 7 M]", "(- M N)"),
+        ("", "(- 4294967295 N)"),
+        ("", "(- N N)"),
+        ("", "(- N 0)"),
+        ("", "(- 5 3)"),
+    ];
+    for (bounds, value) in cases {
+        let code = format!("|x : [Array u8 {value}] -> Unit| ()");
+        assert_eq!(with_bounds(bounds, &code), [] as [&str; 0], "{value}");
+    }
+    // a trait bound implies it (#supertraits_implied)
+    let t = typed(
+        "(trait [Full T (N : usize)] given T with [Lt 0 N] full : [T -> [Array u8 N]])
+(define f = {fn [forall T (N : usize) with [Full T N]] |x : T -> [Array u8 (- N 1)]| (rest (full x))})",
+    );
+    assert_eq!(t.reports, [] as [&str; 0]);
+}
+
+#[test]
+fn a_call_does_not_prove_a_subtraction_again() {
+    // #checked_once, #goals_at_call: the callee's bound is the goal, and
+    // proves what the call fills in
+    let head = "(define g = {fn [forall (N : usize) with [Lt 0 N]] |x : [Array u8 N] -> [Array u8 (- N 1)]| (rest x)})";
+    let t = typed(&format!(
+        "{head}
+(define a = {{fn [forall (M : usize)] |x : [Array u8 (+ M 1)] -> [Array u8 M]| (g x)}})
+(define b = {{fn [forall (M : usize) with [Le 5 M]] |x : [Array u8 M] -> Unit| (do (let y = (g x)) (let h = g [M]) ())}})"
+    ));
+    assert_eq!(t.reports, [] as [&str; 0]);
+    let t = typed(&format!(
+        "{head}
+(define a = {{fn [forall (M : usize)] |x : [Array u8 M] -> Unit| (do (let y = (g x)) ())}})"
+    ));
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:2: error (impl): [Lt 0 M] is not proved"]
+    );
+}
+
+#[test]
+fn a_type_header_proves_no_subtraction() {
+    // #no_subtraction_in_headers: a field, also through an alias, and a
+    // default
+    let cases = [
+        (
+            "(struct [S (N : usize)] |xs : [Array u8 (- N 1)]|)",
+            "(- N 1)",
+        ),
+        (
+            "(enum [E (N : usize)] A |xs : [Array u8 (- 8 N)]| B)",
+            "(- 8 N)",
+        ),
+        (
+            "(struct [S (N : usize) (M : usize)] |xs : [Dn N M]|)",
+            "(- N M)",
+        ),
+        ("(struct [S (N : usize)] |xs : [Up2 N]|)", "(- N 1)"),
+        (
+            "(struct [S (N : usize)] |xs : [Array u8 N] n : usize = (value_of [(- N 1)])|)",
+            "(- N 1)",
+        ),
+        (
+            "(struct [S (N : usize)] |xs : [Array u8 N] f : [-> usize] = {fn |-> usize| (value_of [(- N 1)])}|)",
+            "(- N 1)",
+        ),
+    ];
+    for (item, shown) in cases {
+        let t = typed(&format!(
+            "{UP_DOWN}(type [Up2 (A : usize)] = [Up (- A 1) 1])\n{item}"
+        ));
+        let want = format!(
+            "src/main.tsc:4: error (type): a type header has no bounds, so {shown} cannot be proved"
+        );
+        assert_eq!(t.reports, [want], "{item}");
+    }
+    // the list of a function type or a fn inside has bounds
+    let t = typed(
+        "(struct [Cutter (N : usize)] |cut : [[forall (K : usize) with [Le N K]] [Array u8 K] -> [Array u8 (- K N)]]|)
+(struct [S (N : usize)] |xs : [Array u8 N] n : usize = (do
+    (let g = {fn [forall (K : usize) with [Lt 0 K]] |x : [Array u8 K] -> usize| (value_of [(- K 1)])})
+    (g (array 1_u8)))|)
+(struct [Rm (N : usize)] |xs : [Array u8 (- 4294967295 N)]|)",
+    );
+    assert_eq!(t.reports, [] as [&str; 0]);
+    // and there a bound can be added
+    let t = typed(
+        "(struct [Cutter (N : usize)] |cut : [[forall (K : usize)] [Array u8 K] -> [Array u8 (- K N)]]|)",
+    );
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:1: error (type): (- K N) may underflow; add [Le N K]"]
+    );
+}
+
+#[test]
+fn an_alias_is_proved_where_it_is_used() {
+    // #alias_value_flattening, #subtraction_needs_bound: also a - that
+    // flattening takes away. The definitions have no report
+    let cases = [
+        ("[Dn N 1]", "(- N 1)", "[Lt 0 N]"),
+        ("[Q N]", "(- N 1)", "[Lt 0 N]"),
+        ("[R N]", "(- N 1)", "[Lt 0 N]"),
+        ("[P N M]", "(- N M)", "[Le M N]"),
+        ("[Q (+ N M)]", "(- (+ M N) 1)", "[Lt 0 N]"),
+        ("[Q (min N 9)]", "(- (min 9 N) 1)", "[Lt 0 N]"),
+    ];
+    let reports = |ty: &str, bounds: &str| {
+        let list = match bounds {
+            "" => String::new(),
+            _ => format!(" with {bounds}"),
+        };
+        typed(&format!(
+            "{UP_DOWN}{HIDDEN}(define f = {{fn [forall (N : usize) (M : usize){list}] |x : {ty} -> Unit| ()}})"
+        ))
+        .reports
+    };
+    for (ty, shown, bound) in cases {
+        // a bound holds no expression, so there is none to add for one
+        let why = match shown.matches('(').count() {
+            1 => format!("; add {bound}"),
+            _ => format!(
+                ", since [Le 1 {} is not proved",
+                &shown[3..].replace(" 1)", "]")
+            ),
+        };
+        let want = format!("src/main.tsc:6: error (type): {shown} may underflow{why}");
+        assert_eq!(reports(ty, ""), [want], "{ty}");
+        assert_eq!(reports(ty, bound), [] as [&str; 0], "{ty}");
+    }
+    for ty in ["[Q (max M 3)]", "[Q (+ N 1)]", "[P (+ N M) M]", "[Q 1]"] {
+        assert_eq!(reports(ty, ""), [] as [&str; 0], "{ty}");
+    }
+}
+
+#[test]
+fn a_forall_list_in_an_alias_proves_its_own_subtractions() {
+    // #alias_value_flattening, #facts_in_scope
+    let own = "(type [W (A : usize) (B : usize)] =
+    [[forall (N : usize) with [Le A N]] [Array u8 N] -> [Array u8 (- N B)]])
+(type [Wf (A : usize)] = [W A A])
+";
+    let t = typed(&format!(
+        "{own}(define f = {{fn [forall (A : usize) (B : usize) with [Le B A]] |g : [W A B] h : [Wf A] i : [W 5 3] -> Unit| ()}})"
+    ));
+    assert_eq!(t.reports, [] as [&str; 0]);
+    // N has no name at the use, so there is no bound to add
+    let t = typed(&format!(
+        "{own}(define f = {{fn [forall (A : usize) (B : usize)] |g : [W A B] -> Unit| ()}})
+(define g = {{fn |g : [W 3 5] -> Unit| ()}})"
+    ));
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:4: error (type): (- N B) may underflow, since [Le B N] is not proved",
+            "src/main.tsc:5: error (type): (- N 5) may underflow, since [Le 5 N] is not proved",
+        ]
+    );
+    // no use can prove this one, so it is an error of the alias, and only that
+    let t = typed(
+        "(type T1 = [[forall (N : usize)] [Array u8 N] -> [Array u8 (- N 1)]])
+(type [T2 (A : usize)] = [Pair T1 [Array u8 A]])
+(define f = {fn |g : T1 h : [T2 3] -> Unit| ()})",
+    );
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:1: error (type): (- N 1) may underflow; add [Lt 0 N]"]
+    );
+}
+
+#[test]
+fn a_bound_waits_for_its_whole_list() {
+    // #facts_in_scope: every bound of the list is in scope in each of them
+    let head = "(trait [Tr T] tr : [T -> u8])
+(type [Up (K : usize) (J : usize)] = [Array u8 (+ K J)])
+(type [Q (A : usize)] = [Up (- A 1) 1])
+";
+    let cases = [
+        ("[Tr [Q N]] [Lt 0 N]", ""),
+        ("[Tr [Q N]]", "(- N 1) may underflow; add [Lt 0 N]"),
+        (
+            "[Tr [Array u8 (- N 1)]]",
+            "a bound holds no expression, and [Array u8 (- N 1)] holds (- N 1)",
+        ),
+        // the list of a function type in the bound
+        (
+            "[Tr [[forall (K : usize) with [Lt 0 K]] [Q K] -> [Array u8 N]]]",
+            "",
+        ),
+        (
+            "[Tr [[forall (K : usize) with [Le N K]] [Q K] -> [Array u8 N]]] [Lt 0 N]",
+            "",
+        ),
+        (
+            "[Tr [[forall (K : usize) with [Le N K]] [Q K] -> [Array u8 N]]]",
+            "(- K 1) may underflow; add [Lt 0 K]",
+        ),
+    ];
+    for (bounds, says) in cases {
+        let t = typed(&format!(
+            "{head}(define f = {{fn [forall (N : usize) with {bounds}] |x : [Array u8 N] -> Unit| ()}})"
+        ));
+        let mut want = Vec::new();
+        if !says.is_empty() {
+            want.push(format!("src/main.tsc:4: error (type): {says}"));
+        }
+        assert_eq!(t.reports, want, "{bounds}");
+    }
 }
 
 // ---- #value_argument_fits_kind ----

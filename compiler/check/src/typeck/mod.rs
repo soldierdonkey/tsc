@@ -214,6 +214,34 @@ struct RecurFrame {
     output: Ty,
 }
 
+/// A value argument that is an expression, as it was written, or as an alias
+/// writes it with its parameters filled in.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Written {
+    value: Val,
+    /// For a - that nothing has proved yet (`#subtraction_needs_bound`): the Lt
+    /// and Le bounds of the forall lists around it that are not in scope any
+    /// more, as those inside an alias. None if there is nothing to prove.
+    unproved: Option<Vec<Goal>>,
+    /// Whether each parameter in it has its name where it is reported. A
+    /// parameter of an alias's own forall list has none where the alias is used.
+    named: bool,
+}
+
+/// What becomes of the value arguments that are written.
+#[derive(Default)]
+enum Values {
+    /// Each is checked at once.
+    #[default]
+    Check,
+    /// In a bound or an impl's input, which its whole forall list may prove: kept
+    /// until that has been read.
+    Held(Vec<(Written, Span)>),
+    /// In the definition of an alias with these parameters: kept for its uses
+    /// ([`AliasInfo::values`]).
+    Alias(Vec<ParamId>, Vec<Written>),
+}
+
 /// The context of the body being checked. A define whose type is needed
 /// before its turn is checked with a fresh one (`#annotation_optional`).
 #[derive(Default)]
@@ -239,9 +267,10 @@ struct Ctx {
     /// literal's text names them (`#function_text_form`, `#example_fn_path`,
     /// `#default_fn_path`); monomorphization fills them in.
     generics: Vec<Vec<GArg>>,
-    /// Each expression that an alias's expansion writes so far, while its
-    /// definition is read ([`AliasInfo::values`]). None anywhere else.
-    alias_values: Option<Vec<Val>>,
+    values: Values,
+    /// The parameters of the struct or enum around, whose header has no bounds
+    /// (`#no_subtraction_in_headers`).
+    header: Vec<ParamId>,
 }
 
 #[derive(Default)]
@@ -715,22 +744,35 @@ impl<'a> Checker<'a> {
     /// The arguments of a bound or a header. One with an error is an error
     /// type, also for a value parameter, so the rest still says what it says. A
     /// type can't be kept so: an array's length is always a value.
+    ///
+    /// What the first `inputs` write is held back, and given too.
     fn bound_args(
         &mut self,
         what: &str,
         kinds: &[(String, Kind)],
         args: &[ast::Type],
+        inputs: usize,
         span: Span,
-    ) -> Option<Vec<GArg>> {
+    ) -> Option<(Vec<GArg>, Vec<(Written, Span)>)> {
         if !self.as_many_args(what, kinds.len(), args.len(), span) {
             return None;
         }
         let mut out = Vec::new();
-        for ((pname, kind), a) in kinds.iter().zip(args) {
-            let arg = self.lower_arg(a, *kind, pname);
+        let mut held = Vec::new();
+        for (i, ((pname, kind), a)) in kinds.iter().zip(args).enumerate() {
+            let arg = if i < inputs {
+                let outer = std::mem::replace(&mut self.cx.values, Values::Held(Vec::new()));
+                let arg = self.lower_arg(a, *kind, pname);
+                if let Values::Held(more) = std::mem::replace(&mut self.cx.values, outer) {
+                    held.extend(more);
+                }
+                arg
+            } else {
+                self.lower_arg(a, *kind, pname)
+            };
             out.push(arg.unwrap_or(GArg::Ty(Ty::Error)));
         }
-        Some(out)
+        Some((out, held))
     }
 
     /// Whether `what`, which takes `n` arguments, is given that many. If not,
@@ -801,26 +843,103 @@ impl<'a> Checker<'a> {
     }
 
     /// Takes in a value argument that is written here, or that an alias used
-    /// here writes. An alias keeps those in its own expansion, which each use
-    /// of it checks (`#alias_value_flattening`).
-    fn written(&mut self, v: &Val) {
-        if let Some(values) = &mut self.cx.alias_values
-            && !v.is_atom()
-        {
-            values.push(v.clone());
+    /// here writes, and checks that a - in it is proved
+    /// (`#subtraction_needs_bound`). An alias keeps the values of its expansion,
+    /// which each use of it checks (`#alias_value_flattening`). But a - that no
+    /// use can prove is an error of the alias. Gives false after a report.
+    fn written(&mut self, mut w: Written, span: Span) -> bool {
+        if let Some(around) = w.unproved.take() {
+            let mut facts: Vec<Goal> = Vec::new();
+            for g in self.cx.bounds.iter().chain(&around) {
+                if matches!(g.tr, TraitRef::Lt | TraitRef::Le) && !facts.contains(g) {
+                    facts.push(g.clone());
+                }
+            }
+            if let Some(goal) = self.unproved_difference(&w.value, &facts) {
+                let may_help = match &self.cx.values {
+                    Values::Check => false,
+                    Values::Held(_) => true,
+                    Values::Alias(params, _) => {
+                        let mut named = HashSet::new();
+                        w.value.params(&mut named);
+                        let args = facts.iter().flat_map(|g| &g.args);
+                        args.for_each(|a| a.free_params(&mut named));
+                        params.iter().any(|p| named.contains(p))
+                    }
+                };
+                if !may_help {
+                    self.difference_error(&w, &goal, span);
+                    return false;
+                }
+                w.unproved = Some(facts);
+            }
+        }
+        if !w.value.is_atom() {
+            match &mut self.cx.values {
+                Values::Check => {}
+                Values::Held(held) => held.push((w, span)),
+                Values::Alias(_, values) => values.push(w),
+            }
+        }
+        true
+    }
+
+    /// The goal that a - needs, `[Le B A]` for `(- A B)`, if the facts do not
+    /// prove it. The normal form counts: `(- N N)` is 0.
+    fn unproved_difference(&self, v: &Val, facts: &[Goal]) -> Option<Goal> {
+        let Val::Op(ValOp::Sub, xs) = v else {
+            return None;
+        };
+        let mut solver = self.solver();
+        solver.scope = facts;
+        (!solver.fact(false, &xs[1], &xs[0])).then(|| Goal {
+            tr: TraitRef::Le,
+            args: vec![GArg::Val(xs[1].clone()), GArg::Val(xs[0].clone())],
+        })
+    }
+
+    /// Reports a - whose goal is not proved, with the bound that would prove it.
+    /// There is none to write in a type header, nor where it would hold an
+    /// expression (`#bound_value_arguments`) or a name that is not there.
+    fn difference_error(&mut self, w: &Written, goal: &Goal, span: Span) {
+        let shown = self.show_arg(&GArg::Val(w.value.clone()));
+        let mut params = HashSet::new();
+        w.value.params(&mut params);
+        let message = if params.iter().all(|p| self.cx.header.contains(p)) {
+            format!("a type header has no bounds, so {shown} cannot be proved")
+        } else if w.named && goal.args.iter().all(|a| ty::expression(a).is_none()) {
+            // #literal_bound
+            let bound = match &goal.args[..] {
+                [GArg::Val(Val::Nat(n)), y] if *n > 0 => Goal {
+                    tr: TraitRef::Lt,
+                    args: vec![GArg::Val(Val::Nat(n - 1)), y.clone()],
+                },
+                _ => goal.clone(),
+            };
+            format!("{shown} may underflow; add {}", self.show_goal(&bound))
+        } else {
+            let goal = self.show_goal(goal);
+            format!("{shown} may underflow, since {goal} is not proved")
+        };
+        self.error(category::TYPE, span, message);
+    }
+
+    /// How many values are kept so far.
+    fn values_written(&self) -> usize {
+        match &self.cx.values {
+            Values::Check => 0,
+            Values::Held(held) => held.len(),
+            Values::Alias(_, values) => values.len(),
         }
     }
 
-    /// How many values an alias's expansion has written so far.
-    fn values_written(&self) -> usize {
-        self.cx.alias_values.as_ref().map_or(0, Vec::len)
-    }
-
-    /// Drops the values after the first `n`: what wrote them has a report, so a
-    /// use of the alias has none for them.
+    /// Drops the values after the first `n`: what wrote them has a report, so
+    /// they have none.
     fn forget_values(&mut self, n: usize) {
-        if let Some(values) = &mut self.cx.alias_values {
-            values.truncate(n);
+        match &mut self.cx.values {
+            Values::Check => {}
+            Values::Held(held) => held.truncate(n),
+            Values::Alias(_, values) => values.truncate(n),
         }
     }
 
@@ -829,8 +948,13 @@ impl<'a> Checker<'a> {
         let v = self.val_atom_or_op(a, kind, pname, true)?;
         match v.normalize() {
             Ok(v) => {
-                self.written(&v);
-                Some(v)
+                let difference = matches!(v, Val::Op(ValOp::Sub, _));
+                let w = Written {
+                    value: v.clone(),
+                    unproved: difference.then(Vec::new),
+                    named: true,
+                };
+                self.written(w, a.span).then_some(v)
             }
             Err(e) => {
                 // #value_argument_fits_kind
@@ -963,11 +1087,12 @@ impl<'a> Checker<'a> {
     fn forall(&mut self, f: &ast::Forall) -> (Vec<ParamId>, Vec<Goal>) {
         let ps: Vec<ParamId> = f.params.iter().map(|p| self.declare_param(p)).collect();
         let mut bounds = Vec::new();
+        let mut held = Vec::new();
         for b in &f.bounds {
-            let written = self.values_written();
-            if let Some(g) = self.lower_bound(b) {
-                if self.no_expression(&g.args, &b.args, A_BOUND) {
-                    self.forget_values(written);
+            if let Some((g, values)) = self.lower_bound(b, false) {
+                // what is reported here has no second report
+                if !self.no_expression(&g.args, &b.args, A_BOUND) {
+                    held.extend(values);
                 }
                 // #bound_names: a bound names a parameter
                 let mut free = HashSet::new();
@@ -985,6 +1110,10 @@ impl<'a> Checker<'a> {
                 self.push_bound(g.clone());
                 bounds.push(g);
             }
+        }
+        // the whole list is in scope for each of its bounds (#facts_in_scope)
+        for (w, span) in held {
+            self.written(w, span);
         }
         (ps, bounds)
     }
@@ -1100,9 +1229,15 @@ impl<'a> Checker<'a> {
         self.error(category::TYPE, span, message);
     }
 
-    /// A bound, an impl header or a supertrait (`#bound_syntax`). Whether it
-    /// may hold an expression is left to the caller.
-    fn lower_bound(&mut self, b: &ast::Bound) -> Option<Goal> {
+    /// A bound, an impl's header or a supertrait (`#bound_syntax`). Whether it
+    /// may hold an expression is left to the caller. So is what it writes, which
+    /// is given to be checked once every bound around it is in scope. Those of an
+    /// impl are when its header is read, so only what its inputs write is left.
+    fn lower_bound(
+        &mut self,
+        b: &ast::Bound,
+        header: bool,
+    ) -> Option<(Goal, Vec<(Written, Span)>)> {
         let nr = self.res.name(&b.trait_name)?;
         let what = name_text(&b.trait_name);
         match nr.res {
@@ -1110,11 +1245,13 @@ impl<'a> Checker<'a> {
                 self.trait_header_params(t);
                 let ps = self.traits_params(t);
                 let kinds = self.param_kinds(&ps);
-                let args = self.bound_args(&what, &kinds, &b.args, b.span)?;
-                Some(Goal {
-                    tr: TraitRef::Item(t),
-                    args,
-                })
+                let mut inputs = ps.len();
+                if header && let Some(info) = self.trait_info(t) {
+                    inputs = info.inputs;
+                }
+                let (args, held) = self.bound_args(&what, &kinds, &b.args, inputs, b.span)?;
+                let tr = TraitRef::Item(t);
+                Some((Goal { tr, args }, held))
             }
             Res::Builtin(bi) if bi.kind() == BuiltinKind::Bound => {
                 // #lt_le_meaning
@@ -1122,15 +1259,13 @@ impl<'a> Checker<'a> {
                     ("A".to_string(), Kind::Usize),
                     ("B".to_string(), Kind::Usize),
                 ];
-                let args = self.bound_args(&what, &kinds, &b.args, b.span)?;
-                Some(Goal {
-                    tr: if bi.name() == "Lt" {
-                        TraitRef::Lt
-                    } else {
-                        TraitRef::Le
-                    },
-                    args,
-                })
+                let (args, held) = self.bound_args(&what, &kinds, &b.args, 2, b.span)?;
+                let tr = if bi.name() == "Lt" {
+                    TraitRef::Lt
+                } else {
+                    TraitRef::Le
+                };
+                Some((Goal { tr, args }, held))
             }
             _ => {
                 self.error(

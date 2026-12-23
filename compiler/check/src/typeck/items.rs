@@ -11,10 +11,10 @@ use syntax::ast::{self, Binder, ExprKind as AstExpr, ItemKind as AstItem};
 use syntax::diag::category;
 
 use super::expr::join_path;
-use super::{A_BOUND, Checker, LocalTy, fn_segments, name_text};
+use super::{A_BOUND, Checker, LocalTy, Values, Written, fn_segments, name_text};
 use crate::ir;
 use crate::resolve::{ItemId, ItemKind, LocalId, ModuleId};
-use crate::ty::{self, Adt, FnTy, GArg, Goal, Kind, ParamId, TraitRef, Ty, Val, ValError};
+use crate::ty::{self, Adt, FnTy, GArg, Goal, Kind, ParamId, TraitRef, Ty, ValError};
 
 /// A struct or an enum: a struct has one variant, named as the struct.
 #[derive(Clone, Debug)]
@@ -82,7 +82,7 @@ pub(super) struct AliasInfo {
     /// Each expression that the expansion writes, also those that
     /// flattening takes away: [Up (- A 1) 1] may be [Array u8 A], but A is not 0
     /// (`#alias_value_flattening`). An alias used inside adds its own.
-    pub(super) values: Vec<Val>,
+    pub(super) values: Vec<Written>,
 }
 
 #[derive(Clone, Debug)]
@@ -280,6 +280,7 @@ impl<'a> Checker<'a> {
                     let n = c.params.name(*p).to_string();
                     c.cx.param_names.push(n);
                 }
+                c.cx.header = params.clone();
                 match &item.kind {
                     AstItem::Struct { fields, header } => {
                         let fields = match fields {
@@ -387,6 +388,7 @@ impl<'a> Checker<'a> {
                     let n = c.params.name(*p).to_string();
                     c.cx.param_names.push(n);
                 }
+                c.cx.header = params.clone();
                 // #function_text_form: the type's own parameters, as one group
                 if !params.is_empty() {
                     let own = ty::param_args(&params);
@@ -491,10 +493,13 @@ impl<'a> Checker<'a> {
                 let n = c.params.name(*p).to_string();
                 c.cx.param_names.push(n);
             }
-            c.cx.alias_values = Some(Vec::new());
+            c.cx.values = Values::Alias(params.clone(), Vec::new());
             let expansion = c.lower_ty(ty);
+            let mut values = match std::mem::take(&mut c.cx.values) {
+                Values::Alias(_, values) => values,
+                _ => Vec::new(),
+            };
             // once each, or aliases that use each other twice double them
-            let mut values = c.cx.alias_values.take().unwrap_or_default();
             let mut seen = HashSet::new();
             values.retain(|v| seen.insert(v.clone()));
             (expansion, values)
@@ -544,27 +549,43 @@ impl<'a> Checker<'a> {
         let Some(args) = self.type_args_for(what, &alias.params, args, span) else {
             return Ty::Error;
         };
+        let mut here = HashSet::new();
+        args.iter().for_each(|a| a.free_params(&mut here));
         let s: ty::Subst = alias.params.into_iter().zip(args).collect();
         // flattening hides no error (#alias_value_flattening). A value that
         // only nests may be one that flattening takes away
-        for v in &alias.values {
-            let v = v.subst(&s);
-            if let Some((v, e)) = v.fault()
+        let mut values = Vec::new();
+        for w in &alias.values {
+            let value = w.value.subst(&s);
+            if let Some((v, e)) = value.fault()
                 && e != ValError::Nested
             {
                 self.value_error(v, e, span);
                 return Ty::Error;
             }
-            self.written(&v);
+            let mut params = HashSet::new();
+            value.params(&mut params);
+            let around = w.unproved.as_ref();
+            values.push(Written {
+                value,
+                unproved: around.map(|facts| facts.iter().map(|g| g.subst(&s)).collect()),
+                named: params.is_subset(&here),
+            });
         }
         let t = self.flat(alias.expansion.subst(&s), span);
+        if t.is_error() {
+            return t;
+        }
         // an argument may put an expression in a bound of a function type
         // (#alias_is_expansion, #bound_value_arguments)
-        let Some(v) = ty::expression_in_bound(&t) else {
-            return t;
-        };
-        self.expression_error(&GArg::Ty(t), v, A_BOUND, span);
-        Ty::Error
+        if let Some(v) = ty::expression_in_bound(&t) {
+            self.expression_error(&GArg::Ty(t), v, A_BOUND, span);
+            return Ty::Error;
+        }
+        match values.into_iter().all(|w| self.written(w, span)) {
+            true => t,
+            false => Ty::Error,
+        }
     }
 
     // ---- traits (#trait_declarations) ----
@@ -637,9 +658,12 @@ impl<'a> Checker<'a> {
                 inputs = seen.len().min(names.len());
             }
             let mut sups = Vec::new();
+            let mut held = Vec::new();
             for b in supertraits {
-                if let Some(g) = c.lower_bound(b) {
-                    c.no_expression(&g.args, &b.args, A_BOUND);
+                if let Some((g, values)) = c.lower_bound(b, false) {
+                    if !c.no_expression(&g.args, &b.args, A_BOUND) {
+                        held.extend(values);
+                    }
                     sups.push(g);
                 }
             }
@@ -647,6 +671,22 @@ impl<'a> Checker<'a> {
                 tr: TraitRef::Item(t),
                 args: ty::param_args(&params),
             };
+            // the supertraits are facts for the methods (#method_is_generic,
+            // #supertraits_implied), also for those of a trait that is read
+            // on the way and names this one
+            let mut info = TraitInfo {
+                item: t,
+                path,
+                params: params.clone(),
+                inputs,
+                supertraits: sups,
+                methods: Vec::new(),
+            };
+            c.traits.insert(t, info.clone());
+            c.push_bound(own.clone());
+            for (w, span) in held {
+                c.written(w, span);
+            }
             let mut methods = Vec::new();
             for (i, e) in entries.iter().enumerate() {
                 let item = ItemId(t.0 + 1 + i as u32);
@@ -718,14 +758,8 @@ impl<'a> Checker<'a> {
                     auto,
                 });
             }
-            TraitInfo {
-                item: t,
-                path,
-                params: params.clone(),
-                inputs,
-                supertraits: sups,
-                methods,
-            }
+            info.methods = methods;
+            info
         });
         self.traits.insert(t, info);
         self.traits.get(&t)
@@ -810,7 +844,7 @@ impl<'a> Checker<'a> {
                 Some(f) => c.forall(f),
                 None => (Vec::new(), Vec::new()),
             };
-            let goal = c.lower_bound(header)?;
+            let (goal, held) = c.lower_bound(header, true)?;
             let TraitRef::Item(t) = goal.tr else {
                 // #lt_le_built_in
                 c.error(
@@ -843,7 +877,11 @@ impl<'a> Checker<'a> {
             let info = c.trait_info(t)?.clone();
             // #impl_value_arguments
             let inputs = &goal.args[..info.inputs.min(goal.args.len())];
-            c.no_expression(inputs, &header.args, "an impl's input");
+            if !c.no_expression(inputs, &header.args, "an impl's input") {
+                for (w, span) in held {
+                    c.written(w, span);
+                }
+            }
             let mut held = inputs.iter().chain(bounds.iter().flat_map(|b| &b.args));
             let refused = held.any(|a| ty::expression(a).is_some());
             let mut map = HashMap::new();

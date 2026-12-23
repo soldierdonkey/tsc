@@ -497,7 +497,7 @@ impl Solver<'_> {
 
     /// Whether `x < y` (`lt`) or `x <= y` follows from the facts in scope
     /// (`#facts_in_scope`). Concrete values are computed.
-    fn fact(&self, lt: bool, x: &Val, y: &Val) -> bool {
+    pub(super) fn fact(&self, lt: bool, x: &Val, y: &Val) -> bool {
         let d = i128::from(lt);
         let number = |v: &Val| match self.copy {
             true => v.number(),
