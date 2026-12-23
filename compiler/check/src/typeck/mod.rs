@@ -845,8 +845,11 @@ impl<'a> Checker<'a> {
     /// Takes in a value argument that is written here, or that an alias used
     /// here writes, and checks that a - in it is proved
     /// (`#subtraction_needs_bound`). An alias keeps the values of its expansion,
-    /// which each use of it checks (`#alias_value_flattening`). But a - that no
-    /// use can prove is an error of the alias. Gives false after a report.
+    /// which each use of it checks (`#alias_value_flattening`). But a - is an
+    /// error of the alias if no parameter of the alias is in it or in the facts
+    /// around it, since no use can help then. If one is only in the facts, as
+    /// the A of `[Le A K]` around `(- N 1)`, each use has the error, though
+    /// none can prove it. Gives false after a report.
     fn written(&mut self, mut w: Written, span: Span) -> bool {
         if let Some(around) = w.unproved.take() {
             let mut facts: Vec<Goal> = Vec::new();

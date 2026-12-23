@@ -1415,7 +1415,8 @@ hold", as in the example of `#lt_le_supertraits`.
   list's bounds, as in `T1` in `compiler/check/tests/types.rs`. Inferred: it is
   an error of the alias, and a use has none (mirrors the note above on an error
   of an alias's own). What the alias's own list proves is proved for all uses
-  (mirrors `[Wf 3]` in the same file).
+  (mirrors `[Wf 3]` in the same file). If a parameter of the alias is only in
+  the bounds, each use has the error, though none may be able to prove it.
 - 2026-12-23, what follows from a `-` that is not proved: Inferred: it leaves an
   error type, so its type has no more reports (mirrors `lower_val` for a value
   that underflows).
