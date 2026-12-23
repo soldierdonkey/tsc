@@ -148,9 +148,9 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;   than _. A field that _ matches or .. skips (#skipping_fields) is not
 ;   read, so it is no error, and neither is the type of the whole value,
 ;   such as [Shelf (max N 3)].
-;   At a call, the parameters that the call gives count, and its result. A
-;   parameter that it leaves out (#omitted_arguments), or a field that
-;   ..source copies (#copy_source), may have a type that stays nested.
+;   At a call, only the parameters that the call gives count, and its
+;   result. A parameter that it leaves out (#omitted_arguments), or a field
+;   that ..source copies (#copy_source), may have a type that stays nested.
 ;   Written value arguments never nest (#flat_operands).
 ;   why: chained calls work in generic code, and every result can still
 ;   be written in a signature
