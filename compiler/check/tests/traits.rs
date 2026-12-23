@@ -708,6 +708,171 @@ fn a_refused_impl_gives_way_to_one_that_holds() {
     }
 }
 
+/// Checks `(define a = CALL)` with the two impls in either order. The only
+/// report is `error`, on the impl `refused`, which follows them, and `a` has
+/// the type `ty`.
+fn assert_gives_way(
+    items: &str,
+    impls: [&str; 2],
+    refused: &str,
+    call: &str,
+    error: &str,
+    ty: &str,
+) {
+    for impls in [impls, [impls[1], impls[0]]] {
+        let before = format!("{LENGTHS}{items}\n{}\n{}\n", impls[0], impls[1]);
+        let line = before.lines().count() + 1;
+        let t = typed(&format!("{before}{refused}\n(define a = {call})"));
+        let want = format!("src/main.tsc:{line}: error (type): {error}");
+        assert_eq!(t.reports, [want], "{before}{refused}");
+        assert_eq!(t.ty("a"), ty, "{before}{refused}");
+    }
+}
+
+/// An impl with an expression in its input, which has a report.
+const NO_TR: &str = "(impl [forall (N : usize)] [Tr [Up N]] tr = {fn |b : [Up N] -> u8| 1})";
+const NO_TR_ERROR: &str =
+    "an impl's input holds no expression, and [Array u8 (+ 1 N)] holds (+ 1 N)";
+
+#[test]
+fn an_impl_that_needs_a_refused_one_gives_way_too() {
+    // #several_headers_match: such an impl may only be the one that was
+    // meant, however far down the refused one is, so it does not hide one
+    // that holds, whichever comes first
+    let open = "(trait [Open T Out] given T open : [T -> Out])";
+    let array = "(impl [Open [Array u8 3] string] open = {fn |x : [Array u8 3] -> string| \"\"})";
+    let on = |bounds: &str| {
+        format!("(impl [forall T with {bounds}] [Open T bool] open = {{fn |x : T -> bool| true}})")
+    };
+    let call = "(open (array [u8] 1 2 3))";
+    let gives_way = |items: &str, bounds: &str| {
+        let items = format!("{open} {items}");
+        assert_gives_way(
+            &items,
+            [&on(bounds), array],
+            NO_TR,
+            call,
+            NO_TR_ERROR,
+            "string",
+        );
+    };
+    gives_way("", "[Tr T]");
+    // a second bound that holds, before it or after it
+    gives_way(
+        "(trait [Any T]) (impl [forall T] [Any T])",
+        "[Any T] [Tr T]",
+    );
+    gives_way(
+        "(trait [Any T]) (impl [forall T] [Any T])",
+        "[Tr T] [Any T]",
+    );
+    // two and three levels down
+    gives_way("(trait [B T]) (impl [forall T with [Tr T]] [B T])", "[B T]");
+    gives_way(
+        "(trait [B T]) (impl [forall T with [C T]] [B T])
+(trait [C T]) (impl [forall T with [Tr T]] [C T])",
+        "[B T]",
+    );
+    // #goal_stack: B repeats through C, so only its other impl is left
+    let repeats = "(impl [forall T with [C T]] [B T])";
+    let needs = "(impl [forall T with [Tr T]] [B T])";
+    for (first, second) in [(repeats, needs), (needs, repeats)] {
+        gives_way(
+            &format!(
+                "(trait [B T]) {first} {second}
+(trait [C T]) (impl [forall T with [B T]] [C T])"
+            ),
+            "[B T]",
+        );
+    }
+    // a trait with a supertrait
+    gives_way(
+        "(trait [Sup T]) (trait [Sub T] with [Sup T])
+(impl [forall T with [Tr T]] [Sup T]) (impl [forall T with [Tr T]] [Sub T])",
+        "[Sub T]",
+    );
+    // one level down, another impl holds: that one is taken
+    assert_gives_way(
+        &format!("{open} (trait [B T Out] given T) {}", on("[B T u8]")),
+        [
+            "(impl [forall T with [Tr T]] [B T i32])",
+            "(impl [B [Array u8 3] u8])",
+        ],
+        NO_TR,
+        call,
+        NO_TR_ERROR,
+        "bool",
+    );
+    // refused for its bound
+    assert_gives_way(
+        open,
+        [
+            &on("[Tr T]"),
+            "(impl [Open [V 3] string] open = {fn |x : [V 3] -> string| \"\"})",
+        ],
+        "(impl [forall (N : usize) with [Leng u8 (+ N 1)]] [Tr [V N]] tr = {fn |b : [V N] -> u8| 1})",
+        "(open (V [3] n = 0))",
+        "a bound holds no expression",
+        "string",
+    );
+}
+
+#[test]
+fn a_supertrait_in_scope_proves_what_a_refused_impl_may_not() {
+    // #supertraits_implied, #bounds_prove_in_body: [Sub T] stands for [Tr T]
+    // too, so the first impl holds in g. Where g is used, [Sub T] needs the
+    // refused impl
+    let t = typed(&format!(
+        "{LENGTHS}{NO_TR}
+(trait [Sub T] with [Tr T])
+(trait [Open T Out] given T open : [T -> Out])
+(impl [forall T with [Tr T]] [Open T bool] open = {{fn |x : T -> bool| true}})
+(impl [forall T with [Tr T]] [Sub [W T]])
+(define g = {{fn [forall T with [Sub T]] |x : T -> bool| (open x)}})
+(define a = (g (W inner = (array [u8] 1 2 3))))
+(define s = {{fn [forall T with [Sub T]] |x : T -> string| (open x)}})"
+    ));
+    assert_eq!(
+        t.reports,
+        [
+            format!("src/main.tsc:7: error (type): {NO_TR_ERROR}"),
+            "src/main.tsc:14: error (type_mismatch): expected a string for the fn's output, found a bool".into(),
+        ]
+    );
+}
+
+#[test]
+fn a_goal_that_only_a_refused_impl_may_prove_has_no_report() {
+    // #several_headers_match: no other impl holds, so the outputs are not
+    // known, and what follows from them is not reported
+    let items = format!(
+        "{NO_TR}
+(trait [Open T Out] given T open : [T -> Out])
+(trait [Any T] any : [T -> u8])
+(impl [forall T with [Tr T]] [Open T bool] open = {{fn |x : T -> bool| true}})
+(impl [forall T with [Tr T]] [Leng [W T] 7])
+(trait [Both T Out] given T both : [T -> Out])
+(impl [forall T U with [Open T U] [Any U]] [Both [W T] U] both = {{fn |x : [W T] -> U| (open x.inner)}})
+(impl [forall T (N : usize) with [Leng T N] [Any [V N]]] [Leng [List T] N])
+(define leng = {{fn [forall T (N : usize) with [Leng T N]] |x : T -> Unit| ()}})
+(define a : string = (open (array [u8] 1 2 3)))
+(define b = (both (W inner = (array [u8] 1 2 3))))
+(define c = (leng (list (W inner = (array [u8] 1 2 3)))))"
+    );
+    let report = format!("src/main.tsc:7: error (type): {NO_TR_ERROR}");
+    assert_eq!(after_lengths(&items), [report.clone()]);
+    // another bound that fails is no matter of the refused impl
+    let items = format!(
+        "{NO_TR}
+(trait [Any T] any : [T -> u8])
+(trait [No T])
+(impl [forall T with [Tr T] [No T]] [Any T] any = {{fn |x : T -> u8| 1}})
+(define a = (any (array [u8] 1 2 3)))"
+    );
+    let no = "src/main.tsc:11: error (impl): [Array u8 3] has no No impl";
+    assert_eq!(after_lengths(&items), [report, no.into()]);
+}
+
 #[test]
 fn a_concrete_goal_is_computed_whatever_is_in_scope() {
     // #goals_at_call: [Sm T 5] puts [Lt 5 3] in scope

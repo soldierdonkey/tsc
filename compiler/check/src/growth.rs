@@ -99,7 +99,7 @@ pub(crate) fn method_code<'t>(
     let (index, subst) = match found.proof {
         Proof::Impl { index, subst } => (index, subst),
         Proof::FnCanonical => return Some(MethodCode::Builtin(intrinsic("canonical")?)),
-        Proof::Scope | Proof::Fact => return Some(MethodCode::Bound),
+        Proof::Scope | Proof::Fact | Proof::Meant => return Some(MethodCode::Bound),
     };
     let imp = &typed.impls[index];
     let own = &targs[n..];

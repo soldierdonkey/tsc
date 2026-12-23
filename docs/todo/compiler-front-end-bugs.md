@@ -383,9 +383,9 @@ arguments](#nested-value-arguments-with-no-call), and is not one of them:
 
 It is fixed with [expressions in a bound](#expressions-in-a-bound), since one
 rule says both (`#where_expressions_appear`). An output may still hold one. Such
-an impl, or one with an expression in a bound, proves nothing now. Where no
-other impl proves a goal that it may have been meant for, the goal gets no
-report of its own.
+an impl, or one with an expression in a bound, proves nothing now, and nor does
+an impl whose bounds hold only through one. Where no other impl proves a goal
+that it may have been meant for, the goal gets no report of its own.
 
 ### An alias nested in itself
 
@@ -1129,7 +1129,10 @@ None.
   before). What follows from it has none (mirrors `flat` in `typeck/call.rs`,
   which leaves an error type).
 - 2026-12-22, an impl that has such an error: Inferred: it gives way to any
-  other impl that proves the goal (mirrors `#several_headers_match`).
+  other impl that proves the goal (mirrors `#several_headers_match`). At first
+  an impl whose bound only such an impl could prove was still taken before a
+  later one that held, which gave a second, wrong report. It gives way too now,
+  however many impls are between them.
 - 2026-12-22, an error in a bound's output: it may hide what the bound settles.
   Inferred: a parameter that no other output shows is not reported as missing
   (mirrors `alias` in `typeck/items.rs`, which passes over what an error may

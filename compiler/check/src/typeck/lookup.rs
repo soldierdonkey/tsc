@@ -30,6 +30,9 @@ pub enum Proof {
     /// Canonical's impl for every function type, which no source declares
     /// (`#function_canonical_impl`).
     FnCanonical,
+    /// None: only an impl with an error of its own ([`ImplInfo::refused`]) may
+    /// prove it, or one that needs such an impl. Each output is an error type.
+    Meant,
 }
 
 #[derive(Clone, Debug)]
@@ -232,9 +235,9 @@ impl Solver<'_> {
     /// taken.
     ///
     /// An impl with an error in its inputs or bounds ([`ImplInfo::refused`])
-    /// proves nothing. But where no other impl holds and it may be the one
-    /// that was meant, the goal has no error of its own, and each output is an
-    /// error type.
+    /// proves nothing, and nor does one whose bounds hold only through such an
+    /// impl. But where no other impl holds and it may be the one that was
+    /// meant, the goal has no error of its own: [`Proof::Meant`].
     fn by_impl(&self, g: &Goal, n: usize, stack: &mut Vec<Goal>) -> Result<Found, LookupErr> {
         let mut failed = None;
         let mut nested = None;
@@ -263,7 +266,8 @@ impl Solver<'_> {
                 continue;
             }
             match self.prove_bounds(imp, &vars, &mut m, stack) {
-                Ok(()) => {
+                Ok(false) => meant = true,
+                Ok(true) => {
                     let found = Found {
                         outputs: imp.header.args[n..].iter().map(|a| a.subst(&m)).collect(),
                         proof: Proof::Impl { index, subst: m },
@@ -290,7 +294,7 @@ impl Solver<'_> {
         if meant {
             return Ok(Found {
                 outputs: g.args[n..].iter().map(|_| GArg::Ty(Ty::Error)).collect(),
-                proof: Proof::Scope,
+                proof: Proof::Meant,
             });
         }
         let failed = nested.or(failed);
@@ -300,18 +304,26 @@ impl Solver<'_> {
     /// Proves an impl's bounds in order, with its parameters filled in from
     /// `m`. Each bound settles the outputs it covers (`#covered_outputs`). An
     /// output that is already known must be the same type, or the bound does
-    /// not hold (`#lookup_by_inputs`).
+    /// not hold (`#lookup_by_inputs`). Gives false when no bound fails, but one
+    /// is only [`Proof::Meant`].
     fn prove_bounds(
         &self,
         imp: &ImplInfo,
         vars: &HashSet<ParamId>,
         m: &mut Subst,
         stack: &mut Vec<Goal>,
-    ) -> Result<(), LookupErr> {
+    ) -> Result<bool, LookupErr> {
+        let mut holds = true;
         for b in &imp.bounds {
+            let n = inputs_of(self.traits, b.tr).min(b.args.len());
+            // an output that is an error may leave a parameter with nothing
+            let open = |p: &ParamId| vars.contains(p) && !m.contains_key(p);
+            if !holds && free_params(&b.args[..n]).iter().any(open) {
+                continue;
+            }
             let bg = b.subst(m);
             let found = self.find_in(&bg, stack)?;
-            let n = inputs_of(self.traits, b.tr).min(b.args.len());
+            holds &= !matches!(found.proof, Proof::Meant);
             for (output, (p, o)) in b.args[n..].iter().zip(&found.outputs).enumerate() {
                 // a conflict leaves the first type, which then differs here
                 let _ = match_arg(p, o, vars, m);
@@ -327,7 +339,7 @@ impl Solver<'_> {
                 });
             }
         }
-        Ok(())
+        Ok(holds)
     }
 
     /// Settles the outputs of bounds whose inputs are known, in order
