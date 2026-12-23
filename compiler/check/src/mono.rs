@@ -113,7 +113,7 @@ impl Program {
                 targs,
             } => {
                 let info = self.adts.get(adt)?;
-                ctor_ty(info, variant.unwrap_or(0), &self.params).filled(targs)
+                ctor_ty(info, variant.unwrap_or(0)).filled(targs)
             }
             FnRef::Accessor { adt, access, targs } => {
                 let info = self.adts.get(adt)?;
@@ -123,7 +123,7 @@ impl Program {
                     Access::Shared(idx) => info.shared_field(&fields[idx[0]].name)?.0,
                     Access::ListIndex(_) | Access::ArrayIndex(_) => return None,
                 };
-                accessor_ty(info, field, &self.params).filled(targs)
+                accessor_ty(info, field).filled(targs)
             }
             // #value_of: it takes nothing, and gives a value of N's kind
             FnRef::ValueOf(v) => {

@@ -11,7 +11,7 @@ use syntax::Span;
 use syntax::ast::{self, Arg, ExprKind as AstExpr};
 use syntax::diag::category;
 
-use super::expr::{FnMaker, a, builtin_adt, ctor_ty, generic_closure, param_arg};
+use super::expr::{FnMaker, a, builtin_adt, ctor_ty, generic_closure};
 use super::lookup::Open;
 use super::{Checker, SigParam, name_text};
 use crate::builtins::{BuiltinId, BuiltinKind};
@@ -349,7 +349,7 @@ impl<'a> Checker<'a> {
             .collect();
         Target::Fn {
             maker: FnMaker::Ctor(adt, variant),
-            sig: ctor_ty(&info, v, &self.params),
+            sig: ctor_ty(&info, v),
             params,
             names_known: true,
             struct_ctor: !info.is_enum,
@@ -374,8 +374,8 @@ impl<'a> Checker<'a> {
             .forall
             .iter()
             .map(|p| {
-                let info = self.params.get(*p).clone();
-                self.params.add(info.name, info.kind)
+                let name = self.params.name(*p).to_string();
+                self.params.add(name, p.kind)
             })
             .collect();
         ty::rename_params(&f, &new)
@@ -403,8 +403,8 @@ impl<'a> Checker<'a> {
         }
         let mut out = Vec::new();
         for (p, t) in forall.iter().zip(targs) {
-            let info = self.params.get(*p).clone();
-            out.push(self.lower_arg(t, info.kind, &info.name)?);
+            let name = self.params.name(*p).to_string();
+            out.push(self.lower_arg(t, p.kind, &name)?);
         }
         Some(out)
     }
@@ -438,7 +438,7 @@ impl<'a> Checker<'a> {
         s: &Subst,
         missing: &[ParamId],
     ) -> String {
-        let name = |p: &ParamId| self.params.get(*p).name.clone();
+        let name = |p: &ParamId| self.params.name(*p);
         let names = missing.iter().map(name).collect::<Vec<_>>().join(" or ");
         if text == UNNAMED {
             return format!(
@@ -700,7 +700,7 @@ impl<'a> Checker<'a> {
                 }
                 Err((p, old, new)) => {
                     // #type_argument_conflicts
-                    let pname = self.params.get(p).name.clone();
+                    let pname = self.params.name(p).to_string();
                     let from = settled_by
                         .get(&p)
                         .map(|sp| self.src(*sp))
@@ -812,11 +812,7 @@ impl<'a> Checker<'a> {
         let targs_out: Vec<GArg> = sig
             .forall
             .iter()
-            .map(|p| {
-                s.get(p)
-                    .cloned()
-                    .unwrap_or_else(|| param_arg(*p, self.params.get(*p).kind))
-            })
+            .map(|p| s.get(p).cloned().unwrap_or_else(|| p.arg()))
             .collect();
         let callee = match target {
             Target::Fn { maker, .. } => Callee::Fn(maker.make(targs_out)),

@@ -891,6 +891,23 @@ fn an_annotated_generic_fn_keeps_its_own_type() {
 }
 
 #[test]
+fn names_in_a_forall_list_do_not_count() {
+    // #generic_function_type, #forall_bounds: two generic function types that
+    // differ only in the names of their parameters are one type. The last one
+    // swaps two value parameters, in an expression and in a bound
+    let t = typed(
+        "(trait [Leng T (N : usize)] given T)
+         (define a : [[forall T (N : usize) (B : bool)] T [Array u8 N] -> u8] =
+             {fn [forall U (M : usize) (C : bool)] |x : U y : [Array u8 M] -> u8| 1})
+         (define b : [[forall T (N : usize) with [Leng T N]] T -> u8] =
+             {fn [forall U (M : usize) with [Leng U M]] |x : U -> u8| 1})
+         (define c : [[forall (N : usize) (M : usize) with [Lt N M]] [Array u8 (+ N M)] -> u8] =
+             {fn [forall (M : usize) (N : usize) with [Lt M N]] |x : [Array u8 (+ N M)] -> u8| 1})",
+    );
+    assert_errors(&t, &[]);
+}
+
+#[test]
 fn a_ditto_arm_and_its_guard_read_the_shared_locals() {
     // #ditto_shares_value, #ditto_same_bindings: the shared value reads the
     // target arm's locals, so the ditto arm's pattern binds them, and its

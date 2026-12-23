@@ -90,11 +90,7 @@ pub struct Names<'a> {
 
 impl Namer for Names<'_> {
     fn param_name(&self, p: ParamId) -> String {
-        self.params.get(p).name.clone()
-    }
-
-    fn param_kind(&self, p: ParamId) -> Kind {
-        self.params.get(p).kind
+        self.params.name(p).to_string()
     }
 
     fn item_name(&self, id: ItemId) -> String {
@@ -277,11 +273,7 @@ pub(crate) struct Checker<'a> {
 
 impl Namer for Checker<'_> {
     fn param_name(&self, p: ParamId) -> String {
-        self.params.get(p).name.clone()
-    }
-
-    fn param_kind(&self, p: ParamId) -> Kind {
-        self.params.get(p).kind
+        self.params.name(p).to_string()
     }
 
     fn item_name(&self, id: ItemId) -> String {
@@ -676,10 +668,7 @@ impl<'a> Checker<'a> {
     ) -> Option<Vec<GArg>> {
         let kinds: Vec<(String, Kind)> = ps
             .iter()
-            .map(|p| {
-                let info = self.params.get(*p);
-                (info.name.clone(), info.kind)
-            })
+            .map(|p| (self.params.name(*p).to_string(), p.kind))
             .collect();
         self.args_by_kinds(what, &kinds, args, span)
     }
@@ -835,9 +824,8 @@ impl<'a> Checker<'a> {
                 match nr.res {
                     Res::Local(l) => match self.local_params.get(&l) {
                         Some(&p) => {
-                            let pk = self.params.get(p).kind;
-                            if pk != kind {
-                                let found = match pk {
+                            if p.kind != kind {
+                                let found = match p.kind {
                                     Kind::Type => "a type".to_string(),
                                     k => format!("a value parameter of kind {}", kind_name(k)),
                                 };

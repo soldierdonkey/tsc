@@ -45,13 +45,6 @@ pub(super) fn join_path(path: &[String]) -> String {
 }
 
 impl<'a> Checker<'a> {
-    /// Parameters as the arguments that name them.
-    pub(super) fn param_args(&self, ps: &[ty::ParamId]) -> Vec<GArg> {
-        ps.iter()
-            .map(|p| param_arg(*p, self.params.get(*p).kind))
-            .collect()
-    }
-
     pub(super) fn src(&self, span: Span) -> String {
         self.project.sources.text(span).to_string()
     }
@@ -653,7 +646,7 @@ impl<'a> Checker<'a> {
                 );
                 return ir::Expr::error(span);
             }
-            let f = ctor_ty(&info, variant.unwrap_or(0), &self.params);
+            let f = ctor_ty(&info, variant.unwrap_or(0));
             return self.func_value(FnMaker::Ctor(adt, variant), &f, what, targs, span);
         }
         if let Some(v) = variant {
@@ -709,7 +702,7 @@ impl<'a> Checker<'a> {
             );
             return ir::Expr::error(span);
         }
-        let f = accessor_ty(&info, fty, &self.params);
+        let f = accessor_ty(&info, fty);
         let text = format!("{what}.{}", field.name);
         self.func_value(FnMaker::Accessor(adt, access), &f, &text, targs, span)
     }
@@ -747,11 +740,7 @@ impl<'a> Checker<'a> {
         let targs: Vec<GArg> = f
             .forall
             .iter()
-            .map(|p| {
-                s.get(p)
-                    .cloned()
-                    .unwrap_or_else(|| param_arg(*p, self.params.get(*p).kind))
-            })
+            .map(|p| s.get(p).cloned().unwrap_or_else(|| p.arg()))
             .collect();
         let ty = if left.is_empty() {
             Ty::func(
@@ -879,7 +868,7 @@ impl<'a> Checker<'a> {
             ast::TypeKind::Name(n) => match self.res.name(n)?.res {
                 Res::Local(l) => {
                     let p = self.local_params.get(&l)?;
-                    match self.params.get(*p).kind {
+                    match p.kind {
                         Kind::Type => None,
                         k => Some(k),
                     }
@@ -914,11 +903,7 @@ impl<'a> Checker<'a> {
             // what a call, a loop or a recur gives. Binding it is no help,
             // since that uses it as a value too
             _ => {
-                let names: Vec<String> = f
-                    .forall
-                    .iter()
-                    .map(|p| self.params.get(*p).name.clone())
-                    .collect();
+                let names: Vec<&str> = f.forall.iter().map(|p| self.params.name(*p)).collect();
                 format!(
                     "nothing settles {}; give type arguments where the function is named",
                     names.join(" or ")
@@ -1050,13 +1035,13 @@ impl<'a> Checker<'a> {
         // each instance by monomorphization
         let type_args = self.cx.generics.clone();
         if !sig.forall.is_empty() {
-            let own = self.param_args(&sig.forall);
+            let own = ty::param_args(&sig.forall);
             self.cx.generics.push(own);
         }
         let names_mark = self.cx.param_names.len();
         let bounds_mark = self.cx.bounds.len();
         for p in &sig.forall {
-            let n = self.params.get(*p).name.clone();
+            let n = self.params.name(*p).to_string();
             self.cx.param_names.push(n);
         }
         for b in sig.bounds.clone() {
@@ -1475,13 +1460,6 @@ pub(super) fn generic_closure(v: ir::Expr) -> ir::Expr {
     }
 }
 
-pub(crate) fn param_arg(p: ty::ParamId, k: Kind) -> GArg {
-    match k {
-        Kind::Type => GArg::Ty(Ty::Param(p)),
-        _ => GArg::Val(Val::Param(p)),
-    }
-}
-
 pub(crate) fn builtin_adt(name: &str) -> Adt {
     match name {
         "Option" => Adt::Option,
@@ -1496,7 +1474,7 @@ pub(crate) fn builtin_adt(name: &str) -> Adt {
 /// says (`#constructor_is_function`).
 /// A constructor's function type: its fields to its type, with the type's
 /// own parameters, value parameters as values (`#value_parameters`).
-pub(crate) fn ctor_ty(info: &super::AdtInfo, variant: usize, params: &ty::Params) -> FnTy {
+pub(crate) fn ctor_ty(info: &super::AdtInfo, variant: usize) -> FnTy {
     FnTy {
         forall: info.params.clone(),
         bounds: vec![],
@@ -1506,30 +1484,26 @@ pub(crate) fn ctor_ty(info: &super::AdtInfo, variant: usize, params: &ty::Params
             .map(|f| f.ty.clone())
             .collect(),
         optional: 0,
-        output: whole_ty(info, params),
+        output: whole_ty(info),
     }
 }
 
 /// A field accessor's function type (`#accessor_functions`,
 /// `#shared_fields`): the struct or enum to the field's type, `field`, with
 /// the type's own parameters.
-pub(crate) fn accessor_ty(info: &super::AdtInfo, field: Ty, params: &ty::Params) -> FnTy {
+pub(crate) fn accessor_ty(info: &super::AdtInfo, field: Ty) -> FnTy {
     FnTy {
         forall: info.params.clone(),
         bounds: vec![],
-        params: vec![whole_ty(info, params)],
+        params: vec![whole_ty(info)],
         optional: 0,
         output: field,
     }
 }
 
 /// A struct or enum at its own parameters.
-fn whole_ty(info: &super::AdtInfo, params: &ty::Params) -> Ty {
-    let args = info.params.iter();
-    Ty::Adt(
-        info.adt,
-        args.map(|p| param_arg(*p, params.get(*p).kind)).collect(),
-    )
+fn whole_ty(info: &super::AdtInfo) -> Ty {
+    Ty::Adt(info.adt, ty::param_args(&info.params))
 }
 
 /// Marks the recurs in tail position that start `id` again

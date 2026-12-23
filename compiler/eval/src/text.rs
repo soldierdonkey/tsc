@@ -24,7 +24,7 @@ use check::builtins::BuiltinKind;
 use check::ir::{Access, FnDef, FnRef};
 use check::mono::Program;
 use check::resolve::ItemId;
-use check::ty::{self, Adt, GArg, Kind, Namer, ParamId, Subst, Ty, Val};
+use check::ty::{self, Adt, GArg, Namer, ParamId, Subst, Ty, Val};
 use syntax::token::FancyPart;
 use syntax::{Span, prelude};
 
@@ -62,11 +62,7 @@ struct FullNames<'p>(&'p Program);
 
 impl Namer for FullNames<'_> {
     fn param_name(&self, p: ParamId) -> String {
-        self.0.params.get(p).name.clone()
-    }
-
-    fn param_kind(&self, p: ParamId) -> Kind {
-        self.0.params.get(p).kind
+        self.0.params.name(p).to_string()
     }
 
     fn item_name(&self, id: ItemId) -> String {

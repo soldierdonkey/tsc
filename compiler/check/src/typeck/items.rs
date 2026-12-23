@@ -14,7 +14,7 @@ use super::expr::join_path;
 use super::{Checker, LocalTy, fn_segments, name_text};
 use crate::ir;
 use crate::resolve::{ItemId, ItemKind, LocalId, ModuleId};
-use crate::ty::{self, Adt, FnTy, GArg, Goal, Kind, ParamId, TraitRef, Ty, Val};
+use crate::ty::{self, Adt, FnTy, Goal, Kind, ParamId, TraitRef, Ty};
 
 /// A struct or an enum: a struct has one variant, named as the struct.
 #[derive(Clone, Debug)]
@@ -264,7 +264,7 @@ impl<'a> Checker<'a> {
             let item = self.item_ast(id);
             let info = self.in_fresh_ctx(module, |c| {
                 for p in &params {
-                    let n = c.params.get(*p).name.clone();
+                    let n = c.params.name(*p).to_string();
                     c.cx.param_names.push(n);
                 }
                 match &item.kind {
@@ -371,12 +371,12 @@ impl<'a> Checker<'a> {
             let mut defaults = Vec::new();
             self.in_fresh_ctx(module, |c| {
                 for p in &params {
-                    let n = c.params.get(*p).name.clone();
+                    let n = c.params.name(*p).to_string();
                     c.cx.param_names.push(n);
                 }
                 // #function_text_form: the type's own parameters, as one group
                 if !params.is_empty() {
-                    let own = c.param_args(&params);
+                    let own = ty::param_args(&params);
                     c.cx.generics.push(own);
                 }
                 c.cx.path.push(name.clone());
@@ -475,7 +475,7 @@ impl<'a> Checker<'a> {
         self.alias_stack.push(id);
         let expansion = self.in_fresh_ctx(module, |c| {
             for p in &params {
-                let n = c.params.get(*p).name.clone();
+                let n = c.params.name(*p).to_string();
                 c.cx.param_names.push(n);
             }
             c.lower_ty(ty)
@@ -493,7 +493,7 @@ impl<'a> Checker<'a> {
                     ast::TypeParam::Type(i) => i.span,
                     ast::TypeParam::Value { span, .. } => *span,
                 };
-                let n = self.params.get(*p).name.clone();
+                let n = self.params.name(*p).to_string();
                 self.error(
                     category::TYPE,
                     span,
@@ -552,7 +552,7 @@ impl<'a> Checker<'a> {
         let path = path.join("::");
         let info = self.in_fresh_ctx(module, |c| {
             for p in &params {
-                let n = c.params.get(*p).name.clone();
+                let n = c.params.name(*p).to_string();
                 c.cx.param_names.push(n);
             }
             if !header.bracketed {
@@ -566,7 +566,7 @@ impl<'a> Checker<'a> {
             // #given_list
             let mut inputs = params.len();
             if !given.is_empty() {
-                let names: Vec<String> = params.iter().map(|p| c.params.get(*p).name.clone()).collect();
+                let names: Vec<String> = params.iter().map(|p| c.params.name(*p).to_string()).collect();
                 let mut seen = HashSet::new();
                 for g in given {
                     if !seen.insert(g.name.clone()) {
@@ -600,13 +600,7 @@ impl<'a> Checker<'a> {
             }
             let own: Goal = Goal {
                 tr: TraitRef::Item(t),
-                args: params
-                    .iter()
-                    .map(|p| match c.params.get(*p).kind {
-                        Kind::Type => GArg::Ty(Ty::Param(*p)),
-                        _ => GArg::Val(Val::Param(*p)),
-                    })
-                    .collect(),
+                args: ty::param_args(&params),
             };
             let mut methods = Vec::new();
             for (i, e) in entries.iter().enumerate() {
@@ -723,11 +717,11 @@ impl<'a> Checker<'a> {
             let method = ItemId(t.0 + 1 + i as u32);
             let own = Goal {
                 tr: TraitRef::Item(t),
-                args: self.param_args(&info.params),
+                args: ty::param_args(&info.params),
             };
             let ir = self.in_fresh_ctx(module, |c| {
                 for p in &info.params {
-                    let n = c.params.get(*p).name.clone();
+                    let n = c.params.name(*p).to_string();
                     c.cx.param_names.push(n);
                 }
                 // #example_fn_path: the trait's types, as one group
@@ -789,7 +783,7 @@ impl<'a> Checker<'a> {
             }
             for p in &fa {
                 if !free.contains(p) {
-                    let n = c.params.get(*p).name.clone();
+                    let n = c.params.name(*p).to_string();
                     let shown = c.show_goal(&goal);
                     c.error(
                         category::IMPL,

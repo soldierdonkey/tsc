@@ -232,14 +232,7 @@ pub fn graph<'t>(typed: &'t Typed, res: &'t Resolution) -> Graph {
         // the trait itself bounds its own body (#auto_body_checked_once)
         let own = Goal {
             tr: TraitRef::Item(trait_item),
-            args: typed.traits[&trait_item]
-                .params
-                .iter()
-                .map(|p| match typed.params.get(*p).kind {
-                    ty::Kind::Type => GArg::Ty(Ty::Param(*p)),
-                    _ => GArg::Val(Val::Param(*p)),
-                })
-                .collect(),
+            args: ty::param_args(&typed.traits[&trait_item].params),
         };
         let code = Code::Owner(Owner::TraitBody(id));
         b.body(code, &[own], &typed.trait_bodies[&id]);
@@ -568,7 +561,7 @@ impl Graph {
                     format!(
                         "{} calls itself at ever bigger types, which would need infinitely many copies: {} becomes {} here",
                         self.name(e.to, typed, res),
-                        typed.params.get(self.nodes[e.to].1).name,
+                        typed.params.name(self.nodes[e.to].1),
                         ty::show_arg(&e.arg, &names),
                     ),
                 ));

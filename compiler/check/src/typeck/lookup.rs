@@ -621,7 +621,7 @@ impl<'a> Checker<'a> {
             TraitRef::Item(t) => self.traits[&t]
                 .params
                 .get(self.inputs_of(tr) + k)
-                .map(|p| self.params.get(*p).name.clone())
+                .map(|p| self.params.name(*p).to_string())
                 .unwrap_or_default(),
             _ => "the output".into(),
         }

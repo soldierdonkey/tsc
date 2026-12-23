@@ -14,13 +14,34 @@ use syntax::token::NumType;
 
 use crate::resolve::ItemId;
 
-/// A type or value parameter, by its index in [`Params`].
+/// A type or value parameter: its index in [`Params`], and what it takes. The
+/// kind is here so that a type shows it by itself, as a forall list does where
+/// it is written (`#value_parameter_syntax`). The index comes first, since it
+/// alone orders two parameters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ParamId(pub u32);
+pub struct ParamId {
+    pub index: u32,
+    pub kind: Kind,
+}
+
+impl ParamId {
+    /// The parameter as the argument that names it.
+    pub fn arg(self) -> GArg {
+        match self.kind {
+            Kind::Type => GArg::Ty(Ty::Param(self)),
+            Kind::Usize | Kind::Bool => GArg::Val(Val::Param(self)),
+        }
+    }
+}
+
+/// Parameters as the arguments that name them.
+pub fn param_args(ps: &[ParamId]) -> Vec<GArg> {
+    ps.iter().map(|p| p.arg()).collect()
+}
 
 /// What a parameter takes: a type, or a value of a kind
 /// (`#value_parameter_kinds`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
     Type,
     Usize,
@@ -37,30 +58,24 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct ParamInfo {
-    pub name: String,
-    pub kind: Kind,
-}
-
-/// Every type and value parameter the pass has met, the built-ins' own
-/// included.
+/// The name of every type and value parameter the pass has met, the
+/// built-ins' own included.
 #[derive(Clone, Debug, Default)]
 pub struct Params {
-    pub list: Vec<ParamInfo>,
+    names: Vec<String>,
 }
 
 impl Params {
     pub fn add(&mut self, name: impl Into<String>, kind: Kind) -> ParamId {
-        self.list.push(ParamInfo {
-            name: name.into(),
+        self.names.push(name.into());
+        ParamId {
+            index: self.names.len() as u32 - 1,
             kind,
-        });
-        ParamId(self.list.len() as u32 - 1)
+        }
     }
 
-    pub fn get(&self, p: ParamId) -> &ParamInfo {
-        &self.list[p.0 as usize]
+    pub fn name(&self, p: ParamId) -> &str {
+        &self.names[p.index as usize]
     }
 }
 
@@ -685,65 +700,13 @@ pub fn same_arg(a: &GArg, b: &GArg) -> bool {
 
 /// A generic function type with its forall list renamed to `to`.
 pub fn rename_params(f: &FnTy, to: &[ParamId]) -> FnTy {
-    let mut s = Subst::new();
-    for (from, to) in f.forall.iter().zip(to) {
-        s.insert(*from, GArg::Ty(Ty::Param(*to)));
-    }
-    let mut out = FnTy {
+    let s: Subst = f.forall.iter().copied().zip(param_args(to)).collect();
+    FnTy {
         forall: to.to_vec(),
         bounds: f.bounds.iter().map(|b| b.subst(&s)).collect(),
         params: f.params.iter().map(|p| p.subst(&s)).collect(),
         optional: f.optional,
         output: f.output.subst(&s),
-    };
-    // value parameters are renamed in values
-    let mut vs = Subst::new();
-    for (from, to) in f.forall.iter().zip(to) {
-        vs.insert(*from, GArg::Val(Val::Param(*to)));
-    }
-    out = FnTy {
-        forall: out.forall,
-        bounds: out.bounds.iter().map(|b| rename_vals(b, &vs)).collect(),
-        params: out.params.iter().map(|p| rename_vals_ty(p, &vs)).collect(),
-        optional: out.optional,
-        output: rename_vals_ty(&out.output, &vs),
-    };
-    out
-}
-
-fn rename_vals(g: &Goal, s: &Subst) -> Goal {
-    Goal {
-        tr: g.tr,
-        args: g
-            .args
-            .iter()
-            .map(|a| match a {
-                GArg::Ty(t) => GArg::Ty(rename_vals_ty(t, s)),
-                GArg::Val(v) => GArg::Val(v.subst(s)),
-            })
-            .collect(),
-    }
-}
-
-fn rename_vals_ty(t: &Ty, s: &Subst) -> Ty {
-    match t {
-        Ty::Adt(a, args) => Ty::Adt(
-            *a,
-            args.iter()
-                .map(|g| match g {
-                    GArg::Ty(t) => GArg::Ty(rename_vals_ty(t, s)),
-                    GArg::Val(v) => GArg::Val(v.subst(s)),
-                })
-                .collect(),
-        ),
-        Ty::Fn(f) => Ty::Fn(Box::new(FnTy {
-            forall: f.forall.clone(),
-            bounds: f.bounds.iter().map(|b| rename_vals(b, s)).collect(),
-            params: f.params.iter().map(|p| rename_vals_ty(p, s)).collect(),
-            optional: f.optional,
-            output: rename_vals_ty(&f.output, s),
-        })),
-        _ => t.clone(),
     }
 }
 
@@ -842,7 +805,6 @@ fn bind(p: ParamId, value: GArg, out: &mut Subst) -> Result<(), (ParamId, GArg, 
 /// How a type's names are shown.
 pub trait Namer {
     fn param_name(&self, p: ParamId) -> String;
-    fn param_kind(&self, p: ParamId) -> Kind;
     fn item_name(&self, id: ItemId) -> String;
 }
 
@@ -945,7 +907,7 @@ fn write_ty(s: &mut String, t: &Ty, n: &dyn Namer, _nested: bool) {
                 for p in &f.forall {
                     let name = n.param_name(*p);
                     // #value_parameter_syntax
-                    let _ = match n.param_kind(*p) {
+                    let _ = match p.kind {
                         Kind::Type => write!(s, " {name}"),
                         Kind::Usize => write!(s, " ({name} : usize)"),
                         Kind::Bool => write!(s, " ({name} : bool)"),
@@ -1053,7 +1015,10 @@ mod tests {
     use super::*;
 
     fn p(n: u32) -> Val {
-        Val::Param(ParamId(n))
+        Val::Param(ParamId {
+            index: n,
+            kind: Kind::Usize,
+        })
     }
 
     fn op(o: ValOp, xs: Vec<Val>) -> Val {
