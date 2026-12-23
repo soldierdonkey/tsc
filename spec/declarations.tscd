@@ -363,6 +363,14 @@ Employee                          ; type: [string u32 string f64 -> Employee]; n
 (let make_point : [i32 i32 -> Point] = Point)
 (make_point 1 2)                  ; returns: (Point x = 1 y = 2); by position, through a value  [#constructor_is_function]
 (make_point x = 1 y = 2)          ; error: make_point is not a constructor, so it takes no names (#names_known_at_call)  [#constructor_is_function]
+(struct Countdown |
+    n    : u32
+    rest : [Option [Box Countdown]] = (if (== n 0_u32)
+        (Option.None [[Box Countdown]])
+        (Option.Some (box (Countdown n = (- n 1_u32)))))|)
+(Countdown n = 2)                 ; a default may build its own type; this one ends at n = 0  [#field_defaults]
+(struct Endless |next : [Option [Box Endless]] = (Option.Some (box (Endless)))|)
+(Endless)                         ; panics: stack_overflow; each default builds another Endless (#resource_panics)  [#field_defaults]
 
 ;; field access #struct_field_access
 ; - #accessor_functions Every field F of a struct S has an accessor function
