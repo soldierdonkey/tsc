@@ -677,7 +677,18 @@ pub fn nested_arg(a: &GArg) -> Option<Val> {
 /// same when they differ only in the names of their parameters: what each
 /// parameter takes is a part of the type (`#generic_function_type`).
 pub fn same(a: &Ty, b: &Ty) -> bool {
+    same_in(a, b, true)
+}
+
+pub fn same_arg(a: &GArg, b: &GArg) -> bool {
+    same_arg_in(a, b, true)
+}
+
+/// Whether two types are the same, or can be: if not `exact`, an error inside
+/// one may stand for any type.
+fn same_in(a: &Ty, b: &Ty, exact: bool) -> bool {
     match (a, b) {
+        (Ty::Error, _) | (_, Ty::Error) if !exact => true,
         (Ty::Fn(x), Ty::Fn(y)) => {
             // their kinds, and so their lengths
             let kinds = y.forall.iter().map(|p| p.kind);
@@ -692,23 +703,30 @@ pub fn same(a: &Ty, b: &Ty) -> bool {
             } else {
                 rename_params(y, &x.forall)
             };
-            x.params.iter().zip(&y.params).all(|(p, q)| same(p, q))
-                && same(&x.output, &y.output)
+            let same_args = |g: &Goal, h: &Goal| {
+                let mut args = g.args.iter().zip(&h.args);
+                args.all(|(a, b)| same_arg_in(a, b, exact))
+            };
+            let mut params = x.params.iter().zip(&y.params);
+            params.all(|(p, q)| same_in(p, q, exact))
+                && same_in(&x.output, &y.output, exact)
                 && x.bounds.len() == y.bounds.len()
-                && x.bounds.iter().zip(&y.bounds).all(|(g, h)| {
-                    g.tr == h.tr && g.args.iter().zip(&h.args).all(|(a, b)| same_arg(a, b))
-                })
+                && x.bounds
+                    .iter()
+                    .zip(&y.bounds)
+                    .all(|(g, h)| g.tr == h.tr && same_args(g, h))
         }
         (Ty::Adt(x, xs), Ty::Adt(y, ys)) => {
-            x == y && xs.len() == ys.len() && xs.iter().zip(ys).all(|(a, b)| same_arg(a, b))
+            let mut args = xs.iter().zip(ys);
+            x == y && xs.len() == ys.len() && args.all(|(a, b)| same_arg_in(a, b, exact))
         }
         _ => a == b,
     }
 }
 
-pub fn same_arg(a: &GArg, b: &GArg) -> bool {
+fn same_arg_in(a: &GArg, b: &GArg, exact: bool) -> bool {
     match (a, b) {
-        (GArg::Ty(x), GArg::Ty(y)) => same(x, y),
+        (GArg::Ty(x), GArg::Ty(y)) => same_in(x, y, exact),
         (GArg::Val(x), GArg::Val(y)) => x == y,
         _ => false,
     }
@@ -727,9 +745,10 @@ pub fn rename_params(f: &FnTy, to: &[ParamId]) -> FnTy {
 }
 
 /// Whether a value of type `found` fits where `want` is expected. Never
-/// fits everywhere (`#never_fits_anywhere`), and so does an error.
+/// fits everywhere (`#never_fits_anywhere`). An error has a report, so it fits
+/// everywhere too. Of a type with an error inside, the rest is compared.
 pub fn fits(found: &Ty, want: &Ty) -> bool {
-    matches!(found, Ty::Never | Ty::Error) || want.is_error() || same(found, want)
+    matches!(found, Ty::Never) || same_in(found, want, false)
 }
 
 /// Matches `pattern` against `actual`, binding the parameters in `vars`
@@ -775,13 +794,13 @@ fn match_in(
 ) -> Result<(), (ParamId, GArg, GArg)> {
     match (pattern, actual) {
         (_, Ty::Error) if !exact => Ok(()),
-        (Ty::Param(p), _) if vars.contains(p) => bind(*p, GArg::Ty(actual.clone()), out),
+        (Ty::Param(p), _) if vars.contains(p) => bind(*p, GArg::Ty(actual.clone()), exact, out),
         (Ty::Adt(a, xs), Ty::Adt(b, ys)) if a == b && xs.len() == ys.len() => {
             for (x, y) in xs.iter().zip(ys) {
                 match (x, y) {
                     (GArg::Ty(x), GArg::Ty(y)) => match_in(x, y, vars, exact, out)?,
                     (GArg::Val(Val::Param(p)), GArg::Val(v)) if vars.contains(p) => {
-                        bind(*p, GArg::Val(v.clone()), out)?
+                        bind(*p, GArg::Val(v.clone()), exact, out)?
                     }
                     _ => {}
                 }
@@ -800,22 +819,24 @@ fn match_in(
     }
 }
 
-fn bind(p: ParamId, value: GArg, out: &mut Subst) -> Result<(), (ParamId, GArg, GArg)> {
-    match out.get(&p) {
-        Some(old) if !same_arg(old, &value) => {
-            // an error settles nothing
-            if let GArg::Ty(Ty::Error) = old {
-                out.insert(p, value);
-                return Ok(());
-            }
-            Err((p, old.clone(), value))
+fn bind(
+    p: ParamId,
+    value: GArg,
+    exact: bool,
+    out: &mut Subst,
+) -> Result<(), (ParamId, GArg, GArg)> {
+    if let Some(old) = out.get(&p) {
+        let error = matches!(old, GArg::Ty(Ty::Error));
+        if !error && !same_arg_in(old, &value, exact) {
+            return Err((p, old.clone(), value));
         }
-        Some(_) => Ok(()),
-        None => {
-            out.insert(p, value);
-            Ok(())
+        // an error settles nothing, so a type that has one gives way
+        if !old.has_error() {
+            return Ok(());
         }
     }
+    out.insert(p, value);
+    Ok(())
 }
 
 /// How a type's names are shown.

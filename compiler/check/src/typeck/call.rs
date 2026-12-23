@@ -690,8 +690,8 @@ impl<'a> Checker<'a> {
             let mut trial = s.clone();
             match ty::match_ty(&pty, &v.ty, &varset, &mut trial) {
                 Ok(()) => {
-                    for k in trial.keys() {
-                        if !s.contains_key(k) {
+                    for (k, t) in &trial {
+                        if s.get(k) != Some(t) {
                             settled_by.insert(*k, v.span);
                         }
                     }
@@ -929,6 +929,10 @@ impl<'a> Checker<'a> {
                             format!("{} and {} in one {word}", a(&x), a(&y)),
                         );
                     }
+                }
+                // an error in a type says nothing, so the next may say more
+                Some((t, _)) if given.is_none() && t.has_error() && !t.is_error() => {
+                    item = Some((v.ty.clone(), v.span));
                 }
                 _ => {}
             }

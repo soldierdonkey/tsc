@@ -197,8 +197,10 @@ impl<'a> Checker<'a> {
         if matches!(y.ty, Ty::Never | Ty::Error) || x.ty.is_error() {
             return x.ty.clone();
         }
-        if ty::same(&x.ty, &y.ty) {
-            return x.ty.clone();
+        if ty::fits(&y.ty, &x.ty) {
+            // an error in a type says nothing, so the other may say more
+            let t = if x.ty.has_error() { &y.ty } else { &x.ty };
+            return t.clone();
         }
         if let Some(call) = self.uncalled_variant(y, &x.ty) {
             self.error(
@@ -1342,7 +1344,10 @@ impl<'a> Checker<'a> {
                         Some(first) => {
                             let first = first.clone();
                             let t = self.join(&first, &v, "the arms");
-                            if matches!(first.ty, Ty::Never) {
+                            // the next arms are compared with a type that has
+                            // no error, if there is one
+                            let vague = first.ty.has_error() && !t.is_error();
+                            if vague || matches!(first.ty, Ty::Never) {
                                 ty = Some(ir::Expr { ty: t, ..v.clone() });
                             }
                         }

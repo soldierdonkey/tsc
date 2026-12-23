@@ -624,6 +624,111 @@ fn an_alias_that_nests_is_reported_where_it_is_used() {
 }
 
 #[test]
+fn an_error_inside_a_type_is_not_compared() {
+    // #alias_value_flattening, #list_builtin, #if_branch_types, #arm_types,
+    // #type_argument_conflicts: the type's own report is the only one,
+    // whatever stands beside it
+    let bad = [
+        ("[Up (max M 3)]", BX_NESTS),
+        ("[Array u8]", "error (type): Array takes two type arguments"),
+    ];
+    // the bad type is on line 5, in P, and what meets it is right
+    let cases = [
+        "|a : [Array u8 M]| (let w : [List P] = (list (array 1_u8)))",
+        "|a : [Array u8 M]| (let w : [Option P] = (Option.None [[Array u8 4]]))",
+        "|a : [Array u8 M]| (let w : [[List P] -> u8] = {fn |x : [List u8] -> u8| 1})",
+        "|a : [Array u8 M]| (let w = {fn |x : [List u8] -> [List P]| x})",
+        "|a : [Array u8 M]| (let w = {fn |x : u8 y : [List P] = (list [u8]) -> u8| x})",
+        "|a : [Array u8 M]| (let w = {fn |x : [List P] -> u8| (recur (list [u8]))})",
+        "|a : [List P] b : [List u8]| (if true a b)",
+        "|a : [List P] b : [List u8]| (if true b a)",
+        "|a : [List P] b : [List u8]| (match 1\n    0 => a\n    1 => b\n    _ => a)",
+        "|a : [List P] b : [List u8]| (list b a b)",
+        "|a : [List P] b : [List u8]| (list a b)",
+        "|a : [List P] b : [List u8]| (list [[List u8]] a b)",
+        "|a : [List P] b : [List u8]| (both a b)",
+        "|a : [List P] b : [List u8]| (both b a)",
+        "|a : [List P] b : [List u8]| (both [[List u8]] a b)",
+        "|a : [List P] b : [List u8]| (let c = (Cell ..k x = a))",
+        "|a : [List P] b : [List u8]| (loop |x : [List u8] = a -> [List u8]| x)",
+    ];
+    for (ty, report) in bad {
+        for case in cases {
+            let (params, item) = case[1..].split_once('|').unwrap();
+            let item = item.replace('P', ty);
+            let params = params.replace('P', ty);
+            let t = typed(&format!(
+                "{BX}(type [Up (N : usize)] = [Array u8 (+ N 1)])
+(define both = {{fn [forall T] |x : T y : T -> Unit| ()}})
+(struct [Cell T] |x : T @|) (define k = (Cell (list 1_u8)))
+(define f = {{fn [forall (M : usize)] |{params} -> Unit| (do {item} ())}})"
+            ));
+            assert_eq!(
+                t.reports,
+                [format!("src/main.tsc:5: {report}")],
+                "{ty} {case}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_type_with_an_error_inside_still_differs_elsewhere() {
+    // #type_mismatch: what is no part of the error is compared, so a second
+    // mistake is reported too
+    let cases = [
+        (
+            "(let w : [List P] = 5_u8)",
+            "expected a [List ?] for the let's annotation, found a u8",
+        ),
+        (
+            "(let w : [Pair u8 P] = (Pair \"\" (list 1_u8)))",
+            "expected a [Pair u8 ?] for the let's annotation, found a [Pair string [List u8]]",
+        ),
+        ("(if true a 5_u8)", "the branches are a [List ?] and a u8"),
+        (
+            "(match 1\n        0 => a\n        1 => b\n        _ => c)",
+            "the arms are a [List u8] and a [List string]",
+        ),
+        (
+            "(match 1\n        0 => a\n        1 => 5_u8\n        _ => b)",
+            "the arms are a [List ?] and a u8",
+        ),
+        (
+            "(list a b c)",
+            "a [List u8] and a [List string] in one list",
+        ),
+        (
+            "(one3 a b c)",
+            "T is [List u8] from b but [List string] from c",
+        ),
+        (
+            "(one3 b a c)",
+            "T is [List u8] from b but [List string] from c",
+        ),
+    ];
+    for (item, second) in cases {
+        let item = item.replace(" P", " [Array u8]");
+        let t = typed(&format!(
+            "(define one3 = {{fn [forall T] |x : T y : T z : T -> Unit| ()}})
+(define f = {{fn |a : [List [Array u8]] b : [List u8] c : [List string] -> Unit| (do
+    {item}
+    ())}})"
+        ));
+        let array = "error (type): Array takes two type arguments";
+        let mut want = vec![array.to_string()];
+        if item.contains("Array") {
+            want.push(array.to_string());
+        }
+        want.push(format!("error (type_mismatch): {second}"));
+        let got: Vec<&str> = (t.reports.iter())
+            .map(|r| r.splitn(3, ':').nth(2).unwrap().trim_start())
+            .collect();
+        assert_eq!(got, want, "{item}");
+    }
+}
+
+#[test]
 fn an_error_in_a_type_is_not_reported_as_a_missing_parameter() {
     // #alias_parameters, #bound_names, #impl_parameters_in_header: the type
     // that has the error may be what names the parameter

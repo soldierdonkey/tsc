@@ -885,3 +885,15 @@ arguments](#nested-value-arguments-with-no-call), and is not one of them:
   the output `[Bx (max N M)]`. The 1117 programs compared had no such `max`.
   The other operators were right: a sum of zeros, an `and` of trues and an `or`
   of falses.
+- 2026-12-22, a second report for an error inside a type: found with the step on
+  nested values, and older. Only a type that is an error as a whole fitted any
+  other, so `(let w : [List [Array u8]] = (list (array 1_u8)))` also said
+  "expected a [List ?]". Considered (a) comparing no type with an error in it,
+  as a call does for a parameter, and (b) letting only the part with the error
+  fit anything. Inferred: (b) (mirrors `match_in` in `ty.rs`, where an error
+  settles nothing, wherever it is). (a) loses a second mistake, such as a u8
+  where that list is expected. Of two branches, arms, items or arguments, the
+  type without the error then stands for both, so a third that differs is still
+  reported. A type parameter that a call leaves open is an error in its result
+  too, so that has one report now as well. What a call says of an open value
+  parameter is another matter, noted above, and stays.
