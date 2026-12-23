@@ -377,10 +377,9 @@ fn what_only_a_type_argument_settles_is_still_asked_for() {
 }
 
 #[test]
-fn an_output_beside_a_missing_value_is_reported() {
-    // #bounds_proved_at_call: N is missing and P is not. By
-    // #bound_value_arguments the bound itself is an error, which is not
-    // checked yet, so a use must not pass without a report
+fn a_refused_bound_is_reported_once_where_it_is() {
+    // #bound_value_arguments: at the bound, not again where tag is used,
+    // though nothing settles N or P there
     let t = typed(
         "(struct [Tag (N : usize) P] |p : P|)
 (trait [Open T Out] given T open : [T -> Out])
@@ -392,9 +391,7 @@ fn an_output_beside_a_missing_value_is_reported() {
     assert_eq!(
         t.reports,
         [
-            "src/main.tsc:5: error (type_mismatch): Out is [Tag (+ 1 N) P] in the bound [Open u8 [Tag (+ 1 N) P]], but the impl [Open u8 string] gives string",
-            "src/main.tsc:6: error (type): nothing settles N; write tag [u8] [N]",
-            "src/main.tsc:6: error (type_mismatch): Out is [Tag (+ 1 N) P] in the bound [Open u8 [Tag (+ 1 N) P]], but the impl [Open u8 string] gives string"
+            "src/main.tsc:4: error (type): a bound holds no expression, and [Tag (+ 1 N) P] holds (+ 1 N)"
         ]
     );
 }
@@ -412,7 +409,7 @@ fn an_output_that_nobody_gave_is_not_as_given() {
 (impl [Tri u8 [P3 i32 string bool]])
 (impl [Quad u8 [P4 i32 string bool 3]])
 (define tri = {fn [forall T U V with [Tri T [P3 U U V]]] |x : T -> Unit| ()})
-(define quad = {fn [forall T U V (N : usize) with [Quad T [P4 U U V (+ N 1)]]] |x : T -> Unit| ()})
+(define quad = {fn [forall T U V (N : usize) with [Quad T [P4 U U V 3]]] |x : T -> Unit| ()})
 (define a = (tri 1_u8))
 (define b = tri [u8])
 (define c = quad [u8])
@@ -425,9 +422,304 @@ fn an_output_that_nobody_gave_is_not_as_given() {
         [
             format!("src/main.tsc:9: error (type_mismatch): {in_bound}"),
             format!("src/main.tsc:10: error (type_mismatch): {in_bound}"),
-            "src/main.tsc:11: error (type_mismatch): Out is [P4 i32 i32 V (+ 1 N)] in the bound [Quad u8 [P4 i32 i32 V (+ 1 N)]], but the impl [Quad u8 [P4 i32 string bool 3]] gives [P4 i32 string bool 3]".to_string(),
+            "src/main.tsc:11: error (type_mismatch): Out is [P4 i32 i32 V 3] in the bound [Quad u8 [P4 i32 i32 V 3]], but the impl [Quad u8 [P4 i32 string bool 3]] gives [P4 i32 string bool 3]".to_string(),
             format!("src/main.tsc:12: error (type_mismatch): Out is [P3 i32 i32 bool] as given, {tri}"),
         ]
+    );
+}
+
+/// What the tests on expressions in a bound share. An item that follows is on
+/// line 7.
+const LENGTHS: &str = "(struct [V (N : usize)] |n : usize|)
+(struct [W T] |inner : T|)
+(trait [Leng T (N : usize)] given T)
+(trait [Tr T] tr : [T -> u8])
+(impl [Leng u8 5])
+(type [Up (N : usize)] = [Array u8 (+ N 1)])
+";
+
+/// The reports of `items`, which start on line 7.
+fn after_lengths(items: &str) -> Vec<String> {
+    typed(&format!("{LENGTHS}{items}")).reports
+}
+
+#[test]
+fn a_bound_holds_no_expression() {
+    // #bound_value_arguments, #where_expressions_appear,
+    // #structure_checks_expand: in each list of bounds, in an input and an
+    // output, and inside a type
+    let up = ", and [Array u8 (+ 1 N)] holds (+ 1 N)";
+    let cases = [
+        (
+            "(define f = {fn [forall T (N : usize) with [Leng T (+ N 1)]] |x : T y : [V N] -> Unit| ()})",
+            "",
+        ),
+        (
+            "(define f = {fn [forall T (N : usize) with [Tr [Array u8 (+ N 1)]]] |x : T y : [V N] -> Unit| ()})",
+            up,
+        ),
+        (
+            "(define f = {fn [forall T (N : usize) with [Tr [Up N]]] |x : T y : [V N] -> Unit| ()})",
+            up,
+        ),
+        (
+            "(define f = {fn [forall (N : usize) with [Tr [[Up N] -> u8]]] |y : [V N] -> Unit| ()})",
+            ", and [[Array u8 (+ 1 N)] -> u8] holds (+ 1 N)",
+        ),
+        (
+            "(define f = {fn [forall (N : usize) with [Le (+ N 1) 64]] |y : [V N] -> Unit| ()})",
+            "",
+        ),
+        (
+            "(impl [forall T (N : usize) with [Leng T (+ N 1)]] [Leng [W T] N])",
+            "",
+        ),
+        (
+            "(trait [Sup T (N : usize)] given T with [Leng T (+ N 1)])",
+            "",
+        ),
+        (
+            "(trait [Me T] me : [[forall U (N : usize) with [Leng U (+ N 1)]] T U [V N] -> u8])",
+            "",
+        ),
+        (
+            "(trait [Au T] au = {fn [forall U (N : usize) with [Leng U (+ N 1)]] |t : T u : U v : [V N] -> u8| 1})",
+            "",
+        ),
+        (
+            "(define f = {fn [forall (N : usize)] |v : [V N] g : [[forall U with [Leng U (+ N 1)]] U -> u8] -> Unit| ()})",
+            "",
+        ),
+        (
+            "(trait [Flag T (B : bool)] given T) (define f = {fn [forall T (B : bool) with [Flag T (not B)]] |x : T -> Unit| ()})",
+            "",
+        ),
+    ];
+    for (item, holds) in cases {
+        let want = format!("src/main.tsc:7: error (type): a bound holds no expression{holds}");
+        assert_eq!(after_lengths(item), [want], "{item}");
+    }
+}
+
+#[test]
+fn an_impls_input_holds_no_expression() {
+    // #impl_value_arguments, #where_expressions_appear, #input_positions
+    let refused = "src/main.tsc:7: error (type): an impl's input holds no expression";
+    let up = ", and [Array u8 (+ 1 N)] holds (+ 1 N)";
+    let cases = [
+        (
+            "(impl [forall (N : usize)] [Tr [Array u8 (+ N 1)]] tr = {fn |b : [Array u8 (+ N 1)] -> u8| 1})",
+            up,
+        ),
+        (
+            "(impl [forall (N : usize)] [Tr [Up N]] tr = {fn |b : [Up N] -> u8| 1})",
+            up,
+        ),
+        // with no given, both are inputs
+        (
+            "(trait [Sz T (N : usize)]) (impl [forall (N : usize)] [Sz [V N] (+ N 1)])",
+            "",
+        ),
+    ];
+    for (item, holds) in cases {
+        assert_eq!(after_lengths(item), [format!("{refused}{holds}")], "{item}");
+    }
+    // a header of Lt has one error, whatever it holds (#lt_le_built_in)
+    assert_eq!(
+        after_lengths("(impl [forall (N : usize)] [Lt (+ N 2) 3])"),
+        ["src/main.tsc:7: error (impl): Lt is built in; a program writes no impl of it"]
+    );
+    // an output may hold one, alone or inside a type
+    for item in [
+        "(impl [forall (N : usize)] [Leng [V N] (+ N 1)])",
+        "(trait [Kin T Out] given T) (impl [forall (N : usize)] [Kin [V N] [Array u8 (+ N 1)]])",
+    ] {
+        assert_eq!(after_lengths(item), [""; 0], "{item}");
+    }
+}
+
+#[test]
+fn an_alias_puts_no_expression_in_a_bound() {
+    // #alias_is_expansion, #bound_value_arguments: at the use that does, and
+    // once
+    let q = "(type [Q (N : usize)] = [[forall U with [Leng U N]] U -> u8])";
+    let t = after_lengths(&format!(
+        "{q}
+(define f = {{fn [forall (M : usize)] |a : [V M] g : [Q (+ M 1)] -> u8| (g 1_u8)}})
+(define h = {{fn [forall (M : usize)] |a : [V M] g : [Q M] -> u8| 1}})
+(define k = {{fn |g : [Q (+ 2 3)] -> u8| (g 1_u8)}})"
+    ));
+    assert_eq!(
+        t,
+        [
+            "src/main.tsc:8: error (type): a bound holds no expression, and [[forall U with [Leng U (+ 1 M)]] U -> u8] holds (+ 1 M)"
+        ]
+    );
+    // a type argument that is a type, with the expression inside it
+    let t = after_lengths(
+        "(trait [Kin T Out] given T) (type [K X] = [[forall U with [Kin U X]] U -> u8])
+(define f = {fn [forall (M : usize)] |a : [V M] g : [K [Up M]] -> u8| 1})",
+    );
+    assert_eq!(
+        t,
+        [
+            "src/main.tsc:8: error (type): a bound holds no expression, and [[forall U with [Kin U [Array u8 (+ 1 M)]]] U -> u8] holds (+ 1 M)"
+        ]
+    );
+    // in the alias itself: at the alias, not at a use
+    let t = after_lengths(
+        "(type [Q (N : usize)] = [[forall U with [Leng U (+ N 1)]] U -> u8])
+(define f = {fn |g : [Q 4] -> u8| (g 1_u8)})
+(define h = {fn [forall (M : usize)] |a : [V M] g : [Q (+ M 1)] -> u8| (g 1_u8)})",
+    );
+    assert_eq!(
+        t,
+        ["src/main.tsc:7: error (type): a bound holds no expression"]
+    );
+}
+
+#[test]
+fn what_folds_to_a_literal_or_a_name_is_no_expression() {
+    // #where_expressions_appear, #normal_form
+    let t = typed(&format!(
+        "{LENGTHS}(impl [Tr [Up 3]] tr = {{fn |b : [Array u8 4] -> u8| 1}})
+(define a : u8 = (tr (array [u8] 1 2 3 4)))
+(define f = {{fn [forall (N : usize) with [Tr [Array u8 (+ N 0)]] [Le N (+ 2 3)]] |x : [Array u8 N] -> u8| (tr x)}})
+(define b : u8 = (f (array [u8] 1 2 3 4)))
+(struct [Bx (N : usize)] |xs : [Up N]|)
+(define g = {{fn [forall (N : usize) with [Tr [Bx N]]] |x : [Bx N] -> u8| (tr x)}})"
+    ));
+    assert_errors(&t, &[]);
+    // #goals_at_call: what fills in a bound may be an expression, since
+    // nothing is written there
+    let t = typed(&format!(
+        "{LENGTHS}(struct [H (N : usize)] |g : [[forall U with [Leng U N]] U -> u8]|)
+(define f = {{fn [forall T (M : usize) with [Leng T M]] |h : [H M] x : T -> u8| (h.g x)}})
+(define k = {{fn [forall (M : usize)] |a : [V M] h : [H (+ M 1)] -> [H (+ M 1)]| h}})
+(define p = {{fn [forall (M : usize)] |a : [V M] h : [H (+ M 1)] -> [H (+ M 1)]| (match h (H g = q) => h)}})
+(define size = {{fn [forall T (N : usize) with [Leng T N]] |x : T -> usize| (value_of [N])}})
+(impl [forall T (N : usize) with [Leng T N]] [Leng [W T] (+ N 1)])
+(define s = {{fn [forall T (M : usize) with [Leng T M]] |x : T -> usize| (size (W inner = x))}})"
+    ));
+    assert_errors(&t, &[]);
+}
+
+#[test]
+fn a_refused_bound_or_impl_gives_one_report() {
+    // #bound_value_arguments, #impl_value_arguments: what follows from it is
+    // not reported, in a body, at a use or at an impl's entry
+    let bound = |n: u32| format!("src/main.tsc:{n}: error (type): a bound holds no expression");
+    let input =
+        |n: u32| format!("src/main.tsc:{n}: error (type): an impl's input holds no expression");
+    let holds = ", and [Array u8 (+ 1 N)] holds (+ 1 N)";
+
+    // a body that needs the bound
+    assert_eq!(
+        after_lengths(
+            "(define f = {fn [forall T (N : usize) with [Leng T (+ N 1)]] |x : T y : [V N] -> [Array u8 (+ N 1)]| (zeros x)})
+(define zeros = {fn [forall T (N : usize) with [Leng T N]] |x : T -> [Array u8 N]| (fill [N] 0_u8)})
+(define small = {fn [forall (K : usize) with [Le K 64]] |k : [V K] -> Unit| ()})
+(define g = {fn [forall (N : usize) (M : usize) with [Le (+ N M) 64]] |a : [V (+ N M)] b : [V M] c : [V N] -> Unit| (small a)})
+(define h = {fn [forall (N : usize) with [Tr [Up N]]] |b : [Up N] v : [V N] -> u8| (tr b)})"
+        ),
+        [bound(7), bound(10), format!("{}{holds}", bound(11))]
+    );
+    // a use of it. N is only in the bound, and a later bound needs it
+    assert_eq!(
+        after_lengths(
+            "(define g = {fn [forall T (N : usize) with [Leng T (+ N 1)]] |x : T -> Unit| ()})
+(trait [At (N : usize) Out] given N)
+(define k = {fn [forall T (N : usize) U with [Leng T (+ N 1)] [At N U]] |x : T -> Unit| ()})
+(define h = {fn |-> Unit| (do (g 1_u8) (k 1_u8))})
+(define q = g [u8])
+(define r = {fn [forall (N : usize) with [Le (+ N 1) 3]] |v : [V N] -> Unit| ()})
+(define s = {fn |-> Unit| (r (V [9] n = 1))})"
+        ),
+        [bound(7), bound(9), bound(12)]
+    );
+    // any error in a bound's output hides so; one in a type argument does not
+    assert_eq!(
+        after_lengths(
+            "(trait [Kin T Out] given T)
+(define l = {fn [forall T U with [Kin T Nope]] |x : T -> Unit| ()})
+(define m = {fn [forall T U X with [Kin T U]] |x : T -> Unit| ()})
+(impl [Kin u8 bool])
+(define h = {fn |-> Unit| (do (l 1_u8) (m [u8] [Nope] 1))})"
+        ),
+        [
+            "src/main.tsc:8: error (name): Nope is not bound",
+            "src/main.tsc:11: error (name): Nope is not bound",
+            "src/main.tsc:11: error (type): nothing settles X; write m [u8] [?] [X]",
+        ]
+    );
+    // a use that only the refused impl fits, and one that it does not
+    let up = "(impl [forall (N : usize)] [Tr [Up N]] tr = {fn |b : [Up N] -> u8| 1})";
+    assert_eq!(
+        after_lengths(&format!(
+            "{up}
+(define f = {{fn |b : [Array u8 4] -> u8| (tr b)}})
+(define g = {{fn |-> u8| (tr true)}})"
+        )),
+        [
+            format!("{}{holds}", input(7)),
+            "src/main.tsc:9: error (impl): bool has no Tr impl".into()
+        ]
+    );
+    // an impl refused for its bound
+    assert_eq!(
+        after_lengths(
+            "(trait [Both T Out] given T both : [T -> Out])
+(impl [forall T (N : usize) with [Leng T (+ N 1)]] [Both [W T] [V N]] both = {fn |w : [W T] -> [V N]| (V [N] n = 0)})
+(define a = (both (W inner = 1_u8)))
+(define b : [V 4] = (both (W inner = 1_u8)))"
+        ),
+        [bound(8)]
+    );
+    // an input that is a value
+    assert_eq!(
+        after_lengths(
+            "(trait [Sz T (N : usize)] sz : [T -> [Array u8 N]])
+(impl [forall (N : usize)] [Sz [V N] (+ N 1)] sz = {fn |v : [V N] -> [Array u8 (+ N 1)]| (fill [(+ N 1)] 0_u8)})
+(define a : [Array u8 3] = (sz [[V 2]] [3] (V [2] n = 0)))"
+        ),
+        [input(8)]
+    );
+}
+
+#[test]
+fn a_refused_impl_gives_way_to_one_that_holds() {
+    // #several_headers_match: whichever comes first
+    let refused =
+        "(impl [forall (N : usize)] [Open [Up N] bool] open = {fn |b : [Up N] -> bool| true})\n";
+    let holds = "(impl [Open [Array u8 4] string] open = {fn |b : [Array u8 4] -> string| \"\"})\n";
+    for (line, impls) in [(8, [refused, holds]), (9, [holds, refused])] {
+        let t = typed(&format!(
+            "{LENGTHS}(trait [Open T Out] given T open : [T -> Out])\n{}\
+             (define a = (open (array [u8] 1 2 3 4)))",
+            impls.concat()
+        ));
+        assert_eq!(
+            t.reports,
+            [format!(
+                "src/main.tsc:{line}: error (type): an impl's input holds no expression, and [Array u8 (+ 1 N)] holds (+ 1 N)"
+            )]
+        );
+        assert_eq!(t.ty("a"), "string");
+    }
+}
+
+#[test]
+fn a_concrete_goal_is_computed_whatever_is_in_scope() {
+    // #goals_at_call: [Sm T 5] puts [Lt 5 3] in scope
+    let t = typed(
+        "(trait [Sm T (N : usize)] given T with [Lt N 3])
+(struct [V (N : usize)] |n : usize|)
+(define need = {fn [forall (A : usize) with [Lt A 3]] |v : [V A] -> Unit| ()})
+(define f = {fn [forall T with [Sm T 5]] |x : T v : [V 5] -> Unit| (need v)})",
+    );
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:4: error (impl): [Lt 5 3] does not hold"]
     );
 }
 
@@ -485,14 +777,17 @@ fn a_result_that_is_reported_is_not_reported_again() {
 #[test]
 fn an_output_that_no_bound_reports_is_reported() {
     // #unsettled_type_parameter: P is open when [Shut P V] is read, and known
-    // after it. What keeps V open is hidden by N, which is missing
-    let q = "{fn [forall T X P (N : usize) V with [Quad T [P4 X X P (+ N 1)]] [Shut P V] [Open T P]] |x : T -> Unit| ()}";
+    // after it. What keeps V open is hidden by N, which is missing. By
+    // #no_generic_function_bounds the first bound is an error itself, which is
+    // not checked yet
+    let q = "{fn [forall T X P (N : usize) V with [Quad T [P4 X X P [[forall A] A -> [Tag N]]]] [Shut P V] [Open T P]] |x : T -> Unit| ()}";
     let t = typed(&format!(
-        "(struct [P4 A B C (N : usize)] |a : A b : B c : C|)
+        "(struct [Tag (N : usize)] |t : u8|)
+(struct [P4 A B C D] |a : A b : B c : C|)
 (trait [Quad T Out] given T)
 (trait [Open T Out] given T)
 (trait [Shut T Out] given T)
-(impl [Quad u8 [P4 i32 string bool 3]])
+(impl [Quad u8 [P4 i32 string bool u8]])
 (impl [Open u8 bool])
 (impl [Shut bool i64])
 (define q = {q})
@@ -507,11 +802,11 @@ fn an_output_that_no_bound_reports_is_reported() {
     assert_eq!(
         t.reports,
         [
-            format!("src/main.tsc:9: {v}"),
-            "src/main.tsc:10: error (type): nothing settles N; write q [u8] [i32] [bool] [N]"
-                .to_string(),
             format!("src/main.tsc:10: {v}"),
-            format!("src/main.tsc:13: {v}"),
+            "src/main.tsc:11: error (type): nothing settles N; write q [u8] [i32] [bool] [N]"
+                .to_string(),
+            format!("src/main.tsc:11: {v}"),
+            format!("src/main.tsc:14: {v}"),
         ]
     );
 }

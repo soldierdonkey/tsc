@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 9/22 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 10/22 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -28,8 +28,8 @@ only the spec has to say.
 | [Annotations that differ in kind](#annotations-that-differ-in-kind) | Fixed: it was accepted | `ty.rs`, `same` |
 | [Nested value arguments from an impl's output](#nested-value-arguments-from-an-impls-output) | Fixed: it was accepted | `typeck/lookup.rs`, `by_impl`; `typeck/call.rs`, `apply` |
 | [Nested value arguments with no call](#nested-value-arguments-with-no-call) | Fixed: it was accepted, and bounds were not proved | `typeck/call.rs`, `flat`, and what calls it |
-| [Expressions in a bound](#expressions-in-a-bound) | Accepted | `typeck/mod.rs`, `lower_bound` |
-| [An expression in an impl's input](#an-expression-in-an-impls-input) | Accepted | `typeck/mod.rs`, `lower_bound` |
+| [Expressions in a bound](#expressions-in-a-bound) | Fixed: it was accepted | `typeck/mod.rs`, `no_expression`, and what calls it |
+| [An expression in an impl's input](#an-expression-in-an-impls-input) | Fixed: it was accepted | `typeck/items.rs`, `impl_info`; `typeck/lookup.rs`, `by_impl` |
 | [An alias nested in itself](#an-alias-nested-in-itself) | Accepted | `ty.rs`, `same`; the expansion of an alias in `typeck/mod.rs` |
 | [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind) | Accepted | `ty.rs`; `typeck/call.rs`, `flat` |
 | [A subtraction that no bound proves safe](#a-subtraction-that-no-bound-proves-safe) | Accepted, and may crash the interpreter | nowhere yet; the bound solver in `typeck/lookup.rs` |
@@ -342,16 +342,33 @@ dropped the operands that change nothing.
 (define main = {fn |-> Unit| (print "hi")})
 ```
 
-It prints `hi`. Both bounds should be errors, "a bound holds no expression", as
-in a bound with Lt or Le: a bound's value arguments are literals and value
-parameters (`#bound_value_arguments`). A trait's bound is not checked for it in
-`lower_bound`. Until it is, `compiler/README.md` names the rule under [Checks
-left for later](../../compiler/README.md#checks-left-for-later).
+Fixed. It printed `hi`. Both bounds are errors, "a bound holds no expression",
+as in a bound with Lt or Le: a bound's value arguments are literals and value
+parameters (`#bound_value_arguments`). The rule holds inside a type too, and for
+what an alias expands to: `[Show [Array u8 (+ N 1)]]` and `[Show [Up N]]` are
+errors, and the message shows the expression, "and [Array u8 (+ 1 N)] holds
+(+ 1 N)". It holds for every list of bounds: that of a fn, an impl, a trait's
+method or a function type, and a trait's supertraits.
+
+An alias can put an expression in a bound where it is used:
+
+```
+(type [Q (N : usize)] = [[forall U with [Leng U N]] U -> u8])
+(define g = {fn [forall (M : usize)] |a : [V M] q : [Q (+ M 1)] -> u8| 1})
+```
+
+`[Q (+ M 1)]` is an error, as it is written out (`#alias_is_expansion`).
+
+`lower_bound` checked a bound with Lt or Le only. It also reads an impl's
+header, where the rule is another one, so the check is in `no_expression` now,
+which each list of bounds calls. What follows from such a bound gets no report
+of its own: the body of its fn may use it as written, and a call sees an error
+type in place of the expression.
 
 ### An expression in an impl's input
 
-An impl's input holds no expression (`#impl_value_arguments`), but none is
-refused. This impl is accepted, and never matches:
+An impl's input holds no expression (`#impl_value_arguments`), but none was
+refused. This impl was accepted, and never matched:
 
 ```
 (type [Up (N : usize)] = [Array u8 (+ N 1)])
@@ -359,13 +376,16 @@ refused. This impl is accepted, and never matches:
     show = {fn |b : [Up M] -> string| "up"})
 ```
 
-It was found while fixing [nested value
+Fixed. It is an error, "an impl's input holds no expression, and [Array u8
+(+ 1 M)] holds (+ 1 M)". It was found while fixing [nested value
 arguments](#nested-value-arguments-with-no-call), and is not one of them:
 `(+ M 1)` is one expression.
 
 It is fixed with [expressions in a bound](#expressions-in-a-bound), since one
-rule says both (`#where_expressions_appear`). `lower_bound` reads a header as it
-reads a bound, and both need a look inside types and through aliases.
+rule says both (`#where_expressions_appear`). An output may still hold one. Such
+an impl, or one with an expression in a bound, proves nothing now. Where no
+other impl proves a goal that it may have been meant for, the goal gets no
+report of its own.
 
 ### An alias nested in itself
 
@@ -734,7 +754,7 @@ One commit or a few for each, with a test that fails before the fix.
       a subtraction](#literal-offsets-on-the-left-of-a-subtraction), names that
       cancel, and what the spec says of [parameters that a call gives
       nothing](#parameters-that-a-call-gives-nothing).
-- [ ] [Expressions in a bound](#expressions-in-a-bound), and [in an
+- [x] [Expressions in a bound](#expressions-in-a-bound), and [in an
       impl's input](#an-expression-in-an-impls-input). Take
       `#bound_value_arguments` and `#impl_value_arguments` out of the same
       sentence there. The step that takes out its last rule deletes it.
@@ -780,11 +800,14 @@ One commit or a few for each, with a test that fails before the fix.
 - `spec/generics.tscd`, for what uses a generic function as a value, and
   `spec/conventions.tscd`, for examples that are only one
 - `spec/types.tscd`, for the kinds in a forall list
-- `spec/declarations.tscd`, for a default that builds its own type
+- `spec/declarations.tscd`, for a default that builds its own type, and for an
+  alias in an impl's input
 - `spec/canonical-text.tscd`, for a fn in a generic type's default, and for a fn
   whose type holds a generic one
 - `spec/value-parameters.tscd`, for nested value arguments in a pattern, literal
-  offsets, names that cancel, and the parameters that a call counts
+  offsets, names that cancel, the parameters that a call counts, and where an
+  expression may appear
+- `spec/traits.tscd`, for an expression in a bound
 
 ## Open questions
 
@@ -1085,3 +1108,32 @@ None.
   again. Found with the step on bounds, and fixed in a commit of its own.
   Inferred: an impl is read once (mirrors `alias` in `typeck/items.rs`, which
   keeps a failure).
+- 2026-12-22, what counts as an expression in a bound: considered (a) what is
+  left in normal form, and (b) what is written. Inferred: (a), so
+  `[Le N (+ 2 3)]` is fine (mirrors `#normal_form`, and the check of Lt and Le
+  before). The reason of `#bound_value_arguments`, that lookup sees only
+  literals and parameters, holds for it too. (b) would mirror `#flat_operands`.
+  `#where_expressions_appear` says so, with a `why?:` line.
+- 2026-12-22, a bound's outputs: Inferred: they hold no expression either
+  (mirrors `#bound_value_arguments`, which names no position, while
+  `#impl_value_arguments` names the inputs).
+- 2026-12-22, an alias that puts an expression in a bound: Inferred: the error
+  is at the use, unless the alias's own bound has it (mirrors
+  `#alias_value_flattening`).
+- 2026-12-22, a bound that a call, a field or a pattern fills in: Inferred: it
+  is no error, since nothing is written there (mirrors `#goals_at_call`). With
+  `(struct [H (N : usize)] |g : [[forall U with [Leng U N]] U -> u8]|)`, an
+  `[H (+ M 1)]` is fine.
+- 2026-12-22, how many reports: Inferred: one for each argument of a bound or a
+  header, with the first expression in it (mirrors the check of Lt and Le
+  before). What follows from it has none (mirrors `flat` in `typeck/call.rs`,
+  which leaves an error type).
+- 2026-12-22, an impl that has such an error: Inferred: it gives way to any
+  other impl that proves the goal (mirrors `#several_headers_match`).
+- 2026-12-22, an error in a bound's output: it may hide what the bound settles.
+  Inferred: a parameter that no other output shows is not reported as missing
+  (mirrors `alias` in `typeck/items.rs`, which passes over what an error may
+  hide). This also ends an older second report, of U in `[Open T Missing]`.
+- 2026-12-22, where an expression may appear: Inferred:
+  `#where_expressions_appear` names an annotation and an alias's expansion too,
+  which it had left out (mirrors `Over` at `#type_aliases`).

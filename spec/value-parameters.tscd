@@ -73,10 +73,15 @@
 ; - Each value argument is a literal, a parameter or one expression on its
 ;   own, so a type may hold several expressions: [Grid T (+ N 1) (max M 2)].
 ; - #where_expressions_appear An expression may appear in a type in
-;   a signature or a field, in a type argument, and in an impl
+;   a signature, an annotation, a field or an alias's expansion
+;   (#alias_expansion), in a type argument, and in an impl
 ;   header's output positions (#impl_value_arguments). A bound and
 ;   an impl header's input positions hold only literals and value
-;   parameters (#bound_value_arguments).
+;   parameters (#bound_value_arguments), also inside a type and in
+;   what an alias expands to (#structure_checks_expand). The normal
+;   form counts (#normal_form): (+ 2 3) is the literal 5.
+;   why?: [Array u8 (+ 2 3)] and [Array u8 5] are one type, so a bound
+;   cannot take one and refuse the other
 ; - #parameter_kind_errors A type where a value parameter is expected, a
 ;   value where a type parameter is expected, or a value of the wrong kind
 ;   is an error that names what was expected and what was found. Where a fix

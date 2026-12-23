@@ -480,6 +480,10 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
     ; error: two bounds with the inputs T T; U and V are one type  [#duplicate_bounds]
 {fn [forall (N : usize) (M : usize) with [Le (+ N M) 64]] |-> usize| (value_of [N])}
     ; error: a bound holds no expression  [#bound_value_arguments]
+{fn [forall (N : usize) with [Show [Array u8 (+ N 1)]]] |-> usize| (value_of [N])}
+    ; error: the same, inside a type  [#bound_value_arguments, #where_expressions_appear]
+{fn [forall (N : usize) with [Le N (+ 2 3)]] |-> usize| (value_of [N])}
+    ; ok: (+ 2 3) is 5  [#where_expressions_appear]
 
 ;;; supertraits #supertraits
 (trait <Trait Header> with <Bound> <Bound>... <Trait Entry>...) -> Unit

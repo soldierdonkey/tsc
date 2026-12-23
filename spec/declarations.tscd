@@ -688,6 +688,8 @@ t.first                             ; returns: 1                                
     ; ok: [Over (+ M 1)] expands to [Dial (+ (+ M 1) 1)], which flattens  [#alias_value_flattening]
 {fn [forall (M : usize)] |d : [Over (max M 2)] -> usize| 0}
     ; error: (+ (max M 2) 1) cannot be one expression  [#alias_value_flattening]
+(impl [forall (M : usize)] [Show [Over M]] ...)
+    ; error: [Over M] is [Dial (+ M 1)], and an input holds no expression  [#structure_checks_expand, #impl_value_arguments]
 
 ;;; open questions #open_declarations
 ; - #open_empty_struct Is a struct with no fields allowed, such as (struct

@@ -396,6 +396,15 @@ impl Goal {
             args: self.args.iter().map(|a| a.subst(s)).collect(),
         }
     }
+
+    /// A bound as those who use its function see it: see
+    /// [`without_expressions`].
+    pub fn without_expressions(&self) -> Goal {
+        Goal {
+            tr: self.tr,
+            args: self.args.iter().map(without_expressions).collect(),
+        }
+    }
 }
 
 impl GArg {
@@ -671,27 +680,86 @@ fn norm_op(op: ValOp, xs: Vec<Val>) -> Result<Val, ValError> {
     }
 }
 
+/// The first value argument in a type for which `bad` holds, those of the
+/// bounds in it included.
+fn find_val(t: &Ty, bad: fn(&Val) -> bool) -> Option<Val> {
+    let mut found = None;
+    // walk goes into the types
+    let mut look = |args: &[GArg]| {
+        let mut vals = args.iter().filter_map(|a| match a {
+            GArg::Val(v) if bad(v) => Some(v.clone()),
+            _ => None,
+        });
+        found = found.take().or_else(|| vals.next());
+    };
+    t.walk(&mut |x| match x {
+        Ty::Adt(_, args) => look(args),
+        Ty::Fn(f) => f.bounds.iter().for_each(|b| look(&b.args)),
+        _ => {}
+    });
+    found
+}
+
+fn find_val_arg(a: &GArg, bad: fn(&Val) -> bool) -> Option<Val> {
+    match a {
+        GArg::Ty(t) => find_val(t, bad),
+        GArg::Val(v) => bad(v).then(|| v.clone()),
+    }
+}
+
 /// The first value argument in a type that is more than one expression
 /// (`#nested_expressions_flatten`).
 pub fn nested(t: &Ty) -> Option<Val> {
+    find_val(t, |v| !v.is_flat())
+}
+
+/// The same for a type or value argument.
+pub fn nested_arg(a: &GArg) -> Option<Val> {
+    find_val_arg(a, |v| !v.is_flat())
+}
+
+/// The first expression in a type or value argument. A bound and an impl's
+/// input hold none (`#where_expressions_appear`).
+pub fn expression(a: &GArg) -> Option<Val> {
+    find_val_arg(a, |v| !v.is_atom())
+}
+
+/// The first expression in a bound of a function type in `t`
+/// (`#bound_value_arguments`).
+pub fn expression_in_bound(t: &Ty) -> Option<Val> {
     let mut found = None;
     t.walk(&mut |x| {
-        if let Ty::Adt(_, args) = x
+        if let Ty::Fn(f) = x
             && found.is_none()
         {
-            // walk goes into the types
-            let mut vals = args.iter().filter(|a| matches!(a, GArg::Val(_)));
-            found = vals.find_map(nested_arg);
+            found = f.bounds.iter().flat_map(|b| &b.args).find_map(expression);
         }
     });
     found
 }
 
-/// The same for a type or value argument.
-pub fn nested_arg(a: &GArg) -> Option<Val> {
+/// An argument of a bound or of an impl's header with an error type in place
+/// of each expression, which has a report. It is only for comparing: elsewhere
+/// an array's length is always a value.
+pub fn without_expressions(a: &GArg) -> GArg {
+    let all = |args: &[GArg]| args.iter().map(without_expressions).collect();
     match a {
-        GArg::Ty(t) => nested(t),
-        GArg::Val(v) => (!v.is_flat()).then(|| v.clone()),
+        GArg::Val(v) if !v.is_atom() => GArg::Ty(Ty::Error),
+        GArg::Ty(Ty::Adt(adt, args)) => GArg::Ty(Ty::Adt(*adt, all(args))),
+        GArg::Ty(Ty::Fn(f)) => {
+            let ty = |t: &Ty| match without_expressions(&GArg::Ty(t.clone())) {
+                GArg::Ty(t) => t,
+                GArg::Val(_) => unreachable!("a type stays a type"),
+            };
+            GArg::Ty(Ty::Fn(Box::new(FnTy {
+                forall: f.forall.clone(),
+                bounds: f.bounds.iter().map(Goal::without_expressions).collect(),
+                params: f.params.iter().map(ty).collect(),
+                optional: f.optional,
+                output: ty(&f.output),
+            })))
+        }
+        _ => a.clone(),
     }
 }
 
@@ -706,8 +774,13 @@ pub fn same_arg(a: &GArg, b: &GArg) -> bool {
     same_arg_in(a, b, true)
 }
 
+/// Whether two arguments are the same, or can be, as [`fits`] says it of types.
+pub fn fits_arg(a: &GArg, b: &GArg) -> bool {
+    same_arg_in(a, b, false)
+}
+
 /// Whether two types are the same, or can be: if not `exact`, an error inside
-/// one may stand for any type.
+/// one may stand for any type, or for a value ([`without_expressions`]).
 fn same_in(a: &Ty, b: &Ty, exact: bool) -> bool {
     match (a, b) {
         (Ty::Error, _) | (_, Ty::Error) if !exact => true,
@@ -750,7 +823,7 @@ fn same_arg_in(a: &GArg, b: &GArg, exact: bool) -> bool {
     match (a, b) {
         (GArg::Ty(x), GArg::Ty(y)) => same_in(x, y, exact),
         (GArg::Val(x), GArg::Val(y)) => x == y,
-        _ => false,
+        (GArg::Ty(t), GArg::Val(_)) | (GArg::Val(_), GArg::Ty(t)) => !exact && t.is_error(),
     }
 }
 
@@ -812,6 +885,7 @@ fn fill_args(xs: &[GArg], ys: &[GArg]) -> Vec<GArg> {
 
 fn fill_arg(a: &GArg, b: &GArg) -> GArg {
     match (a, b) {
+        (GArg::Ty(Ty::Error), _) => b.clone(),
         (GArg::Ty(x), GArg::Ty(y)) => GArg::Ty(fill_errors(x, y)),
         _ => a.clone(),
     }
@@ -1240,6 +1314,56 @@ mod tests {
             add(&less(8, &n), &nat(USIZE_KIND_MAX)).normalize(),
             Err(ValError::Overflow)
         );
+    }
+
+    #[test]
+    fn expressions_are_found_and_left_out() {
+        // #where_expressions_appear
+        let n = GArg::Val(p(0));
+        let sum = op(ValOp::Add, vec![Val::Nat(1), p(0)]);
+        let more = GArg::Val(sum.clone());
+        let error = GArg::Ty(Ty::Error);
+        let array = |len: &GArg| Ty::Adt(Adt::Array, vec![GArg::Ty(Ty::Bool), len.clone()]);
+        // a function type, with the length in a parameter, the output or a
+        // bound, inside a type or by itself
+        let func = |param: &GArg, output: &GArg, bound: &GArg| {
+            let mut f = Ty::func(vec![array(param)], array(output));
+            if let Ty::Fn(f) = &mut f {
+                let goal = |a: GArg| Goal {
+                    tr: TraitRef::Le,
+                    args: vec![GArg::Val(Val::Nat(1)), a],
+                };
+                f.bounds = vec![goal(n.clone()), goal(bound.clone())];
+            }
+            GArg::Ty(Ty::list(f))
+        };
+        let cases = [
+            (more.clone(), error.clone(), false),
+            (GArg::Ty(array(&more)), GArg::Ty(array(&error)), false),
+            (func(&more, &n, &n), func(&error, &n, &n), false),
+            (func(&n, &more, &n), func(&n, &error, &n), false),
+            (func(&n, &n, &more), func(&n, &n, &error), true),
+            (
+                func(&n, &n, &GArg::Ty(array(&more))),
+                func(&n, &n, &GArg::Ty(array(&error))),
+                true,
+            ),
+        ];
+        for (a, without, in_bound) in cases {
+            assert_eq!(expression(&a), Some(sum.clone()), "{a:?}");
+            assert_eq!(without_expressions(&a), without, "{a:?}");
+            assert_eq!(expression(&without), None, "{a:?}");
+            assert!(fits_arg(&a, &without) && !same_arg(&a, &without), "{a:?}");
+            assert_eq!(fill_arg(&without, &a), a);
+            if let GArg::Ty(t) = &a {
+                let found = expression_in_bound(t);
+                assert_eq!(found.is_some(), in_bound, "{a:?}");
+            }
+        }
+        for a in [n.clone(), GArg::Ty(array(&n)), func(&n, &n, &n)] {
+            assert_eq!(expression(&a), None, "{a:?}");
+            assert_eq!(without_expressions(&a), a);
+        }
     }
 
     #[test]

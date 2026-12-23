@@ -155,29 +155,22 @@ impl Solver<'_> {
             let (Some(GArg::Val(x)), Some(GArg::Val(y))) = (g.args.first(), g.args.get(1)) else {
                 return Err(LookupErr::NotProved(g.clone()));
             };
-            return if self.fact(g.tr == TraitRef::Lt, x, y) {
-                Ok(Found {
+            if self.fact(g.tr == TraitRef::Lt, x, y) {
+                return Ok(Found {
                     outputs: vec![],
                     proof: Proof::Fact,
-                })
-            } else {
-                Err(LookupErr::NotProved(g.clone()))
-            };
-        }
-        // a bound in scope (#bounds_prove_in_body)
-        for b in self.scope {
-            if b.tr == g.tr
-                && b.args.len() == g.args.len()
-                && b.args[..n]
-                    .iter()
-                    .zip(&g.args[..n])
-                    .all(|(x, y)| ty::same_arg(x, y))
-            {
-                return Ok(Found {
-                    outputs: b.args[n..].to_vec(),
-                    proof: Proof::Scope,
                 });
             }
+            // a bound with an expression gives no fact, and is reported where
+            // it is (#bound_value_arguments), so the goal itself is not
+            let refused = !(x.is_atom() && y.is_atom());
+            return match self.by_scope(g, n) {
+                Some(found) if refused => Ok(found),
+                _ => Err(LookupErr::NotProved(g.clone())),
+            };
+        }
+        if let Some(found) = self.by_scope(g, n) {
+            return Ok(found);
         }
         match g.tr {
             // #function_canonical_impl: no header can name every function
@@ -211,6 +204,23 @@ impl Solver<'_> {
         }
     }
 
+    /// Proves a goal by a bound in scope with the same first `n` arguments,
+    /// the inputs (`#bounds_prove_in_body`).
+    fn by_scope(&self, g: &Goal, n: usize) -> Option<Found> {
+        let b = self.scope.iter().find(|b| {
+            b.tr == g.tr
+                && b.args.len() == g.args.len()
+                && b.args[..n]
+                    .iter()
+                    .zip(&g.args[..n])
+                    .all(|(x, y)| ty::same_arg(x, y))
+        })?;
+        Some(Found {
+            outputs: b.args[n..].to_vec(),
+            proof: Proof::Scope,
+        })
+    }
+
     /// Proves a goal by an impl whose header matches its first `n`
     /// arguments, the inputs. The headers of several may match, with bounds
     /// that keep them apart, so an impl whose bounds fail is passed over
@@ -220,9 +230,15 @@ impl Solver<'_> {
     /// given if an impl has it, and else the first one's. Two impls that both
     /// hold overlap (`#no_overlap`), which is not checked yet: the first is
     /// taken.
+    ///
+    /// An impl with an error in its inputs or bounds ([`ImplInfo::refused`])
+    /// proves nothing. But where no other impl holds and it may be the one
+    /// that was meant, the goal has no error of its own, and each output is an
+    /// error type.
     fn by_impl(&self, g: &Goal, n: usize, stack: &mut Vec<Goal>) -> Result<Found, LookupErr> {
         let mut failed = None;
         let mut nested = None;
+        let mut meant = false;
         for (index, imp) in self.impls.iter().enumerate() {
             if imp.header.tr != g.tr {
                 continue;
@@ -231,6 +247,13 @@ impl Solver<'_> {
             let mut m = Subst::new();
             for (h, x) in imp.header.args[..n].iter().zip(&g.args[..n]) {
                 let _ = match_arg(h, x, &vars, &mut m);
+            }
+            if imp.refused {
+                meant |= imp.header.args[..n]
+                    .iter()
+                    .zip(&g.args[..n])
+                    .all(|(h, x)| ty::fits_arg(&ty::without_expressions(h).subst(&m), x));
+                continue;
             }
             let matches = imp.header.args[..n]
                 .iter()
@@ -263,6 +286,12 @@ impl Solver<'_> {
                     failed.get_or_insert(e);
                 }
             }
+        }
+        if meant {
+            return Ok(Found {
+                outputs: g.args[n..].iter().map(|_| GArg::Ty(Ty::Error)).collect(),
+                proof: Proof::Scope,
+            });
         }
         let failed = nested.or(failed);
         Err(failed.unwrap_or_else(|| LookupErr::NoImpl(g.clone())))
@@ -326,6 +355,18 @@ impl Solver<'_> {
             let known = free.is_disjoint(&unsettled);
             if !known && free.is_disjoint(&failed) {
                 continue;
+            }
+            // An output written with an error may hide what it settles, so what
+            // no other output shows is not missing
+            if known && b.args[n..].iter().any(GArg::has_error) {
+                let shown: HashSet<ParamId> = bounds
+                    .iter()
+                    .flat_map(|b| {
+                        let n = inputs_of(self.traits, b.tr).min(b.args.len());
+                        free_params(&b.args[n..])
+                    })
+                    .collect();
+                failed.extend(unsettled.difference(&shown));
             }
             if known && let Ok(found) = self.find(&g) {
                 for (p, o) in g.args[n..].iter().zip(&found.outputs) {

@@ -11,10 +11,10 @@ use syntax::ast::{self, Binder, ExprKind as AstExpr, ItemKind as AstItem};
 use syntax::diag::category;
 
 use super::expr::join_path;
-use super::{Checker, LocalTy, fn_segments, name_text};
+use super::{A_BOUND, Checker, LocalTy, fn_segments, name_text};
 use crate::ir;
 use crate::resolve::{ItemId, ItemKind, LocalId, ModuleId};
-use crate::ty::{self, Adt, FnTy, Goal, Kind, ParamId, TraitRef, Ty};
+use crate::ty::{self, Adt, FnTy, GArg, Goal, Kind, ParamId, TraitRef, Ty};
 
 /// A struct or an enum: a struct has one variant, named as the struct.
 #[derive(Clone, Debug)]
@@ -110,6 +110,9 @@ pub struct ImplInfo {
     pub header: Goal,
     /// For each of the trait's methods, by index, the entry that gives it.
     pub entries: HashMap<usize, usize>,
+    /// Whether an input of its header or one of its bounds holds an
+    /// expression, which is reported (`#where_expressions_appear`).
+    pub refused: bool,
 }
 
 impl<'a> Checker<'a> {
@@ -522,7 +525,14 @@ impl<'a> Checker<'a> {
             return Ty::Error;
         };
         let s: ty::Subst = params.into_iter().zip(args).collect();
-        self.flat(expansion.subst(&s), span)
+        let t = self.flat(expansion.subst(&s), span);
+        // an argument may put an expression in a bound of a function type
+        // (#alias_is_expansion, #bound_value_arguments)
+        let Some(v) = ty::expression_in_bound(&t) else {
+            return t;
+        };
+        self.expression_error(&GArg::Ty(t), v, A_BOUND, span);
+        Ty::Error
     }
 
     // ---- traits (#trait_declarations) ----
@@ -597,6 +607,7 @@ impl<'a> Checker<'a> {
             let mut sups = Vec::new();
             for b in supertraits {
                 if let Some(g) = c.lower_bound(b) {
+                    c.no_expression(&g.args, &b.args, A_BOUND);
                     sups.push(g);
                 }
             }
@@ -785,7 +796,7 @@ impl<'a> Checker<'a> {
             for a in &goal.args {
                 a.free_params(&mut free);
             }
-            let unknown = goal.args.iter().any(ty::GArg::has_error);
+            let unknown = goal.args.iter().any(GArg::has_error);
             for p in &fa {
                 if !unknown && !free.contains(p) {
                     let n = c.params.name(*p).to_string();
@@ -798,6 +809,11 @@ impl<'a> Checker<'a> {
                 }
             }
             let info = c.trait_info(t)?.clone();
+            // #impl_value_arguments
+            let inputs = &goal.args[..info.inputs.min(goal.args.len())];
+            c.no_expression(inputs, &header.args, "an impl's input");
+            let mut held = inputs.iter().chain(bounds.iter().flat_map(|b| &b.args));
+            let refused = held.any(|a| ty::expression(a).is_some());
             let mut map = HashMap::new();
             for (ei, e) in entries.iter().enumerate() {
                 let Some(mi) = info.methods.iter().position(|m| m.name == e.name.name) else {
@@ -827,6 +843,7 @@ impl<'a> Checker<'a> {
                 bounds,
                 header: goal,
                 entries: map,
+                refused,
             })
         });
         let i = made.map(|info| {

@@ -189,14 +189,19 @@ pub(crate) struct SigParam {
     pub positional: bool,
 }
 
+/// What an error calls a bound that holds an expression, in a list of any kind.
+const A_BOUND: &str = "a bound";
+
 /// A fn literal's signature, read once (`#fn_signature`). Its body is
 /// checked later, against the same parameters.
 #[derive(Clone)]
 struct FnSig {
     forall: Vec<ParamId>,
+    /// As written, for the body.
     bounds: Vec<Goal>,
     params: Vec<SigParam>,
     output: Ty,
+    /// For those who use the fn. Its bounds hold no expression.
     ty: FnTy,
 }
 
@@ -519,7 +524,7 @@ impl<'a> Checker<'a> {
                 (
                     Ty::Fn(Box::new(FnTy {
                         forall: fa,
-                        bounds,
+                        bounds: bounds.iter().map(Goal::without_expressions).collect(),
                         params: ps,
                         optional,
                         output: out,
@@ -896,6 +901,7 @@ impl<'a> Checker<'a> {
         let mut bounds = Vec::new();
         for b in &f.bounds {
             if let Some(g) = self.lower_bound(b) {
+                self.no_expression(&g.args, &b.args, A_BOUND);
                 // #bound_names: a bound names a parameter
                 let mut free = HashSet::new();
                 for a in &g.args {
@@ -1003,7 +1009,29 @@ impl<'a> Checker<'a> {
         self.cx.bounds = bounds;
     }
 
-    /// A bound, an impl header or a supertrait (`#bound_syntax`).
+    /// Reports each argument of a bound or an impl's input that holds an
+    /// expression (`#where_expressions_appear`), also inside a type and in what
+    /// an alias expands to (`#structure_checks_expand`).
+    fn no_expression(&mut self, args: &[GArg], written: &[ast::Type], place: &str) {
+        for (a, w) in args.iter().zip(written) {
+            if let Some(v) = ty::expression(a) {
+                self.expression_error(a, v, place, w.span);
+            }
+        }
+    }
+
+    /// A type is shown with the expression in it, which an alias may hide.
+    fn expression_error(&mut self, a: &GArg, v: Val, place: &str, span: Span) {
+        let mut message = format!("{place} holds no expression");
+        if let GArg::Ty(t) = a {
+            let v = self.show_arg(&GArg::Val(v));
+            message.push_str(&format!(", and {} holds {v}", self.show(t)));
+        }
+        self.error(category::TYPE, span, message);
+    }
+
+    /// A bound, an impl header or a supertrait (`#bound_syntax`). Whether it
+    /// may hold an expression is left to the caller.
     fn lower_bound(&mut self, b: &ast::Bound) -> Option<Goal> {
         let nr = self.res.name(&b.trait_name)?;
         let what = name_text(&b.trait_name);
@@ -1018,19 +1046,12 @@ impl<'a> Checker<'a> {
                 })
             }
             Res::Builtin(bi) if bi.kind() == BuiltinKind::Bound => {
-                // #lt_le_meaning, #bound_value_arguments
+                // #lt_le_meaning
                 let kinds = [
                     ("A".to_string(), Kind::Usize),
                     ("B".to_string(), Kind::Usize),
                 ];
                 let args = self.args_by_kinds(&what, &kinds, &b.args, b.span)?;
-                for (a, w) in args.iter().zip(&b.args) {
-                    if let GArg::Val(v) = a
-                        && !v.is_atom()
-                    {
-                        self.error(category::TYPE, w.span, "a bound holds no expression");
-                    }
-                }
                 Some(Goal {
                     tr: if bi.name() == "Lt" {
                         TraitRef::Lt
@@ -1075,10 +1096,12 @@ impl<'a> Checker<'a> {
         };
         self.cx.param_names.truncate(mark);
         self.cx.bounds.truncate(bounds_mark);
-        // an auto-implemented method's defaults mark parameters optional
+        // an auto-implemented method's defaults mark parameters optional. The
+        // body sees each bound as written, and a use sees an error type where
+        // one holds an expression, so neither reports it again
         let ty = FnTy {
             forall: forall.clone(),
-            bounds: bounds.clone(),
+            bounds: bounds.iter().map(Goal::without_expressions).collect(),
             params: params.iter().map(|p| p.ty.clone()).collect(),
             optional: 0,
             output: output.clone(),
