@@ -39,6 +39,20 @@ pub enum Proof {
 pub struct Found {
     pub outputs: Vec<GArg>,
     pub proof: Proof,
+    /// Whether every output read off an impl on the way fits its kind
+    /// (`#value_argument_fits_kind`). Only a copy has a proof where one does
+    /// not ([`Solver::copy`]).
+    pub fits: bool,
+}
+
+/// How an impl's bounds hold.
+#[derive(Clone, Copy, PartialEq)]
+enum Held {
+    Proved,
+    /// One is only [`Proof::Meant`].
+    Meant,
+    /// One is proved with an output that does not fit ([`Found::fits`]).
+    Unfit,
 }
 
 #[derive(Clone, Debug)]
@@ -97,10 +111,21 @@ pub struct Solver<'t> {
     pub scope: &'t [Goal],
     /// The prelude's Canonical.
     pub canonical: Option<ItemId>,
-    /// Whether an output must fit its kind (`#value_argument_fits_kind`). For a
-    /// copy, only one that nests fails, so most sums that overflow in it are
-    /// left alone: that is `#sum_overflow`, which is not checked yet.
-    pub outputs_fit: bool,
+    /// Whether the lookup is for a copy, on concrete types. Otherwise it is the
+    /// type pass's, and an output must fit its kind
+    /// (`#value_argument_fits_kind`).
+    ///
+    /// A copy must find an impl for each goal that the type pass proved, with
+    /// the outputs it found. The goal alone does not say which. The type pass
+    /// may have passed over an impl whose sum overflows, or taken it in a
+    /// generic body, where the sum overflows only in this copy: that is
+    /// `#sum_overflow`, which is not checked yet. So in a copy:
+    ///
+    /// - An impl holds only if it gives the outputs that the goal has. They
+    ///   settle its parameters too, and with them the outputs of its bounds.
+    /// - Such a sum is left alone, but an impl that needs none comes first
+    ///   ([`Found::fits`]).
+    pub copy: bool,
 }
 
 pub fn inputs_of(traits: &HashMap<ItemId, TraitInfo>, tr: TraitRef) -> usize {
@@ -168,6 +193,7 @@ impl Solver<'_> {
             return Ok(Found {
                 outputs,
                 proof: Proof::Scope,
+                fits: true,
             });
         }
         if let TraitRef::Lt | TraitRef::Le = g.tr {
@@ -178,6 +204,7 @@ impl Solver<'_> {
                 return Ok(Found {
                     outputs: vec![],
                     proof: Proof::Fact,
+                    fits: true,
                 });
             }
             // a bound with an expression gives no fact, and is reported where
@@ -201,6 +228,7 @@ impl Solver<'_> {
                 Ok(Found {
                     outputs: vec![],
                     proof: Proof::FnCanonical,
+                    fits: true,
                 })
             }
             TraitRef::Item(_) => {
@@ -237,7 +265,18 @@ impl Solver<'_> {
         Some(Found {
             outputs: b.args[n..].to_vec(),
             proof: Proof::Scope,
+            fits: true,
         })
+    }
+
+    /// Whether an impl that gives `found` gives the output `known`, which a
+    /// goal has. A copy leaves a parameter in `known` only where nothing has
+    /// settled it yet.
+    fn agrees(&self, found: &GArg, known: &GArg) -> bool {
+        ty::same_arg(found, known)
+            || self.copy
+                && (!free_params(std::slice::from_ref(known)).is_empty()
+                    || ty::same_arg(&ty::computed(found), &ty::computed(known)))
     }
 
     /// Proves a goal by an impl whose header matches its first `n`
@@ -248,7 +287,8 @@ impl Solver<'_> {
     /// no value argument ([`LookupErr::Value`]). When none is left, that is the
     /// failure given if an impl has it, and else the first one's. Two impls that both
     /// hold overlap (`#no_overlap`), which is not checked yet: the first is
-    /// taken.
+    /// taken. In a copy, some impls are passed over or come last
+    /// ([`Solver::copy`]).
     ///
     /// An impl with an error in its inputs or bounds ([`ImplInfo::refused`])
     /// proves nothing, and nor does one whose bounds hold only through such an
@@ -258,6 +298,7 @@ impl Solver<'_> {
         let mut failed = None;
         let mut value = None;
         let mut meant = false;
+        let mut unfit = None;
         for (index, imp) in self.impls.iter().enumerate() {
             if imp.header.tr != g.tr {
                 continue;
@@ -281,19 +322,36 @@ impl Solver<'_> {
             if !matches {
                 continue;
             }
+            if self.copy {
+                for (h, x) in imp.header.args[n..].iter().zip(&g.args[n..]) {
+                    if free_params(std::slice::from_ref(x)).is_empty() {
+                        // a conflict shows in the outputs
+                        let _ = match_arg(h, x, &vars, &mut m);
+                    }
+                }
+            }
             match self.prove_bounds(imp, &vars, &mut m, stack) {
-                Ok(false) => meant = true,
-                Ok(true) => {
-                    let found = Found {
-                        outputs: imp.header.args[n..].iter().map(|a| a.subst(&m)).collect(),
+                Ok(Held::Meant) => meant = true,
+                Ok(held) => {
+                    let outputs = imp.header.args[n..].iter().map(|a| a.subst(&m));
+                    let mut found = Found {
+                        outputs: outputs.collect(),
                         proof: Proof::Impl { index, subst: m },
+                        fits: true,
                     };
-                    let bad = |a| match self.outputs_fit {
-                        true => ty::fault_arg(a).is_some(),
-                        false => ty::is_nested(a),
-                    };
-                    let Some(output) = found.outputs.iter().position(bad) else {
+                    let mut known = found.outputs.iter().zip(&g.args[n..]);
+                    if self.copy && !known.all(|(o, x)| self.agrees(o, x)) {
+                        continue;
+                    }
+                    let mut outputs = found.outputs.iter();
+                    let bad = outputs.position(|a| ty::fault_arg(a).is_some());
+                    found.fits = held == Held::Proved && bad.is_none();
+                    if found.fits {
                         return Ok(found);
+                    }
+                    let Some(output) = bad.filter(|_| !self.copy) else {
+                        unfit.get_or_insert(found);
+                        continue;
                     };
                     // this impl holds, so no other does
                     return Err(LookupErr::Value {
@@ -310,10 +368,14 @@ impl Solver<'_> {
                 }
             }
         }
+        if let Some(found) = unfit {
+            return Ok(found);
+        }
         if meant {
             return Ok(Found {
                 outputs: g.args[n..].iter().map(|_| GArg::Ty(Ty::Error)).collect(),
                 proof: Proof::Meant,
+                fits: true,
             });
         }
         let failed = value.or(failed);
@@ -323,32 +385,35 @@ impl Solver<'_> {
     /// Proves an impl's bounds in order, with its parameters filled in from
     /// `m`. Each bound settles the outputs it covers (`#covered_outputs`). An
     /// output that is already known must be the same type, or the bound does
-    /// not hold (`#lookup_by_inputs`). Gives false when no bound fails, but one
-    /// is only [`Proof::Meant`].
+    /// not hold (`#lookup_by_inputs`).
     fn prove_bounds(
         &self,
         imp: &ImplInfo,
         vars: &HashSet<ParamId>,
         m: &mut Subst,
         stack: &mut Vec<Goal>,
-    ) -> Result<bool, LookupErr> {
-        let mut holds = true;
+    ) -> Result<Held, LookupErr> {
+        let mut held = Held::Proved;
         for b in &imp.bounds {
             let n = inputs_of(self.traits, b.tr).min(b.args.len());
             // an output that is an error may leave a parameter with nothing
             let open = |p: &ParamId| vars.contains(p) && !m.contains_key(p);
-            if !holds && free_params(&b.args[..n]).iter().any(open) {
+            if held == Held::Meant && free_params(&b.args[..n]).iter().any(open) {
                 continue;
             }
             let bg = b.subst(m);
             let found = self.find_in(&bg, stack)?;
-            holds &= !matches!(found.proof, Proof::Meant);
+            if matches!(found.proof, Proof::Meant) {
+                held = Held::Meant;
+            } else if !found.fits {
+                held = Held::Unfit;
+            }
             for (output, (p, o)) in b.args[n..].iter().zip(&found.outputs).enumerate() {
                 // a conflict leaves the first type, which then differs here
                 let _ = match_arg(p, o, vars, m);
                 let named = p.subst(m);
                 // an error is reported where it is
-                if named.has_error() || o.has_error() || ty::same_arg(&named, o) {
+                if named.has_error() || o.has_error() || self.agrees(o, &named) {
                     continue;
                 }
                 return Err(LookupErr::Output {
@@ -358,7 +423,7 @@ impl Solver<'_> {
                 });
             }
         }
-        Ok(holds)
+        Ok(held)
     }
 
     /// Settles the outputs of bounds whose inputs are known, in order
@@ -426,8 +491,12 @@ impl Solver<'_> {
     /// so a fact that only they prove is not proved.
     fn fact(&self, lt: bool, x: &Val, y: &Val) -> bool {
         let d: i64 = if lt { 1 } else { 0 };
-        if let (Val::Nat(a), Val::Nat(b)) = (x, y) {
-            return (*a as i64) + d <= *b as i64;
+        let number = |v: &Val| match self.copy {
+            true => v.number(),
+            false => v.as_nat().map(i128::from),
+        };
+        if let (Some(a), Some(b)) = (number(x), number(y)) {
+            return a.saturating_add(d.into()) <= b;
         }
         // x as an atom plus an offset
         let (xa, xo): (Option<ParamId>, i64) = match x {
@@ -574,7 +643,7 @@ impl<'a> Checker<'a> {
             impls: &self.impls,
             scope: &self.cx.bounds,
             canonical: self.res.prelude_item("Canonical"),
-            outputs_fit: true,
+            copy: false,
         }
     }
 

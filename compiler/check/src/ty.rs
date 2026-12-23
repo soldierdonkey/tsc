@@ -502,6 +502,23 @@ impl Val {
         }
     }
 
+    /// The number that a value of kind usize stands for, whether or not it fits.
+    /// None if it has a parameter in it.
+    pub fn number(&self) -> Option<i128> {
+        let Val::Op(op, xs) = self else {
+            return self.as_nat().map(i128::from);
+        };
+        let xs = xs.iter().map(Val::number).collect::<Option<Vec<i128>>>()?;
+        let xs = xs.into_iter();
+        match op {
+            ValOp::Add => xs.reduce(i128::saturating_add),
+            ValOp::Sub => xs.reduce(i128::saturating_sub),
+            ValOp::Min => xs.min(),
+            ValOp::Max => xs.max(),
+            ValOp::And | ValOp::Or | ValOp::Not => None,
+        }
+    }
+
     pub fn as_nat(&self) -> Option<u64> {
         match self {
             Val::Nat(n) => Some(*n),
@@ -765,12 +782,6 @@ pub fn fault_arg(a: &GArg) -> Option<(Val, ValError)> {
     find_val_arg(a, Val::fault)
 }
 
-/// Whether a type or value argument holds more than one expression in one
-/// place, whatever its value is.
-pub fn is_nested(a: &GArg) -> bool {
-    find_val_arg(a, |v| (!v.is_flat()).then_some(())).is_some()
-}
-
 /// The first expression in a type or value argument. A bound and an impl's
 /// input hold none (`#where_expressions_appear`).
 pub fn expression(a: &GArg) -> Option<Val> {
@@ -795,18 +806,51 @@ pub fn expression_in_bound(t: &Ty) -> Option<Val> {
 /// of each expression, which has a report. It is only for comparing: elsewhere
 /// an array's length is always a value.
 pub fn without_expressions(a: &GArg) -> GArg {
-    let all = |args: &[GArg]| args.iter().map(without_expressions).collect();
+    map_vals(a, |v| match v.is_atom() {
+        true => GArg::Val(v.clone()),
+        false => GArg::Ty(Ty::Error),
+    })
+}
+
+/// A type or value argument of a copy with each value computed, also one that
+/// does not fit its kind. There are many ways to write such a value, as it has
+/// no normal form. It is only for comparing.
+pub fn computed(a: &GArg) -> GArg {
+    map_vals(a, |v| {
+        GArg::Val(match v.number() {
+            Some(n) if n < 0 => Val::Op(ValOp::Sub, vec![Val::Nat(0), nat(-n)]),
+            Some(n) => nat(n),
+            None => v.clone(),
+        })
+    })
+}
+
+fn nat(n: i128) -> Val {
+    Val::Nat(u64::try_from(n).unwrap_or(u64::MAX))
+}
+
+/// An argument with `f` of each value argument in it.
+fn map_vals(a: &GArg, f: fn(&Val) -> GArg) -> GArg {
+    let map = |a: &GArg| map_vals(a, f);
+    let all = |args: &[GArg]| args.iter().map(map).collect();
     match a {
-        GArg::Val(v) if !v.is_atom() => GArg::Ty(Ty::Error),
+        GArg::Val(v) => f(v),
         GArg::Ty(Ty::Adt(adt, args)) => GArg::Ty(Ty::Adt(*adt, all(args))),
         GArg::Ty(Ty::Fn(f)) => {
-            let ty = |t: &Ty| match without_expressions(&GArg::Ty(t.clone())) {
+            let ty = |t: &Ty| match map(&GArg::Ty(t.clone())) {
                 GArg::Ty(t) => t,
                 GArg::Val(_) => unreachable!("a type stays a type"),
             };
             GArg::Ty(Ty::Fn(Box::new(FnTy {
                 forall: f.forall.clone(),
-                bounds: f.bounds.iter().map(Goal::without_expressions).collect(),
+                bounds: f
+                    .bounds
+                    .iter()
+                    .map(|b| Goal {
+                        tr: b.tr,
+                        args: all(&b.args),
+                    })
+                    .collect(),
                 params: f.params.iter().map(ty).collect(),
                 optional: f.optional,
                 output: ty(&f.output),

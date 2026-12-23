@@ -309,7 +309,7 @@ impl<'t> Builder<'t> {
             impls: &self.typed.impls,
             scope: &self.bounds,
             canonical: self.res.prelude_item("Canonical"),
-            outputs_fit: false,
+            copy: false,
         }
     }
 

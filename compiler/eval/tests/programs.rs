@@ -1956,3 +1956,118 @@ fn a_struct_whose_field_has_no_type_in_generic_code_runs() {
              (print (to_string c.xs.3)))})");
     assert_eq!(r.ok(), "7\n4\n");
 }
+
+/// Types and impls for the tests of a sum that overflows in an impl's output:
+/// a W of a u8 has no Leng impl, since its length does not fit.
+const TOO_LONG: &str = "(struct [W T] |inner : T|)
+    (trait [Leng T (N : usize)] given T)
+    (impl [Leng u8 4294967295])
+    (impl [Leng bool 7])
+    (impl [forall T (N : usize) with [Leng T N]] [Leng [W T] (+ N 1)])
+    (trait [Who T U (N : usize)] given T who : [T -> U])\n";
+
+/// A Who impl that a too long W leaves out, as the first of two.
+const WHO_FIRST: &str = "(impl [forall T (N : usize) with [Leng [W T] N]] [Who [Option T] u8 N]
+        who = {fn |x : [Option T] -> u8| 1})\n";
+
+#[test]
+fn a_copy_passes_over_an_impl_whose_output_does_not_fit() {
+    // #value_argument_fits_kind, #several_headers_match: the type pass takes
+    // the second impl, and so does the copy
+    let long = "(impl [forall T (N : usize) with [Leng T N] [Le 4294967295 N]]
+             [Who [Option T] string N] who = {fn |x : [Option T] -> string| \"second\"})\n";
+    let any = "(impl [forall T] [Who [Option T] string 1]
+             who = {fn |x : [Option T] -> string| \"second\"})\n";
+    let first_of_two = "(impl [forall T (N : usize) with [Leng [W T] N] [Le 1 N]]
+             [Who [Option T] u8 N] who = {fn |x : [Option T] -> u8| 1})\n";
+    let both = "(define main = {fn |-> Unit| (do
+             (print (who (Option.None [u8])))
+             (print (to_string (who (Option.None [bool])))))})";
+    let one = "(define main = {fn |-> Unit| (print (who (Option.None [u8])))})";
+    for (impls, main, out) in [
+        ([WHO_FIRST, long], both, "second\n1\n"),
+        ([first_of_two, long], both, "second\n1\n"),
+        ([WHO_FIRST, any], one, "second\n"),
+    ] {
+        let r = run(&format!("{TOO_LONG}{}{main}", impls.concat()));
+        assert_eq!(r.ok(), out);
+    }
+    // the goal is proved where a generic fn is called
+    let r = run(&format!(
+        "{TOO_LONG}{WHO_FIRST}{any}
+         (define use = {{fn [forall T (N : usize) with [Who T string N]] |x : T -> Unit|
+             (print (who x))}})
+         (define main = {{fn |-> Unit| (use (Option.None [u8]))}})"
+    ));
+    assert_eq!(r.ok(), "second\n");
+    // below 0. The subtraction has no bound (#subtraction_needs_bound), which
+    // is not checked yet
+    let r = run("(struct [W T] |inner : T|)
+         (trait [Leng T (N : usize)] given T)
+         (impl [Leng u8 0])
+         (impl [forall T (N : usize) with [Leng T N]] [Leng [W T] (- N 1)])
+         (trait [Who T U (N : usize)] given T who : [T -> U])
+         (impl [forall T (N : usize) with [Leng [W T] N]] [Who [Option T] u8 N]
+             who = {fn |x : [Option T] -> u8| 1})
+         (impl [forall T] [Who [Option T] string 1]
+             who = {fn |x : [Option T] -> string| \"second\"})
+         (define main = {fn |-> Unit| (print (who (Option.None [u8])))})");
+    assert_eq!(r.ok(), "second\n");
+    // debug asks for a Canonical impl that the type pass never looked for
+    let r = run(&format!(
+        "{TOO_LONG}(impl [Leng i8 4])
+         (impl [forall T with [Leng [W T] 5]] [Canonical [W T]]
+             canonical = {{fn |w : [W T] -> string| \"own\"}})
+         (define main = {{fn |-> Unit| (do
+             (debug (W inner = 1_u8))
+             (debug (W inner = 1_i8)))}})"
+    ));
+    assert_eq!(r.ok(), "");
+    assert_eq!(r.err, "(main::W [u8] inner = 1)\nown\n");
+}
+
+#[test]
+fn a_copy_takes_the_impl_that_its_generic_body_took() {
+    // #sum_overflow is not checked in a copy. Until it is, a sum in an impl's
+    // output that overflows only there must not lead to another impl than the
+    // type pass took for the body: its output has another type
+    let long = "(impl [forall T (N : usize) with [Leng T N] [Le 4294967295 N]]
+             [Who [Option T] string N] who = {fn |x : [Option T] -> string| \"second\"})\n";
+    let r = run(&format!(
+        "{TOO_LONG}{WHO_FIRST}{long}
+         (define use = {{fn [forall T (N : usize) with [Leng T N]] |x : [Option T] -> u8|
+             (who x)}})
+         (define by = {{fn [forall T U (N : usize) with [Who T U N]] |x : T -> U| (who x)}})
+         (define over = {{fn [forall T (N : usize) with [Leng T N]] |x : [Option T] -> u8|
+             (by x)}})
+         (define main = {{fn |-> Unit| (do
+             (print (who (Option.None [u8])))
+             (print (to_string (use (Option.None [u8]))))
+             (print (by (Option.None [u8])))
+             (print (to_string (over (Option.None [u8])))))}})"
+    ));
+    assert_eq!(r.ok(), "second\n1\nsecond\n1\n");
+    // the same for the goals inside a goal: here one of each kind
+    let r = run(&format!(
+        "{TOO_LONG}{WHO_FIRST}{long}
+         (trait [Two T U (N : usize) (M : usize)] given T two : [T -> U])
+         (impl [forall T U (N : usize) (M : usize) with [Who [Option u8] U N] [Leng [W T] M]]
+             [Two T [Option U] N M]
+             two = {{fn |x : T -> [Option U]| (Option.Some (who (Option.None [u8])))}})
+         (define use = {{fn [forall T (N : usize) with [Leng T N]] |x : T -> [Option string]|
+             (two x)}})
+         (define main = {{fn |-> Unit| (debug (use 1_u8))}})"
+    ));
+    assert_eq!(r.ok(), "");
+    assert_eq!(r.err, "(Option.Some [string] value = \"second\")\n");
+    // sums that overflow more than once on the way, and a fact about them
+    let r = run(&format!(
+        "{TOO_LONG}
+         (impl [forall T (N : usize) (M : usize) with [Leng [W T] N] [Leng [W [W T]] M] [Lt N M]]
+             [Who [Option T] string (+ N M)] who = {{fn |x : [Option T] -> string| \"both\"}})
+         (define use = {{fn [forall T (N : usize) with [Leng T N]] |x : [Option T] -> string|
+             (who x)}})
+         (define main = {{fn |-> Unit| (print (use (Option.None [u8])))}})"
+    ));
+    assert_eq!(r.ok(), "both\n");
+}

@@ -143,8 +143,9 @@ lint and warning. Of `#sum_overflow`, only what a copy shows is left out. A sum
 that the types at a call show is checked (`#value_argument_fits_kind`). One
 inside the callee is not, nor one that flattening takes out of its signature,
 and such a program may crash the interpreter. Where two impls overlap, lookup
-takes the first whose bounds hold, so a generic body and its copy may use
-different ones, and such a program may crash. The overlap
+takes the first whose bounds hold. In a copy it is the first that also gives the
+outputs that the type pass found, so a generic body and its copy may use
+different ones, but only of the same type. The overlap
 check, once built, has to prove the bounds of each impl as goals of their own,
 with no goal on the stack yet (`#goal_stack`): an impl whose bound holds only
 through the other impl overlaps it, whichever comes first. An impl that breaks

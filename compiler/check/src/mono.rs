@@ -358,7 +358,7 @@ impl Mono<'_> {
             impls: &self.typed.impls,
             scope: &[],
             canonical: self.res.prelude_item("Canonical"),
-            outputs_fit: false,
+            copy: true,
         }
     }
 

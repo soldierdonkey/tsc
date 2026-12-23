@@ -468,6 +468,11 @@ Found on the way: a bound or a header with a wrong value in it was dropped as a
 whole, so `(impl [Leng u8 (- 2 5)])` also gave "u8 has no Leng impl" at a use.
 Now only that argument is unknown.
 
+Once an impl fails when its output does not fit, the type pass and a copy could
+choose different impls, which crashed the interpreter: the copy left the sum
+alone, so it took an impl that the type pass had passed over. Now a copy takes
+one that gives the outputs that the type pass found.
+
 ### A subtraction that no bound proves safe
 
 ```
@@ -1308,3 +1313,22 @@ None.
 - 2026-12-23, a wrong value in a bound or a header: Inferred: it is an error
   type there, and the rest still counts (mirrors `without_expressions` in
   `ty.rs`). A type can't hold one, since an array's length is always a value.
+- 2026-12-23, which impl a copy takes: the goal alone does not settle it. For
+  one goal, a concrete call passes over an impl whose sum overflows, while a
+  generic body takes that impl, since the sum fits for some N, and overflows
+  only in the copy. Considered (a) the first impl whose sums all fit, and if
+  there is none, the first that holds, (b) the same, but only an impl that gives
+  the outputs that the type pass found, which the goal has, and (c) keeping the
+  type pass's choice beside each call. Inferred: (b), so that a copy has the
+  types that its body was checked with (mirrors `#lookup_by_inputs`: a bound
+  that names another output does not hold). (a) crashes on a generic body that
+  took the impl whose sum overflows. (c) would need the choice for each bound
+  too, handed on from call to call.
+  Two cases stay, both only where a sum overflows in the copy, so in a program
+  that `#sum_overflow` refuses. If two impls give the same outputs, the copy may
+  take the other one. If an impl's output is an expression, such as `(+ N 1)`,
+  it does not settle the N of a bound, so the message may be "no impl runs who
+  here".
+- 2026-12-23, a sum that overflows twice in a copy: it counted as nested, so
+  lookup refused it, with "no impl runs show2 here". Inferred: it is left alone
+  like any other (mirrors the note above on an impl's output in a copy).
