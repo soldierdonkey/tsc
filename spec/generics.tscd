@@ -273,6 +273,13 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;   that no dependency settles: + [u32], first_or [i32], unbox [Box
 ;   u8], whose T the box settles, and a generic constructor, such as
 ;   Option.Some [i32] (#constructor_is_function).
+;   A generic function is used as a value wherever it is not called, also
+;   as the value of a do or a branch, as the output of a fn, and as an item
+;   that a do discards (#do_discards). The one exception is a fn literal
+;   that a define, a let or an entry of an impl or trait binds directly: the
+;   name it is bound to is then the generic function. Any other fn literal
+;   that is not called must be bound first, since type arguments follow only
+;   a name (#dot_left_side).
 ; - #type_argument_conflicts A given type argument and an argument that
 ;   disagree are an error. Two arguments that settle one type parameter
 ;   differently are an error that names both. Nothing is widened to
@@ -338,6 +345,11 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
 Option.Some [i32]            ; type: [i32 -> [Option i32]]                                 [#unsettled_type_parameter]
 (map (array 1 2) Option.Some [i32])  ; returns: (array (Option.Some [i32] value = 1) (Option.Some [i32] value = 2))  [#unsettled_type_parameter]
 (map (array 1 2) Option.Some)        ; error: nothing settles T; write Option.Some [i32]  [#unsettled_type_parameter]
+(list {fn [forall T] |x : T -> T| x})
+    ; error: nothing settles T; bind the fn first  [#unsettled_type_parameter]
+({do {fn [forall T] |x : T -> T| x}} 1)
+    ; error: the do is called, not the fn, so nothing settles T  [#unsettled_type_parameter]
+(do first_or 1)                      ; error: nothing settles T, though the value is dropped  [#unsettled_type_parameter]
 (define add : [u32 u32 -> u32] = +)
     ; error: the annotation does not settle T; write + [u32]  [#settled_by_arguments]
 (as [i64] x)                 ; returns: 7 as an i64; To is given, From is settled by x     [#omitted_type_arguments]
