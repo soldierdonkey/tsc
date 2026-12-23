@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 13/22 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 13/25 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -34,11 +34,14 @@ only the spec has to say.
 | [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind) | Fixed: it was accepted | `ty.rs`, `Val::fault`; `typeck/call.rs`, `flat`; `typeck/items.rs`, `expand_alias` |
 | [A subtraction that no bound proves safe](#a-subtraction-that-no-bound-proves-safe) | Fixed: it was accepted, and could crash the interpreter | `typeck/mod.rs`, `written`; `typeck/lookup.rs`, `Facts` |
 | [A name after given that is no parameter](#a-name-after-given-that-is-no-parameter) | The compiler crashes on an invalid program | `typeck/items.rs`, the check of `given` |
+| [The supertraits of an impl](#the-supertraits-of-an-impl) | Accepted, and may crash the interpreter | `typeck/items.rs`, `check_impl_entries`; `typeck/lookup.rs`, `prove` |
 | [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [A let-bound generic fn that its bounds settle](#a-let-bound-generic-fn-that-its-bounds-settle) | A valid use is refused | `typeck/expr.rs`, `settled` |
 | [Literal offsets on the left of a subtraction](#literal-offsets-on-the-left-of-a-subtraction) | Fixed: a valid program was refused | `ty.rs`, `norm_op` |
 | [When two lists of bounds are the same](#when-two-lists-of-bounds-are-the-same) | A valid program is refused | `ty.rs`, `same` |
+| [An expression is at most itself](#an-expression-is-at-most-itself) | A valid program is refused, as the spec has it | `typeck/lookup.rs`, `Facts` |
+| [An alias that does not reach itself](#an-alias-that-does-not-reach-itself) | A valid program is refused | `typeck/items.rs`, `alias` |
 | [Advice that drops type arguments](#advice-that-drops-type-arguments) | The message gives advice that cannot work | `typeck/expr.rs`, `settled` |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | The message is wrong | `typeck/lookup.rs`, `nobody_gave` |
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | The message is wrong | `typeck/call.rs`, `apply` |
@@ -525,6 +528,27 @@ should give an error at U: each name after given is a parameter of the header
 (`#given_list`). The check that the inputs come first runs after the one on the
 names, and takes as many parameters as there are names.
 
+### The supertraits of an impl
+
+```
+(trait [Items T (N : usize)] given T with [Lt 0 N]
+    items : [T -> [Array u8 N]]
+    fewer = {fn |t : T -> [Array u8 1]| (take [1] [(- N 1)] (items t))})
+(impl [Items bool 0] items = {fn |b : bool -> [Array u8 0]| (array [u8])})
+(define main = {fn |-> Unit| (print (to_string (at [0] (fewer true))))})
+```
+
+It crashes the interpreter, "at past the end of an array". The body of `fewer`
+is right: `[Lt 0 N]` proves `(- N 1)`. The impl is wrong, since 0 is not less
+than 0. It should be an error there, "[Lt 0 0] does not hold", as in the example
+of `#lt_le_supertraits`.
+
+An impl of a trait is an error unless each supertrait of the trait can be proved
+from the impl's bounds and the program's impls (`#supertraits_required`). No
+code checks that. `prove` in `typeck/lookup.rs` can do it where the entries of
+an impl are checked. `compiler/README.md` lists the rule under Checks left for
+later, and says that such a program may crash.
+
 ### Some type arguments for a let-bound generic fn
 
 ```
@@ -628,6 +652,40 @@ Both should be fine, as [decided](#decisions): the lists are compared as sets. A
 repeated bound "means the same" already (`#duplicate_bounds`). The spec says so
 at `#forall_bounds`. The order still says which bound settles an output
 (`#bounds_settle_outputs`), so what a fn's own bounds settle must not change.
+
+### An expression is at most itself
+
+```
+(define cut = {fn [forall (K : usize) (L : usize) with [Le K L]]
+    |xs : [Array u8 L] -> [Array u8 K]| (take [K] [(- L K)] xs)})
+(define f = {fn [forall (N : usize) (M : usize)]
+    |a : [Array u8 N] b : [Array u8 M] -> [Array u8 (+ N M)]|
+    (cut [(+ N M)] (append a b))})
+(define main = {fn |-> Unit|
+    (print (to_string (len (f (array 1_u8) (array 2_u8 3_u8)))))})
+```
+
+It is refused, "[Le (+ M N) (+ M N)] is not proved". It should print `3`. The
+compiler follows the spec here: `#facts_in_scope` lists all the rules by which a
+bound may be proved, and none says that an expression is at most itself. `max`
+and `min` are proved, by other rules. As [decided](#decisions), the list gets
+the rule, and the compiler follows.
+
+### An alias that does not reach itself
+
+```
+(type [Ty T (N : usize)] = [[forall V with [Aa V N]] V T -> [Array u8 N]])
+(trait [Aa T (N : usize)] given T
+    aa : [T [Ty T N] -> u8])
+(define main = {fn |-> Unit| (print "hi")})
+```
+
+It is refused, "the alias reaches itself: Ty -> Ty". It should print `hi`, as it
+does with the trait written before the alias. The expansion of Ty names the
+trait Aa in a bound, and a method of Aa uses Ty. An alias may not reach itself
+through its expansion or other aliases (`#recursive_alias`), and a trait's
+method is neither. To read the bound, the compiler reads the whole trait, its
+methods included, while the alias is still being read.
 
 ### Advice that drops type arguments
 
@@ -843,6 +901,7 @@ Settled on 2026-12-22. Change them here if the plan changes.
 | The names in a type argument | Left open, as an open question of the spec that is deferred past 1.0. The compiler keeps its temporary choice. |
 | Type arguments for a parameter of a generic type | `(g [u8] 1)` stays an error, with a note at `#open_generic_function_values`. |
 | An entry that needs an expression in a bound | It stays an error: a bound holds no expression, with no exception. It becomes an open question of the spec that is deferred past 1.0. |
+| An expression is at most itself | `#facts_in_scope` gets the rule. |
 | Bugs found on the way | Those in [the bugs](#the-bugs-in-order) are fixed here, each in a step of its own, but an expression in an impl's input is refused with the bounds. |
 
 ## Steps
@@ -885,6 +944,9 @@ One commit or a few for each, with a test that fails before the fix.
       left for later in `compiler/README.md`.
 - [ ] [A name after given that is no
       parameter](#a-name-after-given-that-is-no-parameter).
+- [ ] [The supertraits of an impl](#the-supertraits-of-an-impl). Take
+      `#supertraits_required` and the sentence on it out of Checks left for
+      later in `compiler/README.md`.
 - [x] A call of a let-bound generic fn, with [some type
       arguments](#some-type-arguments-for-a-let-bound-generic-fn) and with
       [named arguments](#named-arguments-for-a-let-bound-generic-fn).
@@ -892,6 +954,9 @@ One commit or a few for each, with a test that fails before the fix.
       settle](#a-let-bound-generic-fn-that-its-bounds-settle).
 - [ ] [When two lists of bounds are the
       same](#when-two-lists-of-bounds-are-the-same).
+- [ ] [An expression is at most itself](#an-expression-is-at-most-itself).
+- [ ] [An alias that does not reach
+      itself](#an-alias-that-does-not-reach-itself).
 - [ ] [Advice that drops type arguments](#advice-that-drops-type-arguments).
 - [ ] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
 - [ ] [A second report for an open value
@@ -932,36 +997,7 @@ One commit or a few for each, with a test that fails before the fix.
 
 ## Open questions
 
-### The supertraits of an impl
-
-Must be settled before this todo closes. An impl of a trait is an error unless
-each supertrait of the trait can be proved from the impl's bounds and the
-program's impls (`#supertraits_required`). That is not checked, and this program
-crashes the interpreter through it, "at past the end of an array":
-
-```
-(trait [Items T (N : usize)] given T with [Lt 0 N]
-    items : [T -> [Array u8 N]]
-    fewer = {fn |t : T -> [Array u8 1]| (take [1] [(- N 1)] (items t))})
-(impl [Items bool 0] items = {fn |b : bool -> [Array u8 0]| (array [u8])})
-(define main = {fn |-> Unit| (print (to_string (at [0] (fewer true))))})
-```
-
-The body of `fewer` is right: `[Lt 0 N]` proves `(- N 1)`. The impl is wrong,
-since 0 is not less than 0. It should be an error there, "[Lt 0 0] does not
-hold", as in the example of `#lt_le_supertraits`.
-
-- [ ] Where is `#supertraits_required` checked?
-  - (a) In a step of its own in this todo, after [a name after given that is no
-    parameter](#a-name-after-given-that-is-no-parameter): each supertrait is
-    proved at the impl.
-  - (b) Not here. `compiler/README.md` lists the rule under Checks left for
-    later, and says that such a program may crash.
-  - (c) In a todo of its own, with the coherence checks.
-  - Leaning: (a). It looks small, since `prove` in `typeck/lookup.rs` can do it
-    where the entries of an impl are checked. The other crashes that were found
-    on the way have a step here too. Until it is answered, `compiler/README.md`
-    says what (b) does.
+None.
 
 ## Notes
 
@@ -1425,3 +1461,9 @@ hold", as in the example of `#lt_le_supertraits`.
   of an alias. Then the message says which goal is not proved (mirrors
   `#bound_value_arguments`). The category is `type` (mirrors `value_error` in
   `typeck/call.rs`).
+- 2026-12-23, three steps added: the review of the check of a subtraction found
+  an expression that is at most itself and an alias that does not reach itself,
+  and the plan of it the supertraits of an impl. For the supertraits, considered
+  a step here, only the line in `compiler/README.md`, and a todo with the
+  coherence checks. The owner chose steps here for all three, and to add the
+  rule on an expression to the spec.
