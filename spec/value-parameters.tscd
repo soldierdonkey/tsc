@@ -133,8 +133,10 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;   expression, then put in normal form:
 ;   - the same operator merges: (+ (+ N M) L) is (+ N M L), and likewise
 ;     for min, max, and and or;
-;   - literal offsets combine: (- (+ N M 1) 1) is (+ N M), (+ (- N 1) 1)
-;     is N, and (- (- N 1) 1) is (- N 2);
+;   - literal offsets combine, on both sides of a -: (- (+ N M 1) 1) is
+;     (+ N M), (+ (- N 1) 1) is N, (- (- N 1) 1) is (- N 2),
+;     (+ (- 8 N) 1) is (- 9 N), (- 9 (+ N 1)) is (- 8 N), and
+;     (- 9 (- 3 N)) is (+ N 6);
 ;   - (not (not B)) is B;
 ;   - an operand that is an expression follows the other rules of the
 ;     normal form too: (+ (max N 3) 0) is (max N 3), and (min (+ N 1) 0)
@@ -167,6 +169,10 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 {fn [forall T (N : usize)] |xs : [Array T N] x : [Array T 1] -> [Array T N]|
     (rest (append xs x))}
     ; ok: [Lt 0 (+ N 1)] holds, and (- (+ N 1) 1) flattens to N  [#nested_expressions_flatten]
+{fn [forall (N : usize) with [Le N 8]]
+    |pad : [Array u8 (- 8 N)] one : [Array u8 1] -> [Array u8 (- 9 N)]|
+    (append pad one)}
+    ; ok: (+ (- 8 N) 1) flattens to (- 9 N)  [#nested_expressions_flatten]
 {fn [forall T (N : usize)] |xs : [Array T (max N 3)] none : [Array T 0] -> [Array T (max N 3)]|
     (append xs none)}
     ; ok: (+ (max N 3) 0) is (max N 3)  [#nested_expressions_flatten]

@@ -471,7 +471,7 @@ impl Val {
     /// hold (`#nested_expressions_flatten`). An operand that is an expression
     /// of another operator is kept whole, so the result may still be nested
     /// ([`Val::is_flat`]). An error is a value that does not fit its kind
-    /// (`#value_argument_fits_kind`).
+    /// (`#value_argument_fits_kind`), or a literal too large to write.
     pub fn normalize(&self) -> Result<Val, ValError> {
         match self {
             Val::Op(op, xs) => {
@@ -501,31 +501,61 @@ pub enum ValError {
 /// The largest value of kind usize (`#value_argument_fits_kind`).
 pub const USIZE_KIND_MAX: u64 = u32::MAX as u64;
 
-/// Takes a sum apart into its terms and an offset, which may be negative. An
-/// operand that is neither a sum nor a literal offset is a term.
-fn sum_terms(xs: Vec<Val>) -> (Vec<Val>, i128) {
-    let mut terms = Vec::new();
-    let mut offset: i128 = 0;
-    for x in xs {
-        match x {
-            Val::Nat(n) => offset += n as i128,
-            Val::Op(ValOp::Add, ys) => {
-                let (more, by) = sum_terms(ys);
-                terms.extend(more);
-                offset += by;
-            }
-            Val::Op(ValOp::Sub, mut ys) if matches!(ys[1], Val::Nat(_)) => {
-                let c = ys.pop().and_then(|c| c.as_nat()).unwrap_or(0);
-                let (more, by) = sum_terms(ys);
-                terms.extend(more);
-                offset += by - c as i128;
-            }
-            x => terms.push(x),
-        }
-    }
-    (terms, offset)
+/// A sum or a difference taken apart: the terms added, those taken away, and a
+/// literal offset, which may be negative. A term is no literal, sum or
+/// difference.
+#[derive(Default)]
+struct Sum {
+    plus: Vec<Val>,
+    minus: Vec<Val>,
+    offset: i128,
 }
 
+impl Sum {
+    fn add(&mut self, v: Val, negative: bool) {
+        match v {
+            Val::Nat(n) if negative => self.offset -= n as i128,
+            Val::Nat(n) => self.offset += n as i128,
+            Val::Op(ValOp::Add, xs) => {
+                for x in xs {
+                    self.add(x, negative);
+                }
+            }
+            Val::Op(ValOp::Sub, xs) => {
+                for (i, x) in xs.into_iter().enumerate() {
+                    self.add(x, negative != (i == 1));
+                }
+            }
+            x if negative => self.minus.push(x),
+            x => self.plus.push(x),
+        }
+    }
+
+    /// One expression if there is one, else a nested value. An error is a value
+    /// below 0 whatever its parameters are, or a literal too large to write.
+    fn value(self) -> Result<Val, ValError> {
+        let Sum {
+            plus,
+            minus,
+            offset,
+        } = self;
+        if minus.is_empty() {
+            return from_sum(plus, offset);
+        }
+        if plus.is_empty() && offset < 0 {
+            return Err(ValError::Underflow);
+        }
+        let a = from_sum(plus, offset.max(0))?;
+        let b = from_sum(minus, (-offset).max(0))?;
+        Ok(if a == b {
+            Val::Nat(0)
+        } else {
+            Val::Op(ValOp::Sub, vec![a, b])
+        })
+    }
+}
+
+/// The sum of the terms and an offset, which may be negative.
 fn from_sum(mut terms: Vec<Val>, offset: i128) -> Result<Val, ValError> {
     terms.sort();
     if terms.is_empty() {
@@ -554,22 +584,10 @@ fn from_sum(mut terms: Vec<Val>, offset: i128) -> Result<Val, ValError> {
 
 fn norm_op(op: ValOp, xs: Vec<Val>) -> Result<Val, ValError> {
     match op {
-        ValOp::Add => {
-            let (terms, offset) = sum_terms(xs);
-            from_sum(terms, offset)
-        }
-        ValOp::Sub => {
-            let (a, b) = (xs[0].clone(), xs[1].clone());
-            if a == b {
-                return Ok(Val::Nat(0));
-            }
-            match b {
-                Val::Nat(c) => {
-                    let (terms, offset) = sum_terms(vec![a]);
-                    from_sum(terms, offset - c as i128)
-                }
-                b => Ok(Val::Op(ValOp::Sub, vec![a, b])),
-            }
+        ValOp::Add | ValOp::Sub => {
+            let mut sum = Sum::default();
+            sum.add(Val::Op(op, xs), false);
+            sum.value()
         }
         ValOp::Min | ValOp::Max => {
             let mut operands: Vec<Val> = Vec::new();
@@ -1163,6 +1181,61 @@ mod tests {
         let b = p(3);
         let nn = op(ValOp::Not, vec![op(ValOp::Not, vec![b.clone()])]);
         assert_eq!(nn.normalize(), Ok(b));
+    }
+
+    #[test]
+    fn literal_offsets_combine_on_both_sides() {
+        // #nested_expressions_flatten
+        let (n, m) = (p(0), p(1));
+        let nat = Val::Nat;
+        let add = |x: &Val, y: &Val| op(ValOp::Add, vec![x.clone(), y.clone()]);
+        let sub = |x: &Val, y: &Val| op(ValOp::Sub, vec![x.clone(), y.clone()]);
+        let less = |c: u64, x: &Val| sub(&nat(c), x);
+        // a sum is the same in either order
+        let turned = |v: &Val| match v {
+            Val::Op(ValOp::Add, xs) => add(&xs[1], &xs[0]),
+            v => v.clone(),
+        };
+        let flat = [
+            (add(&less(8, &n), &nat(1)), less(9, &n)),
+            (less(9, &add(&n, &nat(1))), less(8, &n)),
+            (less(9, &sub(&n, &nat(1))), less(10, &n)),
+            (less(9, &less(3, &n)), add(&nat(6), &n)),
+            (less(3, &less(9, &n)), sub(&n, &nat(6))),
+            (less(9, &less(9, &n)), n.clone()),
+            (sub(&less(9, &n), &nat(2)), less(7, &n)),
+            (sub(&add(&n, &nat(1)), &add(&m, &nat(1))), sub(&n, &m)),
+            (add(&less(8, &n), &sub(&m, &nat(8))), sub(&m, &n)),
+            (sub(&add(&n, &nat(5)), &less(5, &m)), add(&n, &m)),
+            (less(2, &add(&n, &nat(2))), less(0, &n)),
+        ];
+        for (v, want) in flat {
+            assert_eq!(v.normalize(), Ok(want.clone()), "{v:?}");
+            assert_eq!(turned(&v).normalize(), Ok(want), "{v:?}");
+        }
+        let nested = [
+            less(9, &add(&n, &m)),
+            sub(&less(9, &n), &m),
+            add(&less(8, &n), &less(8, &m)),
+            add(&less(8, &n), &m),
+            add(&sub(&n, &m), &nat(1)),
+            sub(&sub(&n, &nat(1)), &m),
+        ];
+        for v in nested {
+            let one = v.normalize().unwrap();
+            assert!(!one.is_flat(), "{v:?}");
+            assert_eq!(one.normalize(), Ok(one.clone()), "{v:?}");
+            assert_eq!(turned(&v).normalize(), Ok(one), "{v:?}");
+        }
+        // below 0 whatever n is
+        for v in [less(1, &add(&n, &nat(3))), sub(&less(2, &n), &nat(5))] {
+            assert_eq!(v.normalize(), Err(ValError::Underflow), "{v:?}");
+        }
+        // no signature can hold the literal
+        assert_eq!(
+            add(&less(8, &n), &nat(USIZE_KIND_MAX)).normalize(),
+            Err(ValError::Overflow)
+        );
     }
 
     #[test]

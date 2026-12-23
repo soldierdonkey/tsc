@@ -35,7 +35,7 @@ only the spec has to say.
 | [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [A let-bound generic fn that its bounds settle](#a-let-bound-generic-fn-that-its-bounds-settle) | A valid use is refused | `typeck/expr.rs`, `settled` |
-| [Literal offsets on the left of a subtraction](#literal-offsets-on-the-left-of-a-subtraction) | A valid program is refused | `ty.rs`, `norm_op` |
+| [Literal offsets on the left of a subtraction](#literal-offsets-on-the-left-of-a-subtraction) | Fixed: a valid program was refused | `ty.rs`, `norm_op` |
 | [When two lists of bounds are the same](#when-two-lists-of-bounds-are-the-same) | A valid program is refused | `ty.rs`, `same` |
 | [Advice that drops type arguments](#advice-that-drops-type-arguments) | The message gives advice that cannot work | `typeck/expr.rs`, `settled` |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | The message is wrong | `typeck/lookup.rs`, `nobody_gave` |
@@ -396,6 +396,12 @@ It prints `hi`. The length is -3, which does not fit a usize, so it is an error
 checked at a call only. The places that `flat` in `typeck/call.rs` covers for a
 nested value need this check too.
 
+An alias can also hide such a value. With `[Up (K : usize) (J : usize)]` for
+`[Array u8 (+ K J)]` and `(type [Q (A : usize)] = [Up (- A 1) 1])`, the
+expansion of `[Q 0]` holds `(- 0 1)`, so it is an error (`#alias_is_expansion`).
+It is accepted, since the expansion of Q is flattened to `[Array u8 A]` before
+A is filled in.
+
 ### Some type arguments for a let-bound generic fn
 
 ```
@@ -465,10 +471,16 @@ name calls `name_expr`, not `settled`, so it would keep its message.
 (define main = {fn |-> Unit| (print "hi")})
 ```
 
-It is refused, "(+ 1 (- 8 N)) cannot be one expression". It should print `hi`: a
-result is flattened when it fits in one expression, and `(- 9 N)` is one
+Fixed. It was refused, "(+ 1 (- 8 N)) cannot be one expression". It prints `hi`:
+a result is flattened when it fits in one expression, and `(- 9 N)` is one
 (`#nested_expressions_flatten`). In the same way, `(- 9 (+ N 1))` is `(- 8 N)`.
-The list of that rule shows offsets on the right only, so it gets these too.
+The list of that rule showed offsets on the right only, so it has these too.
+
+`norm_op` combined a literal only with one on the right of a `-`. Now it takes a
+sum or a difference apart, into what is added, what is taken away and one
+literal offset (`Sum` in `ty.rs`), and makes one expression of them if there is
+one. A result that is below 0 whatever its parameters are, such as
+`(- 1 (+ N 3))`, is still an error.
 
 ### When two lists of bounds are the same
 
@@ -979,3 +991,21 @@ None.
   and what the answers to the open questions ask for.
 - 2026-12-22, the reason at `#generic_function_type` for what is part of the
   type: confirmed by the owner, so it is a `why:` line now.
+- 2026-12-22, how far literal offsets combine: Inferred: also where they cancel
+  on both sides of a `-`, as in `(- (+ N 1) (+ M 1))`, which is `(- N M)`, and
+  where a name is added again, as in `(- 9 (- 3 N))`, which is `(+ N 6)`
+  (mirrors the decision, and "flattened when it fits in one expression" at
+  `#nested_expressions_flatten`).
+- 2026-12-22, a literal too large to write: Inferred: `(+ (- 8 N) 4294967295)`
+  stays an error (mirrors the reason at `#nested_expressions_flatten`, "every
+  result can still be written in a signature").
+- 2026-12-22, a result below 0 whatever its parameters are: Inferred: it does
+  not fit its kind, and is no missing bound, since none would help (mirrors
+  `(- 2 5)` at `#value_argument_fits_kind`). Until [that
+  step](#a-value-that-does-not-fit-its-kind) its message is that it cannot be
+  one expression.
+- 2026-12-22, whether flattening hides an underflow: `(+ (- 8 N) 1)` at N = 9 is
+  0, though `(- 8 N)` is below 0. Inferred: the spec needs no rule for it
+  (mirrors `(+ (- N 1) 1)`, which was N already). The inner subtraction needs
+  its own bound where it is written (`#subtraction_needs_bound`), which the call
+  fails, and the outer one is the same number as before.

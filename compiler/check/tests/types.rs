@@ -591,6 +591,50 @@ fn an_operand_that_changes_nothing_stays_if_it_is_alone() {
     assert_eq!(t.reports, [] as [&str; 0]);
 }
 
+/// An alias for each of + and -, whose use puts one expression inside another.
+const UP_DOWN: &str = "(type [Up (K : usize) (J : usize)] = [Array u8 (+ K J)])
+(type [Dn (K : usize) (J : usize)] = [Array u8 (- K J)])
+";
+
+#[test]
+fn literal_offsets_combine_on_both_sides_of_a_subtraction() {
+    // #nested_expressions_flatten
+    let t = typed(
+        "(define f = {fn [forall (N : usize) with [Le N 8]]
+    |pad : [Array u8 (- 8 N)] one : [Array u8 1] -> [Array u8 (- 9 N)]|
+    (append pad one)})",
+    );
+    assert_eq!(t.reports, [] as [&str; 0]);
+    let t = typed(&format!(
+        "{UP_DOWN}(define a = {{fn [forall (N : usize) with [Le N 8]] |x : [Up (- 8 N) 1] -> [Array u8 (- 9 N)]| x}})
+(define b = {{fn [forall (N : usize) with [Le N 8]] |x : [Dn 9 (+ N 1)] -> [Array u8 (- 8 N)]| x}})
+(define c = {{fn [forall (N : usize) with [Lt 0 N] [Le N 10]] |x : [Dn 9 (- N 1)] -> [Array u8 (- 10 N)]| x}})
+(define d = {{fn [forall (N : usize) with [Le N 3]] |x : [Dn 9 (- 3 N)] -> [Array u8 (+ N 6)]| x}})
+(define e = {{fn [forall (N : usize) with [Lt 5 N] [Le N 9]] |x : [Dn 3 (- 9 N)] -> [Array u8 (- N 6)]| x}})
+(define f = {{fn [forall (N : usize) with [Le N 9]] |x : [Dn 9 (- 9 N)] -> [Array u8 N]| x}})
+(define g = {{fn [forall (N : usize) with [Le N 7]] |x : [Dn (- 9 N) 2] -> [Array u8 (- 7 N)]| x}})
+(define h = {{fn [forall (N : usize) (M : usize) with [Le M N]] |x : [Dn (+ N 1) (+ M 1)] -> [Array u8 (- N M)]| x}})
+(define i = {{fn [forall (N : usize) (M : usize) with [Le N 8] [Lt 7 M]] |x : [Up (- 8 N) (- M 8)] -> [Array u8 (- M N)]| x}})
+(define j = {{fn [forall (N : usize) (M : usize) with [Le M 5]] |x : [Dn (+ N 5) (- 5 M)] -> [Array u8 (+ N M)]| x}})
+(define k = {{fn [forall (N : usize) with [Le N 8]] |x : [Array u8 (- 9 N)] -> [Array u8 1]| (take [1] [(- 8 N)] x)}})"
+    ));
+    assert_eq!(t.reports, [] as [&str; 0]);
+    let refused = [
+        ("[Dn 9 (+ N M)]", "(- 9 (+ M N))"),
+        ("[Up (- 8 N) M]", "(- (+ 8 M) N)"),
+        ("[Up (- N M) 1]", "(- (+ 1 N) M)"),
+        ("[Up (- 8 N) 4294967295]", "(+ 4294967295 (- 8 N))"),
+        ("[Dn 1 (+ N 3)]", "(- 1 (+ 3 N))"),
+    ];
+    for (ty, shown) in refused {
+        let t = typed(&format!(
+            "{UP_DOWN}(define f = {{fn [forall (N : usize) (M : usize)] |x : {ty} -> Unit| ()}})"
+        ));
+        let want = format!("src/main.tsc:3: error (type): {shown} cannot be one expression");
+        assert_eq!(t.reports, [want], "{ty}");
+    }
+}
+
 #[test]
 fn an_alias_that_nests_is_reported_where_it_is_used() {
     // #alias_value_flattening, #nested_expressions_flatten: one error, at the

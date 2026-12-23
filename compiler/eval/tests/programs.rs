@@ -1879,6 +1879,25 @@ fn a_max_of_zeros_is_zero() {
 }
 
 #[test]
+fn literal_offsets_combine_in_a_program_that_runs() {
+    // #nested_expressions_flatten: (+ (- 8 N) 1) is (- 9 N)
+    let r = run("(define f = {fn [forall (N : usize) with [Le N 8]]
+             |pad : [Array u8 (- 8 N)] one : [Array u8 1] -> [Array u8 (- 9 N)]|
+             (append pad one)})
+         (define wide = {fn [forall (N : usize)] |xs : [Array u8 N] -> usize| (value_of [N])})
+         (define g = {fn [forall (N : usize) with [Le N 8]]
+             |pad : [Array u8 (- 8 N)] one : [Array u8 1] -> usize|
+             (wide (append pad one))})
+         (define main = {fn |-> Unit| (do
+             (let p : [Array u8 5] = (array [u8] 1 2 3 4 5))
+             (let all = (f [3] p (array 9_u8)))
+             (print (to_string all.5))
+             (print (to_string (g [3] p (array 9_u8))))
+             (print (to_string (g [8] (array [u8]) (array 9_u8)))))})");
+    assert_eq!(r.ok(), "9\n6\n1\n");
+}
+
+#[test]
 fn a_struct_whose_field_has_no_type_in_generic_code_runs() {
     // #nested_expressions_flatten: in f and g the length of xs is no one
     // expression, but neither reads it. Every copy has a number there
