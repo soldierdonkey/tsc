@@ -484,11 +484,13 @@ impl<'a> Checker<'a> {
         if self.aliases.contains_key(&id) {
             return None;
         }
-        // #alias_parameters: each parameter appears in the expansion
+        // #alias_parameters: each parameter appears in the expansion. One with
+        // an error may not show it, and is reported where it is
         let mut free = HashSet::new();
         expansion.free_params(&mut free);
+        let unknown = expansion.has_error();
         for (p, written) in params.iter().zip(&header.params) {
-            if !free.contains(p) {
+            if !unknown && !free.contains(p) {
                 let span = match written {
                     ast::TypeParam::Type(i) => i.span,
                     ast::TypeParam::Value { span, .. } => *span,
@@ -520,7 +522,7 @@ impl<'a> Checker<'a> {
             return Ty::Error;
         };
         let s: ty::Subst = params.into_iter().zip(args).collect();
-        expansion.subst(&s)
+        self.flat(expansion.subst(&s), span)
     }
 
     // ---- traits (#trait_declarations) ----
@@ -781,8 +783,9 @@ impl<'a> Checker<'a> {
             for a in &goal.args {
                 a.free_params(&mut free);
             }
+            let unknown = goal.args.iter().any(ty::GArg::has_error);
             for p in &fa {
-                if !free.contains(p) {
+                if !unknown && !free.contains(p) {
                     let n = c.params.name(*p).to_string();
                     let shown = c.show_goal(&goal);
                     c.error(
@@ -920,11 +923,10 @@ impl<'a> Checker<'a> {
                 let sig = c.fn_sig(f, e.value.span);
                 let mut got = sig.ty.clone();
                 got.optional = 0;
-                if !ty::same(
-                    &Ty::Fn(Box::new(got.clone())),
-                    &Ty::Fn(Box::new(want.clone())),
-                ) {
-                    let w = c.show(&Ty::Fn(Box::new(want.clone())));
+                let (got, want) = (Ty::Fn(Box::new(got)), Ty::Fn(Box::new(want)));
+                // an error is reported where it is
+                if !got.has_error() && !want.has_error() && !ty::same(&got, &want) {
+                    let w = c.show(&want);
                     c.error(
                         category::IMPL,
                         e.value.span,

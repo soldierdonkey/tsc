@@ -744,8 +744,8 @@ impl<'a> Checker<'a> {
         });
         // whether an argument's type holds a value argument that cannot be
         // one expression (#nested_expressions_flatten). Nothing has reported
-        // it: this is from an alias or a function used as a value, where it is
-        // not checked yet
+        // it: this is from a function used as a value, where it is not checked
+        // yet
         let nested = s.values().any(|g| match g {
             GArg::Ty(t) => {
                 let mut bad = false;

@@ -565,3 +565,55 @@ fn a_field_read_is_reported_once() {
         assert_eq!(t.reports, [format!("src/main.tsc:5: {BX_NESTS}")], "{item}");
     }
 }
+
+#[test]
+fn an_alias_that_nests_is_reported_where_it_is_used() {
+    // #alias_value_flattening, #nested_expressions_flatten: one error, at the
+    // use, wherever a type is written
+    let cases = [
+        "(define f = {fn [forall (M : usize)] |b : [Up (max M 3)] -> Unit| ()})",
+        "(define f = {fn [forall (M : usize)] |b : [Bx M] -> [Up (max M 3)]| (panic \"\")})",
+        "(define f = {fn [forall (M : usize)] |b : [Bx M] -> Unit| (do (let x : [Up (max M 3)] = (panic \"\")) ())})",
+        "(define f = {fn [forall (M : usize)] |b : [List [Up (max M 3)]] -> Unit| ()})",
+        "(struct [S (M : usize)] |xs : [Up (max M 3)]|)",
+        "(type [Up2 (M : usize)] = [Up (max M 3)])",
+        "(type [Up2 (M : usize)] = [Up (max M 3)])\n(define f = {fn [forall (K : usize)] |b : [Up2 K] -> Unit| ()})",
+        "(define f = {fn [forall (M : usize) with [Show [Up (max M 3)]]] |b : [Bx M] -> Unit| ()})",
+        "(impl [forall (M : usize)] [Show [Up (max M 3)]] show = {fn |b : [Bx M] -> string| \"\"})",
+    ];
+    for text in cases {
+        let t = typed(&format!(
+            "{BX}(type [Up (N : usize)] = [Array u8 (+ N 1)])
+(trait [Show T] show : [T -> string])
+{text}"
+        ));
+        assert_eq!(t.reports, [format!("src/main.tsc:4: {BX_NESTS}")], "{text}");
+    }
+    let t = typed(
+        "(type [Up (N : usize)] = [Array u8 (+ N 1)])
+(type [Up2 (M : usize)] = [Up (+ M 1)])
+(define f = {fn [forall (M : usize)] |b : [Up (+ M 1)] c : [Up2 M] -> [Array u8 (+ M 2)]| (if true b c)})
+(define g = {fn |b : [Up (max 2 3)] -> [Array u8 4]| b})",
+    );
+    assert_eq!(t.reports, [] as [&str; 0]);
+}
+
+#[test]
+fn an_error_in_a_type_is_not_reported_as_a_missing_parameter() {
+    // #alias_parameters, #bound_names, #impl_parameters_in_header: the type
+    // that has the error may be what names the parameter
+    let t = typed(
+        "(trait [Show T] show : [T -> string])
+(type [Q T] = [Array T])
+(impl [forall (M : usize)] [Show [Array M]] show = {fn |x : [Array u8 M] -> string| \"\"})
+(define f = {fn [forall (M : usize) with [Show [Array M]]] |b : [Array u8 M] -> Unit| ()})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:2: error (type): Array takes two type arguments",
+            "src/main.tsc:3: error (type): Array takes two type arguments",
+            "src/main.tsc:4: error (type): Array takes two type arguments",
+        ]
+    );
+}

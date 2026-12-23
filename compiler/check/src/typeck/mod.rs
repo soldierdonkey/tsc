@@ -900,7 +900,8 @@ impl<'a> Checker<'a> {
                 for a in &g.args {
                     a.free_params(&mut free);
                 }
-                if free.is_empty() {
+                // an error may hide one, and is reported where it is
+                if free.is_empty() && !g.args.iter().any(GArg::has_error) {
                     self.error(
                         category::IMPL,
                         b.span,
