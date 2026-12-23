@@ -260,8 +260,8 @@ prints `hi`, but `[Up (max M 3)]` is an error (`#alias_value_flattening`):
 
 `check_flat` runs only on the result of a call. `nested` in `apply` then finds
 such a type in an argument, and leaves the bounds unproved. Once each of the
-four places runs `check_flat` and gives an error type, `nested` can go. Where
-a pattern reports it is [open](#where-a-pattern-reports-it).
+four places runs `check_flat` and gives an error type, `nested` can go. A
+pattern reports it where it reads the field ([Decisions](#decisions)).
 
 ### Expressions in a bound
 
@@ -383,6 +383,7 @@ Settled on 2026-12-22. Change them here if the plan changes.
 | Topic | Decision |
 |-------|----------|
 | Order | Crashes and wrong text first, then invalid programs that are accepted, then valid programs that are refused, then messages. |
+| Nested value arguments in a pattern | The error is at the pattern that reads the field: any pattern other than `_` on a field whose type is left nested. `_` and `..` read nothing, so they are fine, and so is the type `[Bx (max M 3)]` where it is written. `#nested_expressions_flatten` gets patterns in its list of places, with an example. |
 
 ## Steps
 
@@ -403,7 +404,8 @@ One commit or a few for each, with a test that fails before the fix.
 - [ ] [Annotations that differ in kind](#annotations-that-differ-in-kind).
 - [ ] Nested value arguments, [from an impl's
       output](#nested-value-arguments-from-an-impls-output) and [with no
-      call](#nested-value-arguments-with-no-call). Once the rule is checked
+      call](#nested-value-arguments-with-no-call). Add patterns to
+      `#nested_expressions_flatten`, as [decided](#decisions). Once the rule is checked
       everywhere, take `#nested_expressions_flatten` out of Checks left for
       later in `compiler/README.md`.
 - [ ] [Expressions in a bound](#expressions-in-a-bound). Take
@@ -427,25 +429,11 @@ One commit or a few for each, with a test that fails before the fix.
 - `compiler/eval/src/text.rs`, `compiler/eval/src/interp.rs`
 - Tests in `compiler/check/tests/` and `compiler/eval/tests/`
 - `compiler/README.md`
-- `spec/value-parameters.tscd`, for the open question
+- `spec/value-parameters.tscd`, for nested value arguments in a pattern
 
 ## Open questions
 
-It blocks only the part of its step that is about patterns.
-
-### Where a pattern reports it
-
-`#nested_expressions_flatten` says that a nested value argument is an error
-where the parameters are filled in: at a call, in an alias's expansion, or in
-an impl's output read off at lookup. A field is read by a call of its accessor
-(`#accessor_functions`). A pattern is none of these, yet its binding gets a
-type with the parameters filled in.
-
-- [ ] Where is the error, in `(match b (Bx xs = q) => ...)` with a `b` of type
-  `[Bx (max M 3)]`? Options: (a) at the binding `q`, so a `_` in its place is
-  fine; or (b) at the type `[Bx (max M 3)]`, where it is written, for any field
-  that it leaves nested, used or not. Leaning: (a), since it is where a field
-  read has it, and (b) refuses programs that never use the field.
+None.
 
 ## Notes
 
@@ -467,3 +455,9 @@ type with the parameters filled in.
   `apply` for a define). A wrong argument is now reported with the
   parameter's name, as for a define: "expected a u8 for x", not "for argument 1
   of f".
+- 2026-12-22, where a pattern reports a nested value argument: considered (a) at
+  the pattern that reads the field, and (b) at the type, where it is written, for
+  any field that it leaves nested. Chose (a): a pattern and a field read then
+  agree (`#accessor_functions`), and (b) refuses programs that never use the
+  field. It is any pattern other than `_`, not only a binding, since one such as
+  `(array x ..)` works with the nested length too.
