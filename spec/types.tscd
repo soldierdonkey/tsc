@@ -162,7 +162,7 @@ Never  ; a type with no values
 ;   list are not part of the type, but the order of its parameters is, and so
 ;   is what each takes: a type, or a value of a kind
 ;   (#value_parameter_syntax).
-;   why?: type arguments are given by position (#type_argument_order), and one
+;   why: type arguments are given by position (#type_argument_order), and one
 ;   that fits a parameter never fits one that takes something else
 ;   (#parameter_kind_errors)
 ; - #functions_not_comparable Function values cannot be compared: no

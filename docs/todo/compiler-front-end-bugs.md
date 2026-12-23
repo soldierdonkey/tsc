@@ -7,13 +7,15 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 8/13 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 8/20 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
-Each was reproduced on 2026-12-22, at 17e7545. Each program is a whole
+Each was reproduced on 2026-12-22, at 17e7545 or, for those found on the way, at
+2e61127. Each program is a whole
 `src/main.tsc`. First come crashes and wrong text, then invalid programs that
-are accepted, then valid programs that are refused, then messages.
+are accepted, then valid programs that are refused, then messages, then what
+only the spec has to say.
 
 | Bug | What happens | Where in `compiler/check/src` |
 | --- | --- | --- |
@@ -27,11 +29,21 @@ are accepted, then valid programs that are refused, then messages.
 | [Nested value arguments from an impl's output](#nested-value-arguments-from-an-impls-output) | Fixed: it was accepted | `typeck/lookup.rs`, `by_impl`; `typeck/call.rs`, `apply` |
 | [Nested value arguments with no call](#nested-value-arguments-with-no-call) | Fixed: it was accepted, and bounds were not proved | `typeck/call.rs`, `flat`, and what calls it |
 | [Expressions in a bound](#expressions-in-a-bound) | Accepted | `typeck/mod.rs`, `lower_bound` |
+| [An expression in an impl's input](#an-expression-in-an-impls-input) | Accepted | `typeck/mod.rs`, `lower_bound` |
+| [An alias nested in itself](#an-alias-nested-in-itself) | Accepted | `ty.rs`, `same`; the expansion of an alias in `typeck/mod.rs` |
+| [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind) | Accepted | `ty.rs`; `typeck/call.rs`, `flat` |
 | [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [A let-bound generic fn that its bounds settle](#a-let-bound-generic-fn-that-its-bounds-settle) | A valid use is refused | `typeck/expr.rs`, `settled` |
+| [Literal offsets on the left of a subtraction](#literal-offsets-on-the-left-of-a-subtraction) | A valid program is refused | `ty.rs`, `norm_op` |
+| [When two lists of bounds are the same](#when-two-lists-of-bounds-are-the-same) | A valid program is refused | `ty.rs`, `same` |
 | [Advice that drops type arguments](#advice-that-drops-type-arguments) | The message gives advice that cannot work | `typeck/expr.rs`, `settled` |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | The message is wrong | `typeck/lookup.rs`, `nobody_gave` |
+| [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | The message is wrong | `typeck/call.rs`, `apply` |
+| [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | The category and the message are wrong | `typeck/expr.rs`, `settled` |
+| [Parameters that a call gives nothing](#parameters-that-a-call-gives-nothing) | Right, but the spec does not say so | none |
+| [Type arguments for a parameter of a generic type](#type-arguments-for-a-parameter-of-a-generic-type) | Right, but the spec does not say so | none |
+| [The names in a type argument](#the-names-in-a-type-argument) | A temporary choice, with no question in the spec | none |
 
 ### A generic fn literal called where it is written
 
@@ -334,6 +346,56 @@ parameters (`#bound_value_arguments`). A trait's bound is not checked for it in
 `lower_bound`. Until it is, `compiler/README.md` names the rule under [Checks
 left for later](../../compiler/README.md#checks-left-for-later).
 
+### An expression in an impl's input
+
+An impl's input holds no expression (`#impl_value_arguments`), but none is
+refused. This impl is accepted, and never matches:
+
+```
+(type [Up (N : usize)] = [Array u8 (+ N 1)])
+(impl [forall (M : usize)] [Show [Up M]]
+    show = {fn |b : [Up M] -> string| "up"})
+```
+
+It was found while fixing [nested value
+arguments](#nested-value-arguments-with-no-call), and is not one of them:
+`(+ M 1)` is one expression.
+
+It is fixed with [expressions in a bound](#expressions-in-a-bound), since one
+rule says both (`#where_expressions_appear`). `lower_bound` reads a header as it
+reads a bound, and both need a look inside types and through aliases.
+
+### An alias nested in itself
+
+```
+(type [P X] = [[forall T] T X -> u8])
+(define k = {fn |g : [P [P u8]] -> u8| 1_u8})
+(define z : [[[forall A] A [[forall B] A u8 -> u8] -> u8] -> u8] = k)
+(define main = {fn |-> Unit| (print "hi")})
+```
+
+It prints `hi`. It should be a type mismatch at `z`, as it is with the alias
+written out: the inner function of `k` takes its own T, while that of `z` takes
+the outer A.
+
+Both forall lists of `[P [P u8]]` have the same parameter, since the expansion
+of an alias is used again as it is. `same` in `ty.rs` renames A to it, and the
+inner list then captures it. Likely fix: give each expansion parameters of its
+own, or rename both lists to fresh ones in `same`.
+
+### A value that does not fit its kind
+
+```
+(type [Mi (A : usize) (B : usize)] = [Array u8 (- A B)])
+(define f = {fn |a : [Mi 2 5] -> Unit| ()})
+(define main = {fn |-> Unit| (print "hi")})
+```
+
+It prints `hi`. The length is -3, which does not fit a usize, so it is an error
+(`#value_argument_fits_kind`). A value that parameters are filled in to is
+checked at a call only. The places that `flat` in `typeck/call.rs` covers for a
+nested value need this check too.
+
 ### Some type arguments for a let-bound generic fn
 
 ```
@@ -394,6 +456,40 @@ takes a local too, so the names in `settled` can do the same when the local is
 generic (`LocalTy::generic`). A parameter with a generic type is not. A pinned
 name calls `name_expr`, not `settled`, so it would keep its message.
 
+### Literal offsets on the left of a subtraction
+
+```
+(define f = {fn [forall (N : usize) with [Le N 8]]
+    |pad : [Array u8 (- 8 N)] one : [Array u8 1] -> [Array u8 (- 9 N)]|
+    (append pad one)})
+(define main = {fn |-> Unit| (print "hi")})
+```
+
+It is refused, "(+ 1 (- 8 N)) cannot be one expression". It should print `hi`: a
+result is flattened when it fits in one expression, and `(- 9 N)` is one
+(`#nested_expressions_flatten`). In the same way, `(- 9 (+ N 1))` is `(- 8 N)`.
+The list of that rule shows offsets on the right only, so it gets these too.
+
+### When two lists of bounds are the same
+
+The bounds of a generic function are part of its type (`#forall_bounds`), but no
+rule says when two lists of them are the same. The compiler compares them one by
+one, in order, so both of these are type mismatches:
+
+```
+(trait [Aa T] aa : [T -> u8])
+(trait [Bb T] bb : [T -> u8])
+(define a : [[forall T with [Aa T] [Bb T]] T -> u8] =
+    {fn [forall T with [Bb T] [Aa T]] |x : T -> u8| (aa x)})
+(define b : [[forall T with [Aa T] [Aa T]] T -> u8] =
+    {fn [forall T with [Aa T]] |x : T -> u8| (aa x)})
+```
+
+Both should be fine, as [decided](#decisions): the lists are compared as sets. A
+repeated bound "means the same" already (`#duplicate_bounds`). The spec says so
+at `#forall_bounds`. The order still says which bound settles an output
+(`#bounds_settle_outputs`), so what a fn's own bounds settle must not change.
+
 ### Advice that drops type arguments
 
 ```
@@ -432,74 +528,80 @@ open.
 parameter that is still open. A fix needs to know which type arguments were
 written, or settled by an argument.
 
-## Decisions
+### A second report for an open value parameter
 
-Settled on 2026-12-22. Change them here if the plan changes.
+```
+(struct [N (Size : usize)] |xs : [Array u8 (+ Size 1)]|)
+(define f = {fn [forall (M : usize)] |a : [Array u8 M] -> Unit|
+    (do (let n = (N xs = a)) ())})
+(define main = {fn |-> Unit| (print "hi")})
+```
 
-| Topic | Decision |
-|-------|----------|
-| Order | Crashes and wrong text first, then invalid programs that are accepted, then valid programs that are refused, then messages. |
-| Nested value arguments in a pattern | The error is at the pattern that reads the field: any pattern other than `_` on a field whose type is left nested. `_` and `..` read nothing, so they are fine, and so is the type `[Bx (max M 3)]` where it is written. `#nested_expressions_flatten` gets patterns in its list of places, with an example. |
+The first report is right, "nothing settles Size; write N [Size]". A second one
+follows from it, "expected an [Array u8 (+ 1 Size)] for xs, found an [Array u8
+M]", and should not be there.
 
-## Steps
+An open type parameter becomes an error type in `apply`, which fits anything. An
+open value parameter has nothing like that, so a type that holds it is compared.
+`(rest b.xs)` against a written type gives a second report for the same reason.
 
-One commit or a few for each, with a test that fails before the fix.
+### A bare variant whose type argument is missing
 
-- [x] [A generic fn literal called where it is
-      written](#a-generic-fn-literal-called-where-it-is-written).
-- [x] [A field default that builds its own
-      type](#a-field-default-that-builds-its-own-type).
-- [x] [The text of a fn in a generic type's
-      default](#the-text-of-a-fn-in-a-generic-types-default).
-- [x] [The text of a fn whose type holds a generic
-      one](#the-text-of-a-fn-whose-type-holds-a-generic-one).
-- [x] [A generic fn literal used as a
-      value](#a-generic-fn-literal-used-as-a-value), and [one whose value is
-      dropped](#a-generic-fn-whose-value-is-dropped). Update the temporary
-      choice in `compiler/README.md`.
-- [x] [Annotations that differ in kind](#annotations-that-differ-in-kind).
-- [x] Nested value arguments, [from an impl's
-      output](#nested-value-arguments-from-an-impls-output) and [with no
-      call](#nested-value-arguments-with-no-call). Add patterns to
-      `#nested_expressions_flatten`, as [decided](#decisions). Once the rule is
-      checked everywhere, take `#nested_expressions_flatten` out of Checks left
-      for later in `compiler/README.md`.
-- [ ] [Expressions in a bound](#expressions-in-a-bound). Take
-      `#bound_value_arguments` out of the same sentence there. The step that
-      takes out the last of the two rules deletes the sentence.
-- [x] A call of a let-bound generic fn, with [some type
-      arguments](#some-type-arguments-for-a-let-bound-generic-fn) and with
-      [named arguments](#named-arguments-for-a-let-bound-generic-fn).
-- [ ] [A let-bound generic fn that its bounds
-      settle](#a-let-bound-generic-fn-that-its-bounds-settle).
-- [ ] [Advice that drops type arguments](#advice-that-drops-type-arguments).
-- [ ] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
-- [ ] Settle the [open questions](#open-questions), then delete this todo with
-      its `docs/TODO.md` row and its row in the roadmap.
+A bare `Option.None` where an `[Option i32]` is expected should be the error
+`uncalled_variant`, "write (Option.None [i32])". `#uncalled_variant` says that
+it replaces the error for a missing type argument. It is `type` instead,
+"nothing settles T; write Option.None [T]". A let with an annotation always gave
+that. A fn's output and a branch gave `type_mismatch` before [a generic fn
+literal used as a value](#a-generic-fn-literal-used-as-a-value) was fixed. The
+category matters, since a doc example states it (`#outcome_category`).
 
-## Files
+In `expr`, an annotation, an output and a parameter are one check, since the
+type written there is known. A branch, an arm and a list item need the type of
+the other one.
 
-- `compiler/check/src/typeck/call.rs`, `compiler/check/src/typeck/expr.rs`,
-  `compiler/check/src/typeck/items.rs`, `compiler/check/src/typeck/lookup.rs`,
-  `compiler/check/src/typeck/mod.rs`, `compiler/check/src/typeck/pat.rs`,
-  `compiler/check/src/mono.rs`,
-  `compiler/check/src/growth.rs`, `compiler/check/src/ir.rs`,
-  `compiler/check/src/deps.rs`, `compiler/check/src/ty.rs`
-- `compiler/eval/src/text.rs`, `compiler/eval/src/interp.rs`
-- Tests in `compiler/check/tests/` and `compiler/eval/tests/`
-- `compiler/README.md`
-- `spec/generics.tscd`, for what uses a generic function as a value, and
-  `spec/conventions.tscd`, for examples that are only one
-- `spec/types.tscd`, for the kinds in a forall list
-- `spec/declarations.tscd`, for a default that builds its own type
-- `spec/canonical-text.tscd`, for a fn in a generic type's default, and for a fn
-  whose type holds a generic one
-- `spec/value-parameters.tscd`, for nested value arguments in a pattern
+### Parameters that a call gives nothing
 
-## Open questions
+A call gives a parameter nothing if it leaves it out (`#omitted_arguments`), or
+if the parameter is a field that `..source` copies (`#copy_source`). In both
+calls here, such a parameter has the type `[Array u8 (+ (max M 3) 1)]`, or holds
+it, which cannot be one expression:
 
-They block no step, but must be settled before the last one, which deletes this
-todo.
+```
+(define g = {fn [forall (N : usize)]
+    |a : [Array u8 N]
+     b : [Option [Array u8 (+ N 1)]] = (Option.None [[Array u8 (+ N 1)]])
+        -> usize|
+    (value_of [N])})
+(define f = {fn [forall (M : usize)] |x : [Array u8 (max M 3)] -> usize| (g x)})
+
+(struct [Bn (N : usize)] |n : u8 xs : [Array u8 (+ N 1)]|)
+(define h = {fn [forall (M : usize)] |b : [Bn (max M 3)] -> [Bn (max M 3)]|
+    (Bn ..b n = 2)})
+```
+
+Both are accepted and run. `#nested_expressions_flatten` says "at a call", which
+can be read as the function's whole type, or as what the call gives and gets.
+
+Both stay as they are, as [decided](#decisions). The spec says so at
+`#nested_expressions_flatten`, with an example of the copy, and tests keep both.
+
+### Type arguments for a parameter of a generic type
+
+A parameter can have the type of a generic function
+(`#generic_function_type`), and so can a field. In
+
+```
+(define h = {fn |g : [[forall T] T -> T] -> u8| (g [u8] 1)})
+```
+
+`(g [u8] 1)` is an error, "g takes no type arguments", though they may follow
+any name of a generic function (`#type_argument_order`). `(g 1_u8)` is fine. To
+pass `g` on gives the advice "write g [T]", which gives the same error again. No
+call of such a fn ever runs, since no generic function can be passed to it
+(`#unsettled_type_parameter`).
+
+It stays an error, as [decided](#decisions). `#open_generic_function_values`
+gets a note, since its answer decides it.
 
 ### The names in a type argument
 
@@ -525,148 +627,101 @@ It hardly matters today. A generic function can't be passed without its type
 arguments (`#unsettled_type_parameter`), so no call can run a function that
 takes one.
 
-- [ ] Whose names of type parameters does a type argument have in canonical
-      text? The options:
-  - (a) Leave it, as an open question of the spec that is deferred past 1.0,
-    beside `#open_generic_function_values`. The compiler keeps its temporary
-    choice, the names of the place.
-  - (b) Fixed names, given by position. One type then has one text, but it is a
-    new form of text, with names that nobody wrote.
-  - (c) Say in the spec that they are those of the place. It is cheap, but one
-    value then has several texts.
+It stays open, as [decided](#decisions). It becomes an open question of the spec
+beside `#open_generic_function_values`, deferred past 1.0, with its row in the
+roadmap. It has to name both cases, data and a function's groups. The temporary
+choice in `compiler/README.md` then cites it.
 
-  Leaning: (a). It can only matter once a generic function can be passed, and
-  that design has to say how such types compare. If it is settled now, (b) is
-  the only one that gives one value one text.
+## Decisions
 
-### Type arguments for a parameter of a generic type
+Settled on 2026-12-22. Change them here if the plan changes.
 
-A parameter can have the type of a generic function
-(`#generic_function_type`), and so can a field. In
+| Topic | Decision |
+|-------|----------|
+| Order | Crashes and wrong text first, then invalid programs that are accepted, then valid programs that are refused, then messages. |
+| Nested value arguments in a pattern | The error is at the pattern that reads the field: any pattern other than `_` on a field whose type is left nested. `_` and `..` read nothing, so they are fine, and so is the type `[Bx (max M 3)]` where it is written. `#nested_expressions_flatten` gets patterns in its list of places, with an example. |
+| Parameters that a call gives nothing | They do not count: a call counts the parameters that it gives, and its result. A parameter that is left out, or a field that `..source` copies, may have a type that stays nested. `#nested_expressions_flatten` says so. |
+| Literal offsets | They combine with a literal on the left of `-` too: `(+ (- 8 N) 1)` is `(- 9 N)`, and `(- 9 (+ N 1))` is `(- 8 N)`. `#nested_expressions_flatten` lists them. |
+| Two lists of bounds | They are compared as sets: neither the order nor a repeated bound makes two generic function types differ. `#forall_bounds` says so. |
+| The names in a type argument | Left open, as an open question of the spec that is deferred past 1.0. The compiler keeps its temporary choice. |
+| Type arguments for a parameter of a generic type | `(g [u8] 1)` stays an error, with a note at `#open_generic_function_values`. |
+| Bugs found on the way | Those in [the bugs](#the-bugs-in-order) are fixed here, each in a step of its own, but an expression in an impl's input is refused with the bounds. |
 
-```
-(define h = {fn |g : [[forall T] T -> T] -> u8| (g [u8] 1)})
-```
+## Steps
 
-`(g [u8] 1)` is an error, "g takes no type arguments", though they may follow
-any name of a generic function (`#type_argument_order`). `(g 1_u8)` is fine. To
-pass `g` on gives the advice "write g [T]", which gives the same error again. No
-call of such a fn ever runs, since no generic function can be passed to it
-(`#unsettled_type_parameter`).
+One commit or a few for each, with a test that fails before the fix.
 
-- [ ] May such a name be given type arguments? The options:
-  - (a) Leave it an error, with a note at `#open_generic_function_values`,
-    whose answer decides it.
-  - (b) Allow it, in a step of its own beside [a let-bound generic fn that its
-    bounds settle](#a-let-bound-generic-fn-that-its-bounds-settle).
-    Monomorphization then needs a case for a use with no fn literal.
+- [x] [A generic fn literal called where it is
+      written](#a-generic-fn-literal-called-where-it-is-written).
+- [x] [A field default that builds its own
+      type](#a-field-default-that-builds-its-own-type).
+- [x] [The text of a fn in a generic type's
+      default](#the-text-of-a-fn-in-a-generic-types-default).
+- [x] [The text of a fn whose type holds a generic
+      one](#the-text-of-a-fn-whose-type-holds-a-generic-one).
+- [x] [A generic fn literal used as a
+      value](#a-generic-fn-literal-used-as-a-value), and [one whose value is
+      dropped](#a-generic-fn-whose-value-is-dropped). Update the temporary
+      choice in `compiler/README.md`.
+- [x] [Annotations that differ in kind](#annotations-that-differ-in-kind).
+- [x] Nested value arguments, [from an impl's
+      output](#nested-value-arguments-from-an-impls-output) and [with no
+      call](#nested-value-arguments-with-no-call). Add patterns to
+      `#nested_expressions_flatten`, as [decided](#decisions). Once the rule is
+      checked everywhere, take `#nested_expressions_flatten` out of Checks left
+      for later in `compiler/README.md`.
+- [ ] Value arguments, as [decided](#decisions): [literal offsets on the left of
+      a subtraction](#literal-offsets-on-the-left-of-a-subtraction), and what
+      the spec says of [parameters that a call gives
+      nothing](#parameters-that-a-call-gives-nothing).
+- [ ] [Expressions in a bound](#expressions-in-a-bound), and [in an
+      impl's input](#an-expression-in-an-impls-input). Take
+      `#bound_value_arguments` and `#impl_value_arguments` out of the same
+      sentence there. The step that takes out its last rule deletes it.
+- [ ] [An alias nested in itself](#an-alias-nested-in-itself).
+- [ ] [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind).
+      Take `#value_argument_fits_kind` out of that sentence too.
+- [x] A call of a let-bound generic fn, with [some type
+      arguments](#some-type-arguments-for-a-let-bound-generic-fn) and with
+      [named arguments](#named-arguments-for-a-let-bound-generic-fn).
+- [ ] [A let-bound generic fn that its bounds
+      settle](#a-let-bound-generic-fn-that-its-bounds-settle).
+- [ ] [When two lists of bounds are the
+      same](#when-two-lists-of-bounds-are-the-same).
+- [ ] [Advice that drops type arguments](#advice-that-drops-type-arguments).
+- [ ] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
+- [ ] [A second report for an open value
+      parameter](#a-second-report-for-an-open-value-parameter).
+- [ ] [A bare variant whose type argument is
+      missing](#a-bare-variant-whose-type-argument-is-missing).
+- [ ] What only the spec has to say: [type arguments for a parameter of a
+      generic type](#type-arguments-for-a-parameter-of-a-generic-type), and [the
+      names in a type argument](#the-names-in-a-type-argument) as an open
+      question with its row in the roadmap.
+- [ ] Delete this todo with its `docs/TODO.md` row and its row in the roadmap.
 
-  Leaning: (a). It refuses only code that can never run.
+## Files
 
-### A bare variant whose type argument is missing
+- `compiler/check/src/typeck/call.rs`, `compiler/check/src/typeck/expr.rs`,
+  `compiler/check/src/typeck/items.rs`, `compiler/check/src/typeck/lookup.rs`,
+  `compiler/check/src/typeck/mod.rs`, `compiler/check/src/typeck/pat.rs`,
+  `compiler/check/src/mono.rs`,
+  `compiler/check/src/growth.rs`, `compiler/check/src/ir.rs`,
+  `compiler/check/src/deps.rs`, `compiler/check/src/ty.rs`
+- `compiler/eval/src/text.rs`, `compiler/eval/src/interp.rs`
+- Tests in `compiler/check/tests/` and `compiler/eval/tests/`
+- `compiler/README.md`
+- `spec/generics.tscd`, for what uses a generic function as a value, and
+  `spec/conventions.tscd`, for examples that are only one
+- `spec/types.tscd`, for the kinds in a forall list
+- `spec/declarations.tscd`, for a default that builds its own type
+- `spec/canonical-text.tscd`, for a fn in a generic type's default, and for a fn
+  whose type holds a generic one
+- `spec/value-parameters.tscd`, for nested value arguments in a pattern
 
-A bare `Option.None` where an `[Option i32]` is expected should be the error
-`uncalled_variant`, "write (Option.None [i32])". `#uncalled_variant` says that
-it replaces the error for a missing type argument. It is `type` instead,
-"nothing settles T; write Option.None [T]". A let with an annotation always gave
-that. A fn's output and a branch gave `type_mismatch` before [a generic fn
-literal used as a value](#a-generic-fn-literal-used-as-a-value) was fixed. The
-category matters, since a doc example states it (`#outcome_category`).
+## Open questions
 
-- [ ] Where is this fixed? The options:
-  - (a) In a step of its own, among the messages.
-  - (b) As a part of [advice that drops type
-    arguments](#advice-that-drops-type-arguments).
-  - (c) Nowhere yet, with a note in `compiler/README.md`.
-
-  Leaning: (a). In `expr`, an annotation, an output and a parameter are one
-  check, since the type written there is known. A branch, an arm and a list item
-  need the type of the other one.
-
-### When two lists of bounds are the same
-
-The bounds of a generic function are part of its type (`#forall_bounds`), but no
-rule says when two lists of them are the same. The compiler compares them one by
-one, in order, so both of these are type mismatches:
-
-```
-(trait [Aa T] aa : [T -> u8])
-(trait [Bb T] bb : [T -> u8])
-(define a : [[forall T with [Aa T] [Bb T]] T -> u8] =
-    {fn [forall T with [Bb T] [Aa T]] |x : T -> u8| (aa x)})
-(define b : [[forall T with [Aa T] [Aa T]] T -> u8] =
-    {fn [forall T with [Aa T]] |x : T -> u8| (aa x)})
-```
-
-- [ ] Do the order of the bounds and a repeated bound count? The options:
-  - (a) Leave it, as an open question of the spec with its own row in the
-    roadmap.
-  - (b) Both count, as in the compiler now. The spec says so at
-    `#forall_bounds`.
-  - (c) Neither counts: the lists are compared as sets.
-
-  Leaning: (b). It is one sentence, and the order already has a meaning: it says
-  which bound settles an output (`#bounds_settle_outputs`). But
-  `#duplicate_bounds` says that a repeated bound "means the same", so the
-  sentence must say that the type still differs.
-
-### Parameters that a call gives nothing
-
-A call gives a parameter nothing if it leaves it out (`#omitted_arguments`), or
-if the parameter is a field that `..source` copies (`#copy_source`). In both
-calls here, such a parameter has the type `[Array u8 (+ (max M 3) 1)]`, or holds
-it, which cannot be one expression:
-
-```
-(define g = {fn [forall (N : usize)]
-    |a : [Array u8 N]
-     b : [Option [Array u8 (+ N 1)]] = (Option.None [[Array u8 (+ N 1)]])
-        -> usize|
-    (value_of [N])})
-(define f = {fn [forall (M : usize)] |x : [Array u8 (max M 3)] -> usize| (g x)})
-
-(struct [Bn (N : usize)] |n : u8 xs : [Array u8 (+ N 1)]|)
-(define h = {fn [forall (M : usize)] |b : [Bn (max M 3)] -> [Bn (max M 3)]|
-    (Bn ..b n = 2)})
-```
-
-Both are accepted and run. `#nested_expressions_flatten` says "at a call", which
-can be read as the function's whole type, or as what the call gives and gets.
-This must be settled before the todo is closed.
-
-- [ ] Does a call count a parameter that it gives nothing? The options:
-  - (a) No: only the parameters that it gives, and its result, as in the
-    compiler now. The spec then says so, with an example of the copy.
-  - (b) Yes, as for `g [(max M 3)]` used as a value.
-  - (c) A left-out parameter does not count, and a copied field does.
-
-  Leaning: (a). Neither call names the field, and `..` in a pattern does not
-  read one either. With (b), nothing could change `n` in a `[Bn (max M 3)]`. No
-  copy can go wrong, since every value is a number there.
-
-### An expression in an impl's input
-
-An impl's input holds no expression (`#impl_value_arguments`), but none is
-refused. This impl is accepted, and never matches:
-
-```
-(type [Up (N : usize)] = [Array u8 (+ N 1)])
-(impl [forall (M : usize)] [Show [Up M]]
-    show = {fn |b : [Up M] -> string| "up"})
-```
-
-It was found while fixing [nested value
-arguments](#nested-value-arguments-with-no-call), and is not one of them:
-`(+ M 1)` is one expression.
-
-- [ ] Where is this fixed? The options:
-  - (a) With [expressions in a bound](#expressions-in-a-bound), since one rule
-    says both (`#where_expressions_appear`).
-  - (b) In a step of its own.
-  - (c) Nowhere yet: it is only listed in `compiler/README.md`, as now.
-
-  Leaning: (a). `lower_bound` reads a header as it reads a bound, and both need
-  a look inside types and through aliases.
+None.
 
 ## Notes
 
@@ -897,3 +952,20 @@ arguments](#nested-value-arguments-with-no-call), and is not one of them:
   reported. A type parameter that a call leaves open is an error in its result
   too, so that has one report now as well. What a call says of an open value
   parameter is another matter, noted above, and stays.
+- 2026-12-22, parameters that a call gives nothing: considered (a) that they do
+  not count, (b) that they do, and (c) that a copied field does and a left-out
+  parameter does not. Chose (a): `..` in a pattern does not read a field either,
+  and with (b) or (c) nothing could change `n` in a `[Bn (max M 3)]`.
+- 2026-12-22, literal offsets on the left: considered (a) refusing them, with a
+  line in the spec, and (b) combining them. Chose (b): the rule already says
+  that a result is flattened when it fits in one expression.
+- 2026-12-22, two lists of bounds: considered (a) an open question of the spec,
+  (b) that order and repeats count, as in the compiler now, and (c) comparing
+  them as sets. Chose (c).
+- 2026-12-22, the names in a type argument: considered (a) leaving it open past
+  1.0, (b) fixed names by position, and (c) the names of the place. Chose (a):
+  it matters only once a generic function can be passed.
+- 2026-12-22, seven steps added: the bugs that the reviews of the steps found,
+  and what the answers to the open questions ask for.
+- 2026-12-22, the reason at `#generic_function_type` for what is part of the
+  type: confirmed by the owner, so it is a `why:` line now.
