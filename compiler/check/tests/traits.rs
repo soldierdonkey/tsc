@@ -752,6 +752,19 @@ fn what_a_wrong_impl_header_may_prove_is_quiet() {
             vec![not_bound("Shpe")],
         ),
         ("[Shpe 3]", rods, vec![not_bound("Shpe")]),
+        // what is bound, but is no trait
+        ("[Rod Shape]", rods, vec!["type: Rod is not a trait".into()]),
+        ("[Pr Rod]", rods, vec!["type: Pr is not a trait".into()]),
+        (
+            "[Pr Rod]",
+            "(need 1.0)",
+            vec!["type: Pr is not a trait".into(), no("f64")],
+        ),
+        (
+            "[Option Rod]",
+            rods,
+            vec!["type: Option is not a trait".into()],
+        ),
         // it is about none of these
         (
             "[Shpe Rod]",

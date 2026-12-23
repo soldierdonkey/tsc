@@ -12,6 +12,7 @@ use syntax::diag::category;
 
 use super::expr::join_path;
 use super::{A_BOUND, Checker, LocalTy, Values, Written, fn_segments, name_text};
+use crate::builtins::BuiltinKind;
 use crate::ir;
 use crate::resolve::{ItemId, ItemKind, LocalId, ModuleId, Res};
 use crate::ty::{self, Adt, FnTy, GArg, Goal, Kind, ParamId, TraitRef, Ty, ValError};
@@ -954,32 +955,39 @@ impl<'a> Checker<'a> {
 
     /// What stands for an impl's header that [`Checker::lower_bound`] gives
     /// nothing for, so that the goals it may have been meant to prove are quiet.
-    /// If its trait is not bound, what it says of its types still counts. If
+    /// If its name is no trait's, what it says of its types still counts. If
     /// their number is wrong, which one is for which parameter is not known.
-    /// None if its name is bound to no trait.
+    /// None if it is Lt or Le, which no impl proves.
     fn wrong_header(&mut self, header: &ast::Bound) -> Option<Goal> {
-        let Some(name) = self.res.name(&header.trait_name) else {
-            // the right trait may prove a - in them, or have a value where a
-            // type is written
-            let outer = std::mem::replace(&mut self.cx.values, Values::Held(Vec::new()));
-            let mut args = Vec::new();
-            for a in &header.args {
-                args.push(GArg::Ty(match self.value_arg_shape(a) {
-                    Some(_) => Ty::Error,
-                    None => self.lower_ty(a),
-                }));
+        match self.res.name(&header.trait_name).map(|n| n.res) {
+            Some(Res::Item(t)) if self.res.item(t).kind == ItemKind::Trait => {
+                return Some(Goal {
+                    tr: TraitRef::Item(t),
+                    args: vec![GArg::Ty(Ty::Error); self.adt_params(t).len()],
+                });
             }
-            self.cx.values = outer;
-            let tr = TraitRef::Error;
-            return Some(Goal { tr, args });
-        };
-        match name.res {
-            Res::Item(t) if self.res.item(t).kind == ItemKind::Trait => Some(Goal {
-                tr: TraitRef::Item(t),
-                args: vec![GArg::Ty(Ty::Error); self.adt_params(t).len()],
-            }),
-            _ => None,
+            Some(Res::Builtin(b)) if b.kind() == BuiltinKind::Bound => return None,
+            _ => {}
         }
+        // The right trait may prove a - in them, or have a value where a type is
+        // written. Its own name may be among them, as in [Rod Shape]
+        let outer = std::mem::replace(&mut self.cx.values, Values::Held(Vec::new()));
+        let mut args = Vec::new();
+        for a in &header.args {
+            let is_type = self.value_arg_shape(a).is_none() && !self.names_trait(a);
+            args.push(GArg::Ty(if is_type { self.lower_ty(a) } else { Ty::Error }));
+        }
+        self.cx.values = outer;
+        let tr = TraitRef::Error;
+        Some(Goal { tr, args })
+    }
+
+    fn names_trait(&self, a: &ast::Type) -> bool {
+        let ast::TypeKind::Name(n) = &a.kind else {
+            return false;
+        };
+        matches!(self.res.name(n).map(|n| n.res),
+            Some(Res::Item(t)) if self.res.item(t).kind == ItemKind::Trait)
     }
 
     /// Checks each impl entry: its type is the trait's, with the header's
