@@ -10,6 +10,7 @@ use syntax::ast::{self, ArmBody, Binder, ExprKind as AstExpr, NamePart};
 use syntax::diag::category;
 use syntax::token::{FancyPart, NumType, NumberLit, NumberValue};
 
+use super::call::UNNAMED;
 use super::{Checker, FnScope, LocalTy, RecurFrame, SigParam, fn_segments, name_text};
 use crate::builtins::BuiltinKind;
 use crate::ir::{self, Access, ExprKind as E, FnRef};
@@ -88,9 +89,21 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Checks an expression. `want` is the type written where it stands,
-    /// which reaches only literals (`#literal_takes_written_type`).
+    /// Checks an expression used as a value. A generic function is one only
+    /// with its type arguments, so one with a type parameter left is an error
+    /// here (`#unsettled_type_parameter`). `want` is the type written where
+    /// the expression stands, which reaches only literals
+    /// (`#literal_takes_written_type`).
     pub(super) fn expr(&mut self, e: &'a ast::Expr, want: Option<&Ty>) -> ir::Expr {
+        let v = self.open_expr(e, want);
+        self.settled(e, v)
+    }
+
+    /// Checks an expression that may be a generic function with type
+    /// parameters left: a callee, whose arguments settle them, or the fn
+    /// literal that a let binds, whose uses do. Its parts are still checked as
+    /// values, such as the last item of a do.
+    pub(super) fn open_expr(&mut self, e: &'a ast::Expr, want: Option<&Ty>) -> ir::Expr {
         let span = e.span;
         let out = match &e.kind {
             AstExpr::Literal(l) => self.literal(l, want, span),
@@ -878,27 +891,38 @@ impl<'a> Checker<'a> {
 
     /// Reports a generic function used as a value with a type parameter
     /// left unsettled (`#unsettled_type_parameter`), and a variant with no
-    /// fields used bare where its type is not known yet.
-    pub(super) fn settled(&mut self, e: ir::Expr) -> ir::Expr {
-        if let Ty::Fn(f) = &e.ty
-            && !f.forall.is_empty()
-            && !matches!(e.kind, E::Closure(_))
-        {
-            let names: Vec<String> = f
-                .forall
-                .iter()
-                .map(|p| self.params.get(*p).name.clone())
-                .collect();
-            let text = self.src(e.span);
-            let ps: String = names.iter().map(|n| format!(" [{n}]")).collect();
-            self.error(
-                category::TYPE,
-                e.span,
-                format!("nothing settles {}; write {text}{ps}", names.join(" or ")),
-            );
-            return ir::Expr { ty: Ty::Error, ..e };
+    /// fields used bare where its type is not known yet. `v` is what `e` was
+    /// checked to.
+    fn settled(&mut self, e: &ast::Expr, v: ir::Expr) -> ir::Expr {
+        let Ty::Fn(f) = &v.ty else {
+            return v;
+        };
+        if f.forall.is_empty() {
+            return v;
         }
-        e
+        let text = match &e.kind {
+            AstExpr::Name { .. } => Some(self.src(v.span)),
+            AstExpr::Fn(_) => Some(UNNAMED.to_string()),
+            _ => None,
+        };
+        let message = match text {
+            Some(text) => self.unsettled_message(&text, &f.forall, &Subst::new(), &f.forall),
+            // what a call, a loop or a recur gives. Binding it is no help,
+            // since that uses it as a value too
+            None => {
+                let names: Vec<String> = f
+                    .forall
+                    .iter()
+                    .map(|p| self.params.get(*p).name.clone())
+                    .collect();
+                format!(
+                    "nothing settles {}; give type arguments where the function is named",
+                    names.join(" or ")
+                )
+            }
+        };
+        self.error(category::TYPE, v.span, message);
+        ir::Expr { ty: Ty::Error, ..v }
     }
 
     // ---- do and let (#do, #let) ----
@@ -925,9 +949,12 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> ir::Expr {
         let want = ann.map(|t| self.lower_ty(t));
-        let v = self.expr(value, want.as_ref());
         let generic_literal = matches!(&value.kind, AstExpr::Fn(f) if f.forall.is_some());
-        let v = if generic_literal { v } else { self.settled(v) };
+        let v = if generic_literal {
+            self.open_expr(value, want.as_ref())
+        } else {
+            self.expr(value, want.as_ref())
+        };
         if let Some(w) = &want {
             self.coerce(&v, w, "the let's annotation");
         }
@@ -1128,7 +1155,6 @@ impl<'a> Checker<'a> {
                 let ir = self.expr(d, Some(&s.ty));
                 self.cx.segments.pop();
                 self.cx.path.pop();
-                let ir = self.settled(ir);
                 self.coerce(&ir, &s.ty, "the default");
                 ir
             });
@@ -1207,7 +1233,6 @@ impl<'a> Checker<'a> {
         for (pi, arg) in bound.args {
             let want = frame.params[pi].ty.clone();
             let v = self.expr(arg, Some(&want));
-            let v = self.settled(v);
             self.coerce(&v, &want, "the parameter");
             out.push((pi, v));
         }
@@ -1303,7 +1328,6 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> ir::Expr {
         let s = self.expr(subject, None);
-        let s = self.settled(s);
         let sty = s.ty.clone();
         let mut out: Vec<ir::Arm> = Vec::new();
         let mut ty: Option<ir::Expr> = None;
@@ -1318,7 +1342,6 @@ impl<'a> Checker<'a> {
             let body = match &arm.body {
                 ArmBody::Value(v) => {
                     let v = self.expr(v, want);
-                    let v = self.settled(v);
                     match &ty {
                         None => ty = Some(v.clone()),
                         Some(first) => {

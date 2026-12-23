@@ -123,15 +123,6 @@ names.
 
 - An unsuffixed integer literal does not take a float type from where it
   stands (`#open_float_from_integer`).
-- A generic function named bare, as in `first_or`, has its generic type
-  (`#forall_in_type`). Binding it, passing it or giving it as a define's
-  value without its type arguments is the error of
-  `#unsettled_type_parameter`.
-- A generic function value is instantiated only when it is a define's, a
-  method's or a let's own fn literal, by its name or by the fn's own
-  (`#fn_name_per_call`), or a fn literal called where it is written.
-  Monomorphization does not follow one that reaches its use another way,
-  such as a function's result.
 - Impl lookup searches every impl of the program, not only the module's
   search scope (`#impl_search_scope`). By the orphan rule the two agree for
   a program that compiles.

@@ -461,7 +461,7 @@ impl<'a> Checker<'a> {
                 .push(fn_segments(std::slice::from_ref(value)));
             let ir = self.expr(value, want);
             self.cx.segments.pop();
-            self.settled(ir)
+            ir
         };
         self.cx.path.pop();
         if let Some(want) = want {

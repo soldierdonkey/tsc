@@ -20,7 +20,7 @@ use crate::resolve::{ItemKind, Res};
 use crate::ty::{self, Adt, FnTy, GArg, Goal, ParamId, Subst, Ty, Val};
 
 /// What messages call a callee that is no name.
-const UNNAMED: &str = "the function";
+pub(super) const UNNAMED: &str = "the function";
 
 /// What a call calls.
 enum Target {
@@ -82,7 +82,7 @@ impl<'a> Checker<'a> {
                 match self.callee_target(name, type_args, callee.span) {
                     Ok(Some(t)) => (t, name_text(name), type_args.as_slice()),
                     Ok(None) => {
-                        let v = self.expr(callee, None);
+                        let v = self.open_expr(callee, None);
                         let text = name_text(name);
                         match self.value_target(v, &text, span) {
                             Some(t) => (t, text, &[]),
@@ -93,7 +93,7 @@ impl<'a> Checker<'a> {
                 }
             }
             _ => {
-                let v = self.expr(callee, None);
+                let v = self.open_expr(callee, None);
                 let text = self.src(callee.span);
                 match self.value_target(v, &text, span) {
                     Some(t) => (t, UNNAMED.to_string(), &[]),
@@ -687,7 +687,6 @@ impl<'a> Checker<'a> {
                 Some(written)
             };
             let v = self.expr(arg, want.as_ref());
-            let v = self.settled(v);
             let mut trial = s.clone();
             match ty::match_ty(&pty, &v.ty, &varset, &mut trial) {
                 Ok(()) => {
@@ -921,7 +920,6 @@ impl<'a> Checker<'a> {
                 }
             };
             let v = self.expr(x, given.as_ref());
-            let v = self.settled(v);
             match &item {
                 None if !matches!(v.ty, Ty::Never) => {
                     item = Some((v.ty.clone(), v.span));

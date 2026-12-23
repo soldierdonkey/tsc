@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 5/13 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 6/13 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -21,8 +21,8 @@ are accepted, then valid programs that are refused, then messages.
 | [A field default that builds its own type](#a-field-default-that-builds-its-own-type) | Fixed: the compiler's stack overflowed | `mono.rs`, the constructor's defaults in `expr`; `compiler/eval/src/interp.rs`, `construct` |
 | [The text of a fn in a generic type's default](#the-text-of-a-fn-in-a-generic-types-default) | Fixed: two different functions had one text | `typeck/items.rs`, the field defaults |
 | [The text of a fn whose type holds a generic one](#the-text-of-a-fn-whose-type-holds-a-generic-one) | Fixed: one function had two texts | `compiler/eval/src/text.rs`, `func`; `mono.rs` |
-| [A generic fn literal used as a value](#a-generic-fn-literal-used-as-a-value) | Accepted, and may crash the interpreter | `typeck/expr.rs`, `settled` |
-| [A generic fn whose value is dropped](#a-generic-fn-whose-value-is-dropped) | Accepted, or the message is wrong | `typeck/expr.rs`, `do_expr` |
+| [A generic fn literal used as a value](#a-generic-fn-literal-used-as-a-value) | Fixed: it was accepted, and could crash the interpreter | `typeck/expr.rs`, `expr` and `settled` |
+| [A generic fn whose value is dropped](#a-generic-fn-whose-value-is-dropped) | Fixed: it was accepted, or the message was wrong | `typeck/expr.rs`, `expr` and `settled` |
 | [Annotations that differ in kind](#annotations-that-differ-in-kind) | Accepted | `ty.rs`, `same` |
 | [Nested value arguments from an impl's output](#nested-value-arguments-from-an-impls-output) | Accepted | `typeck/call.rs`, `apply` |
 | [Nested value arguments with no call](#nested-value-arguments-with-no-call) | Accepted, and bounds are not proved | `typeck/call.rs`, `apply` |
@@ -168,27 +168,26 @@ argument](#the-names-in-a-type-argument).
     (print (to_string (h {fn [forall U] |x : U -> U| (do (debug x) x)})))})
 ```
 
-It is accepted, then stops with "tsc interpreter bug: a value does not have the
-type its text is made from". It should be an error: a generic function used as
+Fixed. It was accepted, then stopped with "tsc interpreter bug: a value does not
+have the type its text is made from". It is an error: a generic function used as
 a value needs every type argument (`#unsettled_type_parameter`). A literal can
-be given none, since type arguments follow only a name (`#dot_left_side`), so
-it must be bound first. Whether a function may be passed without them is
-`#open_generic_function_values`. With
-`(define id = {fn [forall U] |x : U -> U| x})`, `(h id)` is an error, "nothing
-settles U; write id [U]".
+be given none, since type arguments follow only a name (`#dot_left_side`), so it
+must be bound first, and the message says so. Whether a function may be passed
+without them is `#open_generic_function_values`.
 
-A literal as an item of a list, as a field's value or as a fn's result is
-accepted too. So is one that a do, an if or a match in the callee's place gives,
-which crashes: `({do {fn [forall T] |x : T -> Unit| (debug x)}} 1_u8)`.
+A literal as an item of a list, as a field's value or as a fn's result was
+accepted too. So was one that a do, an if or a match in the callee's place
+gives, which crashed:
+`({do {fn [forall T] |x : T -> Unit| (debug x)}} 1_u8)`.
 
-A field's default is not checked at all, not even for a name: with `id` as
-above, `(struct S |f : [[forall T] T -> T] = id|)` is accepted, and so is `(S)`.
-As the default of a parameter, `id` is an error. `check_field_defaults` in
-`typeck/items.rs` never calls `settled`, though `bind_params` does.
+A field's default was not checked at all, not even for a name. With
+`(define id = {fn [forall U] |x : U -> U| x})`,
+`(struct S |f : [[forall T] T -> T] = id|)` was accepted, and so was `(S)`.
 
-`settled` in `typeck/expr.rs` leaves out every fn literal, though only the value
-of a let or a define, or the callee itself, may be a generic one. The temporary
-choice on generic function values in `compiler/README.md` can then go.
+Only some places that take a value called `settled`, and it left out every fn
+literal. Now `expr` in `typeck/expr.rs` calls it for every expression. The two
+places that take a generic function as it is, a callee and a let's own fn
+literal, call `open_expr` instead.
 
 ### A generic fn whose value is dropped
 
@@ -199,12 +198,12 @@ choice on generic function values in `compiler/README.md` can then go.
     (print "hi"))})
 ```
 
-It prints `hi`. The item `id` is a generic function used as a value, so it
-needs its type argument (`#unsettled_type_parameter`). With `+` in its place
-there is an error, but the wrong one: "no impl runs + here".
+Fixed. It printed `hi`. The item `id` is a generic function used as a value, so
+it needs its type argument (`#unsettled_type_parameter`), and it is an error,
+"nothing settles T; write id [T]". With `+` in its place there was an error, but
+the wrong one: "no impl runs + here".
 
-`do_expr` in `typeck/expr.rs` calls `settled` for no item, and the items before
-the last have no other place that would.
+It had the same cause: `do_expr` called `settled` for no item.
 
 ### Annotations that differ in kind
 
@@ -429,7 +428,7 @@ One commit or a few for each, with a test that fails before the fix.
       default](#the-text-of-a-fn-in-a-generic-types-default).
 - [x] [The text of a fn whose type holds a generic
       one](#the-text-of-a-fn-whose-type-holds-a-generic-one).
-- [ ] [A generic fn literal used as a
+- [x] [A generic fn literal used as a
       value](#a-generic-fn-literal-used-as-a-value), and [one whose value is
       dropped](#a-generic-fn-whose-value-is-dropped). Update the temporary
       choice in `compiler/README.md`.
@@ -450,7 +449,7 @@ One commit or a few for each, with a test that fails before the fix.
       settle](#a-let-bound-generic-fn-that-its-bounds-settle).
 - [ ] [Advice that drops type arguments](#advice-that-drops-type-arguments).
 - [ ] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
-- [ ] Settle the [open question](#open-questions), then delete this todo with
+- [ ] Settle the [open questions](#open-questions), then delete this todo with
       its `docs/TODO.md` row and its row in the roadmap.
 
 ## Files
@@ -463,6 +462,8 @@ One commit or a few for each, with a test that fails before the fix.
 - `compiler/eval/src/text.rs`, `compiler/eval/src/interp.rs`
 - Tests in `compiler/check/tests/` and `compiler/eval/tests/`
 - `compiler/README.md`
+- `spec/generics.tscd`, for what uses a generic function as a value, and
+  `spec/conventions.tscd`, for examples that give the type of one
 - `spec/declarations.tscd`, for a default that builds its own type
 - `spec/canonical-text.tscd`, for a fn in a generic type's default, and for a fn
   whose type holds a generic one
@@ -470,7 +471,7 @@ One commit or a few for each, with a test that fails before the fix.
 
 ## Open questions
 
-It blocks no step, but must be settled before the last one, which deletes this
+They block no step, but must be settled before the last one, which deletes this
 todo.
 
 ### The names in a type argument
@@ -510,6 +511,50 @@ takes one.
   Leaning: (a). It can only matter once a generic function can be passed, and
   that design has to say how such types compare. If it is settled now, (b) is
   the only one that gives one value one text.
+
+### Type arguments for a parameter of a generic type
+
+A parameter can have the type of a generic function
+(`#generic_function_type`), and so can a field. In
+
+```
+(define h = {fn |g : [[forall T] T -> T] -> u8| (g [u8] 1)})
+```
+
+`(g [u8] 1)` is an error, "g takes no type arguments", though they may follow
+any name of a generic function (`#type_argument_order`). `(g 1_u8)` is fine. To
+pass `g` on gives the advice "write g [T]", which gives the same error again. No
+call of such a fn ever runs, since no generic function can be passed to it
+(`#unsettled_type_parameter`).
+
+- [ ] May such a name be given type arguments? The options:
+  - (a) Leave it an error, with a note at `#open_generic_function_values`,
+    whose answer decides it.
+  - (b) Allow it, in a step of its own beside [a let-bound generic fn that its
+    bounds settle](#a-let-bound-generic-fn-that-its-bounds-settle).
+    Monomorphization then needs a case for a use with no fn literal.
+
+  Leaning: (a). It refuses only code that can never run.
+
+### A bare variant whose type argument is missing
+
+A bare `Option.None` where an `[Option i32]` is expected should be the error
+`uncalled_variant`, "write (Option.None [i32])". `#uncalled_variant` says that
+it replaces the error for a missing type argument. It is `type` instead,
+"nothing settles T; write Option.None [T]". A let with an annotation always gave
+that. A fn's output and a branch gave `type_mismatch` before [a generic fn
+literal used as a value](#a-generic-fn-literal-used-as-a-value) was fixed. The
+category matters, since a doc example states it (`#outcome_category`).
+
+- [ ] Where is this fixed? The options:
+  - (a) In a step of its own, among the messages.
+  - (b) As a part of [advice that drops type
+    arguments](#advice-that-drops-type-arguments).
+  - (c) Nowhere yet, with a note in `compiler/README.md`.
+
+  Leaning: (a). In `expr`, an annotation, an output and a parameter are one
+  check, since the type written there is known. A branch, an arm and a list item
+  need the type of the other one.
 
 ## Notes
 
@@ -619,3 +664,33 @@ takes one.
 - 2026-12-22, the spec on these names: Inferred: `#text_describes_value` says
   whose they are, with an example, since no rule did and two compilers must
   agree (mirrors `#alias_canonical_text`, which says it for aliases).
+- 2026-12-22, where a generic function is checked: considered (a) a call of
+  `settled` at each place that takes a value, and (b) one in `expr`, which every
+  such place calls. Chose (b): (a) needs seven more calls, and the next form
+  would forget its own.
+- 2026-12-22, a generic fn whose value is dropped: Inferred: it is an error, not
+  only a warning (mirrors `#open_generic_function_values`, "every use needs
+  them").
+- 2026-12-22, a do, an if or a match in the callee's place: Inferred: what it
+  gives is used as a value, so it is not the generic fn that is called (mirrors
+  `#names_known_at_call`, "a fn literal called directly").
+- 2026-12-22, a call that gives a generic fn, called right away: Inferred: the
+  arguments settle it, as in `({make} 1_u8)` (mirrors
+  `#type_parameters_per_call`, and a parameter that is called). It never runs,
+  since `make` can't return one.
+- 2026-12-22, how many reports: Inferred: one for each name or literal, and none
+  for the do, if or match around it (mirrors the arms in `match_expr`).
+- 2026-12-22, the advice for such a value: Inferred: a literal is to be bound
+  first (mirrors `unsettled_message`, and the example of `#dot_left_side` in
+  `spec/generics.tscd`). For a call's result that is no help, so it says to give
+  type arguments where the function is named. The wording is
+  `#open_diagnostic_wording`.
+- 2026-12-22, a generic function as an argument of a call that is wrong itself:
+  Inferred: both are reported (mirrors `args_only` in `typeck/call.rs`, which
+  checks the arguments).
+- 2026-12-22, a pinned generic name: Inferred: it keeps its message, since a
+  pattern takes no type arguments (mirrors `#no_pattern_type_arguments`).
+- 2026-12-22, the spec's own examples: lines such as `first_or ; type:
+  [[forall T] ...]` use a generic function with no type arguments. Inferred:
+  they only give a type (mirrors the other looser outcomes in
+  `#example_outcomes`, which now says so).

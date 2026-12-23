@@ -690,6 +690,135 @@ fn errors_in_a_direct_call_of_a_generic_fn_literal() {
 }
 
 #[test]
+fn a_generic_fn_used_as_a_value_needs_its_type_arguments() {
+    // #unsettled_type_parameter, #dot_left_side: one report for each name or
+    // literal, and none for the do, if or match around it
+    let t = typed(
+        "(define id = {fn [forall U] |x : U -> U| x})
+(struct S |f : [[forall T] T -> T]|)
+(define h = {fn |g : [[forall T] T -> T] -> u8| (g 1_u8)})
+(define f = {fn |b : bool -> Unit| (do
+    (h {fn [forall T] |x : T -> T| x})
+    (list {fn [forall T] |x : T -> T| x})
+    (S f = {fn [forall T] |x : T -> T| x})
+    (let a = {do {fn [forall T] |x : T -> T| x}})
+    (let c = {if b id {fn [forall T] |x : T -> T| x}})
+    (let d = {match b true => id _ => id [u8]})
+    ({do {fn [forall T] |x : T -> T| x}} 1_u8)
+    ({if b id id} 1_u8)
+    id
+    +
+    {fn [forall T] |x : T -> T| x}
+    ())})
+(define r = {fn |-> [[forall T] T -> T]| id})
+(define s = {fn |-> [[forall T] T -> T]| {fn [forall T] |x : T -> T| x}})
+(define t = {do id})
+(define u = {fn |b : bool -> Unit| (do
+    (when b id)
+    (if id () ())
+    (match {fn [forall T] |x : T -> T| x} _ => ())
+    (5 id))})",
+    );
+    let name = |n: u32| format!("src/main.tsc:{n}: error (type): nothing settles U; write id [U]");
+    let bind = |n: u32| {
+        format!(
+            "src/main.tsc:{n}: error (type): nothing settles T; \
+             type arguments follow a name, so bind the fn first"
+        )
+    };
+    assert_eq!(
+        t.reports,
+        [
+            bind(5),
+            bind(6),
+            bind(7),
+            bind(8),
+            name(9),
+            bind(9),
+            name(10),
+            bind(11),
+            name(12),
+            name(12),
+            name(13),
+            "src/main.tsc:14: error (type): nothing settles T; write + [T]".into(),
+            bind(15),
+            name(17),
+            bind(18),
+            name(19),
+            name(21),
+            name(22),
+            bind(23),
+            "src/main.tsc:24: error (type_mismatch): 5 is an i32, not a function".into(),
+            name(24),
+        ]
+    );
+}
+
+#[test]
+fn a_default_needs_its_type_arguments_too() {
+    // #unsettled_type_parameter in #field_defaults, #default_parameters,
+    // #loop_defaults and #recur_arguments
+    let t = typed(
+        "(define id = {fn [forall U] |x : U -> U| x})
+(struct S |f : [[forall T] T -> T] = id|)
+(enum E A |f : [[forall T] T -> T] = {fn [forall T] |x : T -> T| x}| B)
+(define p = {fn |g : [[forall T] T -> T] = {fn [forall T] |x : T -> T| x} -> u8| (g 1_u8)})
+(define l = {fn |-> Unit|
+    (loop |g : [[forall T] T -> T] = {fn [forall T] |x : T -> T| x} -> Unit| ())})
+(define q = {fn |g : [[forall T] T -> T] -> Unit| (recur {fn [forall T] |x : T -> T| x})})
+(define u = {fn |g : [[forall T] T -> T] -> Unit| (recur g)})",
+    );
+    let bind = "nothing settles T; type arguments follow a name, so bind the fn first";
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:2: error (type): nothing settles U; write id [U]".to_string(),
+            format!("src/main.tsc:3: error (type): {bind}"),
+            format!("src/main.tsc:4: error (type): {bind}"),
+            format!("src/main.tsc:6: error (type): {bind}"),
+            format!("src/main.tsc:7: error (type): {bind}"),
+            "src/main.tsc:8: error (type): nothing settles T; write g [T]".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn a_call_gives_no_generic_fn_as_a_value() {
+    // #unsettled_type_parameter: called right away, its arguments settle T. A
+    // let of the call would be the same error again, so the advice is another
+    let t = typed(
+        "(define make = {fn |-> [[forall T] T -> T]| (panic \"x\")})
+(define f = {fn |-> u8| (do
+    (let a = {make})
+    ({make} 1_u8))})",
+    );
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:3: error (type): nothing settles T; \
+             give type arguments where the function is named"]
+    );
+}
+
+#[test]
+fn a_generic_fn_can_be_bound_and_called() {
+    // #unsettled_type_parameter: none of these uses one as a value.
+    // #generic_function_type: a parameter or a field can have such a type
+    let t = typed(
+        "(struct [Bx T] |v : T|)
+(struct S |f : [[forall T] T -> T]|)
+(define same : [[forall T] T -> T] = {fn [forall A] |x : A -> A| x})
+(define called = {fn |g : [[forall T] T -> T] -> u8| (g 1_u8)})
+(define inside = {fn |g : [[forall T] T -> T] -> [-> u8]| {fn |-> u8| (g 1_u8)}})
+(define field = {fn |s : S -> u8| (s.f 2_u8)})
+(define lets = {fn |-> u8| (do
+    (let _ = {fn [forall T] |x : T -> T| x})
+    (let i : [[forall T] T -> T] = {fn [forall U] |x : U -> U| x})
+    (i (same (Bx.v (Bx v = 3_u8)))))})",
+    );
+    assert_errors(&t, &[]);
+}
+
+#[test]
 fn an_annotated_generic_fn_keeps_its_own_type() {
     // #let, #generic_fn_text: the annotation is checked, but the type
     // parameters keep the names of the literal, here in a message
