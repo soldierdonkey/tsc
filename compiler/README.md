@@ -136,9 +136,10 @@ and overlap (`#coherence`, `#latent_overlap`), `#bounds_must_not_grow`,
 `#supertrait_cycles`, `#supertrait_bare_parameters`, `#duplicate_bounds`,
 the order check of `#bounds_settle_outputs`, `#recursive_groups`,
 `#no_inline_recursion`, `#uninhabited`, `#contradictory_bounds`,
-`#redundant_value_parameters`, `#subtraction_needs_bound` in a signature,
-`#sum_overflow`, `#private_in_public`, and every lint and warning. Three rules
-are checked only in part, which
+`#redundant_value_parameters`, `#subtraction_needs_bound`,
+`#no_subtraction_in_headers`, `#no_generic_function_headers`,
+`#no_generic_function_bounds`, `#sum_overflow`, `#private_in_public`, and every
+lint and warning. Three rules are checked only in part, which
 [compiler-front-end-bugs](../docs/todo/compiler-front-end-bugs.md) is to fix:
 `#bound_value_arguments` for Lt and Le, but not in a trait's bound,
 `#impl_value_arguments`, but not for an expression in an impl's input, and
