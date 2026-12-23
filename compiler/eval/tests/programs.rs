@@ -1687,6 +1687,118 @@ fn a_repeated_goal_leaves_the_other_impls() {
 }
 
 #[test]
+fn a_generic_fn_literal_that_its_bounds_settle_is_a_value() {
+    // #unsettled_type_parameter, #bounds_settle_outputs, #monomorphization: it
+    // needs no type argument, wherever it stands
+    let traits = "(trait [Un C E] given C un : [C -> E])
+        (struct [Bx T] |v : T|)
+        (impl [Un u8 string] un = {fn |x : u8 -> string| \"u\"})
+        (impl [Un string char] un = {fn |x : string -> char| 'c'})
+        (impl [forall T] [Un [Bx T] T] un = {fn |b : [Bx T] -> T| b.v})
+        (define run = {fn |g : [u8 -> string] -> string| (g 1)})
+        (define yes = true)";
+    let lit = "{fn [forall E with [Un u8 E]] |c : u8 -> E| (un c)}";
+    for (items, body, want) in [
+        // an argument, a named one, a list's item, a field and a dropped item
+        ("", "(debug (run LIT))", "\"u\"\n"),
+        ("", "(debug (run g = LIT))", "\"u\"\n"),
+        ("", "(debug (map (list 1_u8) LIT))", "(list \"u\")\n"),
+        (
+            "",
+            "(debug (map (list LIT LIT) run))",
+            "(list \"u\" \"u\")\n",
+        ),
+        (
+            "(struct S |f : [u8 -> string]|)",
+            "(do (let s = (S f = LIT)) (debug (s.f 1)))",
+            "\"u\"\n",
+        ),
+        ("", "(do LIT (debug 1))", "1\n"),
+        // a default: a field's, also in a generic type, a fn's and a loop's
+        (
+            "(struct [S T] |v : T @ f : [u8 -> string] = LIT|)",
+            "(do (let s = (S true)) (debug (s.f 1)) (debug s.f))",
+            "\"u\"\n<fn main::S::f::=fn.0 [bool] [string] [u8 -> string]>\n",
+        ),
+        (
+            "(define h = {fn |g : [u8 -> string] = LIT -> string| (g 1)})",
+            "(debug (h))",
+            "\"u\"\n",
+        ),
+        (
+            "",
+            "(debug (loop |g : [u8 -> string] = LIT n : i32 = 0 -> string|
+                (if (== n 0) (recur LIT 1) (g 1))))",
+            "\"u\"\n",
+        ),
+        // a result, a define's value and a branch
+        (
+            "(define make = {fn |-> [u8 -> string]| LIT})",
+            "(debug (run {make}))",
+            "\"u\"\n",
+        ),
+        ("(define g = {do LIT})", "(debug (g 1))", "\"u\"\n"),
+        ("", "(debug (run {if yes LIT LIT}))", "\"u\"\n"),
+        (
+            "",
+            "(debug (run {match yes true => LIT _ => LIT}))",
+            "\"u\"\n",
+        ),
+        // a block in the callee's place
+        ("", "(debug ({do LIT} 1))", "\"u\"\n"),
+        ("", "(debug ({if yes LIT LIT} 1))", "\"u\"\n"),
+        ("", "(debug ({match yes _ => LIT} 1))", "\"u\"\n"),
+        // its text has what settled its parameter (#function_text_form)
+        (
+            "",
+            "(debug LIT)",
+            "<fn main::main::fn.0 [string] [u8 -> string]>\n",
+        ),
+        // one parameter settles the next
+        (
+            "",
+            "(debug ({do {fn [forall A B with [Un u8 A] [Un A B]] |x : u8 -> B|
+                (un (un x))}} 1))",
+            "'c'\n",
+        ),
+        // a value parameter
+        (
+            "(trait [Leng T (N : usize)] given T)
+             (impl [Leng u8 5])",
+            "(debug ({do {fn [forall (N : usize) with [Leng u8 N]] |-> usize| (value_of [N])}}))",
+            "5\n",
+        ),
+        // in a generic fn, it has a copy in each copy of that fn
+        (
+            "(define h = {fn [forall T] |x : T -> T|
+                 ({do {fn [forall E with [Un [Bx T] E]] |b : [Bx T] -> E| (un b)}} (Bx v = x))})",
+            "(do (debug (h 1_u8)) (debug (h true)))",
+            "1\ntrue\n",
+        ),
+        // it calls itself by its own name
+        (
+            "",
+            "(debug ({do {fn go [forall E with [Un u8 E]] |c : u8 -> E|
+                (if (== c 0_u8) (un c) (go (- c 1_u8)))}} 3))",
+            "\"u\"\n",
+        ),
+        // it uses a generic let before it, at its own parameter
+        (
+            "",
+            "(do
+                (let k = {fn [forall A] |a : A -> A| (do (debug (list [A])) a)})
+                (debug (run {fn [forall E with [Un u8 E]] |c : u8 -> E| (k (un c))})))",
+            "(list [string])\n\"u\"\n",
+        ),
+    ] {
+        let items = format!("{traits}\n{items}").replace("LIT", lit);
+        let r = run_main(&items, &body.replace("LIT", lit));
+        r.ok();
+        assert_eq!(r.err, want, "{body}");
+    }
+}
+
+#[test]
 fn a_generic_fn_that_never_comes_to_exist_is_never_called() {
     // #unsettled_type_parameter: no generic function can be passed, stored or
     // returned, so the code that calls one is made, but what should give it

@@ -390,7 +390,7 @@ impl<'a> Checker<'a> {
                 };
                 if info.generic && !targs.is_empty() {
                     let Ty::Fn(f) = &info.ty else { unreachable!() };
-                    return self.instantiate_local(local, f, &what, targs, span);
+                    return self.instantiate(local, f, &what, targs, span);
                 }
                 if !targs.is_empty() {
                     self.error(
@@ -774,13 +774,14 @@ impl<'a> Checker<'a> {
         ir::Expr { kind, ty, span }
     }
 
-    /// A let-bound generic fn, or a generic fn's own name, used as a value and
-    /// given type arguments. Bounds settle what they
-    /// can of the rest, as in [`Checker::func_value`], and what is left is an
-    /// error here (`#unsettled_type_parameter`).
-    fn instantiate_local(
+    /// A generic fn whose copies are made where its literal is, used as a
+    /// value: a let-bound one, a generic fn's own name, or the literal itself,
+    /// made a [`generic_closure`]. Bounds settle what they can of the type
+    /// parameters that `targs` does not give, as in [`Checker::func_value`],
+    /// and what is left is an error here (`#unsettled_type_parameter`).
+    fn instantiate(
         &mut self,
-        local: ir::Expr,
+        generic: ir::Expr,
         f: &FnTy,
         what: &str,
         targs: &'a [ast::Type],
@@ -808,7 +809,7 @@ impl<'a> Checker<'a> {
         );
         ir::Expr {
             kind: E::Instantiate {
-                value: Box::new(local),
+                value: Box::new(generic),
                 targs: f.forall.iter().map(|p| s[p].clone()).collect(),
                 index: 0,
             },
@@ -891,8 +892,9 @@ impl<'a> Checker<'a> {
 
     /// Reports a generic function used as a value with a type parameter
     /// left unsettled (`#unsettled_type_parameter`), and a variant with no
-    /// fields used bare where its type is not known yet. `v` is what `e` was
-    /// checked to.
+    /// fields used bare where its type is not known yet. A fn literal has not
+    /// been settled by its bounds yet, so that is done here. `v` is what `e`
+    /// was checked to.
     fn settled(&mut self, e: &ast::Expr, v: ir::Expr) -> ir::Expr {
         let Ty::Fn(f) = &v.ty else {
             return v;
@@ -900,16 +902,18 @@ impl<'a> Checker<'a> {
         if f.forall.is_empty() {
             return v;
         }
-        let text = match &e.kind {
-            AstExpr::Name { .. } => Some(self.src(v.span)),
-            AstExpr::Fn(_) => Some(UNNAMED.to_string()),
-            _ => None,
-        };
-        let message = match text {
-            Some(text) => self.unsettled_message(&text, &f.forall, &Subst::new(), &f.forall),
+        let message = match &e.kind {
+            AstExpr::Fn(_) => {
+                let (f, span) = (f.clone(), v.span);
+                return self.instantiate(generic_closure(v), &f, UNNAMED, &[], span);
+            }
+            AstExpr::Name { .. } => {
+                let text = self.src(v.span);
+                self.unsettled_message(&text, &f.forall, &Subst::new(), &f.forall)
+            }
             // what a call, a loop or a recur gives. Binding it is no help,
             // since that uses it as a value too
-            None => {
+            _ => {
                 let names: Vec<String> = f
                     .forall
                     .iter()
@@ -1455,9 +1459,9 @@ impl FnMaker {
     }
 }
 
-/// A generic fn literal in one of the two places where every use of it is
-/// known, so that monomorphization can make its copies: as a let's value, or
-/// called where it is written.
+/// A generic fn literal, so that monomorphization can make its copies. Every
+/// use of it is known: it is a let's value, or it is called or used as a value
+/// where it is written.
 pub(super) fn generic_closure(v: ir::Expr) -> ir::Expr {
     let E::Closure(def) = v.kind else {
         unreachable!()

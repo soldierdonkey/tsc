@@ -103,9 +103,9 @@ pub enum ExprKind {
     /// A fn literal (`#anonymous_functions`).
     Closure(Rc<FnDef>),
     /// A generic fn literal that a let is bound to directly, or that is
-    /// called where it is written. Each use, by the let's name, by the fn's
-    /// own (`#fn_name_per_call`) or by that call, names the instance it
-    /// needs; before monomorphization `instances` is empty.
+    /// called or used as a value where it is written. Each use, by the let's
+    /// name, by the fn's own (`#fn_name_per_call`) or right there, names the
+    /// instance it needs; before monomorphization `instances` is empty.
     /// After it, `template` is kept only for the text of a capture of the
     /// name (`#generic_fn_text`): its captures and `type_args` have the
     /// parameters around it filled in, but its parameters and body do not,
@@ -115,7 +115,7 @@ pub enum ExprKind {
         instances: Vec<Rc<FnDef>>,
     },
     /// A use of a let-bound generic fn, of a generic fn's own name, or of a
-    /// generic fn literal called where it is written, which is then `value`
+    /// generic fn literal used where it is written, which is then `value`
     /// itself: before monomorphization, the type arguments; after, the index
     /// of the instance in its [`ExprKind::GenericClosure`]. The own name of a
     /// define's or a method's fn is a [`FnRef::Instance`] by then.

@@ -755,6 +755,51 @@ fn a_generic_fn_used_as_a_value_needs_its_type_arguments() {
 }
 
 #[test]
+fn a_generic_fn_literal_used_as_a_value_settles_by_its_bounds() {
+    // #unsettled_type_parameter, #bounds_settle_outputs: with an error in a
+    // bound, a literal and a define's fn have the same one. #dot_left_side:
+    // only what a literal is told to do about a parameter left open differs
+    let literal = |params: &str, open: &str| {
+        let items = "(trait [Open T Out] given T open : [T -> Out])
+(trait [No A])
+(struct [W T] |v : T|)
+(impl [Open u8 string] open = {fn |x : u8 -> string| \"u\"})";
+        let fun = format!("{{fn [forall {params}] |x : u8 -> Unit| ()}}");
+        let direct = typed(&format!(
+            "{items}\n(define z = {{fn |x : u8 -> u8| x}})
+(define f = {{fn |-> [u8 -> Unit]| {fun}}})"
+        ));
+        let named = typed(&format!(
+            "{items}\n(define z = {fun})\n(define f = {{fn |-> [u8 -> Unit]| z}})"
+        ));
+        let report = |r: &str| match r {
+            "" => Vec::new(),
+            r => vec![format!("src/main.tsc:6: error {r}")],
+        };
+        assert_eq!(named.reports, report(open), "{params}");
+        let bind = "type arguments follow a name, so bind the fn first";
+        let open = match open.split_once("write z") {
+            Some((start, _)) => format!("{start}{bind}"),
+            None => open.to_string(),
+        };
+        assert_eq!(direct.reports, report(&open), "{params}");
+    };
+    literal("U with [Open u8 U]", "");
+    literal("U with [Open bool U]", "(impl): bool has no Open impl");
+    literal("U with [Open u8 U] [No U]", "(impl): string has no No impl");
+    literal(
+        "U with [Open u8 [W U]]",
+        "(type_mismatch): Out is [W U] in the bound [Open u8 [W U]], \
+         but the impl [Open u8 string] gives string",
+    );
+    // only what the bounds leave open is named
+    literal(
+        "T U with [Open u8 U]",
+        "(type): nothing settles T; write z [T]",
+    );
+}
+
+#[test]
 fn a_default_needs_its_type_arguments_too() {
     // #unsettled_type_parameter in #field_defaults, #default_parameters,
     // #loop_defaults and #recur_arguments

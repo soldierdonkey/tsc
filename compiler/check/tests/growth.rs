@@ -270,6 +270,17 @@ fn growth_through_a_fn_literal_called_where_it_is_written() {
              (print (to_string (h 1_u8 3_u32))))})",
         &[(3, "h", "V", "[List U]")],
     );
+    // one used as a value, whose bound settles its parameter
+    assert_grows(
+        "(struct [W T] |v : T|)
+         (trait [Mk C E] given C mk : [C -> E])
+         (impl [forall T] [Mk T [W T]] mk = {fn |x : T -> [W T]| (W v = x)})
+         (define g = {fn [forall T] |x : T n : u32 -> u32| (if (== n 0_u32) 0
+             ({do {fn [forall E with [Mk T E]] |c : T -> u32|
+                 (g (mk c) (- n 1_u32))}} x))})
+         (define main = {fn |-> Unit| (print (to_string (g 1_u8 3_u32)))})",
+        &[(5, "g", "E", "[W T]")],
+    );
 }
 
 #[test]

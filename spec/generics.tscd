@@ -277,9 +277,9 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;   as the value of a do or a branch, as the output of a fn, and as an item
 ;   that a do discards (#do_discards). The one exception is a fn literal
 ;   that a define, a let or an entry of an impl or trait binds directly: the
-;   name it is bound to is then the generic function. Any other fn literal
-;   that is not called must be bound first, since type arguments follow only
-;   a name (#dot_left_side).
+;   name it is bound to is then the generic function. Any other generic fn
+;   literal that still needs a type argument must be bound first, since type
+;   arguments follow only a name (#dot_left_side).
 ; - #type_argument_conflicts A given type argument and an argument that
 ;   disagree are an error. Two arguments that settle one type parameter
 ;   differently are an error that names both. Nothing is widened to
@@ -347,6 +347,8 @@ Option.Some [i32]            ; type: [i32 -> [Option i32]]                      
 (map (array 1 2) Option.Some)        ; error: nothing settles T; write Option.Some [i32]  [#unsettled_type_parameter]
 (list {fn [forall T] |x : T -> T| x})
     ; error: nothing settles T; bind the fn first  [#unsettled_type_parameter]
+(map (list "ab") {fn [forall U with [Get string U]] |s : string -> [Option U]| (get s 0)})
+    ; returns: (list (Option.Some [u8] value = 97)); the bound settles U (#get_trait)  [#unsettled_type_parameter]
 ({do {fn [forall T] |x : T -> T| x}} 1)
     ; error: the do is called, not the fn, so nothing settles T  [#unsettled_type_parameter]
 (do first_or 1)                      ; error: nothing settles T, though the value is dropped  [#unsettled_type_parameter]

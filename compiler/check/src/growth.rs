@@ -199,7 +199,7 @@ pub struct Graph {
     index: HashMap<(Code, ParamId), usize>,
     edges: Vec<Edge>,
     /// The name that each parameter of a generic let, or of a generic fn
-    /// literal called where it is written, is reported under: the let's, or
+    /// literal used where it is written, is reported under: the let's, or
     /// the fn's own. The fn is a generic fn of its own, in the code around it.
     /// One with no name has that of the nearest such fn around it, and is not
     /// here if there is none.
@@ -328,7 +328,7 @@ impl<'t> Builder<'t> {
             E::Instantiate { value, targs, .. } => {
                 let params = match &value.kind {
                     E::Local(l) => self.foralls.get(l).copied(),
-                    // called where it is written
+                    // used where it is written
                     E::GenericClosure { template, .. } => Some(&template.forall[..]),
                     _ => None,
                 };

@@ -175,6 +175,10 @@ be given none, since type arguments follow only a name (`#dot_left_side`), so it
 must be bound first, and the message says so. Whether a function may be passed
 without them is `#open_generic_function_values`.
 
+A literal whose bounds settle every type parameter needs no type argument, so it
+is a value as it stands. It gets its copy as a literal called where it is
+written does. One whose bound has no impl has the error that a define's fn has.
+
 A literal as an item of a list, as a field's value or as a fn's result was
 accepted too. So was one that a do, an if or a match in the callee's place
 gives, which crashed:
@@ -328,9 +332,8 @@ the arguments settle the rest (`#omitted_type_arguments`). It already did when
 `two` was a define, or with both type arguments written.
 
 A callee that was a local with type arguments was checked as a value first, by
-`instantiate_local`, which needs all of them settled before the call's
-arguments are seen. Now `callee_target` gives `apply` the type arguments, as
-for a define.
+`instantiate`, which needs all of them settled before the call's arguments are
+seen. Now `callee_target` gives `apply` the type arguments, as for a define.
 
 ### Named arguments for a let-bound generic fn
 
@@ -368,6 +371,12 @@ A define's fn goes through `func_value`, which settles by bounds. A local with
 no type arguments goes to `settled` as it is. A generic fn's own name, used as a
 value without type arguments, is such a local too, and is refused in the same
 way.
+
+A fn literal used as a value had the same fault. Now `settled` gives it to
+`instantiate`, which settles by bounds, with no type arguments. `instantiate`
+takes a local too, so the names in `settled` can do the same when the local is
+generic (`LocalTy::generic`). A parameter with a generic type is not. A pinned
+name calls `name_expr`, not `settled`, so it would keep its message.
 
 ### Advice that drops type arguments
 
@@ -671,6 +680,11 @@ category matters, since a doc example states it (`#outcome_category`).
 - 2026-12-22, a generic fn whose value is dropped: Inferred: it is an error, not
   only a warning (mirrors `#open_generic_function_values`, "every use needs
   them").
+- 2026-12-22, a generic fn literal that its bounds settle: the first fix for
+  literals refused it, though it ran before in some places. Inferred: it is a
+  value, with the errors that a define's fn has for its bounds (mirrors
+  `func_value` in `typeck/expr.rs`, `#unsettled_type_parameter`, "every type
+  argument that no dependency settles").
 - 2026-12-22, a do, an if or a match in the callee's place: Inferred: what it
   gives is used as a value, so it is not the generic fn that is called (mirrors
   `#names_known_at_call`, "a fn literal called directly").

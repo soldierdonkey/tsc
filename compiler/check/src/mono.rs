@@ -5,9 +5,9 @@
 //! lookup finds for it (`#impl_lookup`), so the evaluator meets no type
 //! parameter but those a captured generic fn's type declares itself
 //! (`#generic_fn_text`). A generic fn literal that a let is bound to, or that
-//! is called where it is written, gets its copies where it is, beside its
-//! captures. A generic fn's own name counts as its define, its method, its let
-//! or that call: a use of it is bound to a copy in the same way
+//! is called or used as a value where it is written, gets its copies where it
+//! is, beside its captures. A generic fn's own name counts as its define, its
+//! method, its let or that use: a use of it is bound to a copy in the same way
 //! (`#fn_name_per_call`). The default of a field is copied like a generic
 //! function, once for each set of its type's arguments that a constructor call
 //! fills it in at, and that call is bound to the copy.
@@ -712,14 +712,14 @@ impl Mono<'_> {
     }
 
     /// Makes the copies of each generic fn literal in `e` that a let is bound
-    /// to or that is called where it is written, one for each set of type
+    /// to or that is used where it is written, one for each set of type
     /// arguments it is used with (`#monomorphization`). `s` fills in the
     /// parameters around it.
     ///
     /// A copy may use the lets before it, never one after it, so the items
     /// of a do are taken from the last to the first: every use of a let
     /// outside its own fn is then known when its copies are made. For a
-    /// literal called where it is written, that call is the only one. A copy
+    /// literal used where it is written, that use is the only one. A copy
     /// may use the literal itself, by the fn's own name, so its uses are added
     /// to while its copies are made. The literals inside a copy are used only
     /// there, so they get their copies, and lose their uses, before the next
@@ -1208,14 +1208,15 @@ impl Mono<'_> {
                     }
                 } else {
                     let literal = match &value.kind {
-                        // called where it is written
+                        // used where it is written
                         E::GenericClosure { template, .. } => Some(template.recur),
                         _ => local.and_then(|l| self.literals.get(l)).copied(),
                     };
-                    // A generic fn literal used any other way is an error
-                    // (#unsettled_type_parameter). A call of a parameter or a
-                    // field with a generic type is no Instantiate: no function
-                    // can be passed there, so it never runs
+                    // A generic fn literal that is used with a type parameter
+                    // left is an error (#unsettled_type_parameter). A call of
+                    // a parameter or a field with a generic type is no
+                    // Instantiate: no function can be passed there, so it
+                    // never runs
                     let Some(literal) = literal else {
                         unreachable!("type arguments for a fn literal that has no copies")
                     };
