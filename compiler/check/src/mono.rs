@@ -55,7 +55,7 @@ pub struct Program {
     pub globals: HashMap<ItemId, Expr>,
     /// Every struct and enum, the built-in ones included.
     pub adts: HashMap<Adt, AdtInfo>,
-    /// The names and kinds of the type parameters, for the types in canonical
+    /// The names of the type and value parameters, for the types in canonical
     /// text (`#generic_fn_text`, `#text_describes_value`).
     pub params: Params,
     /// How the bounds in such a type name each trait
