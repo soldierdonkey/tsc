@@ -1577,6 +1577,12 @@ fn rename_locals(e: &mut ir::Expr, map: &HashMap<LocalId, LocalId>) {
             for c in &mut d.captures {
                 rename(&mut c.local);
             }
+            // walk_mut does not go into the template
+            for p in &mut d.params {
+                if let Some(x) = &mut p.default {
+                    rename_locals(x, map);
+                }
+            }
             rename_locals(&mut d.body, map);
         }
         E::Match { arms, .. } => {

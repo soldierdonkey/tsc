@@ -803,6 +803,19 @@ fn matches() {
         ),
         "10.0"
     );
+    // the guard reads the shared locals in a generic fn's default too
+    assert_eq!(
+        shown(
+            weapon,
+            "(match gunbow
+                (Weapon.Bow damage = d) if (do
+                    (let big = {fn [forall T] |x : T k : f64 = d -> bool| (> k 1.0)})
+                    (big 1_u8))         => ditto
+                (Weapon.Bow damage = d) => (* d 2.0)
+                _                       => 0.0)"
+        ),
+        "10.0"
+    );
     assert_eq!(
         shown(
             weapon,
