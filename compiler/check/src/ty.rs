@@ -648,6 +648,23 @@ fn norm_op(op: ValOp, xs: Vec<Val>) -> Result<Val, ValError> {
     }
 }
 
+/// The first value argument in a type that is more than one expression
+/// (`#nested_expressions_flatten`).
+pub fn nested(t: &Ty) -> Option<Val> {
+    let mut found = None;
+    t.walk(&mut |x| {
+        if let Ty::Adt(_, args) = x
+            && found.is_none()
+        {
+            found = args.iter().find_map(|a| match a {
+                GArg::Val(v) if !v.is_flat() => Some(v.clone()),
+                _ => None,
+            });
+        }
+    });
+    found
+}
+
 /// Whether two types are the same type. Two generic function types are the
 /// same when they differ only in the names of their parameters: what each
 /// parameter takes is a part of the type (`#generic_function_type`).

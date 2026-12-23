@@ -125,7 +125,9 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;   why bounds play no part: with [Le M N], (max N M) is N, and the code
 ;   should say N (#simplifiable_value)
 ; - #nested_expressions_flatten Filling in parameters can put one expression
-;   inside another: at a call (#type_arguments), in an alias's expansion
+;   inside another: at a call, or where a generic function is used as a
+;   value (#type_arguments), where a field is read (#struct_field_access) or
+;   matched (#pattern_fields), in an alias's expansion
 ;   (#alias_value_flattening), or in an impl's output read off at lookup
 ;   (#impl_value_arguments). The result is flattened when it fits in one
 ;   expression, then put in normal form:
@@ -138,9 +140,16 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;     normal form too: (+ (max N 3) 0) is (max N 3), and (min (+ N 1) 0)
 ;     is 0.
 ;   Anything still nested is an error where the parameters are filled in.
+;   In a pattern, that is where a field is matched by any pattern other
+;   than _. A field that _ matches or .. skips (#skipping_fields) is not
+;   read, so it is no error, and neither is the type of the whole value,
+;   such as [Shelf (max N 3)].
 ;   Written value arguments never nest (#flat_operands).
 ;   why: chained calls work in generic code, and every result can still
 ;   be written in a signature
+;   why patterns: a pattern and a field read then agree
+;   (#accessor_functions), and a function that never uses the field is not
+;   refused
 ;   - Cost: N + M - 1 is not one expression, so (rest (append xs ys)) is
 ;     an error in generic code. Relaxing this later only accepts more
 ;     programs.
@@ -161,6 +170,17 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 {fn [forall T (N : usize)] |xs : [Array T (max N 3)] none : [Array T 0] -> [Array T (max N 3)]|
     (append xs none)}
     ; ok: (+ (max N 3) 0) is (max N 3)  [#nested_expressions_flatten]
+(struct [Shelf (N : usize)] |label : string ends : [Array u8 (+ N 1)]|)
+{fn [forall (M : usize)] |s : [Shelf (max M 3)] -> string|
+    (match s
+        (Shelf label = l ends = _) => l)}
+    ; ok: [Shelf (max M 3)] holds one expression, and _ does not read ends  [#nested_expressions_flatten]
+{fn [forall (M : usize)] |s : [Shelf (max M 3)] -> u8|
+    (match s
+        (Shelf ends = (array e ..) ..) => e)}
+    ; error: ends has the length (+ (max M 3) 1), which cannot be one expression  [#nested_expressions_flatten]
+{fn [forall (M : usize)] |s : [Shelf (max M 3)] -> u8| s.ends.0}
+    ; error: the same, where the field is read  [#nested_expressions_flatten]
 {fn [forall T (N : usize) (M : usize) with [Lt 0 N]] |xs : [Array T N] ys : [Array T M] -> T|
     (head (rest (append xs ys)))}
     ; error: rest gives (- (+ N M) 1), which cannot be one expression  [#nested_expressions_flatten]

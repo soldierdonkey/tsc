@@ -521,7 +521,10 @@ impl<'a> Checker<'a> {
                             .iter()
                             .position(|x| x.name == f.name)
                         {
-                            Some(i) => (Access::Field(i), info.variants[0].fields[i].ty.subst(&s)),
+                            Some(i) => {
+                                let t = info.variants[0].fields[i].ty.subst(&s);
+                                (Access::Field(i), self.flat(t, span))
+                            }
                             None => {
                                 self.error(
                                     category::TYPE,
@@ -533,7 +536,7 @@ impl<'a> Checker<'a> {
                         }
                     } else {
                         match info.shared_field(&f.name) {
-                            Some((t, idx)) => (Access::Shared(idx), t.subst(&s)),
+                            Some((t, idx)) => (Access::Shared(idx), self.flat(t.subst(&s), span)),
                             None => {
                                 // #unshared_fields
                                 let missing = info
@@ -1365,10 +1368,12 @@ impl<'a> Checker<'a> {
             };
             out[i].body = ir::ArmBody::Ditto(target);
             let (mine, theirs) = (&binds[i], &binds[target]);
+            // an error is reported where it is
+            let agree = |t: &Ty, u: &Ty| t.has_error() || u.has_error() || ty::same(t, u);
             let same = mine.len() == theirs.len()
                 && mine
                     .iter()
-                    .all(|(k, (_, t))| theirs.get(k).is_some_and(|(_, u)| ty::same(t, u)));
+                    .all(|(k, (_, t))| theirs.get(k).is_some_and(|(_, u)| agree(t, u)));
             if !same {
                 let names = |m: &HashMap<String, (LocalId, Ty)>| {
                     let mut v: Vec<&String> = m.keys().collect();

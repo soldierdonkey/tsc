@@ -1860,3 +1860,20 @@ fn a_generic_fn_that_never_comes_to_exist_is_never_called() {
          (define main = {fn |-> Unit| (debug ({make 1} 1_u8))})");
     r.panics("stack_overflow");
 }
+
+#[test]
+fn a_struct_whose_field_has_no_type_in_generic_code_runs() {
+    // #nested_expressions_flatten: in f and g the length of xs is no one
+    // expression, but neither reads it. Every copy has a number there
+    let r = run("(struct [Bx (N : usize)] |n : u8 xs : [Array u8 (+ N 1)]|)
+         (define f = {fn [forall (M : usize)] |b : [Bx (max M 3)] -> u8|
+             (match b (Bx n = n xs = _) => n)})
+         (define g = {fn [forall (M : usize)] |b : [Bx (max M 3)] -> [Bx (max M 3)]|
+             (match b (Bx ..) => b)})
+         (define main = {fn |-> Unit| (do
+             (let b = (Bx [3] n = 7 xs = (array [u8] 1 2 3 4)))
+             (let c = (g [2] b))
+             (print (to_string (f [2] b)))
+             (print (to_string c.xs.3)))})");
+    assert_eq!(r.ok(), "7\n4\n");
+}

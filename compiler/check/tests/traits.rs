@@ -409,8 +409,7 @@ fn an_output_that_nobody_gave_is_not_as_given() {
 }
 
 /// Types whose use gives a value argument that cannot be one expression
-/// (`#nested_expressions_flatten`), which only a call's result is checked for
-/// yet, and a function with an output to settle.
+/// (`#nested_expressions_flatten`), and a function with an output to settle.
 const NESTED: &str = "(trait [Open T Out] given T open : [T -> Out])
 (impl [Open u8 bool] open = {fn |x : u8 -> bool| true})
 (struct [Bx (N : usize)] |xs : [Array u8 (+ N 1)]|)
@@ -419,36 +418,37 @@ const NESTED: &str = "(trait [Open T Out] given T open : [T -> Out])
 ";
 
 #[test]
-fn an_output_that_fails_is_reported_whatever_the_argument_is() {
-    // #bounds_proved_at_call: also if nothing calls f, where no copy is made
-    let array = "[Open [Array u8 (+ 1 (max 3 M))] _]";
+fn a_nested_argument_is_reported_where_it_is_made() {
+    // #nested_expressions_flatten: and the bounds that it cannot meet are not
+    // reported too. Also if nothing calls f, where no copy is made
+    let flat = "error (type): (+ 1 (max 3 M)) cannot be one expression";
     let cases = [
-        ("|b : [Bx (max M 3)] -> Unit| (do (open b.xs) ())", array),
+        ("|b : [Bx (max M 3)] -> Unit| (do (open b.xs) ())", flat),
         (
             "|b : [Bx (max M 3)] -> Unit| (do (let q = (open b.xs)) (+ q \"a\") ())",
-            array,
+            flat,
         ),
         (
             "|b : [Bx (max M 3)] -> Unit| (match b (Bx xs = q) => (do (open q) ()))",
-            array,
+            flat,
         ),
         (
             "|b : [Bx (max M 3)] -> Unit| (opened app [(max M 3)] [1])",
-            "[Open [[Array u8 (max 3 M)] [Array u8 1] -> [Array u8 (+ 1 (max 3 M))]] _]",
+            "error (impl): no [Open [[Array u8 (max 3 M)] [Array u8 1] -> [Array u8 (+ 1 (max 3 M))]] _] bound",
         ),
         (
             "|b : [Bx (max M 3)] -> Unit| (do (zip b.xs (list 1) + [i32]) ())",
-            "[Zip [Array u8 (+ 1 (max 3 M))] [List i32] [i32 i32 -> i32] _]",
+            flat,
         ),
     ];
     let call = "(define main = {fn |-> Unit|
     (f [2] (Bx [3] xs = (array 1_u8 2_u8 3_u8 4_u8)))})";
-    for (body, bound) in cases {
+    for (body, report) in cases {
         for main in ["", call] {
             let t = typed(&format!(
                 "{NESTED}(define f = {{fn [forall (M : usize)] {body}}})\n{main}"
             ));
-            let want = format!("src/main.tsc:6: error (impl): no {bound} bound");
+            let want = format!("src/main.tsc:6: {report}");
             assert_eq!(t.reports, [want], "{body} {main}");
         }
     }

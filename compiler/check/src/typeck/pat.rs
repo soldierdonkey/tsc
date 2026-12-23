@@ -300,7 +300,7 @@ impl<'a> Checker<'a> {
                         pos += 1;
                         continue;
                     }
-                    let fty = fields[pos].ty.subst(&s);
+                    let fty = self.field_ty(&fields[pos].ty, &s, q);
                     listed[pos] = true;
                     out.push((pos, self.pattern(q, &fty, binds)));
                     pos += 1;
@@ -324,7 +324,7 @@ impl<'a> Checker<'a> {
                         continue;
                     }
                     listed[i] = true;
-                    let fty = fields[i].ty.subst(&s);
+                    let fty = self.field_ty(&fields[i].ty, &s, q);
                     out.push((i, self.pattern(q, &fty, binds)));
                 }
                 PatArg::Rest(r) => {
@@ -363,6 +363,17 @@ impl<'a> Checker<'a> {
             adt,
             variant,
             fields: out,
+        }
+    }
+
+    /// The type of a field that the pattern `q` matches. A `_` does not read
+    /// the field, so the type may be left nested there
+    /// (`#nested_expressions_flatten`).
+    fn field_ty(&mut self, declared: &Ty, s: &Subst, q: &ast::Pattern) -> Ty {
+        let t = declared.subst(s);
+        match q.kind {
+            PatternKind::Wildcard => t,
+            _ => self.flat(t, q.span),
         }
     }
 

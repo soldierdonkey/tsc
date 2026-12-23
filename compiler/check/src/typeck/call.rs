@@ -744,9 +744,8 @@ impl<'a> Checker<'a> {
         });
         // whether an argument's type holds a value argument that cannot be
         // one expression (#nested_expressions_flatten). Nothing has reported
-        // it: a call's result has an error type then, so this is from a field,
-        // a pattern's binding or a function used as a value, where it is not
-        // checked yet
+        // it: this is from an alias or a function used as a value, where it is
+        // not checked yet
         let nested = s.values().any(|g| match g {
             GArg::Ty(t) => {
                 let mut bad = false;
@@ -801,14 +800,11 @@ impl<'a> Checker<'a> {
         let malformed = self.diags[before..]
             .iter()
             .any(|d| d.category == category::ARITY);
-        let mut output = if malformed {
+        let output = if malformed {
             Ty::Error
         } else {
-            sig.output.subst(&s)
+            self.flat(sig.output.subst(&s), span)
         };
-        if !self.check_flat(&output, span) {
-            output = Ty::Error;
-        }
         let targs_out: Vec<GArg> = sig
             .forall
             .iter()
@@ -850,23 +846,11 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Reports a value argument that filling in parameters left nested
-    /// (`#nested_expressions_flatten`). Gives whether there is none.
-    fn check_flat(&mut self, t: &Ty, span: Span) -> bool {
-        let mut bad = None;
-        t.walk(&mut |x| {
-            if let Ty::Adt(_, args) = x {
-                for a in args {
-                    if let GArg::Val(v) = a
-                        && !v.is_flat()
-                    {
-                        bad = Some(v.clone());
-                    }
-                }
-            }
-        });
-        let Some(v) = bad else {
-            return true;
+    /// A type with parameters filled in, or an error type if that left a value
+    /// argument nested, which is reported here (`#nested_expressions_flatten`).
+    pub(super) fn flat(&mut self, t: Ty, span: Span) -> Ty {
+        let Some(v) = ty::nested(&t) else {
+            return t;
         };
         let shown = self.show_arg(&GArg::Val(v));
         self.error(
@@ -874,7 +858,7 @@ impl<'a> Checker<'a> {
             span,
             format!("{shown} cannot be one expression"),
         );
-        false
+        Ty::Error
     }
 
     /// `(list ...)` and `(array ...)` (`#list_builtin`, `#array_builtin`).

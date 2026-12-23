@@ -437,6 +437,11 @@ fn a_constructor_takes_its_value_arguments() {
 
 // ---- #nested_expressions_flatten ----
 
+/// A struct whose field has a length that is one expression of the struct's
+/// number, so reading the field of a [Bx (max M 3)] gives a nested one.
+const BX: &str = "(struct [Bx (N : usize)] |xs : [Array u8 (+ N 1)] @|)\n";
+const BX_NESTS: &str = "error (type): (+ 1 (max 3 M)) cannot be one expression";
+
 #[test]
 fn an_operand_that_changes_nothing_goes() {
     // #nested_expressions_flatten, #normal_form: also when another operand is
@@ -454,4 +459,109 @@ fn an_operand_that_changes_nothing_goes() {
 (define f = {fn [forall (A : bool) (B : bool)] |g : [Gate true (or A B)] -> [On (or A B)]| (Gate.on g)})",
     );
     assert_eq!(t.reports, [] as [&str; 0]);
+}
+
+#[test]
+fn a_pattern_reads_a_field_unless_it_is_a_wildcard() {
+    // #nested_expressions_flatten: a _ and a .. do not read the field, and the
+    // type of the whole value is one expression
+    let cases = [
+        ("(Bx xs = _) => (value_of [M])", false),
+        ("(Bx _) => (value_of [M])", false),
+        ("(Bx ..) => (value_of [M])", false),
+        ("whole @ (Bx ..) => (len_of whole)", false),
+        ("whole => (len_of whole)", false),
+        ("(Bx xs = q) => 0", true),
+        ("(Bx q) => 0", true),
+        ("(Bx xs = q @ _) => 0", true),
+        ("(Bx xs = (array x ..)) => (as [usize] x)", true),
+        ("(Bx xs = (array _ ..)) => 0", true),
+        ("(Bx xs = ^k) => 0\n    _ => 1", true),
+    ];
+    for (arm, reads) in cases {
+        let t = typed(&format!(
+            "{BX}(define len_of = {{fn [forall (N : usize)] |b : [Bx N] -> usize| (value_of [N])}})
+(define k : [Array u8 1] = (array 1_u8))
+(define f = {{fn [forall (M : usize)] |b : [Bx (max M 3)] -> usize| (match b
+    {arm})}})"
+        ));
+        let want: Vec<String> = if reads {
+            vec![format!("src/main.tsc:5: {BX_NESTS}")]
+        } else {
+            vec![]
+        };
+        assert_eq!(t.reports, want, "{arm}");
+    }
+}
+
+#[test]
+fn a_nested_field_in_a_ditto_arm_is_reported_once() {
+    // #nested_expressions_flatten, #ditto_same_bindings: what the arm binds
+    // has an error type, which is not compared
+    let t = typed(
+        "(enum [E (N : usize)] A |xs : [Array u8 (+ N 1)]| B |ys : [Array u8 N]|)
+(define f = {fn [forall (M : usize)] |e : [E (max M 3)] -> u8| (match e
+    (E.A xs = q) => ditto
+    (E.B ys = q) => 1)})
+(define g = {fn [forall (M : usize)] |e : [E (max M 3)] -> u8| (match e
+    (E.B ys = q) => ditto
+    (E.A xs = q) => 1)})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            format!("src/main.tsc:3: {BX_NESTS}"),
+            format!("src/main.tsc:7: {BX_NESTS}"),
+        ]
+    );
+}
+
+#[test]
+fn a_field_that_holds_a_struct_is_not_nested() {
+    // #nested_expressions_flatten: [Bx (max M 3)] is one expression, though
+    // the type of its own field is not. A type that holds the array is nested,
+    // so reading it is an error whatever is read from it
+    let t = typed(&format!(
+        "{BX}(struct [Out (N : usize)] |b : [Bx (max N 3)] p : [Pair [Array u8 (+ N 1)] u8]|)
+(define inner = {{fn [forall (M : usize)] |o : [Out M] -> [Bx (max M 3)]| (match o
+    (Out b = q p = (Pair _ s)) => (if (> s 0_u8) q o.b))}})
+(define deep = {{fn [forall (M : usize)] |o : [Out M] -> Unit| (do
+    (let q = o.b.xs)
+    (match o
+        (Out b = (Bx q) ..) => ()))}})
+(define pair = {{fn [forall (M : usize)] |o : [Out (max M 3)] -> u8| (match o
+    (Out
+        b = q
+        p = (Pair _ s)) =>
+        (+ s
+            o.p.second))}})"
+    ));
+    let lines = [6, 8, 12, 14];
+    let want = lines.map(|n| format!("src/main.tsc:{n}: {BX_NESTS}"));
+    assert_eq!(t.reports, want);
+}
+
+#[test]
+fn a_field_read_is_reported_once() {
+    // #nested_expressions_flatten: what reads the field has no error of its
+    // own, wherever the field stands
+    let cases = [
+        "(let x = b.xs)",
+        "(let x : u8 = b.xs.0)",
+        "(let x : [Array u8 9] = b.xs)",
+        "(let x = (Bx xs = b.xs))",
+        "(let x : u8 = (l.f (array 1_u8)))",
+        "(let x = e.xs)",
+        "(+ [u8] 1 (match b.xs (array y ..) => y))",
+    ];
+    for item in cases {
+        let t = typed(&format!(
+            "{BX}(struct [L (N : usize)] |f : [[Array u8 (+ N 1)] -> u8]|)
+(enum [E (N : usize)] A |xs : [Array u8 (+ N 1)]| B |xs : [Array u8 (+ N 1)]|)
+(define f = {{fn [forall (M : usize)] |b : [Bx (max M 3)] l : [L (max M 3)] e : [E (max M 3)] -> Unit| (do
+    {item}
+    ())}})"
+        ));
+        assert_eq!(t.reports, [format!("src/main.tsc:5: {BX_NESTS}")], "{item}");
+    }
 }
