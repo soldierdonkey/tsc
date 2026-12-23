@@ -755,6 +755,80 @@ fn an_alias_that_nests_is_reported_where_it_is_used() {
     assert_eq!(t.reports, [] as [&str; 0]);
 }
 
+// ---- #facts_in_scope ----
+
+#[test]
+fn bounds_are_proved_by_every_rule() {
+    // #facts_in_scope, #goals_at_call: with the facts and not without them
+    let cases = [
+        // facts chain, and a parameter fits its kind
+        ("[Le N M] [Lt M L]", "[Le (+ N 1) L]"),
+        ("[Le N 8] [Lt 7 M]", "[Le N M]"),
+        ("", "[Le N 4294967295]"),
+        ("", "[Le (+ N M) 4294967295]"),
+        // the interval of each expression
+        ("[Le N 32] [Le M 32]", "[Le (+ N M) 64]"),
+        ("[Le N K] [Le K 32] [Le M 32]", "[Lt (+ N M) 65]"),
+        ("[Le 3 N] [Le 4 M]", "[Le 7 (+ N M)]"),
+        ("[Le N 9] [Le M N] [Le 2 M]", "[Le (- N M) 7]"),
+        ("[Le 9 N] [Le M 4]", "[Le 5 (- N M)]"),
+        ("[Lt 0 N]", "[Le 1 (min N 9)]"),
+        ("[Le N 9]", "[Le (max N 3) 9]"),
+        // an operand of an expression
+        ("[Lt 0 N]", "[Lt 0 (+ N M)]"),
+        ("[Le L N]", "[Le L (+ N M)]"),
+        ("[Le L N]", "[Le (+ L 2) (+ N M 2)]"),
+        ("[Le N L]", "[Le (min N M) L]"),
+        ("[Le N L] [Le M L]", "[Le (max N M) L]"),
+        ("[Le L N]", "[Le L (max N M)]"),
+        ("[Le L N] [Le L M]", "[Le L (min N M)]"),
+        ("[Le N L] [Le M N]", "[Le (- N M) L]"),
+        ("[Le N L] [Le M L]", "[Le (max N M) (max L 3)]"),
+        ("", "[Le (min N M) (max N M)]"),
+        ("[Le N L] [Le 4 N]", "[Le (- N 4) (- L 4)]"),
+    ];
+    let head = "(define le = {fn [forall (A : usize) (B : usize) with [Le A B]] |-> Unit| ()})
+(define lt = {fn [forall (A : usize) (B : usize) with [Lt A B]] |-> Unit| ()})
+";
+    // a goal as the call that has it
+    let call = |goal: &str| {
+        let goal = goal.trim_matches(['[', ']']);
+        let split = |s: &str| match s.strip_prefix('(') {
+            Some(rest) => rest.find(')').unwrap() + 2,
+            None => s.find(' ').unwrap_or(s.len()),
+        };
+        let (f, args) = goal.split_once(' ').unwrap();
+        let (a, b) = args.split_at(split(args));
+        format!("({} [{a}] [{}])", f.to_lowercase(), b.trim())
+    };
+    let check = |facts: &str, goal: &str| {
+        let t = typed(&format!(
+            "{head}(define f = {{fn [forall (N : usize) (M : usize) (L : usize) (K : usize)
+    with {facts} [Le K 4294967295]] |-> Unit|
+    {}}})",
+            call(goal)
+        ));
+        t.reports
+    };
+    for (facts, goal) in cases {
+        assert_eq!(check(facts, goal), [] as [&str; 0], "{facts} {goal}");
+        // without the facts, a (- N M) that is written is an error of its own
+        if !facts.is_empty() && !goal.contains("(- ") {
+            let without = check("", goal);
+            assert!(
+                without.len() == 1 && without[0].ends_with("is not proved"),
+                "{goal}: {without:?}"
+            );
+        }
+    }
+    // true, but no rule reaches it, and that list is complete
+    let more = check("[Le M L]", "[Le (+ N M) (+ N L)]");
+    assert_eq!(
+        more,
+        ["src/main.tsc:5: error (impl): [Le (+ M N) (+ L N)] is not proved"]
+    );
+}
+
 // ---- #value_argument_fits_kind ----
 
 /// Aliases that flattening and cancelling take a - away from: a [Q A] is an

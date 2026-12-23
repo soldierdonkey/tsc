@@ -8,6 +8,8 @@
 //! Monomorphization runs the same lookup with no bounds in scope, on
 //! concrete types, to find the impl each method call runs.
 
+use std::cell::RefCell;
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use syntax::Span;
@@ -494,121 +496,195 @@ impl Solver<'_> {
     }
 
     /// Whether `x < y` (`lt`) or `x <= y` follows from the facts in scope
-    /// (`#facts_in_scope`). Concrete values are computed. Otherwise the
-    /// facts are difference constraints, chained as paths in a graph.
-    ///
-    /// Provisional: the intervals of `#facts_in_scope` are not used yet,
-    /// so a fact that only they prove is not proved.
+    /// (`#facts_in_scope`). Concrete values are computed.
     fn fact(&self, lt: bool, x: &Val, y: &Val) -> bool {
-        let d: i64 = if lt { 1 } else { 0 };
+        let d = i128::from(lt);
         let number = |v: &Val| match self.copy {
             true => v.number(),
             false => v.as_nat().map(i128::from),
         };
         if let (Some(a), Some(b)) = (number(x), number(y)) {
-            return a.saturating_add(d.into()) <= b;
+            return a.saturating_add(d) <= b;
         }
-        // x as an atom plus an offset
-        let (xa, xo): (Option<ParamId>, i64) = match x {
-            Val::Nat(a) => (None, *a as i64),
-            Val::Param(p) => (Some(*p), 0),
-            Val::Op(ValOp::Add, xs) if xs.len() == 2 => match (&xs[0], &xs[1]) {
-                (Val::Nat(c), Val::Param(p)) => (Some(*p), *c as i64),
-                _ => return false,
-            },
-            Val::Op(ValOp::Sub, xs) => match (&xs[0], &xs[1]) {
-                (Val::Param(p), Val::Nat(c)) => (Some(*p), -(*c as i64)),
-                _ => return false,
-            },
-            _ => return false,
+        Facts::new(self.scope, [x, y]).hold(x, y, d)
+    }
+}
+
+/// The Lt and Le bounds in scope, and what they prove of a goal
+/// (`#facts_in_scope`). Each is a difference constraint between two atoms, so an
+/// edge in a graph whose nodes are 0 and the parameters. A literal is its
+/// distance from 0.
+struct Facts {
+    /// The node of each parameter. That of 0 is 0.
+    nodes: HashMap<ParamId, usize>,
+    /// `(a, b, w)` says that `a + w <= b`.
+    edges: Vec<(usize, usize, i128)>,
+    /// The longest path to every node, for each start asked for so far.
+    paths: RefCell<HashMap<(usize, Way), Paths>>,
+}
+
+/// The length of the longest path to each node. None if there is none so far.
+type Paths = Vec<Option<i128>>;
+
+/// Which way the paths of [`Facts`] go: from their start, or to it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Way {
+    From,
+    To,
+}
+
+impl Facts {
+    /// The facts for a goal about two values.
+    fn new(scope: &[Goal], goal: [&Val; 2]) -> Facts {
+        let mut facts = Facts {
+            nodes: HashMap::new(),
+            edges: Vec::new(),
+            paths: RefCell::default(),
         };
-        // the lower bounds of y: y >= atom + offset
-        let mut lows: Vec<(Option<ParamId>, i64)> = Vec::new();
-        match y {
-            Val::Nat(c) => lows.push((None, *c as i64)),
-            Val::Param(p) => lows.push((Some(*p), 0)),
-            Val::Op(ValOp::Add, ys) => {
-                let c: i64 = ys.iter().filter_map(Val::as_nat).map(|v| v as i64).sum();
-                lows.push((None, c));
-                for t in ys {
-                    if let Val::Param(p) = t {
-                        lows.push((Some(*p), c));
-                    }
-                }
-            }
-            Val::Op(ValOp::Sub, ys) => {
-                if let (Val::Param(p), Val::Nat(c)) = (&ys[0], &ys[1]) {
-                    lows.push((Some(*p), -(*c as i64)));
-                }
-            }
-            Val::Op(ValOp::Max, ys) => {
-                for t in ys {
-                    match t {
-                        Val::Param(p) => lows.push((Some(*p), 0)),
-                        Val::Nat(c) => lows.push((None, *c as i64)),
-                        _ => {}
-                    }
-                }
-            }
-            _ => {}
-        }
-        // edges: a + w <= b
-        let mut edges: Vec<(Option<ParamId>, Option<ParamId>, i64)> = Vec::new();
-        let atom = |v: &Val| -> Option<(Option<ParamId>, i64)> {
-            match v {
-                Val::Nat(c) => Some((None, *c as i64)),
-                Val::Param(p) => Some((Some(*p), 0)),
-                _ => None,
-            }
-        };
-        let mut nodes: HashSet<Option<ParamId>> = HashSet::new();
-        nodes.insert(None);
-        nodes.insert(xa);
-        for (n, _) in &lows {
-            nodes.insert(*n);
-        }
-        for f in self.scope {
+        for f in scope {
             let w = match f.tr {
                 TraitRef::Lt => 1,
                 TraitRef::Le => 0,
-                _ => continue,
+                TraitRef::Item(_) => continue,
             };
-            let (Some(GArg::Val(a)), Some(GArg::Val(b))) = (f.args.first(), f.args.get(1)) else {
-                continue;
-            };
-            let (Some((an, ao)), Some((bn, bo))) = (atom(a), atom(b)) else {
-                continue;
-            };
-            // an + ao + w <= bn + bo
-            edges.push((an, bn, ao + w - bo));
-            nodes.insert(an);
-            nodes.insert(bn);
-        }
-        // every usize is at least 0
-        for n in nodes.iter().flatten() {
-            edges.push((None, Some(*n), 0));
-        }
-        // longest paths from xa, Bellman-Ford over the few nodes
-        let mut dist: HashMap<Option<ParamId>, i64> = HashMap::new();
-        dist.insert(xa, 0);
-        for _ in 0..nodes.len() {
-            let mut changed = false;
-            for &(a, b, w) in &edges {
-                if let Some(&da) = dist.get(&a) {
-                    let nd = da + w;
-                    if dist.get(&b).is_none_or(|&db| nd > db) {
-                        dist.insert(b, nd);
-                        changed = true;
-                    }
+            // one with an expression is reported where it is
+            // (#bound_value_arguments)
+            if let [GArg::Val(a), GArg::Val(b)] = &f.args[..]
+                && a.is_atom()
+                && b.is_atom()
+            {
+                facts.add_params(a);
+                facts.add_params(b);
+                let ends = (facts.node(a), facts.node(b));
+                if let (Some((a, c)), Some((b, d))) = ends {
+                    facts.edges.push((a, b, c + w - d));
                 }
             }
-            if !changed {
-                break;
+        }
+        goal.iter().for_each(|v| facts.add_params(v));
+        facts
+    }
+
+    /// Gives each parameter in a value its node, with the range of its kind.
+    fn add_params(&mut self, v: &Val) {
+        let mut params = HashSet::new();
+        v.params(&mut params);
+        for p in params {
+            let n = self.nodes.len() + 1;
+            if let Entry::Vacant(e) = self.nodes.entry(p) {
+                e.insert(n);
+                self.edges.push((0, n, 0));
+                self.edges.push((n, 0, -i128::from(ty::USIZE_KIND_MAX)));
             }
         }
-        // xa + xo + d <= low + lo, given xa + dist <= low
-        lows.iter()
-            .any(|(ln, lo)| dist.get(ln).is_some_and(|&dd| dd >= xo + d - lo))
+    }
+
+    /// An atom as a node and its distance from it.
+    fn node(&self, v: &Val) -> Option<(usize, i128)> {
+        match v {
+            Val::Nat(n) => Some((0, i128::from(*n))),
+            Val::Param(p) => Some((*self.nodes.get(p)?, 0)),
+            _ => None,
+        }
+    }
+
+    /// The longest path between two nodes: the largest `w` for which the facts
+    /// chain to `start + w <= end`, or the other way round.
+    fn path(&self, start: usize, way: Way, end: usize) -> i128 {
+        let mut paths = self.paths.borrow_mut();
+        let longest = paths.entry((start, way)).or_insert_with(|| {
+            let mut longest: Paths = vec![None; self.nodes.len() + 1];
+            longest[start] = Some(0);
+            // bounds that cannot all hold (#contradictory_bounds) make paths
+            // that never end, so the rounds are counted
+            for _ in 0..longest.len() {
+                let mut longer = false;
+                for &(a, b, w) in &self.edges {
+                    let (a, b) = match way {
+                        Way::From => (a, b),
+                        Way::To => (b, a),
+                    };
+                    let w = longest[a].map(|d| d + w);
+                    if w > longest[b] {
+                        longest[b] = w;
+                        longer = true;
+                    }
+                }
+                if !longer {
+                    break;
+                }
+            }
+            longest
+        });
+        longest[end].expect("the range of its kind joins each parameter to 0")
+    }
+
+    /// What a parameter is at least and at most: the range of its kind,
+    /// narrowed by the facts.
+    fn interval(&self, p: ParamId) -> (i128, i128) {
+        let n = self.nodes[&p];
+        (self.path(0, Way::From, n), -self.path(0, Way::To, n))
+    }
+
+    /// Whether `x + d <= y` follows. The rules are those of `#facts_in_scope`,
+    /// and no others: a true goal that they do not reach is not proved.
+    fn hold(&self, x: &Val, y: &Val, d: i128) -> bool {
+        if let (Some((a, c)), Some((b, e))) = (self.node(x), self.node(y)) {
+            return c + d - e <= self.path(a, Way::From, b);
+        }
+        let interval = |p| self.interval(p);
+        if ty::range_in(x, &interval).1 + d <= ty::range_in(y, &interval).0 {
+            return true;
+        }
+        let ((a, c), (b, e)) = (offset(x), offset(y));
+        if (&a, &b) != (x, y) {
+            return self.hold(&a, &b, c + d - e);
+        }
+        // max is at most what each operand is, and min at least that, so these
+        // two lose nothing and come before what only one operand has to prove
+        match (x, y) {
+            (Val::Op(ValOp::Max, xs), _) => return xs.iter().all(|x| self.hold(x, y, d)),
+            (_, Val::Op(ValOp::Min, ys)) => return ys.iter().all(|y| self.hold(x, y, d)),
+            _ => {}
+        }
+        let by_x = match x {
+            Val::Op(ValOp::Min, xs) => &xs[..],
+            Val::Op(ValOp::Sub, xs) => &xs[..1],
+            _ => &[],
+        };
+        let by_y = match y {
+            Val::Op(ValOp::Max | ValOp::Add, ys) => &ys[..],
+            _ => &[],
+        };
+        by_x.iter().any(|x| self.hold(x, y, d)) || by_y.iter().any(|y| self.hold(x, y, d))
+    }
+}
+
+/// An expression without the literals that it adds or takes away, and their
+/// sum.
+fn offset(v: &Val) -> (Val, i128) {
+    match v {
+        Val::Op(ValOp::Add, xs) => {
+            let (literals, mut rest): (Vec<_>, Vec<_>) =
+                xs.iter().cloned().partition(|x| x.as_nat().is_some());
+            let c = literals.iter().filter_map(Val::number).sum::<i128>();
+            match rest.len() {
+                0 => (Val::Nat(0), c),
+                1 => {
+                    let (x, e) = offset(&rest.remove(0));
+                    (x, c + e)
+                }
+                _ => (Val::Op(ValOp::Add, rest), c),
+            }
+        }
+        Val::Op(ValOp::Sub, xs) => match xs[1].number() {
+            Some(c) => {
+                let (x, e) = offset(&xs[0]);
+                (x, e - c)
+            }
+            None => (v.clone(), 0),
+        },
+        _ => (v.clone(), 0),
     }
 }
 
@@ -886,5 +962,125 @@ impl<'a> Checker<'a> {
             let inputs: Vec<String> = h.args[..n].iter().map(|a| self.show_arg(a)).collect();
             format!("no {tname} impl takes {}", inputs.join(" and "))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ty::Kind;
+
+    const MAX: i128 = ty::USIZE_KIND_MAX as i128;
+
+    fn n(index: u32) -> Val {
+        let kind = Kind::Usize;
+        Val::Param(ParamId { index, kind })
+    }
+
+    /// Numbers that look random, and are the same each time.
+    struct Dice(u64);
+
+    impl Dice {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (self.0 >> 33) % n
+        }
+
+        fn atom(&mut self) -> Val {
+            match self.below(9) {
+                k @ 0..3 => n(k as u32),
+                3 => Val::Nat(MAX as u64 - self.below(3)),
+                4 => Val::Nat(self.below(9)),
+                k => n(k as u32 % 3),
+            }
+        }
+
+        /// An expression, one level deeper than any program can write.
+        fn value(&mut self, depth: u32) -> Val {
+            if depth == 0 || self.below(4) == 0 {
+                return self.atom();
+            }
+            let ops = [ValOp::Add, ValOp::Sub, ValOp::Min, ValOp::Max];
+            let op = ops[self.below(4) as usize];
+            let count = match op {
+                ValOp::Sub => 2,
+                _ => 2 + self.below(2),
+            };
+            let v = Val::Op(op, (0..count).map(|_| self.value(depth - 1)).collect());
+            v.normalize().unwrap_or(v)
+        }
+    }
+
+    /// A value where the parameters are `at`, or None if a part of it does not
+    /// fit its kind.
+    fn value_at(v: &Val, at: &[i128]) -> Option<i128> {
+        let each = |xs: &[Val]| {
+            xs.iter()
+                .map(|x| value_at(x, at))
+                .collect::<Option<Vec<_>>>()
+        };
+        let k = match v {
+            Val::Nat(k) => i128::from(*k),
+            Val::Param(p) => at[p.index as usize],
+            Val::Op(op, xs) => {
+                let xs = each(xs)?.into_iter();
+                match op {
+                    ValOp::Add => xs.sum(),
+                    ValOp::Sub => xs.reduce(|a, b| a - b)?,
+                    ValOp::Min => xs.min()?,
+                    _ => xs.max()?,
+                }
+            }
+            Val::Bool(_) => return None,
+        };
+        (0..=MAX).contains(&k).then_some(k)
+    }
+
+    /// Bounds and goals made at random, each tried at every choice of numbers
+    /// near the ends of the range.
+    #[test]
+    fn nothing_false_is_proved() {
+        let numbers: Vec<i128> = (0..7).chain(MAX - 2..=MAX).collect();
+        let mut points = Vec::new();
+        for a in &numbers {
+            for b in &numbers {
+                points.extend(numbers.iter().map(|c| [*a, *b, *c]));
+            }
+        }
+        let mut dice = Dice(7);
+        let (mut proved, mut open) = (0, 0);
+        for _ in 0..1000 {
+            let mut bounds: Vec<(Val, Val, bool)> = Vec::new();
+            for _ in 0..dice.below(5) {
+                bounds.push((dice.atom(), dice.atom(), dice.below(2) == 0));
+            }
+            let holds = |at: &[i128; 3], (x, y, lt): &(Val, Val, bool)| {
+                Some(value_at(x, at)? + i128::from(*lt) <= value_at(y, at)?)
+            };
+            let scope: Vec<Goal> = bounds
+                .iter()
+                .map(|(x, y, lt)| Goal {
+                    tr: if *lt { TraitRef::Lt } else { TraitRef::Le },
+                    args: vec![GArg::Val(x.clone()), GArg::Val(y.clone())],
+                })
+                .collect();
+            let within: Vec<_> = points
+                .iter()
+                .filter(|at| bounds.iter().all(|b| holds(at, b) == Some(true)))
+                .collect();
+            for depth in [0, 1, 1, 2] {
+                let goal = (dice.value(depth), dice.value(depth), dice.below(2) == 0);
+                let wrong = within.iter().find(|at| holds(at, &goal) == Some(false));
+                let facts = Facts::new(&scope, [&goal.0, &goal.1]);
+                if !facts.hold(&goal.0, &goal.1, goal.2.into()) {
+                    open += 1;
+                    continue;
+                }
+                proved += 1;
+                assert_eq!(wrong, None, "{bounds:?} do not prove {goal:?}");
+            }
+        }
+        // or the test shows nothing
+        assert!(proved > 1000 && open > 1000, "{proved} {open}");
     }
 }

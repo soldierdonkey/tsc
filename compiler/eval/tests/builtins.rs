@@ -35,6 +35,14 @@ fn value_of() {
         "(do (let four = value_of [4]) (print (to_string (four))))",
     );
     assert_eq!(r.ok(), "4\n");
+    // the bound holds by the intervals of N and M (#facts_in_scope)
+    let items = "(struct [Dial (Max : usize)] |reading : usize|)
+                 (define small = {fn [forall (K : usize) with [Le K 64]] |_ : [Dial K] -> usize|
+                     (value_of [K])})
+                 (define both = {fn [forall (N : usize) (M : usize) with [Le N 32] [Le M 32]]
+                     |d : [Dial (+ N M)] -> usize|
+                     (small d)})";
+    assert_eq!(shown(items, "(both [3] [4] (Dial [7] reading = 1))"), "7");
 }
 
 #[test]

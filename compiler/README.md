@@ -161,17 +161,16 @@ more is refused. Not every program that grows gets there: if its types grow only
 once in very many copies, as those of a binary counter written in types do,
 compiling takes time and memory without end. A type that breaks
 `#recursive_groups` is found only where canonical text needs its parts. The
-facts of `#facts_in_scope` are chained as difference constraints, without the
-intervals, so a fact only an interval proves is not proved. The check of
-`#exhaustive_match` counts no arm with a pattern other than `_` between two
-`..`, nor, for an array of a generic length, one with an item other than `_`, so
-a match that only such arms make exhaustive is refused. A match with no arm that
-matches everything can take a time exponential in the size of its patterns: one
-on a list of lists, with seven arms for each end and 18 in all, takes 15 s in a
-release build. For a match, a type is taken to have a value (`#uninhabited`) if
-finding out takes more than 4096 parts of types, so an exhaustive match on such
-a type may be refused. Of the rules of docs, only example entries are read:
-`#doc_summary`, `#entry_order`, `#doc_needs` and `#code_spans` are not checked.
+check of `#exhaustive_match` counts no arm with a pattern other than `_` between
+two `..`, nor, for an array of a generic length, one with an item other than
+`_`, so a match that only such arms make exhaustive is refused. A match with no
+arm that matches everything can take a time exponential in the size of its
+patterns: one on a list of lists, with seven arms for each end and 18 in all,
+takes 15 s in a release build. For a match, a type is taken to have a value
+(`#uninhabited`) if finding out takes more than 4096 parts of types, so an
+exhaustive match on such a type may be refused. Of the rules of docs, only
+example entries are read: `#doc_summary`, `#entry_order`, `#doc_needs` and
+`#code_spans` are not checked.
 
 ### The evaluator
 

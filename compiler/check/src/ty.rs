@@ -640,18 +640,26 @@ impl Sum {
 }
 
 /// What a value of kind usize is at least and at most, whatever its parameters
-/// are. Each part is taken by itself, and fits its kind.
+/// are.
 fn range(v: &Val) -> (i128, i128) {
+    range_in(v, &|_| (0, USIZE_KIND_MAX as i128))
+}
+
+/// The same with what `of` says that each parameter is at least and at most: the
+/// interval of an expression in `#facts_in_scope`. Each part is taken by itself,
+/// and fits its kind.
+pub fn range_in(v: &Val, of: &dyn Fn(ParamId) -> (i128, i128)) -> (i128, i128) {
     let max = USIZE_KIND_MAX as i128;
     let each = |xs: &[Val], f: fn(i128, i128) -> i128| {
-        let ranges = xs.iter().map(range);
+        let ranges = xs.iter().map(|x| range_in(x, of));
         ranges.reduce(|(a, b), (c, d)| (f(a, c), f(b, d))).unwrap()
     };
     let (low, high) = match v {
         Val::Nat(n) => (*n as i128, *n as i128),
-        Val::Op(ValOp::Add, xs) => sum_range(xs),
+        Val::Param(p) => of(*p),
+        Val::Op(ValOp::Add, xs) => each(xs, |a, b| a + b),
         Val::Op(ValOp::Sub, xs) => {
-            let ((a, b), (c, d)) = (range(&xs[0]), range(&xs[1]));
+            let ((a, b), (c, d)) = (range_in(&xs[0], of), range_in(&xs[1], of));
             (a - d, b - c)
         }
         Val::Op(ValOp::Min, xs) => each(xs, i128::min),
