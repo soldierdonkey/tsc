@@ -590,6 +590,12 @@ impl<'t> Parser<'t, '_> {
                     while p.pos < close {
                         params.push(p.type_param()?);
                     }
+                    if params.is_empty() {
+                        // #type_header, #trait_header. The item is kept, so
+                        // that its name is bound
+                        let message = "a header in [ ] declares one or more parameters";
+                        p.error(p.toks[close].span, message);
+                    }
                     Ok((name, params))
                 })?;
                 Ok(TypeHeader {

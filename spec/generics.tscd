@@ -104,6 +104,7 @@ p.second                                 ; returns: "one"                       
 (Couple.first [i32] [string] p)          ; returns: 1                                        [#generic_accessors]
 Couple.first                             ; type: [[forall A B] [Couple A B] -> A]            [#generic_accessors]
 (Couple.first p)                         ; returns: 1; p settles A and B                     [#generic_accessors]
+(struct [Lone] |value : i32|)            ; error: a header in [ ] declares one or more parameters  [#type_header]
 (enum [Either L R]
     Left  |value : L|
     Right |value : R|)  ; a generic enum  [#type_header]

@@ -902,6 +902,7 @@ Settled on 2026-12-22. Change them here if the plan changes.
 | Type arguments for a parameter of a generic type | `(g [u8] 1)` stays an error, with a note at `#open_generic_function_values`. |
 | An entry that needs an expression in a bound | It stays an error: a bound holds no expression, with no exception. It becomes an open question of the spec that is deferred past 1.0. |
 | An expression is at most itself | `#facts_in_scope` gets the rule. |
+| A header with brackets and no parameters | `[S]` is an error in a struct, enum, alias or trait, as `[forall]` is (`#type_header`, `#trait_header`). |
 | Bugs found on the way | Those in [the bugs](#the-bugs-in-order) are fixed here, each in a step of its own, but an expression in an impl's input is refused with the bounds. |
 
 ## Steps
@@ -977,12 +978,16 @@ One commit or a few for each, with a test that fails before the fix.
   `compiler/check/src/typeck/mod.rs`, `compiler/check/src/typeck/pat.rs`,
   `compiler/check/src/mono.rs`,
   `compiler/check/src/growth.rs`, `compiler/check/src/ir.rs`,
-  `compiler/check/src/deps.rs`, `compiler/check/src/ty.rs`
+  `compiler/check/src/deps.rs`, `compiler/check/src/ty.rs`,
+  `compiler/check/src/resolve.rs`
+- `compiler/syntax/src/parser.rs`, `compiler/syntax/src/ast.rs`, and tests in
+  `compiler/syntax/tests/`
 - `compiler/eval/src/text.rs`, `compiler/eval/src/interp.rs`
 - Tests in `compiler/check/tests/` and `compiler/eval/tests/`
 - `compiler/README.md`
-- `spec/generics.tscd`, for what uses a generic function as a value, and
-  `spec/conventions.tscd`, for examples that are only one
+- `spec/generics.tscd`, for what uses a generic function as a value and for a
+  header with no parameters, and `spec/conventions.tscd`, for examples that are
+  only one
 - `spec/types.tscd`, for the kinds in a forall list
 - `spec/declarations.tscd`, for a default that builds its own type, for an
   alias in an impl's input, for an alias's forall list, and for a value that an
@@ -1467,3 +1472,14 @@ None.
   a step here, only the line in `compiler/README.md`, and a todo with the
   coherence checks. The owner chose steps here for all three, and to add the
   rule on an expression to the spec.
+- 2026-12-23, a header with brackets and no parameters: `(trait [Pad])`,
+  `(struct [S] |a : u8|)`, `(enum [E] A)` and `(type [S] = u8)` were accepted,
+  though a header declares one or more parameters (`#type_header`,
+  `#trait_header`). The plan of the step on a name after given found it.
+  Considered refusing it here, a step of its own, and only a line in
+  `compiler/README.md`. The owner chose to refuse it here, since the spec is
+  clear.
+- 2026-12-23, what follows from such a header: Inferred: nothing is reported. A
+  mention of the item stays unresolved, and so does an unbound type in its body,
+  which may be a parameter that is missing (mirrors a variant that its enum does
+  not have, in `resolve_name` in `compiler/check/src/resolve.rs`).

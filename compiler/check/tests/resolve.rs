@@ -218,6 +218,68 @@ fn variants_and_type_parameters() {
 }
 
 #[test]
+fn a_header_with_no_parameters_leaves_its_uses_quiet() {
+    // #type_header, #trait_header: which parameters were meant is not known,
+    // so a mention of the type or trait has no report, whatever it gives, and
+    // nor has a type in its own body that may be one of them
+    let header = |line: usize| {
+        format!(
+            "src/main.tsc:{line}: error (syntax): a header in [ ] declares one or more parameters"
+        )
+    };
+    let quiet = [
+        "(struct [S] |a : T b : [Option T] c : [Array u8 (+ N 1)]|)
+(define s = (S a = 1_u8 b = (Option.None [u8]) c = (array 1)))
+(define r = (S [u8] a = 1))
+(define f = {fn |s : S -> u8| s.a})
+(define g = {fn |s : [S] -> u8| (S.a s)})
+(define h = {fn |s : [S u8] -> u8| (S.a [u8] s)})
+(define i = (+ (f s) (h r)))
+(define j = {fn |_ : Unit -> u8| (match s (S a = v) => v)})",
+        "(enum [E] A |v : T| B)
+(define a = (E.A v = 1))
+(define b : [E u8] = (E.B [u8]))
+(define c : E = (E.B))
+(define d = {fn |e : [E] -> u8| (match e (E.A v = v) => v E.B => 0)})
+(define e = (d a))",
+        "(type [L] = [List T])
+(define a : [L u8] = (list [u8]))
+(define b : L = a)
+(define c : [L] = a)",
+        "(trait [Pad] with [PartialEq T]
+    pad : [T -> u8]
+    two = {fn |x : T -> u8| (pad x)})
+(impl [Pad u8] pad = {fn |x : u8 -> u8| x})
+(impl [Pad] pad = {fn |x : u8 -> u8| x})
+(define a = (pad 1_u8))
+(define b = (pad [u8] 1))
+(define c = {fn [forall T with [Pad T]] |x : T -> u8| (pad x)})
+(define d = {fn [forall T with [Pad]] |x : T -> u8| (pad x)})
+(define e = (+ (c 1_u8) (d 1_u8)))
+(trait [Sub T] with [Pad T] sub : [T -> u8])
+(impl [Sub u8] sub = {fn |x : u8 -> u8| (pad x)})
+(define f = (sub 1_u8))",
+    ];
+    for text in quiet {
+        assert_reports(&common::typed(text).reports, &[&header(1)]);
+    }
+    // an error of its own stays
+    let t = common::typed(
+        "(struct [S] |a : [Lst T] b : u8 = zz|)
+(define s = (S a = yy))",
+    );
+    assert_reports(
+        &t.reports,
+        &[
+            &header(1),
+            "src/main.tsc:1: error (name): Lst is not bound",
+            "src/main.tsc:1: error (name): zz is not bound",
+            "src/main.tsc:2: error (name): yy is not bound",
+        ],
+    );
+}
+
+#[test]
 fn impl_entries_name_the_traits_methods() {
     // #impl_entries
     let c = check_main(&format!(

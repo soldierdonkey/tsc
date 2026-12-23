@@ -230,6 +230,7 @@ pub fn resolve(project: &Project) -> Resolution {
         module: ModuleId(0),
         scopes: Vec::new(),
         owner: None,
+        lacks_parameters: false,
     };
     for m in 0..project.modules.len() {
         r.module = ModuleId(m as u32);
@@ -284,6 +285,9 @@ struct Resolver<'a> {
     scopes: Vec<Vec<(String, LocalId)>>,
     /// Whose code is being resolved, for its mentions.
     owner: Option<Owner>,
+    /// Whether the header of the item being resolved lacks its parameters
+    /// ([`TypeHeader::lacks_parameters`]), so an unbound type may be one.
+    lacks_parameters: bool,
 }
 
 impl<'a> Resolver<'a> {
@@ -742,6 +746,41 @@ impl<'a> Resolver<'a> {
 
     // ---- names ----
 
+    /// What a name with no prefix is bound to.
+    fn in_scope(&self, name: &str, ns: Ns) -> Option<Res> {
+        if let Some(local) = self.lookup_local(name, ns) {
+            Some(Res::Local(local))
+        } else if let Some(&id) = self.scope().names.get(name) {
+            Some(Res::Item(id))
+        } else if let Some(id) = self.out.prelude_item(name) {
+            // #prelude_module: in scope unqualified everywhere
+            Some(Res::Item(id))
+        } else {
+            builtins::lookup(name).map(Res::Builtin)
+        }
+    }
+
+    /// Whether an item's header, or that of the trait whose method it is, has
+    /// brackets and no parameters. The parser reports that, and a use of the
+    /// item would only repeat it.
+    fn lacks_parameters(&self, id: ItemId) -> bool {
+        let item = match self.item(id) {
+            &ItemInfo {
+                kind: ItemKind::Method { trait_item, .. },
+                ..
+            } => self.item(trait_item),
+            item => item,
+        };
+        let module = &self.project.modules[item.module.0 as usize];
+        match &module.items[item.index].kind {
+            AstItem::Struct { header, .. }
+            | AstItem::Enum { header, .. }
+            | AstItem::Alias { header, .. }
+            | AstItem::Trait { header, .. } => header.lacks_parameters(),
+            _ => false,
+        }
+    }
+
     /// Resolves a name and records it. `with_locals` is false for a pattern
     /// name, which compares only with a top-level or built-in name
     /// (`#unpinned_name`).
@@ -750,15 +789,8 @@ impl<'a> Resolver<'a> {
             return None;
         };
         let res = if name.prefix.is_empty() {
-            if let Some(local) = self.lookup_local(&first.name, ns) {
-                Res::Local(local)
-            } else if let Some(&id) = self.scope().names.get(&first.name) {
-                Res::Item(id)
-            } else if let Some(id) = self.out.prelude_item(&first.name) {
-                // #prelude_module: in scope unqualified everywhere
-                Res::Item(id)
-            } else if let Some(b) = builtins::lookup(&first.name) {
-                Res::Builtin(b)
+            if let Some(res) = self.in_scope(&first.name, ns) {
+                res
             } else {
                 let message = if self.scope().prefixes.contains_key(&first.name) {
                     // #prefix_not_value
@@ -813,6 +845,12 @@ impl<'a> Resolver<'a> {
             }
             Res::Item(id)
         };
+        if let Res::Item(id) = res
+            && self.lacks_parameters(id)
+        {
+            // unresolved, so no later pass reports it
+            return None;
+        }
         // A variant (#enum_construction, #option_result_variants).
         let mut nr = NameRes { res, parts: 1 };
         if let Some(NamePart::Ident(second)) = name.parts.get(1) {
@@ -909,6 +947,7 @@ impl<'a> Resolver<'a> {
             };
             self.scopes.clear();
             self.owner = Some(Owner::Item(id));
+            self.lacks_parameters = self.lacks_parameters(id);
             match &item.kind {
                 AstItem::Define { ty, value, .. } => {
                     if let Some(ty) = ty {
@@ -1101,7 +1140,13 @@ impl<'a> Resolver<'a> {
     fn ty(&mut self, t: &Type) {
         match &t.kind {
             TypeKind::Name(n) => {
-                self.resolve_name(n, Ns::Type);
+                let may_be_a_parameter = self.lacks_parameters
+                    && n.prefix.is_empty()
+                    && matches!(&n.parts[..], [NamePart::Ident(name)]
+                        if self.in_scope(&name.name, Ns::Type).is_none());
+                if !may_be_a_parameter {
+                    self.resolve_name(n, Ns::Type);
+                }
             }
             TypeKind::App { head, args } => {
                 self.resolve_name(head, Ns::Type);

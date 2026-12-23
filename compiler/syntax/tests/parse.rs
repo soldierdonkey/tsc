@@ -736,6 +736,25 @@ fn module_docs_and_lints() {
 }
 
 #[test]
+fn a_header_in_brackets_has_a_parameter() {
+    // #type_header, #trait_header, #type_aliases
+    for text in [
+        "(struct [S] |a : u8|)",
+        "(enum [S] A |v : u8| B)",
+        "(type [S] = u8)",
+        "(trait [S])",
+        "(trait [S] given T with [Lt 0 1] pad : [u8 -> u8])",
+    ] {
+        let (_, diags) = parse(text);
+        let messages: Vec<&str> = diags.iter().map(|d| d.message.as_str()).collect();
+        let want = "a header in [ ] declares one or more parameters";
+        assert_eq!(messages, [want], "{text}");
+        let span = diags[0].span;
+        assert_eq!(&text[span.start as usize..span.end as usize], "]", "{text}");
+    }
+}
+
+#[test]
 fn better_messages_for_misplaced_words() {
     // #given_before_with, #given_list, #only_functions_take_bounds,
     // #dot_left_side
