@@ -262,7 +262,8 @@ pub(crate) struct Checker<'a> {
     traits: HashMap<ItemId, TraitInfo>,
     trait_state: HashMap<ItemId, bool>,
     impls: Vec<ImplInfo>,
-    impl_of: HashMap<ItemId, usize>,
+    /// The index of each impl in `impls`, or None after an error.
+    impl_of: HashMap<ItemId, Option<usize>>,
     trait_bodies: HashMap<ItemId, ir::Expr>,
     impl_entries: HashMap<(ItemId, usize), ir::Expr>,
     /// Each fn literal's signature, by its span.

@@ -62,6 +62,29 @@ fn an_impl_gives_every_required_method_at_its_type() {
 }
 
 #[test]
+fn an_impl_whose_header_fails_is_reported_once() {
+    // #lt_le_built_in, #generic_type_use, #no_reused_type_parameters: also
+    // where its forall list has an error of its own
+    let t = typed(
+        "(struct [V (N : usize)] |n : usize|)
+(trait [Leng T (N : usize)] given T)
+(impl [Lt 5 3])
+(impl [forall (N : usize)] [Leng [V N]])
+(impl [forall T T] [Leng [List T]])
+(impl [Leng u8 5])",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:3: error (impl): Lt is built in; a program writes no impl of it",
+            "src/main.tsc:4: error (type): Leng takes two type arguments",
+            "src/main.tsc:5: error (type): T is already a type parameter here",
+            "src/main.tsc:5: error (type): Leng takes two type arguments",
+        ]
+    );
+}
+
+#[test]
 fn an_impl_entry_has_the_kinds_of_the_method() {
     // #impl_method_types, #generic_function_type
     let mut t = typed(

@@ -747,9 +747,11 @@ impl<'a> Checker<'a> {
 
     // ---- impls (#impls) ----
 
+    /// An impl, read once, by its index in `impls`. None if its header has an
+    /// error, which is reported then.
     pub(super) fn impl_info(&mut self, id: ItemId) -> Option<usize> {
         if let Some(&i) = self.impl_of.get(&id) {
-            return Some(i);
+            return i;
         }
         let module = self.res.item(id).module;
         let AstItem::Impl {
@@ -827,11 +829,12 @@ impl<'a> Checker<'a> {
                 entries: map,
             })
         });
-        let info = made?;
-        self.impls.push(info);
-        let i = self.impls.len() - 1;
+        let i = made.map(|info| {
+            self.impls.push(info);
+            self.impls.len() - 1
+        });
         self.impl_of.insert(id, i);
-        Some(i)
+        i
     }
 
     /// Checks each impl entry: its type is the trait's, with the header's

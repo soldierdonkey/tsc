@@ -1080,3 +1080,8 @@ None.
   the first, considered (a) a step here, (b) a todo of its own, and (c) only a
   line in `compiler/README.md`. The owner chose (a): that step let more wrong
   programs through the gap.
+- 2026-12-22, an impl whose header fails: each error in it was reported twice,
+  as in `(impl [Lt 5 3])`, since the failure was not kept and the impl was read
+  again. Found with the step on bounds, and fixed in a commit of its own.
+  Inferred: an impl is read once (mirrors `alias` in `typeck/items.rs`, which
+  keeps a failure).
