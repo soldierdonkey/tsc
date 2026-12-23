@@ -96,7 +96,8 @@ pub fn type_text(program: &Program, t: &Ty) -> String {
 /// can hold the type of a generic function, whose type parameters have names.
 /// For data, the item type of an empty list or array included, they are the
 /// names that its place gives. The groups on a function's path keep the names
-/// of the call that made the function.
+/// in the type arguments that the function was made with, wherever it is
+/// passed.
 fn arg_text(program: &Program, a: &GArg) -> String {
     match a {
         GArg::Ty(t) => type_text(program, t),
