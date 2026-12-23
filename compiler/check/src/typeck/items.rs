@@ -493,7 +493,11 @@ impl<'a> Checker<'a> {
             }
             c.cx.alias_values = Some(Vec::new());
             let expansion = c.lower_ty(ty);
-            (expansion, c.cx.alias_values.take().unwrap_or_default())
+            // once each, or aliases that use each other twice double them
+            let mut values = c.cx.alias_values.take().unwrap_or_default();
+            let mut seen = HashSet::new();
+            values.retain(|v| seen.insert(v.clone()));
+            (expansion, values)
         });
         self.alias_stack.pop();
         if self.aliases.contains_key(&id) {

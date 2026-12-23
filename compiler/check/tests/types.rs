@@ -883,6 +883,29 @@ fn a_value_that_fits_for_no_parameter_is_an_error() {
 }
 
 #[test]
+fn an_alias_keeps_each_expression_once() {
+    // #alias_value_flattening: Fst drops a type, which is an error, but not
+    // what the type writes. So each alias would have twice as many as the last
+    let mut aliases = String::new();
+    for i in 1..=40 {
+        let last = i - 1;
+        aliases += &format!("(type [A{i} (X : usize)] = [Fst [A{last} X] [A{last} X]])\n");
+    }
+    let t = typed(&format!(
+        "(type [Fst T U] = T)
+(type [A0 (X : usize)] = [Array u8 (+ X 1)])
+{aliases}(define f = {{fn |x : [A40 3] y : [A40 4294967295] -> Unit| ()}})"
+    ));
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:1: error (type): U is not used in the expansion of Fst",
+            "src/main.tsc:43: error (type): (+ 1 4294967295) overflows"
+        ]
+    );
+}
+
+#[test]
 fn a_max_or_min_in_a_value_counts_for_what_it_can_be() {
     // #value_argument_fits_kind: (max N 3) is at least 3, and (min N 3) at
     // most. #alias_value_flattening: the expansion of H leaves K alone
