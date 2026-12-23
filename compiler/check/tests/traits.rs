@@ -380,6 +380,61 @@ fn what_a_wrong_bound_may_prove_is_quiet() {
 }
 
 #[test]
+fn a_function_type_with_a_wrong_bound_is_not_compared() {
+    // #impl_method_types, #lookup_by_inputs, #generic_function_type: what the
+    // bound was meant to be is not known, so neither is whether two types that
+    // differ there are the same
+    let nope = |line: usize| format!("src/main.tsc:{line}: error (name): Nope is not bound");
+    let tw = |method: &str, entry: &str| {
+        typed(&format!(
+            "(trait [Key] key : [u8 -> u8])
+(trait [Tw T] tw : [[forall U{method}] T U -> U])
+(impl [Tw i32] tw = {{fn [forall U{entry}] |x : i32 y : U -> U| y}})"
+        ))
+    };
+    let empty = "src/main.tsc:1: error (syntax): a header in [ ] declares one or more parameters";
+    let must =
+        "src/main.tsc:3: error (impl): tw must be a [[forall U with [PartialEq U]] i32 U -> U]";
+    let (eq, wrong, key) = (" with [PartialEq U]", " with [Nope U]", " with [Key U]");
+    for (method, entry, more) in [
+        (wrong, "", Some(nope(2))),
+        (wrong, eq, Some(nope(2))),
+        ("", wrong, Some(nope(3))),
+        (eq, wrong, Some(nope(3))),
+        (key, "", None),
+        (key, eq, None),
+        (eq, key, None),
+        // with no error the bounds count
+        (eq, eq, None),
+        (eq, "", Some(must.into())),
+    ] {
+        let want: Vec<String> = [Some(empty.into()), more].into_iter().flatten().collect();
+        assert_eq!(tw(method, entry).reports, want, "{method} {entry}");
+    }
+
+    // in the input of a goal, and as the type of an item, where the next item
+    // says more
+    let t = typed(
+        "(trait [Q T] q : [T -> u8])
+(define a = {fn |f : [Option [[forall U with [Nope U]] U -> u8]] -> u8| (q f)})
+(define b = {fn |f : [Option [[forall U with [Nope U]] U -> u8]] g : [Option [[forall U with [Q U]] U -> u8]] -> u8| (do
+    (let c : u8 = (list f g))
+    1)})
+(define d : u8 = {fn [forall U with [Nope U]] |u : U -> u8| 1})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            nope(2),
+            nope(3),
+            nope(6),
+            "src/main.tsc:4: error (type_mismatch): expected a u8 for the let's annotation, found a [List [Option [[forall U with [Q U]] U -> u8]]]".into(),
+            "src/main.tsc:6: error (type_mismatch): expected a u8 for the define's annotation, found a [[forall U with ?] U -> u8]".into(),
+        ]
+    );
+}
+
+#[test]
 fn an_impl_entry_has_the_kinds_of_the_method() {
     // #impl_method_types, #generic_function_type
     let mut t = typed(

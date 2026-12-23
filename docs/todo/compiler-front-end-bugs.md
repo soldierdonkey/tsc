@@ -1530,3 +1530,12 @@ None.
   `Proof::Meant` in `typeck/lookup.rs`). A supertrait with an error counts as
   such a bound. The goal that a `-` needs counts as such a goal. What is quiet
   has its report once the bound is right.
+- 2026-12-23, a function type with a wrong bound: an impl's entry had a second
+  report, "tw must be a [[forall U with [? U]] i32 U -> U]", where the bound was
+  in the trait's method or in the entry, and a goal on such a type "has no Q
+  impl". The review of the step on a name after given found both. Considered a
+  comparison that passes over such a bound, only for entries. Inferred: the type
+  counts as one that holds an error type, so what depends on it is quiet
+  (mirrors `Ty::has_error` for a bound with an error type). Another difference
+  in the same entry, or a match on such a type that lacks an arm, has its report
+  once the bound is right. A message shows the bound as `?`.

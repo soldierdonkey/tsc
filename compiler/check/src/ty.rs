@@ -275,10 +275,16 @@ impl Ty {
         }
     }
 
-    /// Whether the type holds an error, anywhere.
+    /// Whether the type holds an error, anywhere: an error type, or a bound with
+    /// an error ([`TraitRef::Error`]).
     pub fn has_error(&self) -> bool {
         let mut found = false;
-        self.walk(&mut |t| found |= t.is_error());
+        self.walk(&mut |t| {
+            found |= match t {
+                Ty::Fn(f) => f.has_wrong_bound(),
+                t => t.is_error(),
+            }
+        });
         found
     }
 
@@ -366,6 +372,12 @@ impl Ty {
 }
 
 impl FnTy {
+    /// Whether a bound of its forall list has an error, so what the list asks
+    /// for is not known.
+    fn has_wrong_bound(&self) -> bool {
+        self.bounds.iter().any(|b| b.tr == TraitRef::Error)
+    }
+
     /// The type of a generic function given all its type arguments.
     pub fn filled(&self, targs: &[GArg]) -> Ty {
         let s: Subst = self
@@ -964,11 +976,11 @@ fn same_in(a: &Ty, b: &Ty, exact: bool, depth: u32) -> bool {
                     .iter()
                     .zip(&y.bounds)
                     .all(|(g, h)| g.tr == h.tr && same_args(g, h));
-            let mut bounds = x.bounds.iter().chain(&y.bounds);
+            let unknown = x.has_wrong_bound() || y.has_wrong_bound();
             let mut params = x.params.iter().zip(&y.params);
             params.all(|(p, q)| same_in(p, q, exact, depth))
                 && same_in(&x.output, &y.output, exact, depth)
-                && (same_bounds || !exact && bounds.any(|g| g.tr == TraitRef::Error))
+                && (same_bounds || !exact && unknown)
         }
         (Ty::Adt(x, xs), Ty::Adt(y, ys)) => {
             let mut args = xs.iter().zip(ys);
@@ -1053,8 +1065,12 @@ fn fill_errors(a: &Ty, b: &Ty) -> Ty {
                 *p = fill_errors(p, q);
             }
             f.output = fill_errors(&f.output, &y.output);
-            for (g, h) in f.bounds.iter_mut().zip(&y.bounds) {
-                g.args = fill_args(&g.args, &h.args);
+            if f.has_wrong_bound() {
+                f.bounds = y.bounds;
+            } else {
+                for (g, h) in f.bounds.iter_mut().zip(&y.bounds) {
+                    g.args = fill_args(&g.args, &h.args);
+                }
             }
             Ty::Fn(Box::new(f))
         }
@@ -1196,6 +1212,9 @@ pub fn bracketed(arg: String) -> String {
 }
 
 pub fn show_goal(g: &Goal, n: &dyn Namer) -> String {
+    if g.tr == TraitRef::Error {
+        return "?".into(); // as an error type
+    }
     let mut s = String::from("[");
     s.push_str(&trait_name(g.tr, n));
     for a in &g.args {
