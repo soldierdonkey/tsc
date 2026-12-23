@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 10/22 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 11/22 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -30,7 +30,7 @@ only the spec has to say.
 | [Nested value arguments with no call](#nested-value-arguments-with-no-call) | Fixed: it was accepted, and bounds were not proved | `typeck/call.rs`, `flat`, and what calls it |
 | [Expressions in a bound](#expressions-in-a-bound) | Fixed: it was accepted | `typeck/mod.rs`, `no_expression`, and what calls it |
 | [An expression in an impl's input](#an-expression-in-an-impls-input) | Fixed: it was accepted | `typeck/items.rs`, `impl_info`; `typeck/lookup.rs`, `by_impl` |
-| [An alias nested in itself](#an-alias-nested-in-itself) | Accepted | `ty.rs`, `same`; the expansion of an alias in `typeck/mod.rs` |
+| [An alias nested in itself](#an-alias-nested-in-itself) | Fixed: it was accepted | `ty.rs`, `same_in` and `fill_errors` |
 | [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind) | Accepted | `ty.rs`; `typeck/call.rs`, `flat` |
 | [A subtraction that no bound proves safe](#a-subtraction-that-no-bound-proves-safe) | Accepted, and may crash the interpreter | nowhere yet; the bound solver in `typeck/lookup.rs` |
 | [A name after given that is no parameter](#a-name-after-given-that-is-no-parameter) | The compiler crashes on an invalid program | `typeck/items.rs`, the check of `given` |
@@ -397,14 +397,39 @@ that it may have been meant for, the goal gets no report of its own.
 (define main = {fn |-> Unit| (print "hi")})
 ```
 
-It prints `hi`. It should be a type mismatch at `z`, as it is with the alias
+Fixed. It printed `hi`. It is a type mismatch at `z`, as it is with the alias
 written out: the inner function of `k` takes its own T, while that of `z` takes
 the outer A.
 
 Both forall lists of `[P [P u8]]` have the same parameter, since the expansion
-of an alias is used again as it is. `same` in `ty.rs` renames A to it, and the
-inner list then captures it. Likely fix: give each expansion parameters of its
-own, or rename both lists to fresh ones in `same`.
+of an alias is used again as it is. `same` in `ty.rs` renamed A to it, and the
+inner list then captured it.
+
+It was wider than an alias. A type gets a second copy of a list wherever a
+parameter is filled in, so these were accepted too, with no alias:
+
+- The output of a generic fn. This printed `hi`, and is a type mismatch at
+  `bad`:
+
+  ```
+  (define mk = {fn [forall X] |x : X -> [[[forall T] T X -> u8] -> u8]|
+      {fn |g : [[forall U] U X -> u8] -> u8| 1}})
+  (define bad : [[[forall A] A [[[forall B] A u8 -> u8] -> u8] -> u8] -> u8] =
+      {mk {mk 1_u8}})
+  (define main = {fn |-> Unit| (print "hi")})
+  ```
+- A field of a generic struct whose type argument holds the type of the same
+  field.
+- The output of an impl that a bound of the impl itself fills in.
+
+It held for a value parameter and for a bound in such a list too. It also
+depended on which type was the found one: of the same two types, one was
+accepted as the argument for the other, but they were refused in one list.
+
+So `same` gives both lists parameters of its own now, numbered by depth, while
+it compares them. `merge`, which fills in an error in one type from the other,
+had the same fault, and gave a wrong second report. Where a list would capture
+what is filled in, the error stays now.
 
 ### A value that does not fit its kind
 
@@ -707,10 +732,34 @@ It hardly matters today. A generic function can't be passed without its type
 arguments (`#unsettled_type_parameter`), so no call can run a function that
 takes one.
 
+A function's own type is concerned too. An alias keeps the names of its forall
+list, so one used under a list with the same name gives a text that reads as
+another type. R1 and R2 are two types, and this prints the text of R2 for a fn
+that takes an R1:
+
+```
+(type [P X] = [[forall T] T X -> u8])
+(type R1 = [[forall T] T [P T] -> u8])  ; the inner fn takes its T, then R1's
+(type V = [[forall T] T T -> u8])
+(type R2 = [[forall T] T V -> u8])      ; the inner fn takes its T twice
+(define main = {fn |-> Unit| (debug {fn |g : R1 -> u8| 1})})
+```
+
+It prints:
+
+```
+<fn main::main::fn.0 [[[forall T] T [[forall T] T T -> u8] -> u8] -> u8]>
+```
+
+So two copies of one generic fn, made at `[R1 -> u8]` and at
+`[R2 -> u8]`, have one text, and `assert_eq` passes on them
+(`#function_text_form`). A message can show both types so, as "expected" and
+"found".
+
 It stays open, as [decided](#decisions). It becomes an open question of the spec
 beside `#open_generic_function_values`, deferred past 1.0, with its row in the
-roadmap. It has to name both cases, data and a function's groups. The temporary
-choice in `compiler/README.md` then cites it.
+roadmap. It has to name all three: data, a function's groups, and a function's
+own type. The temporary choice in `compiler/README.md` then cites it.
 
 ### An entry that needs an expression in a bound
 
@@ -791,7 +840,7 @@ One commit or a few for each, with a test that fails before the fix.
       impl's input](#an-expression-in-an-impls-input). Take
       `#bound_value_arguments` and `#impl_value_arguments` out of the same
       sentence there. The step that takes out its last rule deletes it.
-- [ ] [An alias nested in itself](#an-alias-nested-in-itself).
+- [x] [An alias nested in itself](#an-alias-nested-in-itself).
 - [ ] [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind).
       Take `#value_argument_fits_kind` out of that sentence too.
 - [ ] [A subtraction that no bound proves
@@ -834,8 +883,8 @@ One commit or a few for each, with a test that fails before the fix.
 - `spec/generics.tscd`, for what uses a generic function as a value, and
   `spec/conventions.tscd`, for examples that are only one
 - `spec/types.tscd`, for the kinds in a forall list
-- `spec/declarations.tscd`, for a default that builds its own type, and for an
-  alias in an impl's input
+- `spec/declarations.tscd`, for a default that builds its own type, for an
+  alias in an impl's input, and for an alias's forall list
 - `spec/canonical-text.tscd`, for a fn in a generic type's default, and for a fn
   whose type holds a generic one
 - `spec/value-parameters.tscd`, for nested value arguments in a pattern, literal
@@ -1179,3 +1228,23 @@ None.
   keeping the rule, with an open question of the spec past 1.0, and (b) letting
   an entry's bound hold what the header's output gives. Chose (a): allowing it
   later breaks no program.
+- 2026-12-22, an alias nested in itself: considered (a) new parameters at each
+  use of an alias, (b) new ones in each comparison, and (c) an index by depth
+  in place of a parameter's id. Chose (b): (a) misses the copies that no alias
+  makes, and (c) changes everything that opens a list. Inferred: the comparison
+  makes the parameters (mirrors `apart` in `typeck/call.rs`, which gives a call
+  its own).
+- 2026-12-22, whether the nested alias is an error itself: Inferred: no. Written
+  out with its names, `[P [P u8]]` would reuse T (`#no_reused_type_parameters`),
+  but the names in a list are no part of the type (mirrors
+  `#generic_function_type`). `[P T]` in a fn with a T of its own stays fine for
+  the same reason. `#alias_expansion` says so, with examples (mirrors
+  `#alias_value_flattening`, which says what a use of an alias does).
+- 2026-12-22, an error that can't be filled in without a capture: Inferred: it
+  stays (mirrors `fits` in `ty.rs`: an error fits everywhere).
+- 2026-12-22, two types with one text: considered (a) leaving it open with the
+  question on [the names in a type argument](#the-names-in-a-type-argument), (b)
+  renaming the inner parameter in text and messages, and (c) making such a use
+  of an alias an error. Inferred: (a), so nothing changes in the text (mirrors
+  the decision on the names in a type argument). (c) would refuse `[P [P u8]]`
+  too.

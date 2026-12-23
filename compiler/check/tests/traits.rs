@@ -107,6 +107,29 @@ fn an_impl_entry_has_the_kinds_of_the_method() {
 }
 
 #[test]
+fn an_impl_entry_with_a_copied_forall_list_is_compared() {
+    // #impl_method_types, #generic_function_type: both lists of [P [P u8]] are
+    // copies of one, in the entry or in the trait
+    let t = typed(
+        "(type [P X] = [[forall T] T X -> u8])
+         (trait [Tr A] go : [A [[forall A2] A2 [[forall B] A2 u8 -> u8] -> u8] -> u8])
+         (impl [Tr u8] go = {fn |a : u8 g : [P [P u8]] -> u8| a})
+         (trait [Rt A] og : [A [P [P u8]] -> u8])
+         (impl [Rt u8]
+             og = {fn |a : u8 g : [[forall A] A [[forall B] A u8 -> u8] -> u8] -> u8| a})
+         (impl [Rt bool]
+             og = {fn |a : bool g : [[forall A] A [[forall B] B u8 -> u8] -> u8] -> u8| 1})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:3: error (impl): go must be a [u8 [[forall A2] A2 [[forall B] A2 u8 -> u8] -> u8] -> u8]",
+            "src/main.tsc:6: error (impl): og must be a [u8 [[forall T] T [[forall T] T u8 -> u8] -> u8] -> u8]",
+        ]
+    );
+}
+
+#[test]
 fn a_generic_body_calls_methods_its_bounds_cover() {
     // #bounds_permit_calls, #bounds_prove_in_body, #forall_bounds,
     // #type_argument_conflicts

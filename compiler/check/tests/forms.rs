@@ -978,6 +978,168 @@ fn names_in_a_forall_list_do_not_count() {
 }
 
 #[test]
+fn a_forall_list_inside_its_own_copy_is_compared() {
+    // #generic_function_type, #alias_is_expansion: both lists of [P [P u8]]
+    // are copies of one, but each type parameter belongs to its own list
+    let t = typed(
+        "(type [P X] = [[forall T] T X -> u8])
+         (define k = {fn |g : [P [P u8]] -> u8| 1})
+         (define bad : [[[forall A] A [[forall B] A u8 -> u8] -> u8] -> u8] = k)
+         (define ok : [[[forall A] A [[forall B] B u8 -> u8] -> u8] -> u8] = k)",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:3: error (type_mismatch): expected a [[[forall A] A [[forall B] A u8 -> u8] -> u8] -> u8] for the define's annotation, found a [[[forall T] T [[forall T] T u8 -> u8] -> u8] -> u8]"
+        ]
+    );
+    // three deep
+    let t = typed(
+        "(type [P X] = [[forall T] T X -> u8])
+         (define k = {fn |g : [P [P [P u8]]] -> u8| 1})
+         (define ok : [[[forall A] A [[forall B] B [[forall C] C u8 -> u8] -> u8] -> u8] -> u8] = k)
+         (define bad1 : [[[forall A] A [[forall B] B [[forall C] A u8 -> u8] -> u8] -> u8] -> u8] = k)
+         (define bad2 : [[[forall A] A [[forall B] B [[forall C] B u8 -> u8] -> u8] -> u8] -> u8] = k)",
+    );
+    assert_errors(&t, &["4 type_mismatch", "5 type_mismatch"]);
+    // value parameters
+    let t = typed(
+        "(type [P X] = [[forall (N : usize)] [Array u8 N] X -> u8])
+         (define k = {fn |g : [P [P u8]] -> u8| 1})
+         (define ok : [[[forall (A : usize)] [Array u8 A] [[forall (B : usize)] [Array u8 B] u8 -> u8] -> u8] -> u8] = k)
+         (define bad : [[[forall (A : usize)] [Array u8 A] [[forall (B : usize)] [Array u8 A] u8 -> u8] -> u8] -> u8] = k)",
+    );
+    assert_errors(&t, &["4 type_mismatch"]);
+    // a difference that is only in a bound
+    let t = typed(
+        "(trait [Shape T] area : [T -> u8])
+         (type [P X] = [[forall T with [Shape T]] X -> u8])
+         (define k = {fn |g : [P [P u8]] -> u8| 1})
+         (define ok : [[[forall A with [Shape A]] [[forall B with [Shape B]] u8 -> u8] -> u8] -> u8] = k)
+         (define bad : [[[forall A with [Shape A]] [[forall B with [Shape A]] u8 -> u8] -> u8] -> u8] = k)",
+    );
+    assert_errors(&t, &["5 type_mismatch"]);
+}
+
+#[test]
+fn a_copied_forall_list_is_compared_wherever_types_meet() {
+    // #generic_function_type: Al and Bl are two types, whichever of them is
+    // the found one
+    let t = typed(
+        "(type [P X] = [[forall T] T X -> u8])
+         (type Al = [[P [P u8]] -> u8])
+         (type Bl = [[[forall A] A [[forall B] A u8 -> u8] -> u8] -> u8])
+         (define k = {fn |g : [P [P u8]] -> u8| 1})
+         (define m = {fn |g : [[forall A] A [[forall B] A u8 -> u8] -> u8] -> u8| 2})
+         (define h = {fn |g : Bl -> u8| 1})
+         (define h2 = {fn |g : Al -> u8| 1})
+         (define two = {fn [forall U] |x : U y : U -> U| x})
+         (struct S |f : Bl|)
+         (enum E A |f : Al| B |f : Bl|)
+         (define argument = {fn |-> u8| (h k)})
+         (define field = {fn |-> S| (S f = k)})
+         (define output = {fn |-> Bl| k})
+         (define branches = {fn |c : bool -> u8| (do (let x = {if c k m}) 1)})
+         (define arms = {fn |c : bool -> u8| (do (let x = {match c true => k false => m}) 1)})
+         (define items = {fn |-> u8| (do (let x = (list k m)) 1)})
+         (define annotated = {fn |-> u8| (do (let x : [List Bl] = (list k)) 1)})
+         (define one_u = {fn |-> u8| (do {two k m} 1)})
+         (define shared_field = {fn |e : E -> Unit| (do (let x = e.f) ())})
+         (define argument2 = {fn |-> u8| (h2 m)})
+         (define one_u2 = {fn |-> u8| (do {two m k} 1)})",
+    );
+    assert_errors(
+        &t,
+        &[
+            "11 type_mismatch",
+            "12 type_mismatch",
+            "13 type_mismatch",
+            "14 type_mismatch",
+            "15 type_mismatch",
+            "16 type_mismatch",
+            "17 type_mismatch",
+            "18 type_mismatch",
+            "19 type",
+            "20 type_mismatch",
+            "21 type_mismatch",
+        ],
+    );
+}
+
+#[test]
+fn a_forall_list_is_copied_without_an_alias() {
+    // #generic_function_type: the output of a generic fn, filled in with
+    // another output of it
+    let t = typed(
+        "(define mk = {fn [forall X] |x : X -> [[[forall T] T X -> u8] -> u8]|
+             {fn |g : [[forall U] U X -> u8] -> u8| 1}})
+         (define ok : [[[forall A] A [[[forall B] B u8 -> u8] -> u8] -> u8] -> u8] = {mk {mk 1_u8}})
+         (define bad : [[[forall A] A [[[forall B] A u8 -> u8] -> u8] -> u8] -> u8] = {mk {mk 1_u8}})",
+    );
+    assert_errors(&t, &["4 type_mismatch"]);
+    // with an expression of two value parameters
+    let t = typed(
+        "(define mk = {fn [forall X] |x : X
+                 -> [[[forall (N : usize) (M : usize)] [Array u8 (+ N M)] X -> u8] -> u8]|
+             {fn |g : [[forall (K : usize) (L : usize)] [Array u8 (+ K L)] X -> u8] -> u8| 1}})
+         (define ok : [[[forall (M : usize) (N : usize)] [Array u8 (+ N M)]
+                 [[[forall (D : usize) (C : usize)] [Array u8 (+ D C)] u8 -> u8] -> u8] -> u8] -> u8] =
+             {mk {mk 1_u8}})
+         (define bad : [[[forall (A : usize) (B : usize)] [Array u8 (+ A B)]
+                 [[[forall (C : usize) (D : usize)] [Array u8 (+ A D)] u8 -> u8] -> u8] -> u8] -> u8] =
+             {mk {mk 1_u8}})",
+    );
+    assert_errors(&t, &["9 type_mismatch"]);
+    // a field of a generic struct
+    let t = typed(
+        "(struct [S X] |f : [[[forall T] T X -> u8] -> u8]|)
+         (define w = {fn [forall X] |x : X -> [S X]|
+             (S [X] f = {fn |g : [[forall T] T X -> u8] -> u8| 1})})
+         (define h = {fn |s : [S u8] -> Unit| (do
+             (let two = (w s.f))
+             (let ok : [[[forall A] A [[[forall B] B u8 -> u8] -> u8] -> u8] -> u8] = two.f)
+             (let bad : [[[forall A] A [[[forall B] A u8 -> u8] -> u8] -> u8] -> u8] = two.f)
+             ())})",
+    );
+    assert_errors(&t, &["7 type_mismatch"]);
+    // the output of an impl, from a bound that the same impl proves
+    let t = typed(
+        "(struct [W T] |i : T|)
+         (trait [O T Out] given T o : [T -> Out])
+         (impl [O u8 u8] o = {fn |x : u8 -> u8| x})
+         (impl [forall T U with [O T U]] [O [W T] [[[forall Q] Q U -> u8] -> u8]]
+             o = {fn |w : [W T] -> [[[forall Q] Q U -> u8] -> u8]|
+                 {fn |g : [[forall Q] Q U -> u8] -> u8| 1}})
+         (define ok : [[[forall A] A [[[forall B] B u8 -> u8] -> u8] -> u8] -> u8] =
+             {o (W i = (W i = 1_u8))})
+         (define bad : [[[forall A] A [[[forall B] A u8 -> u8] -> u8] -> u8] -> u8] =
+             {o (W i = (W i = 1_u8))})",
+    );
+    assert_errors(&t, &["10 type_mismatch"]);
+}
+
+#[test]
+fn an_error_beside_a_copied_forall_list_has_one_report() {
+    // #type_mismatch: but for the error, the types of a and b are the same, so
+    // nothing is said of the list or the branches
+    let t = typed(
+        "(type [P X] = [[forall T] T X -> u8])
+         (define f = {fn |a : [[P [Array u8]] -> u8] b : [[[forall A] A [P A] -> u8] -> u8] -> Unit|
+             (do (let l = (list a b b)) ())})
+         (define g = {fn |c : bool a : [[P [Array u8]] -> u8] b : [[[forall A] A [P A] -> u8] -> u8]
+                 -> [[[forall A] A [P A] -> u8] -> u8]|
+             {if c a b}})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:2: error (type): Array takes two type arguments",
+            "src/main.tsc:4: error (type): Array takes two type arguments",
+        ]
+    );
+}
+
+#[test]
 fn a_ditto_arm_and_its_guard_read_the_shared_locals() {
     // #ditto_shares_value, #ditto_same_bindings: the shared value reads the
     // target arm's locals, so the ditto arm's pattern binds them, and its

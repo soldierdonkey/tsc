@@ -429,6 +429,18 @@ fn types_and_errors_are_checked() {
         r,
         "src/main.tsc:3: error (doc): name : T [[forall (N : usize)] u8 -> u8]: the item is a [[forall T] u8 -> u8]\n1 passed, 1 failed\n"
     );
+    // and so is the list that each belongs to, where one is a copy of another
+    let r = report(&format!(
+        "(type [P X] = [[forall T] T X -> u8])\n;: Ones.\n;: example:\n\
+         ;:   (define g = {{fn |k : [P [P u8]] -> u8| 1}})  ; g : [[[forall A] A [[forall B] A u8 -> u8] -> u8] -> u8]\n\
+         ;: example:\n\
+         ;:   (define g = {{fn |k : [P [P u8]] -> u8| 1}})  ; g : [[[forall A] A [[forall B] B u8 -> u8] -> u8] -> u8]\n\
+         {ONE}"
+    ));
+    assert_eq!(
+        r,
+        "src/main.tsc:4: error (doc): name : T [[[forall A] A [[forall B] A u8 -> u8] -> u8] -> u8]: the item is a [[[forall T] T [[forall T] T u8 -> u8] -> u8] -> u8]\n1 passed, 1 failed\n"
+    );
     // #errors_stated: an error: that does not happen fails
     let r = report(&format!(
         ";: Ones.\n;: example main:\n;:   (uno)  ; error: arity\n{ONE}"

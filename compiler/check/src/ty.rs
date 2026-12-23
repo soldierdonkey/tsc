@@ -32,6 +32,16 @@ impl ParamId {
             Kind::Usize | Kind::Bool => GArg::Val(Val::Param(self)),
         }
     }
+
+    /// Parameter `n` of a comparison, counted from the outermost forall list
+    /// ([`same_in`]). It is no parameter of the program: [`Params`] counts up
+    /// from 0, and has no name for it.
+    fn compared(n: u32, kind: Kind) -> ParamId {
+        ParamId {
+            index: u32::MAX - n,
+            kind,
+        }
+    }
 }
 
 /// Parameters as the arguments that name them.
@@ -764,24 +774,26 @@ pub fn without_expressions(a: &GArg) -> GArg {
 }
 
 /// Whether two types are the same type. Two generic function types are the
-/// same when they differ only in the names of their parameters: what each
-/// parameter takes is a part of the type (`#generic_function_type`).
+/// same when they differ only in the names of their parameters, which are
+/// compared by position: what each parameter takes is a part of the type
+/// (`#generic_function_type`).
 pub fn same(a: &Ty, b: &Ty) -> bool {
-    same_in(a, b, true)
+    same_in(a, b, true, 0)
 }
 
 pub fn same_arg(a: &GArg, b: &GArg) -> bool {
-    same_arg_in(a, b, true)
+    same_arg_in(a, b, true, 0)
 }
 
 /// Whether two arguments are the same, or can be, as [`fits`] says it of types.
 pub fn fits_arg(a: &GArg, b: &GArg) -> bool {
-    same_arg_in(a, b, false)
+    same_arg_in(a, b, false, 0)
 }
 
 /// Whether two types are the same, or can be: if not `exact`, an error inside
 /// one may stand for any type, or for a value ([`without_expressions`]).
-fn same_in(a: &Ty, b: &Ty, exact: bool) -> bool {
+/// `depth` counts the parameters of the forall lists around both.
+fn same_in(a: &Ty, b: &Ty, exact: bool, depth: u32) -> bool {
     match (a, b) {
         (Ty::Error, _) | (_, Ty::Error) if !exact => true,
         (Ty::Fn(x), Ty::Fn(y)) => {
@@ -793,18 +805,26 @@ fn same_in(a: &Ty, b: &Ty, exact: bool) -> bool {
             {
                 return false;
             }
-            let y = if y.forall.is_empty() {
-                (**y).clone()
+            // Both lists get parameters of their own. A type may hold two
+            // copies of one list, with the same parameters, so with those of
+            // either list a list inside could capture them.
+            let own = x.forall.iter().zip(depth..);
+            let own: Vec<ParamId> = own.map(|(p, n)| ParamId::compared(n, p.kind)).collect();
+            let depth = depth + own.len() as u32;
+            let renamed;
+            let (x, y) = if own.is_empty() {
+                (&**x, &**y)
             } else {
-                rename_params(y, &x.forall)
+                renamed = (rename_params(x, &own), rename_params(y, &own));
+                (&renamed.0, &renamed.1)
             };
             let same_args = |g: &Goal, h: &Goal| {
                 let mut args = g.args.iter().zip(&h.args);
-                args.all(|(a, b)| same_arg_in(a, b, exact))
+                args.all(|(a, b)| same_arg_in(a, b, exact, depth))
             };
             let mut params = x.params.iter().zip(&y.params);
-            params.all(|(p, q)| same_in(p, q, exact))
-                && same_in(&x.output, &y.output, exact)
+            params.all(|(p, q)| same_in(p, q, exact, depth))
+                && same_in(&x.output, &y.output, exact, depth)
                 && x.bounds.len() == y.bounds.len()
                 && x.bounds
                     .iter()
@@ -813,21 +833,24 @@ fn same_in(a: &Ty, b: &Ty, exact: bool) -> bool {
         }
         (Ty::Adt(x, xs), Ty::Adt(y, ys)) => {
             let mut args = xs.iter().zip(ys);
-            x == y && xs.len() == ys.len() && args.all(|(a, b)| same_arg_in(a, b, exact))
+            x == y && xs.len() == ys.len() && args.all(|(a, b)| same_arg_in(a, b, exact, depth))
         }
         _ => a == b,
     }
 }
 
-fn same_arg_in(a: &GArg, b: &GArg, exact: bool) -> bool {
+fn same_arg_in(a: &GArg, b: &GArg, exact: bool, depth: u32) -> bool {
     match (a, b) {
-        (GArg::Ty(x), GArg::Ty(y)) => same_in(x, y, exact),
+        (GArg::Ty(x), GArg::Ty(y)) => same_in(x, y, exact, depth),
         (GArg::Val(x), GArg::Val(y)) => x == y,
         (GArg::Ty(t), GArg::Val(_)) | (GArg::Val(_), GArg::Ty(t)) => !exact && t.is_error(),
     }
 }
 
-/// A generic function type with its forall list renamed to `to`.
+/// A generic function type with its forall list renamed to `to`. No forall list
+/// inside `f` may have a parameter of `to`, since it would capture it. The
+/// caller sees to that: with new parameters, with those of a comparison
+/// ([`ParamId::compared`]), or by a look at the result ([`fill_errors`]).
 pub fn rename_params(f: &FnTy, to: &[ParamId]) -> FnTy {
     let s: Subst = f.forall.iter().copied().zip(param_args(to)).collect();
     FnTy {
@@ -843,7 +866,7 @@ pub fn rename_params(f: &FnTy, to: &[ParamId]) -> FnTy {
 /// fits everywhere (`#never_fits_anywhere`). An error has a report, so it fits
 /// everywhere too. Of a type with an error inside, the rest is compared.
 pub fn fits(found: &Ty, want: &Ty) -> bool {
-    matches!(found, Ty::Never) || same_in(found, want, false)
+    matches!(found, Ty::Never) || same_in(found, want, false, 0)
 }
 
 /// The type that stands for two that fit each other, such as those of two
@@ -857,13 +880,25 @@ pub fn merge(a: &Ty, b: &Ty) -> Ty {
     }
 }
 
-/// `a` with each error in it replaced by what `b`, which fits it, has there.
-/// Without an error it is `a`, with the names of its parameters.
+/// `a` with each error in it replaced by what `b`, which fits it, has there. An
+/// error stays where a forall list would capture a parameter of that. Without
+/// an error it is `a`, with the names of its parameters.
 fn fill_errors(a: &Ty, b: &Ty) -> Ty {
     match (a, b) {
         (Ty::Error, _) => b.clone(),
         (Ty::Fn(x), Ty::Fn(y)) => {
-            let y = rename_params(y, &x.forall);
+            let renamed;
+            let y = if y.forall.is_empty() {
+                y
+            } else {
+                renamed = Box::new(rename_params(y, &x.forall));
+                // A list inside b may have a parameter of a's list, and so
+                // capture it. Then a keeps its errors, which fit anything.
+                if !same(&Ty::Fn(renamed.clone()), b) {
+                    return a.clone();
+                }
+                &renamed
+            };
             let mut f = (**x).clone();
             for (p, q) in f.params.iter_mut().zip(&y.params) {
                 *p = fill_errors(p, q);
@@ -968,7 +1003,7 @@ fn bind(
     let value = match out.get(&p) {
         None => value,
         // an error settles nothing, so the other type may say more there
-        Some(old) if matches!(old, GArg::Ty(Ty::Error)) || same_arg_in(old, &value, exact) => {
+        Some(old) if matches!(old, GArg::Ty(Ty::Error)) || same_arg_in(old, &value, exact, 0) => {
             fill_arg(old, &value)
         }
         Some(old) => return Err((p, old.clone(), value)),
@@ -1364,6 +1399,59 @@ mod tests {
             assert_eq!(expression(&a), None, "{a:?}");
             assert_eq!(without_expressions(&a), a);
         }
+    }
+
+    #[test]
+    fn a_forall_list_inside_its_own_copy() {
+        // #generic_function_type
+        // [[forall own] own item -> u8]
+        let list = |own: ParamId, item: Ty| {
+            let mut f = Ty::func(vec![Ty::Param(own), item], Ty::Num(NumType::U8));
+            if let Ty::Fn(f) = &mut f {
+                f.forall = vec![own];
+            }
+            f
+        };
+        let kind = Kind::Type;
+        let [t, a, b] = [0, 1, 2].map(|index| ParamId { index, kind });
+        let of = |own: ParamId, inner: ParamId, first: ParamId| {
+            // the inner list's own first parameter is `first`
+            let Ty::Fn(mut f) = list(inner, Ty::Bool) else {
+                unreachable!()
+            };
+            f.params[0] = Ty::Param(first);
+            list(own, Ty::Fn(f))
+        };
+        let copied = of(t, t, t);
+        let inner = of(a, b, b);
+        let outer = of(a, b, a);
+        let both = |x: &Ty, y: &Ty, want: bool| {
+            for (x, y) in [(x, y), (y, x)] {
+                assert_eq!(same(x, y), want, "{x:?} {y:?}");
+                assert_eq!(fits(x, y), want, "{x:?} {y:?}");
+            }
+        };
+        both(&copied, &copied, true);
+        both(&copied, &inner, true);
+        both(&copied, &outer, false);
+        both(&inner, &outer, false);
+        // a list that takes its parameter from another place
+        both(&list(t, Ty::Param(t)), &list(a, Ty::Param(b)), false);
+
+        // an error beside such a copy: what stands for both fits both
+        let error = list(t, list(t, Ty::Error));
+        let other = list(a, list(t, Ty::Param(a)));
+        for (x, y) in [(&error, &other), (&other, &error)] {
+            assert!(fits(x, y));
+            let one = merge(x, y);
+            assert!(fits(&one, x) && fits(&one, y), "{one:?}");
+        }
+        // the error stays where its own list would capture what is filled in,
+        // and only there
+        let apart = list(a, list(b, Ty::Param(a)));
+        assert_eq!(merge(&error, &apart), error);
+        let error = list(t, list(b, Ty::Error));
+        assert_eq!(merge(&error, &apart), list(t, list(b, Ty::Param(t))));
     }
 
     #[test]
