@@ -472,7 +472,7 @@ One commit or a few for each, with a test that fails before the fix.
 - Tests in `compiler/check/tests/` and `compiler/eval/tests/`
 - `compiler/README.md`
 - `spec/generics.tscd`, for what uses a generic function as a value, and
-  `spec/conventions.tscd`, for examples that give the type of one
+  `spec/conventions.tscd`, for examples that are only one
 - `spec/declarations.tscd`, for a default that builds its own type
 - `spec/canonical-text.tscd`, for a fn in a generic type's default, and for a fn
   whose type holds a generic one
@@ -704,7 +704,10 @@ category matters, since a doc example states it (`#outcome_category`).
   checks the arguments).
 - 2026-12-22, a pinned generic name: Inferred: it keeps its message, since a
   pattern takes no type arguments (mirrors `#no_pattern_type_arguments`).
-- 2026-12-22, the spec's own examples: lines such as `first_or ; type:
-  [[forall T] ...]` use a generic function with no type arguments. Inferred:
-  they only give a type (mirrors the other looser outcomes in
-  `#example_outcomes`, which now says so).
+- 2026-12-22, the spec's own examples: many are only a generic function, a name
+  such as `first_or` or a fn literal, with a type, "ok" or an error of their
+  own. As an item of main's do, each would also have the error of
+  `#unsettled_type_parameter`. Inferred: that error is not shown for them
+  (mirrors the warnings that `#examples_are_fragments` does not show, which now
+  says so). At first only `type:` in `#example_outcomes` was made looser, which
+  left out most of them.

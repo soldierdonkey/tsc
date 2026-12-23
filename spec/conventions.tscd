@@ -79,6 +79,9 @@
 ;   Warnings that come only from an example being a fragment are not
 ;   shown: a binding that no later example reads (#unused_binding), or a
 ;   declaration that ends the fragment (#declaration_value).
+;   Nor is the error for a type parameter that nothing settles
+;   (#unsettled_type_parameter) shown for an example that is only a generic
+;   function, a name or a fn literal.
 ;   A define, struct, enum, type or trait example has no doc unless the
 ;   entry is about docs, and the warning for a missing doc (#missing_doc) is
 ;   not shown either. A doc that is there must still be complete.
@@ -95,10 +98,8 @@
 ;   Every other example in the spec is only read, never run, so its
 ;   outcomes are looser: error:, warning: and panics: give only an
 ;   explanation, without a category (#outcome_category), an outcome may sit
-;   on any line, prints: may list several lines of output on one line,
-;   separated by commas, and type: may give the type of a generic function
-;   that has no type arguments, which a program could not use there
-;   (#unsettled_type_parameter).
+;   on any line, and prints: may list several lines of output on one line,
+;   separated by commas.
 ; - #rule_tags A tag such as [#header_levels] at the end of the comment
 ;   names the rule the example exercises. A tag such as
 ;   [#header_levels, #references] names several.
