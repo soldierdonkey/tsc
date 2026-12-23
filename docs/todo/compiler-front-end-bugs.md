@@ -46,6 +46,7 @@ only the spec has to say.
 | [Parameters that a call gives nothing](#parameters-that-a-call-gives-nothing) | Right, and the spec says so now | none |
 | [Type arguments for a parameter of a generic type](#type-arguments-for-a-parameter-of-a-generic-type) | Right, but the spec does not say so | none |
 | [The names in a type argument](#the-names-in-a-type-argument) | A temporary choice, with no question in the spec | none |
+| [An entry that needs an expression in a bound](#an-entry-that-needs-an-expression-in-a-bound) | Refused by the rule, with no question in the spec | none |
 
 ### A generic fn literal called where it is written
 
@@ -711,6 +712,37 @@ beside `#open_generic_function_values`, deferred past 1.0, with its row in the
 roadmap. It has to name both cases, data and a function's groups. The temporary
 choice in `compiler/README.md` then cites it.
 
+### An entry that needs an expression in a bound
+
+An impl's output may be an expression (`#impl_value_arguments`), and an entry's
+type is the trait's, with the header's arguments filled in
+(`#impl_method_types`). If the method has a bound on that output, the entry has
+to write a bound with an expression, which is an error
+(`#bound_value_arguments`). So this impl can't be written:
+
+```
+(struct [V (N : usize)] |n : usize|)
+(trait [Leng T (N : usize)] given T)
+(impl [Leng u8 5])
+(define size = {fn [forall T (N : usize) with [Leng T N]] |x : T -> usize|
+    (value_of [N])})
+(trait [Me T (N : usize)] given T
+    me : [[forall U with [Leng U N]] T U -> usize])
+(impl [forall (M : usize)] [Me [V M] (+ M 1)]
+    me = {fn [forall U with [Leng U (+ M 1)]] |t : [V M] u : U -> usize|
+        (size u)})
+(define main = {fn |-> Unit| (debug (me (V [4] n = 1) 1_u8))})
+```
+
+It printed `5` before [expressions in a bound](#expressions-in-a-bound) were
+refused. With `[Lt K N]` in place of `[Leng U N]` it was refused before that
+too. The same holds for an expression inside a type, and for one that an alias
+puts in the type of a parameter. If the trait gives the method a body, and the
+impl leaves the entry out, it works.
+
+It stays an error, as [decided](#decisions). It becomes an open question of the
+spec, deferred past 1.0, with its row in the roadmap.
+
 ## Decisions
 
 Settled on 2026-12-22. Change them here if the plan changes.
@@ -725,6 +757,7 @@ Settled on 2026-12-22. Change them here if the plan changes.
 | Two lists of bounds | They are compared as sets: neither the order nor a repeated bound makes two generic function types differ. `#forall_bounds` says so. |
 | The names in a type argument | Left open, as an open question of the spec that is deferred past 1.0. The compiler keeps its temporary choice. |
 | Type arguments for a parameter of a generic type | `(g [u8] 1)` stays an error, with a note at `#open_generic_function_values`. |
+| An entry that needs an expression in a bound | It stays an error: a bound holds no expression, with no exception. It becomes an open question of the spec that is deferred past 1.0. |
 | Bugs found on the way | Those in [the bugs](#the-bugs-in-order) are fixed here, each in a step of its own, but an expression in an impl's input is refused with the bounds. |
 
 ## Steps
@@ -781,9 +814,10 @@ One commit or a few for each, with a test that fails before the fix.
 - [ ] [A bare variant whose type argument is
       missing](#a-bare-variant-whose-type-argument-is-missing).
 - [ ] What only the spec has to say: [type arguments for a parameter of a
-      generic type](#type-arguments-for-a-parameter-of-a-generic-type), and [the
-      names in a type argument](#the-names-in-a-type-argument) as an open
-      question with its row in the roadmap.
+      generic type](#type-arguments-for-a-parameter-of-a-generic-type), and as
+      open questions with their rows in the roadmap, [the names in a type
+      argument](#the-names-in-a-type-argument) and [an entry that needs an
+      expression in a bound](#an-entry-that-needs-an-expression-in-a-bound).
 - [ ] Delete this todo with its `docs/TODO.md` row and its row in the roadmap.
 
 ## Files
@@ -811,41 +845,7 @@ One commit or a few for each, with a test that fails before the fix.
 
 ## Open questions
 
-This question blocks no step. It must be settled before the todo is deleted.
-
-### An entry that needs an expression in a bound
-
-An impl's output may be an expression (`#impl_value_arguments`), and an entry's
-type is the trait's, with the header's arguments filled in
-(`#impl_method_types`). If the method has a bound on that output, the entry has
-to write a bound with an expression, which is an error
-(`#bound_value_arguments`). So this impl can't be written:
-
-```
-(struct [V (N : usize)] |n : usize|)
-(trait [Leng T (N : usize)] given T)
-(impl [Leng u8 5])
-(define size = {fn [forall T (N : usize) with [Leng T N]] |x : T -> usize|
-    (value_of [N])})
-(trait [Me T (N : usize)] given T
-    me : [[forall U with [Leng U N]] T U -> usize])
-(impl [forall (M : usize)] [Me [V M] (+ M 1)]
-    me = {fn [forall U with [Leng U (+ M 1)]] |t : [V M] u : U -> usize|
-        (size u)})
-(define main = {fn |-> Unit| (debug (me (V [4] n = 1) 1_u8))})
-```
-
-It printed `5` before [expressions in a bound](#expressions-in-a-bound) were
-refused. With `[Lt K N]` in place of `[Leng U N]` it was refused before that
-too. The same holds for an expression inside a type, and for one that an alias
-puts in the type of a parameter. If the trait gives the method a body, and the
-impl leaves the entry out, it works.
-
-- [ ] May such an entry's bound hold the expression? Options: (a) no: the rule
-  stays, with an open question in the spec at `#open_questions`, deferred past
-  1.0, and its row in the roadmap; or (b) yes: an entry's bound may hold what
-  the header's output gives. Leaning: (a), since allowing it later breaks no
-  program.
+None.
 
 ## Notes
 
@@ -1175,3 +1175,7 @@ impl leaves the entry out, it works.
 - 2026-12-22, where an expression may appear: Inferred:
   `#where_expressions_appear` names an annotation and an alias's expansion too,
   which it had left out (mirrors `Over` at `#type_aliases`).
+- 2026-12-22, an entry that needs an expression in a bound: considered (a)
+  keeping the rule, with an open question of the spec past 1.0, and (b) letting
+  an entry's bound hold what the header's output gives. Chose (a): allowing it
+  later breaks no program.
