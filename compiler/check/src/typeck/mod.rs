@@ -1104,7 +1104,7 @@ impl<'a> Checker<'a> {
         let mut bounds = Vec::new();
         let mut held = Vec::new();
         for b in &f.bounds {
-            if let Some((g, values)) = self.lower_bound(b, false) {
+            if let Some((mut g, values)) = self.lower_bound(b, false) {
                 // what is reported here has no second report
                 if !self.no_expression(&g.args, &b.args, A_BOUND) {
                     held.extend(values);
@@ -1121,6 +1121,8 @@ impl<'a> Checker<'a> {
                         b.span,
                         format!("the bound {} names no type parameter", self.show_goal(&g)),
                     );
+                    // it was meant to name one of them
+                    g = wrong_goal(&ps, g.args, true);
                 }
                 self.push_listed(&ps, g.clone());
                 bounds.push(g);
@@ -1224,10 +1226,12 @@ impl<'a> Checker<'a> {
         self.cx.bounds = bounds;
     }
 
-    /// Puts a bound of the forall list `ps` in scope. One with an error in it is
-    /// there as a wrong one too.
+    /// Puts a bound of the forall list `ps` in scope. One with a report is there
+    /// as a wrong one too.
     fn push_listed(&mut self, ps: &[ParamId], g: Goal) {
-        if let Some(w) = refused_goal(ps, &g) {
+        if g.tr != TraitRef::Error
+            && let Some(w) = refused_goal(ps, &g)
+        {
             self.push_bound(w);
         }
         self.push_bound(g);
@@ -1542,10 +1546,12 @@ fn wrong_goal(ps: &[ParamId], mut args: Vec<GArg>, any: bool) -> Goal {
 }
 
 /// What stands beside a bound of the list that declares `ps` if an argument of
-/// it has an error, which may hide which parameter it is about.
+/// it has a report: one with an expression is about the parameters in it, and
+/// one with an error may hide which it is about.
 fn refused_goal(ps: &[ParamId], g: &Goal) -> Option<Goal> {
-    let hidden = g.tr != TraitRef::Error && g.args.iter().any(GArg::has_error);
-    hidden.then(|| wrong_goal(ps, g.args.clone(), true))
+    let hidden = g.args.iter().any(GArg::has_error);
+    let refused = hidden || g.args.iter().any(|a| ty::expression(a).is_some());
+    refused.then(|| wrong_goal(ps, g.args.clone(), hidden))
 }
 
 /// How a message names a form.

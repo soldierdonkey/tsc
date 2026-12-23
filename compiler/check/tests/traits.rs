@@ -558,6 +558,79 @@ fn a_bound_with_only_its_trait_wrong_is_about_what_it_names() {
 }
 
 #[test]
+fn what_a_refused_bound_may_prove_is_quiet() {
+    // #bound_value_arguments, #bound_names: a bound that holds an expression is
+    // about the parameters in it, and one that names none was meant to
+    let at = |line: usize, message: &str| format!("src/main.tsc:{line}: error {message}");
+    let holds = |line: usize| at(line, "(type): a bound holds no expression");
+    let names_none = |line: usize, b: &str| {
+        at(
+            line,
+            &format!("(impl): the bound {b} names no type parameter"),
+        )
+    };
+    for (text, want) in [
+        (
+            "(define a = {fn [forall (N : usize) (M : usize) with [Lt (+ M 1) N]] |n : [Array u8 N] m : [Array u8 M] -> [Array u8 (- N 1)]| (panic \"\")})
+(define b = {fn [forall (N : usize) with [Lt 0 (- N 1)]] |n : [Array u8 N] -> u8| (at [0] n)})
+(define c = {fn [forall (N : usize) (M : usize) with [Lt (+ M 1) 9] [Le M N]] |n : [Array u8 N] m : [Array u8 M] -> u8| (at [0] n)})
+(define d = {fn [forall (N : usize) (M : usize) with [Lt 0 (- N 1)]] |n : [Array u8 N] m : [Array u8 M] -> u8| (at [0] m)})",
+            vec![
+                holds(6),
+                holds(7),
+                holds(8),
+                holds(9),
+                at(9, "(impl): [Lt 0 M] is not proved"),
+            ],
+        ),
+        // in a type
+        (
+            "(define a = {fn [forall T (N : usize) with [Shw [Array T (+ N 1)]]] |n : [Array T N] -> string| (shw n)})",
+            vec![at(
+                6,
+                "(type): a bound holds no expression, and [Array T (+ 1 N)] holds (+ 1 N)",
+            )],
+        ),
+        // of an impl, and as a supertrait
+        (
+            "(struct [P (N : usize)] |n : [Array u8 N]|)
+(impl [forall (N : usize) with [Lt 0 (- N 1)]] [Shw [P N]] shw = {fn |p : [P N] -> string| (to_string (at [0] p.n))})",
+            vec![holds(7)],
+        ),
+        (
+            "(trait [Big (N : usize)] with [Lt 0 (- N 1)] big : [[Array u8 N] -> u8]
+    go = {fn |n : [Array u8 N] -> u8| (at [0] n)})
+(define a = {fn [forall (N : usize) (M : usize) with [Big N]] |n : [Array u8 N] m : [Array u8 M] -> u8| (+ (at [0] n) (at [0] m))})",
+            vec![holds(6), at(8, "(impl): [Lt 0 M] is not proved")],
+        ),
+        // no parameter
+        (
+            "(define a = {fn [forall T with [Shw u8]] |x : T -> string| (shw x)})
+(define b = {fn [forall (N : usize) with [Lt 0 2]] |n : [Array u8 N] -> u8| (at [0] n)})",
+            vec![names_none(6, "[Shw u8]"), names_none(7, "[Lt 0 2]")],
+        ),
+        // nor does a use of what has the bound say more
+        (
+            "(define a = {fn [forall T (N : usize) with [Leng u8 2] [Shw bool]] |x : T -> [Array u8 N]| (leng x)})
+(define b = (a true))
+(impl [forall T with [Shw bool]] [Shw [Two T u8]] shw = {fn |x : [Two T u8] -> string| (shw x.t)})
+(define c = (shw (Two t = true u = 1_u8)))",
+            vec![
+                names_none(6, "[Leng u8 2]"),
+                names_none(6, "[Shw bool]"),
+                names_none(8, "[Shw bool]"),
+            ],
+        ),
+    ] {
+        let mut t = typed(&format!("{SHW}{text}"));
+        t.reports.sort();
+        let mut want = want;
+        want.sort();
+        assert_eq!(t.reports, want, "{text}");
+    }
+}
+
+#[test]
 fn a_function_type_with_a_wrong_bound_is_not_compared() {
     // #impl_method_types, #lookup_by_inputs, #generic_function_type: what the
     // bound was meant to be is not known, so neither is whether two types that

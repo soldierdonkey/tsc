@@ -1544,6 +1544,13 @@ None.
   still says nothing of a parameter that nothing settles, whatever a wrong bound
   in the list names. A goal that names two parameters is quiet if a wrong bound
   names one of them.
+- 2026-12-23, a bound that is refused though its parts are known: one that holds
+  an expression, as `[Lt (+ M 1) N]`, or names no parameter, as `[Shw u8]`. A
+  body that counts on it had a second report, and for the last so had its users.
+  The same review found it, and it is older. Inferred: it counts as a wrong
+  bound too. The first is about the parameters in it, and the last about any of
+  its list (mirrors `#bound_value_arguments` and `#bound_names`, whose reports
+  say what is wrong).
 - 2026-12-23, a function type with a wrong bound: an impl's entry had a second
   report, "tw must be a [[forall U with [? U]] i32 U -> U]", where the bound was
   in the trait's method or in the entry, and a goal on such a type "has no Q
