@@ -80,7 +80,7 @@
 ;   parameters (#bound_value_arguments), also inside a type and in
 ;   what an alias expands to (#structure_checks_expand). The normal
 ;   form counts (#normal_form): (+ 2 3) is the literal 5.
-;   why?: [Array u8 (+ 2 3)] and [Array u8 5] are one type, so a bound
+;   why: [Array u8 (+ 2 3)] and [Array u8 5] are one type, so a bound
 ;   cannot take one and refuse the other
 ; - #parameter_kind_errors A type where a value parameter is expected, a
 ;   value where a type parameter is expected, or a value of the wrong kind
