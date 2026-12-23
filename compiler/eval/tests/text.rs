@@ -777,6 +777,26 @@ fn a_functions_type_has_its_own_names() {
 }
 
 #[test]
+fn a_shared_fields_accessor_has_the_first_variants_names() {
+    // #text_describes_value, #shared_fields: each variant declares the field,
+    // and may name the type parameters inside its type otherwise
+    let show = "(define show = {fn |f : [E -> X[Z]] -> Unit| (debug f)})";
+    for (variants, name) in [
+        ("P |run : X[A]| Q |run : X[B]|", "A"),
+        ("Q |run : X[B]| P |run : X[A]|", "B"),
+        ("P |n : u8 run : X[A]| Q |run : X[B]| R |run : X[C]|", "A"),
+    ] {
+        let items = with_types(&format!("(enum E {variants}) {show}"));
+        let want = with_types(&format!("<fn main::E.run [main::E -> X[{name}]]>\n"));
+        for body in ["(debug E.run)", "(show E.run)"] {
+            let r = run_main(&items, body);
+            r.ok();
+            assert_eq!(r.err, want, "{variants}: {body}");
+        }
+    }
+}
+
+#[test]
 fn a_methods_type_has_the_names_of_its_fn() {
     // #text_describes_value, #method_text: the names of the fn literal that
     // runs, by the method's name and by the fn's own

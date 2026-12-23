@@ -285,7 +285,8 @@ jane                          ; returns: (Employee name = "jane" age = 22 dept =
 ;   the names that the literal gives the type parameters there, not those
 ;   of an annotation, or of a parameter or field that the function was
 ;   given to. A function with no fn literal, such as a constructor, has the
-;   names of its declaration.
+;   names of its declaration. The accessor of a shared field (#shared_fields)
+;   has those of the enum's first variant.
 ;   why: one function, one text
 ; - #capture_text Captures are sorted by name, and each is written like any
 ;   value (#value_text), in full even when its type is private to another

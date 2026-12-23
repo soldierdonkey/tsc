@@ -55,7 +55,9 @@ pub struct FieldInfo {
 
 impl AdtInfo {
     /// The shared fields of an enum (`#shared_fields`): a name every
-    /// variant has, with one type, and its index in each.
+    /// variant has, with one type, and its index in each. The variants may
+    /// name the type parameters inside the type otherwise; the names are the
+    /// first variant's (`#text_describes_value`).
     pub fn shared_field(&self, name: &str) -> Option<(Ty, Vec<usize>)> {
         let mut ty: Option<Ty> = None;
         let mut idx = Vec::new();
@@ -63,8 +65,9 @@ impl AdtInfo {
             let i = v.fields.iter().position(|f| f.name == name)?;
             let t = &v.fields[i].ty;
             match &ty {
-                Some(prev) if !ty::same(prev, t) => return None,
-                _ => ty = Some(t.clone()),
+                Some(first) if !ty::same(first, t) => return None,
+                Some(_) => {}
+                None => ty = Some(t.clone()),
             }
             idx.push(i);
         }

@@ -609,9 +609,13 @@ takes one.
   functions.
 - 2026-12-22, the names of a function with no fn literal: Inferred: a
   constructor, an accessor, a built-in and an intrinsic method have those of
-  their declaration (mirrors `#builtin_function_text`). A shared field of an
-  enum keeps those that `shared_field` gives, as before (mirrors `adt_name` in
-  `typeck/expr.rs`).
+  their declaration (mirrors `#builtin_function_text`).
+- 2026-12-22, the names of a shared field's accessor: each variant declares the
+  field, and may name the type parameters inside its type otherwise. It had the
+  last variant's names, which no rule said. Inferred: it has the first
+  variant's, and `#text_describes_value` says so (mirrors `func` in
+  `compiler/eval/src/text.rs`, which reads the field's name from the first
+  variant).
 - 2026-12-22, the spec on these names: Inferred: `#text_describes_value` says
   whose they are, with an example, since no rule did and two compilers must
   agree (mirrors `#alias_canonical_text`, which says it for aliases).
