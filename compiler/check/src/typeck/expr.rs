@@ -355,7 +355,9 @@ impl<'a> Checker<'a> {
 
     // ---- names ----
 
-    /// A name used as a value.
+    /// A name used as a value, in an expression, a pattern or a copy
+    /// (`#copy_source`). One that names something with no value is reported
+    /// here, not by name resolution.
     pub(super) fn name_expr(
         &mut self,
         name: &'a ast::Name,
@@ -494,8 +496,25 @@ impl<'a> Checker<'a> {
                     );
                     return ir::Expr::error(span);
                 }
-                // name resolution reported it
-                _ => return ir::Expr::error(span),
+                BuiltinKind::SpecialForm => {
+                    // #builtin_special_forms
+                    self.error(
+                        category::NAME,
+                        name.span,
+                        format!("{what} is a special form; it can only be called, not passed"),
+                    );
+                    return ir::Expr::error(span);
+                }
+                BuiltinKind::Variadic => {
+                    // #list_array_not_values
+                    self.error(
+                        category::NAME,
+                        name.span,
+                        format!("{what} cannot be passed as a value; wrap it in a fn"),
+                    );
+                    return ir::Expr::error(span);
+                }
+                BuiltinKind::Intrinsic => unreachable!("{what} is not a name in scope"),
             },
         };
         let v = self.with_fields(base, rest);

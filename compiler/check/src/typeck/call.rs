@@ -327,7 +327,7 @@ impl<'a> Checker<'a> {
                 self.ctor_target(builtin_adt(b.name()), Some(v))
             }
             Res::Builtin(b) => match b.kind() {
-                // as a value, name resolution has reported these
+                // as a value with no call, name_expr reports these
                 BuiltinKind::Variadic | BuiltinKind::SpecialForm if !rest.is_empty() => {
                     self.no_fields(b.name(), span);
                     return Err(());

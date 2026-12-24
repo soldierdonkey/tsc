@@ -2090,6 +2090,90 @@ fn a_built_in_bound_is_no_value() {
     }
 }
 
+#[test]
+fn a_special_form_and_list_are_no_values() {
+    // #builtin_special_forms, #list_array_not_values
+    let special = |n: &str| {
+        let what = "is a special form; it can only be called, not passed";
+        vec![format!("(name): {n} {what}")]
+    };
+    let variadic = |n: &str| {
+        vec![format!(
+            "(name): {n} cannot be passed as a value; wrap it in a fn"
+        )]
+    };
+    let one = |s: &str| vec![s.to_string()];
+    let table = [
+        ("(define a~ = print)", special("print")),
+        ("(define a~ : [string -> Unit] = print)", special("print")),
+        ("(define a~ : [i32 -> [List i32]] = list)", variadic("list")),
+        ("(define a~ = list [u8])", variadic("list")),
+        ("(define a~ = print.x)", special("print")),
+        ("(define a~ = list.x [u8])", variadic("list")),
+        ("(define a~ = {fn |-> u8| (do print 1)})", special("print")),
+        (
+            "(define a~ = {fn |-> Unit| ({do print} \"x\")})",
+            special("print"),
+        ),
+        (
+            "(define a~ = {fn |x : u8 = list -> u8| x})",
+            variadic("list"),
+        ),
+        ("(struct Q~ |x : u8 = list|)", variadic("list")),
+        (
+            "(define a~ = {fn |x : u8 -> u8| (match x _ if panic => 1 _ => 2)})",
+            special("panic"),
+        ),
+        ("(define a~ = (h print))", special("print")),
+        // #copy_source
+        ("(define a~ = (P ..print))", special("print")),
+        ("(define a~ = (P ..print.x))", special("print")),
+        ("(define a~ = (P ..list a = 1))", variadic("list")),
+        // #unpinned_name, #pin_compares: each of these matched everything
+        (
+            "(define a~ = {fn |x : u8 -> u8| (match x list => 2 _ => 1)})",
+            variadic("list"),
+        ),
+        (
+            "(define a~ = {fn |x : u8 -> u8| (match x ^array => 2 _ => 1)})",
+            variadic("array"),
+        ),
+        (
+            "(define a~ = {fn |x : u8 -> u8| (match x ^print => 2 _ => 1)})",
+            special("print"),
+        ),
+        (
+            "(define a~ = {fn |x : u8 -> u8| (match x debug.y => 2 _ => 1)})",
+            special("debug"),
+        ),
+        (
+            "(define a~ = {fn |x : [Option u8] -> u8| (match x (Option.Some ^list) => 2 _ => 1)})",
+            variadic("list"),
+        ),
+        // one mistake each, which has a report of its own
+        (
+            "(define a~ = (h ..print))",
+            one("(arity): h cannot copy fields; only a struct's constructor can"),
+        ),
+        (
+            "(define a~ = (print.x 1))",
+            one("(type): print is a function, with no fields"),
+        ),
+        (
+            "(impl [Shape u8] area = print)",
+            one("(impl): an impl entry is name = {fn ...}"),
+        ),
+        (
+            "(trait [Au T] au = print)",
+            one("(type): an auto-implemented method is a fn literal"),
+        ),
+    ];
+    let items = table.each_ref().map(|(item, _)| item.to_string());
+    for ((item, want), reports) in table.iter().zip(reports_of_each(&items)) {
+        assert_eq!(reports, *want, "{item}");
+    }
+}
+
 /// What the main of these tests is, or is not.
 const DEFINES: &str = "(define d = {fn |-> Unit| (print \"hi\")})
 (define eat = {fn |x : u8 -> Unit| ()})

@@ -126,20 +126,17 @@ fn top_level_names_are_unique() {
 
 #[test]
 fn no_binding_takes_a_special_forms_name() {
-    // #reserved_names, #builtin_special_forms, #list_array_not_values
+    // #reserved_names, #builtin_special_forms
     let c = check_main(&format!(
         "(define t1 = (do (let print = \"hi\") ()))\n\
-         (define say : [string -> Unit] = print)\n\
-         (define shout = {{fn |s : string -> Unit| (print s)}})\n\
-         (define bad_three : [i32 i32 i32 -> [List i32]] = list)\n\
-         (define add_u32 = + [u32])\n{MAIN}"
+         (define t2 = (match 1 print => 1 _ => 2))\n\
+         (define shout = {{fn |s : string -> Unit| (print s)}})\n{MAIN}"
     ));
     assert_reports(
         &c.reports,
         &[
             "src/main.tsc:1: error (name): print is a special form, and no binding may take its name",
-            "src/main.tsc:2: error (name): print is a special form; it can only be called, not passed",
-            "src/main.tsc:4: error (name): list cannot be passed as a value; wrap it in a fn",
+            "src/main.tsc:2: error (name): print is a special form, and no binding may take its name",
         ],
     );
 }

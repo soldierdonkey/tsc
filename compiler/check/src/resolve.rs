@@ -954,7 +954,7 @@ impl<'a> Resolver<'a> {
                     if let Some(ty) = ty {
                         self.ty(ty);
                     }
-                    self.expr(value, false);
+                    self.expr(value);
                 }
                 AstItem::Struct { header, fields } => {
                     self.push();
@@ -1006,7 +1006,7 @@ impl<'a> Resolver<'a> {
                         self.owner = Some(Owner::TraitBody(method));
                         match &e.kind {
                             TraitEntryKind::Required(t) => self.ty(t),
-                            TraitEntryKind::Auto(v) => self.expr(v, false),
+                            TraitEntryKind::Auto(v) => self.expr(v),
                         }
                     }
                 }
@@ -1080,7 +1080,7 @@ impl<'a> Resolver<'a> {
             }
             return;
         }
-        self.expr(&e.value, false);
+        self.expr(&e.value);
     }
 
     /// Binds a type header's parameters (`#generic_types`).
@@ -1128,7 +1128,7 @@ impl<'a> Resolver<'a> {
         for p in &list.params {
             self.ty(&p.ty);
             if let Some(d) = &p.default {
-                self.expr(d, false);
+                self.expr(d);
             }
             self.bind_binder(&p.name, LocalKind::Param);
         }
@@ -1186,31 +1186,27 @@ impl<'a> Resolver<'a> {
     /// Resolves an expression. A let outside a do binds a name nothing can
     /// read (`#let_scope`), so it gets a scope of its own; a do binds its
     /// lets for its later items.
-    fn expr(&mut self, e: &Expr, callee: bool) {
+    fn expr(&mut self, e: &Expr) {
         if let ExprKind::Let { .. } = e.kind {
             self.push();
-            self.expr_inner(e, callee);
+            self.expr_inner(e);
             self.pop();
         } else {
-            self.expr_inner(e, callee);
+            self.expr_inner(e);
         }
     }
 
-    fn expr_inner(&mut self, e: &Expr, callee: bool) {
+    fn expr_inner(&mut self, e: &Expr) {
         match &e.kind {
             ExprKind::Literal(_) | ExprKind::Fancy(_) | ExprKind::Error | ExprKind::Intrinsic => {}
             ExprKind::Name { name, type_args } => {
-                if let Some(nr) = self.resolve_name(name, Ns::Value)
-                    && !callee
-                {
-                    self.check_value_use(name, nr);
-                }
+                self.resolve_name(name, Ns::Value);
                 for t in type_args {
                     self.ty(t);
                 }
             }
             ExprKind::Call { callee: f, args } => {
-                self.expr(f, true);
+                self.expr(f);
                 if self.is_panic(f) {
                     self.panic_args(args);
                 } else {
@@ -1233,29 +1229,29 @@ impl<'a> Resolver<'a> {
                     self.forall(forall);
                 }
                 self.bar_list(&f.sig);
-                self.expr(&f.body, false);
+                self.expr(&f.body);
                 self.pop();
             }
             ExprKind::If { cond, then, els } => {
-                self.expr(cond, false);
-                self.expr(then, false);
-                self.expr(els, false);
+                self.expr(cond);
+                self.expr(then);
+                self.expr(els);
             }
             ExprKind::When { cond, body } | ExprKind::Unless { cond, body } => {
-                self.expr(cond, false);
-                self.expr(body, false);
+                self.expr(cond);
+                self.expr(body);
             }
             ExprKind::Match { subject, arms } => {
-                self.expr(subject, false);
+                self.expr(subject);
                 for arm in arms {
                     self.push();
                     let mut bound = HashMap::new();
                     self.pattern(&arm.pattern, &mut bound);
                     if let Some(g) = &arm.guard {
-                        self.expr(g, false);
+                        self.expr(g);
                     }
                     if let ArmBody::Value(v) = &arm.body {
-                        self.expr(v, false);
+                        self.expr(v);
                     }
                     self.pop();
                 }
@@ -1263,7 +1259,7 @@ impl<'a> Resolver<'a> {
             ExprKind::Loop { sig, body } => {
                 self.push();
                 self.bar_list(sig);
-                self.expr(body, false);
+                self.expr(body);
                 self.pop();
             }
             // A recur's names name the loop's parameters (#recur_names).
@@ -1277,16 +1273,16 @@ impl<'a> Resolver<'a> {
             } => {
                 self.push();
                 self.bar_list(params);
-                self.expr(cond, false);
+                self.expr(cond);
                 self.args(step);
-                self.expr(body, false);
+                self.expr(body);
                 self.pop();
             }
             ExprKind::Let { binder, ty, value } => {
                 if let Some(ty) = ty {
                     self.ty(ty);
                 }
-                self.expr(value, false);
+                self.expr(value);
                 self.bind_binder(binder, LocalKind::Let);
             }
         }
@@ -1294,32 +1290,9 @@ impl<'a> Resolver<'a> {
 
     fn expr_inner_in_do(&mut self, e: &Expr) {
         if let ExprKind::Let { .. } = e.kind {
-            self.expr_inner(e, false);
+            self.expr_inner(e);
         } else {
-            self.expr(e, false);
-        }
-    }
-
-    /// A name used as a value, not called: special forms, list and array
-    /// cannot be (`#builtin_special_forms`, `#list_array_not_values`).
-    fn check_value_use(&mut self, name: &Name, nr: NameRes) {
-        if let Res::Builtin(b) = nr.res {
-            match b.kind() {
-                BuiltinKind::SpecialForm => self.error(
-                    category::NAME,
-                    name.span,
-                    format!(
-                        "{} is a special form; it can only be called, not passed",
-                        b.name()
-                    ),
-                ),
-                BuiltinKind::Variadic => self.error(
-                    category::NAME,
-                    name.span,
-                    format!("{} cannot be passed as a value; wrap it in a fn", b.name()),
-                ),
-                _ => {}
-            }
+            self.expr(e);
         }
     }
 
@@ -1358,7 +1331,7 @@ impl<'a> Resolver<'a> {
     fn args(&mut self, args: &[Arg]) {
         for a in args {
             match a {
-                Arg::Positional(e) | Arg::Named(_, e) => self.expr(e, false),
+                Arg::Positional(e) | Arg::Named(_, e) => self.expr(e),
                 Arg::Copy(name, _) => {
                     self.resolve_name(name, Ns::Value);
                 }
