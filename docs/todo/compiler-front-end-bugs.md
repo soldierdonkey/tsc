@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 20/25 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 20/31 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -43,6 +43,12 @@ only the spec has to say.
 | [An expression is at most itself](#an-expression-is-at-most-itself) | Fixed: a valid program was refused, as the spec had it | `typeck/lookup.rs`, `Facts` |
 | [An alias that does not reach itself](#an-alias-that-does-not-reach-itself) | Fixed: a valid program was refused | `typeck/items.rs`, `trait_heads` |
 | [Advice that drops type arguments](#advice-that-drops-type-arguments) | Fixed: the message gave advice that could not work | `typeck/call.rs`, `unsettled_message`; `typeck/expr.rs`, `settled` |
+| [Bounds that another bound implies](#bounds-that-another-bound-implies) | A valid program is refused | `ty.rs`, `same_bounds` |
+| [Every supertrait of an impl](#every-supertrait-of-an-impl) | Accepted, and may crash the interpreter | `typeck/items.rs`, `check_supertraits` |
+| [Supertraits that are not bare, or go in a cycle](#supertraits-that-are-not-bare-or-go-in-a-cycle) | Accepted, and may never finish compiling | `typeck/items.rs`, `read_supertraits` |
+| [A main that is no fn literal](#a-main-that-is-no-fn-literal) | A valid program crashes the interpreter, and so does an invalid one | `compiler/eval/src/lib.rs` |
+| [Lt or Le outside a bound](#lt-or-le-outside-a-bound) | Accepted, and crashes the interpreter | not looked for yet |
+| [Brackets around a type that takes no arguments](#brackets-around-a-type-that-takes-no-arguments) | Accepted, and the spec does not say | not looked for yet |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | The message is wrong | `typeck/lookup.rs`, `nobody_gave` |
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | The message is wrong | `typeck/call.rs`, `apply` |
 | [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | The category and the message are wrong | `typeck/expr.rs`, `settled` |
@@ -564,7 +570,7 @@ goal has no report. Before, each use had a second one. Where `[Lt 0 N]` fails, a
 `(- N 1)` in the trait's methods has none either, at the impl or at a use.
 
 A supertrait further up is not checked, as the spec has it, and that leaves a
-hole: see [the open question](#open-questions).
+hole: see [every supertrait of an impl](#every-supertrait-of-an-impl).
 
 ### Some type arguments for a let-bound generic fn
 
@@ -795,6 +801,101 @@ This printed `1` twice. `c.foo [u8]` compiled as `c [u8]`: the type arguments
 made a copy of the fn before anything read the field. After the name of a method
 or of a built-in function, a field was never read at all.
 
+### Bounds that another bound implies
+
+```
+(trait [Aa T] aa : [T -> u8])
+(trait [Sub T] with [Aa T])
+(define f : [[forall T with [Sub T]] T -> u8] =
+    {fn [forall T with [Sub T] [Aa T]] |x : T -> u8| (aa x)})
+(impl [Aa u8] aa = {fn |x : u8 -> u8| x})
+(impl [Sub u8])
+(define main = {fn |-> Unit| (print (to_string (f 3_u8)))})
+```
+
+It is a type mismatch, and should print `3`. Sub implies Aa
+(`#supertraits_implied`), so the two lists are the same bounds, as
+[decided](#decisions). The comparison made for [two lists of
+bounds](#when-two-lists-of-bounds-are-the-same) counts an implied bound, and
+`#forall_bounds` says that it does. Both change.
+
+### Every supertrait of an impl
+
+```
+(struct [Crate T] |item : T|)
+(trait [Top T] top : [T -> string])
+(trait [Sup T] with [Top T])
+(trait [Sub T] with [Sup T])
+(impl [forall T with [Sub [Crate T]]] [Sup [Crate T]])
+(impl [forall T] [Sub [Crate T]])
+(define f = {fn [forall T with [Sub T]] |x : T -> string| (top x)})
+(define main = {fn |-> Unit| (print (f (Crate item = 1_u8)))})
+```
+
+It ends in "no impl runs top here". With `[Lt 0 N]` in the place of Top, it can
+crash the interpreter. The second impl should be an error, since `[Top [Crate
+T]]` fails there.
+
+`#supertraits_required` says: "Only direct supertraits are checked: each of
+their impls was checked for its own supertraits in turn, so every supertrait
+further up holds too." That is not so where two impls count on each other. The
+first impl proves `[Top [Crate T]]` from its bound, since Sub implies Sup and
+Sup implies Top. The second proves `[Sup [Crate T]]` by the first. There is no
+impl of Top, and both are accepted. As [decided](#decisions), an impl proves
+every supertrait, those further up too, and the spec's sentence changes, with
+this program as an example. With an impl of `[Top [Crate T]]`, the program is
+valid and has to stay so.
+
+### Supertraits that are not bare, or go in a cycle
+
+```
+(struct [Pair A B] |a : A b : B|)
+(trait [Aa T] with [Aa [Pair T T]])
+(define f = {fn [forall T with [Aa T]] |x : T -> T| x})
+(define main = {fn |-> Unit| (print "hi")})
+```
+
+The compiler had not finished after 15 seconds. The limit of 64 goals for a
+bound does not limit how big each goal is. The spec refuses this trait twice,
+by `#supertrait_bare_parameters` and `#supertrait_cycles`, and no code checks
+either rule. Two traits that name each other as supertraits are accepted too.
+
+### A main that is no fn literal
+
+```
+(define d = {fn |-> Unit| (print "hi")})
+(define main = d)
+```
+
+The interpreter crashes, "main is a fn with no type parameters". By
+`#main_type`, main is a function of type `[-> Unit]`, and d is one, so it should
+print `hi`. With `(define d = 1)` it crashes in the same way, and should be an
+error of the type pass.
+
+### Lt or Le outside a bound
+
+```
+(define a : u8 = Lt)
+(define main = {fn |-> Unit| (print "hi")})
+```
+
+The interpreter crashes, "a form with an error reached the evaluator", and so it
+does for `(define d = (Lt [u8] 1))`. Lt and Le stand only in a bound, so both
+should be errors.
+
+### Brackets around a type that takes no arguments
+
+```
+(define x : [u8] = 1)
+(define main = {fn |-> Unit| (print (to_string x))})
+```
+
+It prints `1`: `[u8]` is read as u8 with no type arguments. So are `[[u8]]`,
+`[S]` for a struct with no parameters, and an alias of u8 in brackets. As
+[decided](#decisions), it is an error, such as "u8 takes no type arguments;
+write u8", and the spec says so. Brackets that give a type argument in a call,
+as in `(list [u8] 1 2)`, stay as they are.
+
 ### As given, when nobody gave it
 
 ```
@@ -992,7 +1093,10 @@ Settled on 2026-12-22. Change them here if the plan changes.
 | Parameters that a call gives nothing | They do not count: a call counts the parameters that it gives, and its result. A parameter that is left out, or a field that `..source` copies, may have a type that stays nested. `#nested_expressions_flatten` says so. |
 | Literal offsets | They combine with a literal on the left of `-` too: `(+ (- 8 N) 1)` is `(- 9 N)`, and `(- 9 (+ N 1))` is `(- 8 N)`. `#nested_expressions_flatten` lists them. |
 | Names that cancel | A name that is added and then subtracted cancels: `(+ (- 8 N) N)` is 8, and `(- (+ N M) M)` is N. `#nested_expressions_flatten` says so. |
-| Two lists of bounds | They are compared as sets: neither the order nor a repeated bound makes two generic function types differ. `#forall_bounds` says so. |
+| Two lists of bounds | They are compared as sets: neither the order nor a repeated bound makes two generic function types differ. Nor does a bound that another one implies, since the two lists then have the same bounds. `#forall_bounds` says so. |
+| The supertraits that an impl proves | Every one, those further up too, not only the direct ones. `#supertraits_required` changes. |
+| Brackets around a type that takes no arguments | `[u8]` is an error, and the spec says so, as it is for a header with brackets and no parameters. |
+| A type of another module in a message | It is shown with its module, `shapes::Thing`, in every message: a todo of its own, [compiler-module-names-in-messages](compiler-module-names-in-messages.md). |
 | The names in a type argument | Left open, as an open question of the spec that is deferred past 1.0. The compiler keeps its temporary choice. |
 | Type arguments for a parameter of a generic type | `(g [u8] 1)` stays an error, with a note at `#open_generic_function_values`. |
 | An entry that needs an expression in a bound | It stays an error: a bound holds no expression, with no exception. It becomes an open question of the spec that is deferred past 1.0. |
@@ -1054,6 +1158,19 @@ One commit or a few for each, with a test that fails before the fix.
 - [x] [An alias that does not reach
       itself](#an-alias-that-does-not-reach-itself).
 - [x] [Advice that drops type arguments](#advice-that-drops-type-arguments).
+- [ ] [Bounds that another bound implies](#bounds-that-another-bound-implies).
+      Make the reason at `#forall_bounds` a `why:`, since the owner confirmed
+      it.
+- [ ] [Every supertrait of an impl](#every-supertrait-of-an-impl). Take the
+      sentence on it out of Checks left for later in `compiler/README.md`.
+- [ ] [Supertraits that are not bare, or go in a
+      cycle](#supertraits-that-are-not-bare-or-go-in-a-cycle). Take
+      `#supertrait_bare_parameters` and `#supertrait_cycles` out of the same
+      list there.
+- [ ] [A main that is no fn literal](#a-main-that-is-no-fn-literal).
+- [ ] [Lt or Le outside a bound](#lt-or-le-outside-a-bound).
+- [ ] [Brackets around a type that takes no
+      arguments](#brackets-around-a-type-that-takes-no-arguments).
 - [ ] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
 - [ ] [A second report for an open value
       parameter](#a-second-report-for-an-open-value-parameter).
@@ -1097,39 +1214,7 @@ One commit or a few for each, with a test that fails before the fix.
 
 ## Open questions
 
-- **Should an impl prove every supertrait, or only the direct ones?** It blocks
-  no step that is left but the last, which deletes this todo.
-  `#supertraits_required` says: "Only direct supertraits are checked: each of
-  their impls was checked for its own supertraits in turn, so every supertrait
-  further up holds too." That is not so where two impls count on each other:
-
-  ```
-  (struct [Crate T] |item : T|)
-  (trait [Top T] top : [T -> string])
-  (trait [Sup T] with [Top T])
-  (trait [Sub T] with [Sup T])
-  (impl [forall T with [Sub [Crate T]]] [Sup [Crate T]])
-  (impl [forall T] [Sub [Crate T]])
-  (define f = {fn [forall T with [Sub T]] |x : T -> string| (top x)})
-  (define main = {fn |-> Unit| (print (f (Crate item = 1_u8)))})
-  ```
-
-  The first impl proves `[Top [Crate T]]` from its bound, since Sub implies Sup
-  and Sup implies Top. The second proves `[Sup [Crate T]]` by the first. There
-  is no impl of Top, and both are accepted. The program ends in "no impl runs
-  top here". With `[Lt 0 N]` in the place of Top, it can crash the interpreter.
-  - (a) Every supertrait, those further up too. The second impl is then an
-    error, as `[Top [Crate T]]` fails there. It costs a few more lookups.
-    Outside such a loop, what is further up follows from the direct ones, so it
-    should refuse no program where the supertraits do hold.
-  - (b) Only the direct ones, as now. `compiler/README.md` keeps its sentence on
-    the hole, and the spec gets an open question.
-  - (c) Refuse a bound that implies the impl's own header. That also refuses a
-    valid program, the one above with an impl of `[Top [Crate T]]`.
-
-  Recommended: (a). It closes the hole at the impl that is wrong, and refuses no
-  valid program. The spec's sentence then changes, with this program as an
-  example.
+None.
 
 ## Notes
 
@@ -1733,7 +1818,8 @@ One commit or a few for each, with a test that fails before the fix.
   `[Sub T]` and `[Sub T] [Aa T]` make two types, where Sub implies Aa. The
   decision names only the order and the repeats. If it did not count, a new
   supertrait of a trait would change which types are the same. Letting it go
-  later only accepts more programs.
+  later only accepts more programs. Overturned the same day: the owner decided
+  that it does not count, because the two lists have the same bounds.
 - 2026-12-23, when two bounds are the same: Inferred: with the same trait and
   the same arguments, compared as types are (mirrors `#normal_form` and
   `#generic_function_type`). `[Lt 0 N]` and `[Le 1 N]` are two bounds.
@@ -1828,5 +1914,15 @@ One commit or a few for each, with a test that fails before the fix.
   [X]` cannot be copied, since the type is `shapes::Thing`
   (`#prefix_qualified_access`). Every message shows a type so. Considered (a) to
   leave it, with a line in `compiler/README.md`, (b) the prefix in every
-  message, and (c) only in advice. The owner chose (b), as a todo of its own.
+  message, and (c) only in advice. The owner chose (b), as a todo of its own
+  ([compiler-module-names-in-messages](compiler-module-names-in-messages.md)).
   Until then `compiler/README.md` names it.
+- 2026-12-23, the supertraits that an impl proves: considered (a) every one, (b)
+  only the direct ones, with the hole in the README and an open question in the
+  spec, and (c) an error for a bound that implies the impl's own header, which
+  also refuses valid programs. The owner chose (a).
+- 2026-12-23, older bugs found on the way: supertraits that grow, a main that is
+  no fn literal, and Lt or Le outside a bound. Considered a step of its own here
+  or a separate task for each. The owner chose a step here for all three.
+- 2026-12-23, `[u8]` as a type: considered (a) to leave it, and (b) an error.
+  The owner chose (b).

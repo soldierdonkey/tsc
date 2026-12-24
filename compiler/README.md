@@ -129,7 +129,8 @@ names.
 - A message shows a type or trait of another module by its name alone, `Thing`
   and not `shapes::Thing` (`#open_error_categories`). So where one says which
   type arguments to write, such a type still needs its prefix
-  (`#prefix_qualified_access`).
+  (`#prefix_qualified_access`,
+  [compiler-module-names-in-messages](../docs/todo/compiler-module-names-in-messages.md)).
 
 ### Checks left for later
 
@@ -149,7 +150,7 @@ interpreter. Of an impl's supertraits, only the direct ones are checked, as
 `#supertraits_required` says. So two impls that count on each other can still
 get past the check while a supertrait further up does not hold, and such a
 program may crash the interpreter too
-([compiler-front-end-bugs](../docs/todo/compiler-front-end-bugs.md#open-questions)).
+([compiler-front-end-bugs](../docs/todo/compiler-front-end-bugs.md#every-supertrait-of-an-impl)).
 Where two impls overlap, lookup takes the first whose bounds hold. In a copy it
 is the first that also gives the outputs that the type pass found, so a generic
 body and its copy may use different ones, but only of the same type. If an
