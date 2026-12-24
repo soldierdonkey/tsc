@@ -126,6 +126,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         trait_bodies: HashMap::new(),
         impl_entries: HashMap::new(),
         fn_sigs: HashMap::new(),
+        unsettled: HashMap::new(),
         next_recur: 0,
         cx: Ctx::default(),
     };
@@ -314,6 +315,10 @@ pub(crate) struct Checker<'a> {
     impl_entries: HashMap<(ItemId, usize), ir::Expr>,
     /// Each fn literal's signature, by its span.
     fn_sigs: HashMap<Span, Rc<FnSig>>,
+    /// The message for each function used by name that has type parameters left
+    /// open, by its span. It is an error only where the function is a value
+    /// (`#unsettled_type_parameter`): a call's arguments may settle them.
+    unsettled: HashMap<Span, String>,
     next_recur: u32,
     cx: Ctx,
 }

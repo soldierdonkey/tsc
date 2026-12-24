@@ -447,28 +447,36 @@ impl<'a> Checker<'a> {
         s: &mut Subst,
         vars: &[ParamId],
     ) -> Open {
+        let open = |s: &Subst| {
+            vars.iter()
+                .copied()
+                .filter(|p| !s.contains_key(p))
+                .collect()
+        };
+        let before: Vec<ParamId> = open(s);
         let failed = self.solver().settle_outputs(bounds, s, vars);
-        let missing = vars
-            .iter()
-            .copied()
-            .filter(|p| !s.contains_key(p) && !failed.contains(p))
-            .collect();
-        Open { missing, failed }
+        let mut missing: Vec<ParamId> = open(s);
+        missing.retain(|p| !failed.contains(p));
+        Open {
+            missing,
+            failed,
+            before,
+        }
     }
 
     /// The message for type parameters that a type argument must give
     /// (`#unsettled_type_parameter`). `args` has what is known of the callee's
-    /// type arguments, and each parameter in `missing` as itself. What to write
-    /// ends at the last of those that no bound settles once the others are given
-    /// ([`Checker::asked`]).
+    /// type arguments, and each missing parameter as itself. What to write ends at
+    /// the last of those that no bound settles once the others are given
+    /// ([`Checker::asked`], which also says what `bounds` are).
     pub(super) fn unsettled_message(
         &self,
         targs: TypeArgs,
         args: &[GArg],
         bounds: &[Goal],
-        missing: &[ParamId],
+        open: &Open,
     ) -> String {
-        let missing = self.asked(bounds, missing);
+        let missing = self.asked(bounds, open);
         let names = self.or_names(missing);
         let text = match targs {
             TypeArgs::After(text) => text,
@@ -836,7 +844,7 @@ impl<'a> Checker<'a> {
                     Some(targs) => targs.iter().map(|a| a.subst(&s)).collect(),
                     None => ty::filled(&sig.forall, &s),
                 };
-                self.unsettled_message(takes, &args, &sig.bounds, &open.missing)
+                self.unsettled_message(takes, &args, &sig.bounds, &open)
             };
             self.error(category::TYPE, span, message);
         }

@@ -1883,6 +1883,11 @@ None.
   Inferred: it is not asked for (mirrors the example `get [C]` of `#get_trait`,
   `#unsettled_type_parameter`). It is still named where a later parameter has to
   be given, since a type argument before another cannot be left out.
+- 2026-12-23, which outputs a bound settles once the advice is followed: the
+  first version took one that a later bound settles as known from the start, so
+  `f [u8]` with `[forall B D C A with [Conv C D A] [Open B C]]` asked for D
+  alone, and then for A. The bounds are now read again in their order
+  (`#bounds_settle_outputs`), with what the advice writes and no more.
 - 2026-12-23, a place to fill in: Inferred: it is the parameter's name, or `_`
   where the text shows that name for something else (mirrors `show_lookup` in
   `typeck/lookup.rs`). That can be a parameter of the code around the use, one

@@ -747,18 +747,21 @@ impl<'a> Checker<'a> {
             // reported, and no type argument makes it a value
             return ir::Expr::error(span);
         }
-        let left = open.missing;
         let targs = ty::filled(&f.forall, &s);
-        let ty = if left.is_empty() {
+        let ty = if open.missing.is_empty() {
             let ty = Ty::func(
                 f.params.iter().map(|p| p.subst(&s)).collect(),
                 f.output.subst(&s),
             );
             self.flat_at_use(ty, proved, span)
         } else {
+            // the bounds in the type below are filled in, and no longer say which
+            // of them settled what
+            let message = self.unsettled_message(takes, &targs, &f.bounds, &open);
+            self.unsettled.insert(span, message);
             // what fills in the rest may still flatten a nested value
             Ty::Fn(Box::new(FnTy {
-                forall: left,
+                forall: open.missing,
                 bounds: f.bounds.iter().map(|b| b.subst(&s)).collect(),
                 params: f.params.iter().map(|p| p.subst(&s)).collect(),
                 optional: f.optional,
@@ -797,12 +800,8 @@ impl<'a> Checker<'a> {
         if !open.is_empty() {
             // a bound that fails is reported
             if proved != Proved::No {
-                let message = self.unsettled_message(
-                    takes,
-                    &ty::filled(&f.forall, &s),
-                    &f.bounds,
-                    &open.missing,
-                );
+                let message =
+                    self.unsettled_message(takes, &ty::filled(&f.forall, &s), &f.bounds, &open);
                 self.error(category::TYPE, span, message);
             }
             return ir::Expr::error(span);
@@ -928,17 +927,13 @@ impl<'a> Checker<'a> {
             return ir::Expr { ty: Ty::Error, ..v };
         }
         let message = match (&e.kind, &v.kind) {
-            // its bounds have settled what they can. The span of some has the
-            // type arguments that are written, so it is not the name
-            (AstExpr::Name { name, .. }, E::Func(r)) => {
-                let text = name_text(name);
-                self.unsettled_message(TypeArgs::After(&text), r.targs(), &f.bounds, &f.forall)
-            }
+            // its bounds have settled what they can
+            (AstExpr::Name { .. }, E::Func(_)) => self.unsettled[&v.span].clone(),
             // A parameter, a field or a define with a generic type, or what a
             // call, a loop or a recur gives. It is no value, also where its
             // bounds settle all of it (#open_generic_function_values)
             _ => {
-                let settles = match self.or_names(self.asked(&f.bounds, &open.missing)) {
+                let settles = match self.or_names(self.asked(&f.bounds, &open)) {
                     names if names.is_empty() => String::new(),
                     names => format!("nothing settles {names}; "),
                 };

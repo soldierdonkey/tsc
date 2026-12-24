@@ -1814,6 +1814,57 @@ fn advice_leaves_out_what_a_bound_settles() {
 }
 
 #[test]
+fn advice_reads_the_bounds_in_order() {
+    // #bounds_settle_outputs: [Open B C] settles C, but only after [Conv C D A]
+    // is read, so with D alone given nothing settles A. An argument for x
+    // settles C before any bound is read. A bound may use C before one that has
+    // it as an output, since the type of x names it
+    let items = "(trait [Open T Out] given T open : [T -> Out])
+(impl [Open u8 string] open = {fn |x : u8 -> string| \"u\"})
+(trait [Conv L R Out] given L R conv : [L R -> Out])
+(impl [Conv string bool u8] conv = {fn |x : string y : bool -> u8| 1})";
+    let f = "f = {fn [forall B D C A with [Conv C D A] [Open B C]] |x : C b : B d : D -> A| (conv x d)}";
+    let table = [
+        (
+            "f",
+            "B or D or C; write f [B] [D] [C]",
+            "f [u8] [bool] [string]",
+        ),
+        (
+            "f [u8]",
+            "D or A; write f [u8] [D] [string] [A]",
+            "f [u8] [bool] [string] [u8]",
+        ),
+        (
+            "f [u8] [bool]",
+            "A; write f [u8] [bool] [string] [A]",
+            "f [u8] [bool] [string] [u8]",
+        ),
+        (
+            "(f [u8] (panic) 1 (panic))",
+            "D or A; write f [u8] [D] [string] [A]",
+            "(f [u8] [bool] [string] [u8] (panic) 1 (panic))",
+        ),
+        (
+            "(f \"s\" 1_u8 (panic))",
+            "D; write f [u8] [D]",
+            "(f [u8] [bool] \"s\" 1_u8 (panic))",
+        ),
+    ];
+    follows(
+        &format!("{items}\n(define {f})"),
+        |used| format!("(define a = {used})"),
+        &table,
+    );
+    // a let-bound fn says the same
+    follows(
+        items,
+        |used| format!("(define a = {{fn |-> Unit| (do (let {f}) (let b = {used}) ())}})"),
+        &table,
+    );
+}
+
+#[test]
 fn a_refused_bound_is_reported_once_where_it_is() {
     // #bound_value_arguments: at the bound, not again where tag is used,
     // though nothing settles N or P there

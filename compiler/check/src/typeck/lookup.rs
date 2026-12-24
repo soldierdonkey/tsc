@@ -123,6 +123,9 @@ pub struct Open {
     /// Outputs of a bound that fails, or whose inputs hold such an output, so
     /// no type argument can help.
     pub failed: HashSet<ParamId>,
+    /// What was open before the bounds were read, in the order of the forall
+    /// list: what no type argument that is written gives, and no argument.
+    pub before: Vec<ParamId>,
 }
 
 impl Open {
@@ -909,11 +912,15 @@ impl<'a> Checker<'a> {
             }
         }
         if proved != Proved::No && !open.failed.is_empty() {
-            let failed: Vec<ParamId> = forall
-                .iter()
-                .copied()
-                .filter(|p| open.failed.contains(p))
-                .collect();
+            let failed = Open {
+                missing: forall
+                    .iter()
+                    .copied()
+                    .filter(|p| open.failed.contains(p))
+                    .collect(),
+                failed: HashSet::new(),
+                before: open.before.clone(),
+            };
             let message = self.unsettled_message(targs, &ty::filled(forall, s), &[], &failed);
             self.error(category::TYPE, span, message);
             return Proved::No;
@@ -921,32 +928,40 @@ impl<'a> Checker<'a> {
         proved
     }
 
-    /// Which of the `missing` type parameters to ask type arguments for: the
-    /// fewest from the left (`#omitted_type_arguments`) with which the bounds,
-    /// read in order, settle the rest (`#bounds_settle_outputs`,
-    /// `#unsettled_type_parameter`). It takes each such bound to hold.
-    pub(super) fn asked<'m>(&self, bounds: &[Goal], missing: &'m [ParamId]) -> &'m [ParamId] {
-        let all: HashSet<ParamId> = missing.iter().copied().collect();
+    /// Which of the missing type parameters to ask type arguments for: the
+    /// fewest from the left (`#omitted_type_arguments`) with which the bounds
+    /// settle the rest (`#unsettled_type_parameter`). `bounds` are as they are
+    /// declared. What to write gives every parameter up to the last that is
+    /// asked for. One after it that a bound settled is open again until that
+    /// bound is read, so an earlier bound can't use it.
+    pub(super) fn asked<'m>(&self, bounds: &[Goal], open: &'m Open) -> &'m [ParamId] {
+        let missing = &open.missing;
         let enough = |k: &usize| {
-            let mut open: HashSet<ParamId> = missing[*k..].iter().copied().collect();
-            for b in bounds {
-                let n = self.inputs_of(b.tr).min(b.args.len());
-                let inputs = free_params(&b.args[..n]);
-                // one with no input to ask for has settled what it can
-                if inputs.is_disjoint(&all) || !inputs.is_disjoint(&open) {
-                    continue;
-                }
-                // as in Solver::settle_outputs
-                let mut named = Subst::new();
-                for p in &b.args[n..] {
-                    let _ = match_arg(p, p, &open, &mut named);
-                }
-                open.retain(|p| !named.contains_key(p));
-            }
-            open.is_empty()
+            let last = open.before.iter().position(|p| *p == missing[*k - 1]);
+            let after = last.map_or(0, |i| i + 1);
+            let mut left = open.before[after..].iter().copied().collect();
+            self.read_bounds(bounds, &mut left);
+            missing.iter().all(|p| !left.contains(p))
         };
         let k = (1..missing.len()).find(enough).unwrap_or(missing.len());
         &missing[..k]
+    }
+
+    /// Takes from `open` what the bounds settle, read in order
+    /// (`#bounds_settle_outputs`), if each holds whose inputs are known.
+    fn read_bounds(&self, bounds: &[Goal], open: &mut HashSet<ParamId>) {
+        for b in bounds {
+            let n = self.inputs_of(b.tr).min(b.args.len());
+            if !free_params(&b.args[..n]).is_disjoint(open) {
+                continue;
+            }
+            // as in Solver::settle_outputs
+            let mut named = Subst::new();
+            for p in &b.args[n..] {
+                let _ = match_arg(p, p, open, &mut named);
+            }
+            open.retain(|p| !named.contains_key(p));
+        }
     }
 
     /// Proves a goal as [`Checker::prove`] does. An output may hold open
