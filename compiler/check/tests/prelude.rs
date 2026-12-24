@@ -160,7 +160,7 @@ fn list_operations_are_prelude_methods() {
          (define e = (filter (array 1 2) {fn |n : i32 -> bool| true}))",
         &[
             "src/main.tsc:1: error (impl): string has no SetItem impl",
-            "src/main.tsc:2: error (type): nothing settles C or T; write set [C] [T]",
+            "src/main.tsc:2: error (type): nothing settles C; write set [C]",
             "src/main.tsc:3: error (impl): [Array i32 2] has no Push impl",
             "src/main.tsc:4: error (type_mismatch): T is i32 as given, but the impl [Push [List T] T] gives u8",
             "src/main.tsc:5: error (impl): [Array i32 2] has no Filter impl",

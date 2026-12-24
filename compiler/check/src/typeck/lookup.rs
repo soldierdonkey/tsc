@@ -913,11 +913,39 @@ impl<'a> Checker<'a> {
                 .copied()
                 .filter(|p| open.failed.contains(p))
                 .collect();
-            let message = self.unsettled_message(what, &ty::filled(forall, s), &failed);
+            let message = self.unsettled_message(what, &ty::filled(forall, s), &[], &failed);
             self.error(category::TYPE, span, message);
             return Proved::No;
         }
         proved
+    }
+
+    /// Which of the `missing` type parameters to ask type arguments for: the
+    /// fewest from the left (`#omitted_type_arguments`) with which the bounds,
+    /// read in order, settle the rest (`#bounds_settle_outputs`,
+    /// `#unsettled_type_parameter`). It takes each such bound to hold.
+    pub(super) fn asked<'m>(&self, bounds: &[Goal], missing: &'m [ParamId]) -> &'m [ParamId] {
+        let all: HashSet<ParamId> = missing.iter().copied().collect();
+        let enough = |k: &usize| {
+            let mut open: HashSet<ParamId> = missing[*k..].iter().copied().collect();
+            for b in bounds {
+                let n = self.inputs_of(b.tr).min(b.args.len());
+                let inputs = free_params(&b.args[..n]);
+                // one with no input to ask for has settled what it can
+                if inputs.is_disjoint(&all) || !inputs.is_disjoint(&open) {
+                    continue;
+                }
+                // as in Solver::settle_outputs
+                let mut named = Subst::new();
+                for p in &b.args[n..] {
+                    let _ = match_arg(p, p, &open, &mut named);
+                }
+                open.retain(|p| !named.contains_key(p));
+            }
+            open.is_empty()
+        };
+        let k = (1..missing.len()).find(enough).unwrap_or(missing.len());
+        &missing[..k]
     }
 
     /// Proves a goal as [`Checker::prove`] does. An output may hold open

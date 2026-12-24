@@ -141,3 +141,18 @@ pub fn typed(text: &str) -> Typed {
         reports,
     }
 }
+
+/// One use, what its only report says to write, and the use with that done,
+/// which has no report. The use is a define's value or an item of a body.
+pub fn follows(items: &str, place: impl Fn(&str) -> String, table: &[(&str, &str, &str)]) {
+    for (used, advice, followed) in table {
+        let t = typed(&format!("{items}\n{}", place(used)));
+        let line = items.lines().count() + 1;
+        let start = format!("src/main.tsc:{line}: error (type): nothing settles ");
+        assert_eq!(t.reports.len(), 1, "{used}\n{}", t.reports.join("\n"));
+        let said = t.reports[0].strip_prefix(&start);
+        assert_eq!(said, Some(*advice), "{used}\n{}", t.reports[0]);
+        let t = typed(&format!("{items}\n{}", place(followed)));
+        assert_eq!(t.reports, [""; 0], "{followed}");
+    }
+}

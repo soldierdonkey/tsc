@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::typed;
+use common::{follows, typed};
 
 fn assert_errors(t: &common::Typed, want: &[&str]) {
     assert_eq!(t.errors, want, "\n{}", t.reports.join("\n"));
@@ -1707,9 +1707,107 @@ fn what_only_a_type_argument_settles_is_still_asked_for() {
             "src/main.tsc:8: error (type): nothing settles X; write late [i32] [X]",
             "src/main.tsc:8: error (impl): i32 has no Open impl",
             "src/main.tsc:9: error (impl): i32 has no Open impl",
-            "src/main.tsc:10: error (type): nothing settles T or Out; write open [T] [Out]",
+            "src/main.tsc:10: error (type): nothing settles T; write open [T]",
             "src/main.tsc:11: error (type): nothing settles M; write within [u8] [string] [M]"
         ]
+    );
+}
+
+#[test]
+fn advice_leaves_out_what_a_bound_settles() {
+    // #unsettled_type_parameter, #bounds_settle_outputs: with T given,
+    // [Open T Out] settles Out, so only T is asked for. #omitted_type_arguments:
+    // one before the last that is asked for can't be left out
+    let items = "(trait [Open T Out] given T open : [T -> Out])
+(impl [Open u8 string] open = {fn |x : u8 -> string| \"u\"})
+(impl [Open string bool] open = {fn |x : string -> bool| true})
+(trait [Conv L R Out] given L R conv : [L -> Out])
+(impl [Conv u8 bool string] conv = {fn |x : u8 -> string| \"c\"})
+(trait [Leng T (N : usize)] given T)
+(impl [Leng u8 3])";
+    let fns = [
+        ("first", "U T with [Open T U]", "u8"),
+        ("mid", "T U X with [Open T U]", "u8"),
+        ("chain", "T U V with [Open T U] [Open U V]", "u8"),
+        ("two", "A B U V with [Open A U] [Open B V]", "u8"),
+        ("leng", "T (N : usize) with [Leng T N] [Lt N 5]", "u8"),
+        ("same", "T U with [Canonical T]", "u8"),
+    ]
+    .map(|(name, params, x)| format!("{name} = {{fn [forall {params}] |x : {x} -> Unit| ()}}"));
+    let table = [
+        (
+            "first",
+            "U or T; write first [U] [T]",
+            "first [string] [u8]",
+        ),
+        (
+            "(first 1)",
+            "U or T; write first [U] [T]",
+            "(first [string] [u8] 1)",
+        ),
+        (
+            "mid",
+            "T or U or X; write mid [T] [U] [X]",
+            "mid [u8] [string] [i32]",
+        ),
+        (
+            "mid [u8]",
+            "X; write mid [u8] [string] [X]",
+            "mid [u8] [string] [i32]",
+        ),
+        ("chain", "T; write chain [T]", "chain [u8]"),
+        ("(chain 1)", "T; write chain [T]", "(chain [u8] 1)"),
+        ("two", "A or B; write two [A] [B]", "two [u8] [string]"),
+        ("two [u8]", "B; write two [u8] [B]", "two [u8] [string]"),
+        ("leng", "T; write leng [T]", "leng [u8]"),
+        // a bound with no output settles nothing
+        ("same", "T or U; write same [T] [U]", "same [u8] [i32]"),
+        ("open", "T; write open [T]", "open [u8]"),
+        ("conv [u8]", "R; write conv [u8] [R]", "conv [u8] [bool]"),
+        (
+            "(conv 1_u8)",
+            "R; write conv [u8] [R]",
+            "(conv [u8] [bool] 1)",
+        ),
+        ("get", "C; write get [C]", "get [List u8]"),
+        (
+            "map",
+            "C or F; write map [C] [F]",
+            "map [List u8] [u8 -> u8]",
+        ),
+        (
+            "zip",
+            "A or B or F; write zip [A] [B] [F]",
+            "zip [List u8] [List u8] [u8 u8 -> u8]",
+        ),
+    ];
+    let defines = fns
+        .iter()
+        .map(|f| format!("\n(define {f})"))
+        .collect::<String>();
+    follows(
+        &format!("{items}{defines}"),
+        |used| format!("(define a = {used})"),
+        &table,
+    );
+    // a let-bound fn says the same
+    let lets = fns
+        .iter()
+        .map(|f| format!("(let {f}) "))
+        .collect::<String>();
+    follows(
+        items,
+        |used| format!("(define a = {{fn |-> Unit| (do {lets}(let b = {used}) ())}})"),
+        &table,
+    );
+    // nor does a literal's name what a bound settles
+    let t = typed(&format!(
+        "{items}\n(define a = {{fn |-> Unit| (do (let b = {{do {{fn [forall T U with [Open T U]] |x : u8 -> Unit| ()}}}}) ())}})"
+    ));
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:8: error (type): nothing settles T; \
+             type arguments follow a name, so bind the fn first"]
     );
 }
 

@@ -783,8 +783,12 @@ impl<'a> Checker<'a> {
         if !open.is_empty() {
             // a bound that fails is reported
             if proved != Proved::No {
-                let message =
-                    self.unsettled_message(what, &ty::filled(&f.forall, &s), &open.missing);
+                let message = self.unsettled_message(
+                    what,
+                    &ty::filled(&f.forall, &s),
+                    &f.bounds,
+                    &open.missing,
+                );
                 self.error(category::TYPE, span, message);
             }
             return ir::Expr::error(span);
@@ -920,7 +924,7 @@ impl<'a> Checker<'a> {
                     E::Func(r) => r.targs().to_vec(),
                     _ => ty::param_args(&f.forall),
                 };
-                self.unsettled_message(&text, &args, &f.forall)
+                self.unsettled_message(&text, &args, &f.bounds, &f.forall)
             }
             // what a call, a loop or a recur gives. Binding it is no help,
             // since that uses it as a value too

@@ -430,15 +430,17 @@ impl<'a> Checker<'a> {
     /// The message for type parameters that a type argument must give
     /// (`#unsettled_type_parameter`). `args` has what is known of the callee's
     /// type arguments, and each parameter in `missing` as itself. What to write
-    /// ends at the last of those, since bounds settle what follows
-    /// (`#omitted_type_arguments`). A callee that is no name can be given none
+    /// ends at the last of those that no bound settles once the others are given
+    /// ([`Checker::asked`]). A callee that is no name can be given none
     /// (`#dot_left_side`).
     pub(super) fn unsettled_message(
         &self,
         text: &str,
         args: &[GArg],
+        bounds: &[Goal],
         missing: &[ParamId],
     ) -> String {
+        let missing = self.asked(bounds, missing);
         let names = self.or_names(missing);
         if text == UNNAMED {
             return format!(
@@ -770,7 +772,12 @@ impl<'a> Checker<'a> {
             let message = if fieldless && sig.forall.len() == 1 {
                 format!("{text} needs its type argument")
             } else {
-                self.unsettled_message(text, &ty::filled(&sig.forall, &s), &open.missing)
+                self.unsettled_message(
+                    text,
+                    &ty::filled(&sig.forall, &s),
+                    &sig.bounds,
+                    &open.missing,
+                )
             };
             self.error(category::TYPE, span, message);
         }
