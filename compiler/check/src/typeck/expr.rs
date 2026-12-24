@@ -10,7 +10,7 @@ use syntax::ast::{self, ArmBody, Binder, ExprKind as AstExpr, NamePart};
 use syntax::diag::category;
 use syntax::token::{FancyPart, NumType, NumberLit, NumberValue};
 
-use super::call::UNNAMED;
+use super::call::{TypeArgs, UNNAMED};
 use super::lookup::Proved;
 use super::{Checker, FnScope, LocalTy, RecurFrame, SigParam, fn_segments, name_text};
 use crate::builtins::BuiltinKind;
@@ -380,13 +380,6 @@ impl<'a> Checker<'a> {
                     let Ty::Fn(f) = &info.ty else { unreachable!() };
                     return self.instantiate(local, f, &what, targs, span);
                 }
-                if !targs.is_empty() {
-                    self.error(
-                        category::TYPE,
-                        span,
-                        format!("{what} takes no type arguments"),
-                    );
-                }
                 local
             }
             Res::Item(id) => match self.res.item(id).kind {
@@ -399,13 +392,6 @@ impl<'a> Checker<'a> {
                         let f = (**f).clone();
                         let v = self.func_value(FnMaker::Define(id), &f, &what, targs, head_span);
                         return self.with_fields(v, rest);
-                    }
-                    if !targs.is_empty() {
-                        self.error(
-                            category::TYPE,
-                            span,
-                            format!("{what} takes no type arguments"),
-                        );
                     }
                     ir::Expr {
                         kind: E::Global(id),
@@ -487,7 +473,17 @@ impl<'a> Checker<'a> {
                 _ => return ir::Expr::error(span),
             },
         };
-        self.with_fields(base, rest)
+        let v = self.with_fields(base, rest);
+        if !targs.is_empty() && !v.ty.is_error() {
+            let name = name_text(name);
+            self.error(
+                category::TYPE,
+                span,
+                format!("{name} takes no type arguments"),
+            );
+            return ir::Expr::error(span);
+        }
+        v
     }
 
     /// Reads the fields and literal indices after a value
@@ -729,7 +725,8 @@ impl<'a> Checker<'a> {
             .filter(|p| !s.contains_key(p))
             .collect();
         let open = self.settle_by_bounds(&f.bounds, &mut s, &vars);
-        let proved = self.prove_at_use(what, &f.forall, &f.bounds, &s, &open, span);
+        let takes = TypeArgs::After(what);
+        let proved = self.prove_at_use(takes, &f.forall, &f.bounds, &s, &open, span);
         if !open.is_empty() && proved == Proved::No {
             // reported, and no type argument makes it a value
             return ir::Expr::error(span);
@@ -779,12 +776,13 @@ impl<'a> Checker<'a> {
         let vars = &f.forall[given.len()..];
         let mut s: Subst = f.forall.iter().copied().zip(given).collect();
         let open = self.settle_by_bounds(&f.bounds, &mut s, vars);
-        let proved = self.prove_at_use(what, &f.forall, &f.bounds, &s, &open, span);
+        let takes = TypeArgs::of(what);
+        let proved = self.prove_at_use(takes, &f.forall, &f.bounds, &s, &open, span);
         if !open.is_empty() {
             // a bound that fails is reported
             if proved != Proved::No {
                 let message = self.unsettled_message(
-                    what,
+                    takes,
                     &ty::filled(&f.forall, &s),
                     &f.bounds,
                     &open.missing,
@@ -907,30 +905,35 @@ impl<'a> Checker<'a> {
             let (f, what, span) = (f.clone(), self.src(v.span), v.span);
             return self.instantiate(v, &f, &what, &[], span);
         }
+        let open = self.settle_by_bounds(&f.bounds, &mut Subst::new(), &f.forall);
         // A bound with an error has its report, and what it may have been meant
         // to settle needs none, as for a define's fn
-        if f.bounds.iter().any(|b| b.has_error()) {
-            let open = self.settle_by_bounds(&f.bounds, &mut Subst::new(), &f.forall);
-            if !open.failed.is_empty() {
-                return ir::Expr { ty: Ty::Error, ..v };
-            }
+        if f.bounds.iter().any(|b| b.has_error()) && !open.failed.is_empty() {
+            return ir::Expr { ty: Ty::Error, ..v };
         }
-        let message = match &e.kind {
-            AstExpr::Name { name, .. } => {
-                // the span of some has the type arguments that are written
+        let message = match (&e.kind, &v.kind) {
+            // its bounds have settled what they can. The span of some has the
+            // type arguments that are written, so it is not the name
+            (AstExpr::Name { name, .. }, E::Func(r)) => {
                 let text = name_text(name);
-                let args = match &v.kind {
-                    // with those before the open ones, written or settled
-                    E::Func(r) => r.targs().to_vec(),
-                    _ => ty::param_args(&f.forall),
-                };
-                self.unsettled_message(&text, &args, &f.bounds, &f.forall)
+                self.unsettled_message(TypeArgs::After(&text), r.targs(), &f.bounds, &f.forall)
             }
-            // what a call, a loop or a recur gives. Binding it is no help,
-            // since that uses it as a value too
+            // A parameter, a field or a define with a generic type, or what a
+            // call, a loop or a recur gives. It is no value, also where its
+            // bounds settle all of it (#open_generic_function_values)
             _ => {
-                let names = self.or_names(&f.forall);
-                format!("nothing settles {names}; give type arguments where the function is named")
+                let settles = match self.or_names(self.asked(&f.bounds, &open.missing)) {
+                    names if names.is_empty() => String::new(),
+                    names => format!("nothing settles {names}; "),
+                };
+                match &e.kind {
+                    AstExpr::Name { name, .. } => {
+                        let name = name_text(name);
+                        format!("{settles}{name} takes no type arguments, so it can only be called")
+                    }
+                    // binding it is no help, since that uses it as a value too
+                    _ => format!("{settles}give type arguments where the function is named"),
+                }
             }
         };
         self.error(category::TYPE, v.span, message);

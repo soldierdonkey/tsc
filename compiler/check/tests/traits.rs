@@ -840,13 +840,15 @@ fn a_function_type_with_a_wrong_bound_needs_no_type_argument() {
     assert_eq!(uses("[Opn u8 U]"), wrong("(name): Opn is not bound"));
     assert_eq!(uses("[Open u8 Strin]"), wrong("(name): Strin is not bound"));
     assert_eq!(uses("[Open Strin U]"), wrong("(name): Strin is not bound"));
-    let open = |write: &str| format!("(type): nothing settles T or U; {write}");
+    // of a right one, it settles U, so only T is named
+    let open = |then: &str| format!("(type): nothing settles T; {then}");
+    let called = |name: &str| format!("{name} takes no type arguments, so it can only be called");
     assert_eq!(
         uses("[Open u8 U]"),
         [
-            at(3, &open("write g [T] [U]")),
-            at(4, &open("write s.f [T] [U]")),
-            at(4, &open("write s.f [T] [U]")),
+            at(3, &open(&called("g"))),
+            at(4, &open(&called("s.f"))),
+            at(4, &open(&called("s.f"))),
             at(5, &open("give type arguments where the function is named")),
         ]
     );

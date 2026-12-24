@@ -923,7 +923,7 @@ fn a_default_needs_its_type_arguments_too() {
             format!("src/main.tsc:4: error (type): {bind}"),
             format!("src/main.tsc:6: error (type): {bind}"),
             format!("src/main.tsc:7: error (type): {bind}"),
-            "src/main.tsc:8: error (type): nothing settles T; write g [T]".to_string(),
+            "src/main.tsc:8: error (type): nothing settles T; g takes no type arguments, so it can only be called".to_string(),
         ]
     );
 }
@@ -943,6 +943,88 @@ fn a_call_gives_no_generic_fn_as_a_value() {
         ["src/main.tsc:3: error (type): nothing settles T; \
              give type arguments where the function is named"]
     );
+}
+
+#[test]
+fn what_has_a_generic_type_takes_no_type_arguments() {
+    // #open_generic_function_values: a parameter, a field or a define with a
+    // generic type is no value, and no type argument can follow its name. So it
+    // is told what works: a call, as in {fn |x : u8 -> u8| (g x)}
+    let reports = |ty: &str, used: &str| {
+        let t = typed(&format!(
+            "(struct S |f : {ty}|)
+(define gl : {ty} = (panic \"x\"))
+(define h = {{fn |g : {ty} s : S mk : [-> {ty}] -> Unit| (do {used} ())}})"
+        ));
+        let strip = |r: &String| {
+            let r = r.strip_prefix("src/main.tsc:3: error (type): ");
+            r.unwrap_or_else(|| panic!("{}", t.reports.join("\n")))
+                .to_string()
+        };
+        t.reports.iter().map(strip).collect::<Vec<_>>()
+    };
+    let none: [&str; 0] = [];
+    let id = "[[forall T] T -> T]";
+    // used as a value, by any of its names
+    for name in ["g", "s.f", "gl"] {
+        let only = format!("{name} takes no type arguments");
+        assert_eq!(
+            reports(id, &format!("(let a = {name})")),
+            [format!(
+                "nothing settles T; {only}, so it can only be called"
+            )]
+        );
+        // type arguments have one report, with the whole name
+        for used in [
+            format!("(let a = {name} [u8])"),
+            format!("({name} [u8] 1)"),
+            format!("({name} [u8] 1_u16)"),
+        ] {
+            assert_eq!(reports(id, &used), [only.as_str()], "{used}");
+        }
+        // so does a call that leaves one open
+        assert_eq!(
+            reports(id, &format!("({name} (panic))")),
+            [format!(
+                "nothing settles T; {only}, so only its arguments can settle T"
+            )]
+        );
+        // what it is told to do
+        for used in [
+            format!("(let a = {{fn |x : u8 -> u8| ({name} x)}})"),
+            format!("({name} 1)"),
+        ] {
+            assert_eq!(reports(id, &used), none, "{used}");
+        }
+    }
+    // what a call gives has no name
+    assert_eq!(
+        reports(id, "({mk} (panic))"),
+        ["nothing settles T; the function takes no type arguments, \
+          so only its arguments can settle T"]
+    );
+    assert_eq!(reports(id, "({mk} 1)"), none);
+    // what the bounds settle is not named, nor what a bound that fails leaves
+    let only = "g takes no type arguments, so it can only be called";
+    for bound in ["[Get string U]", "[Get bool U]"] {
+        let ty = format!("[[forall U with {bound}] u8 -> [Option U]]");
+        assert_eq!(reports(&ty, "(let a = g)"), [only]);
+        assert_eq!(
+            reports(&ty, "(let a = {mk})"),
+            ["give type arguments where the function is named"]
+        );
+    }
+    let ty = "[[forall T U with [Get T U]] u8 -> [Option U]]";
+    assert_eq!(
+        reports(ty, "(let a = g)"),
+        [format!("nothing settles T; {only}")]
+    );
+    // a field that is not there is the only error, with type arguments or not
+    assert_eq!(
+        reports(id, "(let a = s.nope [u8])"),
+        ["S has no field nope"]
+    );
+    assert_eq!(reports(id, "(s.nope [u8] 1)"), ["S has no field nope"]);
 }
 
 #[test]

@@ -16,6 +16,7 @@ use syntax::Span;
 use syntax::diag::category;
 
 use super::Checker;
+use super::call::TypeArgs;
 use super::items::{ImplInfo, TraitInfo};
 use crate::resolve::ItemId;
 use crate::ty::{self, GArg, Goal, ParamId, Subst, TraitRef, Ty, Val, ValOp};
@@ -891,7 +892,7 @@ impl<'a> Checker<'a> {
     /// missing is left to the caller.
     pub(super) fn prove_at_use(
         &mut self,
-        what: &str,
+        targs: TypeArgs,
         forall: &[ParamId],
         bounds: &[Goal],
         s: &Subst,
@@ -913,7 +914,7 @@ impl<'a> Checker<'a> {
                 .copied()
                 .filter(|p| open.failed.contains(p))
                 .collect();
-            let message = self.unsettled_message(what, &ty::filled(forall, s), &[], &failed);
+            let message = self.unsettled_message(targs, &ty::filled(forall, s), &[], &failed);
             self.error(category::TYPE, span, message);
             return Proved::No;
         }

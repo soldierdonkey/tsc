@@ -22,6 +22,28 @@ use crate::ty::{self, Adt, FnTy, GArg, Goal, ParamId, Subst, Ty, Val, ValError};
 /// What messages call a callee that is no name.
 pub(super) const UNNAMED: &str = "the function";
 
+/// How a function is given type arguments, for messages.
+#[derive(Clone, Copy)]
+pub(super) enum TypeArgs<'t> {
+    /// After its name, as it is written.
+    After(&'t str),
+    /// Only once it is bound: a fn literal has no name (`#dot_left_side`).
+    OnceBound,
+    /// Not at all: what a value with a generic type is called
+    /// (`#open_generic_function_values`).
+    Never(&'t str),
+}
+
+impl<'t> TypeArgs<'t> {
+    /// Those of a generic fn, by what messages call it.
+    pub(super) fn of(text: &'t str) -> Self {
+        match text {
+            UNNAMED => TypeArgs::OnceBound,
+            name => TypeArgs::After(name),
+        }
+    }
+}
+
 /// What a call calls.
 enum Target {
     /// A function known by name.
@@ -431,22 +453,29 @@ impl<'a> Checker<'a> {
     /// (`#unsettled_type_parameter`). `args` has what is known of the callee's
     /// type arguments, and each parameter in `missing` as itself. What to write
     /// ends at the last of those that no bound settles once the others are given
-    /// ([`Checker::asked`]). A callee that is no name can be given none
-    /// (`#dot_left_side`).
+    /// ([`Checker::asked`]).
     pub(super) fn unsettled_message(
         &self,
-        text: &str,
+        targs: TypeArgs,
         args: &[GArg],
         bounds: &[Goal],
         missing: &[ParamId],
     ) -> String {
         let missing = self.asked(bounds, missing);
         let names = self.or_names(missing);
-        if text == UNNAMED {
-            return format!(
-                "nothing settles {names}; type arguments follow a name, so bind the fn first"
-            );
-        }
+        let text = match targs {
+            TypeArgs::After(text) => text,
+            TypeArgs::OnceBound => {
+                return format!(
+                    "nothing settles {names}; type arguments follow a name, so bind the fn first"
+                );
+            }
+            TypeArgs::Never(what) => {
+                return format!(
+                    "nothing settles {names}; {what} takes no type arguments, so only its arguments can settle {names}"
+                );
+            }
+        };
         let open = |a: &GArg| missing.iter().find(|p| p.arg() == *a);
         let end = args.iter().rposition(|a| open(a).is_some());
         let args = &args[..end.map_or(0, |i| i + 1)];
@@ -650,6 +679,10 @@ impl<'a> Checker<'a> {
             } => (sig.clone(), params.clone(), *names_known, false, false),
             _ => unreachable!(),
         };
+        let takes = match &target {
+            Target::Value { generic: false, .. } => TypeArgs::Never(text),
+            _ => TypeArgs::of(text),
+        };
         let sig = self.apart(sig);
         if sig.output.is_error() && params.is_empty() && !matches!(target, Target::Value { .. }) {
             self.error(
@@ -773,7 +806,7 @@ impl<'a> Checker<'a> {
                 format!("{text} needs its type argument")
             } else {
                 self.unsettled_message(
-                    text,
+                    takes,
                     &ty::filled(&sig.forall, &s),
                     &sig.bounds,
                     &open.missing,
@@ -815,7 +848,7 @@ impl<'a> Checker<'a> {
         // error type, which has a report, lets a failed output go without one
         let prove = !explained && !known.values().any(GArg::has_error);
         let proved = match prove {
-            true => self.prove_at_use(text, &sig.forall, &sig.bounds, &known, &open, span),
+            true => self.prove_at_use(takes, &sig.forall, &sig.bounds, &known, &open, span),
             false => Proved::Yes,
         };
         // a call whose arguments do not bind has no type to go on with
