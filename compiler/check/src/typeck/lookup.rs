@@ -442,7 +442,8 @@ impl Solver<'_> {
         let mut meant = false;
         let mut unfit = None;
         for (index, imp) in self.impls.iter().enumerate() {
-            // one whose trait is not bound may be of any with as many types
+            // one whose name is not bound, or is no trait's, may be meant for any
+            // trait with as many types
             let any = imp.header.tr == TraitRef::Error && imp.header.args.len() == g.args.len();
             if imp.header.tr != g.tr && !any {
                 continue;
