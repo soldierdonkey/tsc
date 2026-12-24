@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 20/31 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 21/31 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -43,7 +43,7 @@ only the spec has to say.
 | [An expression is at most itself](#an-expression-is-at-most-itself) | Fixed: a valid program was refused, as the spec had it | `typeck/lookup.rs`, `Facts` |
 | [An alias that does not reach itself](#an-alias-that-does-not-reach-itself) | Fixed: a valid program was refused | `typeck/items.rs`, `trait_heads` |
 | [Advice that drops type arguments](#advice-that-drops-type-arguments) | Fixed: the message gave advice that could not work | `typeck/call.rs`, `unsettled_message`; `typeck/expr.rs`, `settled` |
-| [Bounds that another bound implies](#bounds-that-another-bound-implies) | A valid program is refused | `ty.rs`, `same_bounds` |
+| [Bounds that another bound implies](#bounds-that-another-bound-implies) | Fixed: a valid program was refused | `ty.rs`, the comparison of bounds; `typeck/lookup.rs`, `settle_outputs` |
 | [Every supertrait of an impl](#every-supertrait-of-an-impl) | Accepted, and may crash the interpreter | `typeck/items.rs`, `check_supertraits` |
 | [Supertraits that are not bare, or go in a cycle](#supertraits-that-are-not-bare-or-go-in-a-cycle) | Accepted, and may never finish compiling | `typeck/items.rs`, `read_supertraits` |
 | [A main that is no fn literal](#a-main-that-is-no-fn-literal) | A valid program crashes the interpreter, and so does an invalid one | `compiler/eval/src/lib.rs` |
@@ -814,11 +814,28 @@ or of a built-in function, a field was never read at all.
 (define main = {fn |-> Unit| (print (to_string (f 3_u8)))})
 ```
 
-It is a type mismatch, and should print `3`. Sub implies Aa
+Fixed. It was a type mismatch, and prints `3`. Sub implies Aa
 (`#supertraits_implied`), so the two lists are the same bounds, as
 [decided](#decisions). The comparison made for [two lists of
-bounds](#when-two-lists-of-bounds-are-the-same) counts an implied bound, and
-`#forall_bounds` says that it does. Both change.
+bounds](#when-two-lists-of-bounds-are-the-same) counted an implied bound, and
+`#forall_bounds` said so. Now each bound of either list has to be one of the
+other's, or be implied by one of them.
+
+Two lists of the same bounds also have to settle the same outputs. They did not,
+which was a bug of its own: an implied bound settled nothing.
+
+```
+(trait [Open T U] given T open : [T -> U])
+(trait [Sub T U] with [Open T U] sub : [T -> u8])
+(impl [Open u8 string] open = {fn |x : u8 -> string| "o"})
+(impl [Sub u8 string] sub = {fn |x : u8 -> u8| x})
+(define f = {fn [forall T U with [Sub T U]] |x : T -> U| (open x)})
+(define main = {fn |-> Unit| (print (f 3_u8))})
+```
+
+It said "nothing settles U", though `with [Open T U] [Sub T U]` was fine. Now it
+prints `o`, and `#bounds_settle_outputs` says that a bound settles what the
+bounds that it implies settle.
 
 ### Every supertrait of an impl
 
@@ -1048,9 +1065,9 @@ So two copies of one generic fn, made at `[R1 -> u8]` and at
 It stays open, as [decided](#decisions). It becomes an open question of the spec
 beside `#open_generic_function_values`, deferred past 1.0, with its row in the
 roadmap. It has to name all three: data, a function's groups, and a function's
-own type. It covers the order and the repeats of the bounds in such a type too,
-which do not count either (`#forall_bounds`) and go with the names. The
-temporary choice in `compiler/README.md` then cites it.
+own type. It covers the bounds in such a type too: their order, and those that
+are repeated or implied, make no difference either (`#forall_bounds`), and go
+with the names. The temporary choice in `compiler/README.md` then cites it.
 
 ### An entry that needs an expression in a bound
 
@@ -1095,6 +1112,8 @@ Settled on 2026-12-22. Change them here if the plan changes.
 | Literal offsets | They combine with a literal on the left of `-` too: `(+ (- 8 N) 1)` is `(- 9 N)`, and `(- 9 (+ N 1))` is `(- 8 N)`. `#nested_expressions_flatten` lists them. |
 | Names that cancel | A name that is added and then subtracted cancels: `(+ (- 8 N) N)` is 8, and `(- (+ N M) M)` is N. `#nested_expressions_flatten` says so. |
 | Two lists of bounds | They are compared as sets: neither the order nor a repeated bound makes two generic function types differ. Nor does a bound that another one implies, since the two lists then have the same bounds. `#forall_bounds` says so. |
+| What implies a bound, for two lists | Only supertraits (2026-12-23). What the Lt and Le facts prove does not count, so `[Lt N M]` and `[Lt N M] [Le N M]` make two types. Whether to count it later is an open question of the spec, deferred past 1.0 (`#open_proved_bounds`). |
+| What an implied bound settles | The outputs that it settles where it is written (2026-12-23). The reason is the owner's: lists with the same bounds make one type, so they have to settle the same. `#bounds_settle_outputs` says so. |
 | The supertraits that an impl proves | Every one, those further up too, not only the direct ones. `#supertraits_required` changes. |
 | Brackets around a type that takes no arguments | `[u8]` is an error, and the spec says so, as it is for a header with brackets and no parameters. |
 | A type of another module in a message | It is shown with its module, `shapes::Thing`, in every message: a todo of its own, [compiler-module-names-in-messages](compiler-module-names-in-messages.md). |
@@ -1159,7 +1178,7 @@ One commit or a few for each, with a test that fails before the fix.
 - [x] [An alias that does not reach
       itself](#an-alias-that-does-not-reach-itself).
 - [x] [Advice that drops type arguments](#advice-that-drops-type-arguments).
-- [ ] [Bounds that another bound implies](#bounds-that-another-bound-implies).
+- [x] [Bounds that another bound implies](#bounds-that-another-bound-implies).
       Make the reason at `#forall_bounds` a `why:`, since the owner confirmed
       it.
 - [ ] [Every supertrait of an impl](#every-supertrait-of-an-impl). Take the
@@ -1937,3 +1956,20 @@ None.
   or a separate task for each. The owner chose a step here for all three.
 - 2026-12-23, `[u8]` as a type: considered (a) to leave it, and (b) an error.
   The owner chose (b).
+- 2026-12-23, the order of what one bound implies: Inferred: it does not count
+  for what settles an output, so `with [Open U V] [Open T U]` settles both U and
+  V (mirrors `#supertraits_implied`, which gives them no order). A bound still
+  settles nothing for the bounds before it.
+- 2026-12-23, a bound in scope around a function type: Inferred: it implies
+  nothing in the type's own list (mirrors `#forall_bounds`: the bounds are part
+  of the type, which is the same wherever it stands).
+- 2026-12-23, a supertrait that is not bare: Inferred: it does not count where
+  two lists are compared or an output is settled (mirrors
+  `#supertrait_bare_parameters`, which refuses it).
+- 2026-12-23, a trait whose supertrait has an error: Inferred: a bound on it may
+  imply any bound about its own arguments, and settle any output that it names,
+  so there is no second report (mirrors `TraitRef::Error` in a list). A bound
+  about another parameter still makes two types differ.
+- 2026-12-23, an implied bound that no impl proves: Inferred: it is reported
+  only where no written bound that can be looked up fails (mirrors
+  `#bounds_proved_at_call`: one missing impl has one report).

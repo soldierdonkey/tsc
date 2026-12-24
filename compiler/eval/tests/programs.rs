@@ -2514,6 +2514,30 @@ fn bounds_in_another_order_run() {
 }
 
 #[test]
+fn a_bound_that_another_implies_runs() {
+    // #forall_bounds, #supertraits_implied, #bounds_settle_outputs
+    let r = run("(trait [Aa T] aa : [T -> u8])
+         (trait [Sub T] with [Aa T])
+         (impl [Aa u8] aa = {fn |x : u8 -> u8| x})
+         (impl [Sub u8])
+         (define f : [[forall T with [Sub T]] T -> u8] =
+             {fn [forall T with [Sub T] [Aa T]] |x : T -> u8| (aa x)})
+         (trait [M T] m : [[forall U with [Sub U]] T U -> u8])
+         (impl [M u8] m = {fn [forall U with [Sub U] [Aa U]] |t : u8 u : U -> u8| (aa u)})
+         (trait [Open T Out] given T open : [T -> Out])
+         (trait [Opens T U] with [Open T U])
+         (impl [Open u8 string] open = {fn |x : u8 -> string| \"o\"})
+         (impl [Opens u8 string])
+         (define g : [[forall T U with [Opens T U]] T -> U] =
+             {fn [forall T U with [Open T U] [Opens T U]] |x : T -> U| (open x)})
+         (define main = {fn |-> Unit| (do
+             (print (to_string (f 3_u8)))
+             (print (to_string (m 1_u8 4_u8)))
+             (print (g 3_u8)))})");
+    assert_eq!(r.ok(), "3\n4\no\n");
+}
+
+#[test]
 fn copies_whose_bounds_trade_places_end() {
     // #forall_bounds, #monomorphization, #no_growing_recursion: Ab and Ba are
     // one type, which each call writes the other way round. Another order may

@@ -1244,6 +1244,38 @@ fn a_functions_bounds_are_written_as_its_literal_lists_them() {
 }
 
 #[test]
+fn an_implied_bound_is_written_where_the_literal_has_it() {
+    // #text_describes_value, #forall_bounds, #text_dependencies: as above
+    let items = format!(
+        "{IMPLS}
+        (trait [Aa T] aa : [T -> u8])
+        (trait [Sub T] with [Aa T])
+        (type Sa = [[forall T with [Sub T]] T -> u8])
+        (type As = [[forall U with [Aa U] [Sub U]] U -> u8])
+        (enum E A |f : [As -> u8]| B |f : [Sa -> u8]|)
+        (struct [W T] |x : T|)
+        (impl [forall T] [Canonical [W T]] canonical = {{fn |w : [W T] -> string| \"w!\"}})"
+    );
+    let one = "[[[forall T with [main::Sub T]] T -> u8] -> u8]";
+    let two = "[[[forall U with [main::Aa U] [main::Sub U]] U -> u8] -> u8]";
+    let make = "(let r = (W x = 1_u8)) (let k : [As -> u8] = {fn |g : Sa -> u8| (do r 1)})";
+    for (body, want) in [
+        (
+            format!("(do {make} (debug k))"),
+            format!("<fn main::main::fn.0 {one} |r = w!|>"),
+        ),
+        (
+            "(debug E.f)".into(),
+            format!("<fn main::E.f [main::E -> {two}]>"),
+        ),
+    ] {
+        let r = run_main(&items, &body);
+        r.ok();
+        assert_eq!(r.err, format!("{want}\n"), "{body}");
+    }
+}
+
+#[test]
 fn a_captured_generic_fn_is_written() {
     // #generic_fn_text, #capture_text
     let items = format!(

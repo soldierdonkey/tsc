@@ -171,7 +171,12 @@ pub fn inputs_of(traits: &HashMap<ItemId, TraitInfo>, tr: TraitRef) -> usize {
 
 /// Puts a bound in scope, with its supertraits (`#supertraits_implied`).
 /// `supertraits` gives the direct ones of a bound.
-pub fn add_bound(bounds: &mut Vec<Goal>, g: Goal, mut supertraits: impl FnMut(&Goal) -> Vec<Goal>) {
+pub fn add_bound(
+    bounds: &mut Vec<Goal>,
+    g: Goal,
+    traits: &dyn ty::Supertraits,
+    mut supertraits: impl FnMut(&Goal) -> Vec<Goal>,
+) {
     let mut todo = vec![g];
     let mut seen = 0;
     while let Some(g) = todo.pop() {
@@ -179,7 +184,7 @@ pub fn add_bound(bounds: &mut Vec<Goal>, g: Goal, mut supertraits: impl FnMut(&G
         // the limit ends a chain of supertraits that grows, since
         // #supertrait_cycles and #supertrait_bare_parameters are not checked
         // yet. compiler/README.md names it
-        if seen > 64 || bounds.iter().any(|b| ty::same_goal(b, &g)) {
+        if seen > 64 || bounds.iter().any(|b| ty::same_goal(b, &g, traits)) {
             continue;
         }
         todo.extend(supertraits(&g));
@@ -356,7 +361,7 @@ impl Solver<'_> {
                         && s.args[..n]
                             .iter()
                             .zip(&g.args[..n])
-                            .all(|(a, b)| ty::same_arg(a, b))
+                            .all(|(a, b)| ty::same_arg(a, b, self.traits))
                 }) {
                     return Err(LookupErr::Repeat(g.clone()));
                 }
@@ -378,7 +383,7 @@ impl Solver<'_> {
                 && b.args[..n]
                     .iter()
                     .zip(&g.args[..n])
-                    .all(|(x, y)| ty::same_arg(x, y))
+                    .all(|(x, y)| ty::same_arg(x, y, self.traits))
         })?;
         Some(Found {
             outputs: b.args[n..].to_vec(),
@@ -390,8 +395,8 @@ impl Solver<'_> {
     /// Whether an output that lookup found is the one that was named. In a copy
     /// both may hold a sum that was left alone, so the numbers count.
     fn same_output(&self, found: &GArg, named: &GArg) -> bool {
-        ty::same_arg(found, named)
-            || self.copy && ty::same_arg(&ty::computed(found), &ty::computed(named))
+        ty::same_arg(found, named, self.traits)
+            || self.copy && ty::same_arg(&ty::computed(found), &ty::computed(named), self.traits)
     }
 
     /// Whether an impl that gives `found` may give the outputs `known`, which a
@@ -403,7 +408,7 @@ impl Solver<'_> {
         let mut m = Subst::new();
         found.iter().zip(known).all(|(o, x)| {
             // a conflict shows once they are filled in
-            let _ = match_arg(x, o, &open, &mut m);
+            let _ = match_arg(x, o, &open, &mut m, self.traits);
             self.same_output(o, &x.subst(&m))
         })
     }
@@ -437,19 +442,18 @@ impl Solver<'_> {
             let vars: HashSet<ParamId> = imp.forall.iter().copied().collect();
             let mut m = Subst::new();
             for (h, x) in imp.header.args[..n].iter().zip(&g.args[..n]) {
-                let _ = match_arg(h, x, &vars, &mut m);
+                let _ = match_arg(h, x, &vars, &mut m, self.traits);
             }
             if imp.refused {
-                meant |= imp.header.args[..n]
-                    .iter()
-                    .zip(&g.args[..n])
-                    .all(|(h, x)| ty::fits_arg(&ty::without_expressions(h).subst(&m), x));
+                meant |= imp.header.args[..n].iter().zip(&g.args[..n]).all(|(h, x)| {
+                    ty::fits_arg(&ty::without_expressions(h).subst(&m), x, self.traits)
+                });
                 continue;
             }
             let matches = imp.header.args[..n]
                 .iter()
                 .zip(&g.args[..n])
-                .all(|(h, x)| ty::same_arg(&h.subst(&m), x));
+                .all(|(h, x)| ty::same_arg(&h.subst(&m), x, self.traits));
             if !matches {
                 continue;
             }
@@ -457,7 +461,7 @@ impl Solver<'_> {
                 for (h, x) in imp.header.args[n..].iter().zip(&g.args[n..]) {
                     if free_params(std::slice::from_ref(x)).is_empty() {
                         // a conflict shows in the outputs
-                        let _ = match_arg(h, x, &vars, &mut m);
+                        let _ = match_arg(h, x, &vars, &mut m, self.traits);
                     }
                 }
             }
@@ -536,7 +540,7 @@ impl Solver<'_> {
             }
             for (output, (p, o)) in b.args[n..].iter().zip(&found.outputs).enumerate() {
                 // a conflict leaves the first type, which then differs here
-                let _ = match_arg(p, o, vars, m);
+                let _ = match_arg(p, o, vars, m, self.traits);
                 let named = p.subst(m);
                 // an error is reported where it is
                 if named.has_error() || o.has_error() || self.same_output(o, &named) {
@@ -573,6 +577,11 @@ impl Solver<'_> {
                 // it may have been meant to settle any of them, also one that
                 // it does not name
                 failed.extend(open);
+                continue;
+            }
+            // What a bound implies names nothing that the bound does not
+            let names_open = !free_params(&b.args).is_disjoint(&open.into_iter().collect());
+            if !names_open && !b.has_error() {
                 continue;
             }
             // Supertraits are listed in any order, so each is tried again as
@@ -639,7 +648,7 @@ impl Solver<'_> {
             for (p, o) in g.args[n..].iter().zip(&found.outputs) {
                 // an error settles nothing, and a later bound still may
                 if !matches!(o, GArg::Ty(Ty::Error)) {
-                    let _ = match_arg(p, o, &unsettled, s);
+                    let _ = match_arg(p, o, &unsettled, s, self.traits);
                 }
             }
         }
@@ -648,7 +657,7 @@ impl Solver<'_> {
         // those: a value parameter in an expression is not one
         let mut named = Subst::new();
         for p in &g.args[n..] {
-            let _ = match_arg(p, p, &unsettled, &mut named);
+            let _ = match_arg(p, p, &unsettled, &mut named, self.traits);
         }
         failed.extend(named.into_keys().filter(|p| !s.contains_key(p)));
         known
@@ -878,11 +887,15 @@ fn free_params(args: &[GArg]) -> HashSet<ParamId> {
 /// Which of `vars` the arguments for `params` settle (`#settled_by_arguments`):
 /// matched with itself, a type binds just those. A value parameter in an
 /// expression is not one, nor is what only a generic function type names.
-pub(super) fn settles(params: &[Ty], vars: &[ParamId]) -> HashSet<ParamId> {
+pub(super) fn settles(
+    params: &[Ty],
+    vars: &[ParamId],
+    traits: &dyn ty::Supertraits,
+) -> HashSet<ParamId> {
     let vars: HashSet<ParamId> = vars.iter().copied().collect();
     let mut named = Subst::new();
     for t in params {
-        let _ = ty::match_ty(t, t, &vars, &mut named);
+        let _ = ty::match_ty(t, t, &vars, &mut named, traits);
     }
     named.into_keys().collect()
 }
@@ -897,9 +910,10 @@ pub fn match_arg(
     actual: &GArg,
     vars: &HashSet<ParamId>,
     out: &mut Subst,
+    traits: &dyn ty::Supertraits,
 ) -> Result<(), ()> {
     match (pattern, actual) {
-        (GArg::Ty(p), GArg::Ty(t)) => ty::match_exact(p, t, vars, out).map_err(|_| ()),
+        (GArg::Ty(p), GArg::Ty(t)) => ty::match_exact(p, t, vars, out, traits).map_err(|_| ()),
         (GArg::Val(Val::Param(p)), GArg::Val(v)) if vars.contains(p) => {
             if let Some(old) = out.get(p)
                 && old != actual
@@ -1073,7 +1087,7 @@ impl<'a> Checker<'a> {
                     }
                     let mut named = Subst::new();
                     for p in &b.args[n..] {
-                        let _ = match_arg(p, p, open, &mut named);
+                        let _ = match_arg(p, p, open, &mut named, &self.traits);
                     }
                     open.retain(|p| !named.contains_key(p));
                 }
@@ -1098,14 +1112,14 @@ impl<'a> Checker<'a> {
                 };
                 for (k, (given, got)) in g.args[n..].iter().zip(&found.outputs).enumerate() {
                     let mut m = Subst::new();
-                    let _ = match_arg(given, got, &vars, &mut m);
+                    let _ = match_arg(given, got, &vars, &mut m, &self.traits);
                     let named = given.subst(&m);
                     // an error is reported where it is
                     if named.has_error() || got.has_error() {
                         proved = Proved::No;
                         continue;
                     }
-                    if ty::same_arg(&named, got) {
+                    if ty::same_arg(&named, got, &self.traits) {
                         continue;
                     }
                     // as the message shows it, so before what lookup found
@@ -1212,7 +1226,9 @@ impl<'a> Checker<'a> {
                 let mut outputs = g.args[n..].iter().zip(&found.outputs);
                 // an error is reported where it is
                 let other = outputs.position(|(named, got)| {
-                    !named.has_error() && !got.has_error() && !ty::same_arg(named, got)
+                    !named.has_error()
+                        && !got.has_error()
+                        && !ty::same_arg(named, got, &self.traits)
                 });
                 let Some(k) = other else {
                     return true;
@@ -1221,7 +1237,10 @@ impl<'a> Checker<'a> {
                 (category::TYPE_MISMATCH, format!("but {gives}"))
             }
             Err(e) => {
-                if failed.iter().any(|f| ty::same_goal(f, e.goal())) {
+                if failed
+                    .iter()
+                    .any(|f| ty::same_goal(f, e.goal(), &self.traits))
+                {
                     return false;
                 }
                 failed.push(e.goal().clone());

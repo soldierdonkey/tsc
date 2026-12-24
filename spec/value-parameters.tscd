@@ -428,3 +428,10 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;   (#runtime_tests_add_no_facts). It is likely wanted for any bound, not
 ;   only Lt and Le: a generic function could take a faster path when T is
 ;   a float.
+; - #open_proved_bounds (later) When two lists of bounds are compared
+;   (#forall_bounds), should a Lt or Le bound that the others prove count as
+;   implied too? Today only supertraits imply, so with [Lt N M] and with
+;   [Lt N M] [Le N M] two function types differ. Counting it later only
+;   accepts more programs. Against it: whether two types are the same would
+;   then depend on the rules of #facts_in_scope, which leave some true
+;   facts unproved.

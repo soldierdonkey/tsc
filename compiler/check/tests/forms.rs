@@ -1347,13 +1347,12 @@ fn the_order_of_bounds_does_not_count() {
     );
     assert_eq!(t.reports, Vec::<String>::new());
 
-    // each list has a bound that the other has not. One that another implies
-    // counts too (#supertraits_implied)
+    // each list has a bound that the other has not
     let t = typed(
         "(trait [Aa T] aa : [T -> u8])
          (trait [Bb T] bb : [T -> u8])
          (trait [Sub T] with [Aa T])
-         (define a : [[forall T with [Sub T]] T -> u8] = {fn [forall T with [Sub T] [Aa T]] |x : T -> u8| 1})
+         (define a : [[forall T with [Sub T]] T -> u8] = {fn [forall T with [Aa T]] |x : T -> u8| 1})
          (define b : [[forall T with [Aa T] [Aa T]] T -> u8] = {fn [forall T with [Aa T] [Bb T]] |x : T -> u8| 1})
          (define c : [[forall T U with [Aa T]] T U -> u8] = {fn [forall T U with [Aa U]] |x : T y : U -> u8| 1})
          (define d : [[forall T] T -> u8] = {fn [forall T with [Aa T]] |x : T -> u8| 1})",
@@ -1361,12 +1360,93 @@ fn the_order_of_bounds_does_not_count() {
     assert_eq!(
         t.reports,
         [
-            "src/main.tsc:4: error (type_mismatch): expected a [[forall T with [Sub T]] T -> u8] for the define's annotation, found a [[forall T with [Sub T] [Aa T]] T -> u8]",
+            "src/main.tsc:4: error (type_mismatch): expected a [[forall T with [Sub T]] T -> u8] for the define's annotation, found a [[forall T with [Aa T]] T -> u8]",
             "src/main.tsc:5: error (type_mismatch): expected a [[forall T with [Aa T] [Aa T]] T -> u8] for the define's annotation, found a [[forall T with [Aa T] [Bb T]] T -> u8]",
             "src/main.tsc:6: error (type_mismatch): expected a [[forall T U with [Aa T]] T U -> u8] for the define's annotation, found a [[forall T U with [Aa U]] T U -> u8]",
             "src/main.tsc:7: error (type_mismatch): expected a [[forall T] T -> u8] for the define's annotation, found a [[forall T with [Aa T]] T -> u8]",
         ]
     );
+}
+
+#[test]
+fn a_bound_that_another_implies_makes_no_other_type() {
+    // #forall_bounds, #supertraits_implied: wherever two types meet
+    let t = typed(
+        "(trait [Aa T] aa : [T -> u8])
+         (trait [Sub T] with [Aa T])
+         (trait [Top T] with [Sub T])
+         (define a : [[forall T with [Sub T]] T -> u8] = {fn [forall T with [Sub T] [Aa T]] |x : T -> u8| (aa x)})
+         (define b : [[forall T with [Aa T] [Sub T]] T -> u8] = {fn [forall T with [Sub T]] |x : T -> u8| (aa x)})
+         (define c : [[forall T with [Top T]] T -> u8] = {fn [forall T with [Aa T] [Top T] [Aa T]] |x : T -> u8| (aa x)})
+         (type A1 = [[forall T with [Sub T]] T -> u8])
+         (type A2 = [[forall U with [Aa U] [Sub U]] U -> u8])
+         (define k = {fn |g : A1 -> u8| 1})
+         (define m = {fn |g : A2 -> u8| 2})
+         (struct S |f : [A1 -> u8]|)
+         (enum E A |f : [A1 -> u8]| B |f : [A2 -> u8]|)
+         (define arg = {fn |h : [[A1 -> u8] -> u8] -> u8| (h m)})
+         (define field = {fn |-> S| (S f = m)})
+         (define branches = {fn |c : bool -> u8| (do (let x = {if c k m}) 1)})
+         (define items = {fn |-> u8| (do (let x = (list k m)) 1)})
+         (define shared = {fn |e : E -> Unit| (do (let x = e.f) ())})
+         (define two = {fn [forall U] |x : U y : U -> U| x})
+         (define settled = {fn |-> u8| (do {two k m} 1)})",
+    );
+    assert_eq!(t.reports, [] as [&str; 0]);
+
+    // The Lt that a trait asks for. Its body may count on it
+    let t = typed(
+        "(trait [Ne T (N : usize)] with [Lt 0 N] ne : [T [Array u8 N] -> u8])
+         (define a : [[forall T (N : usize) with [Ne T N]] T [Array u8 N] -> [Array u8 (- N 1)]] =
+             {fn [forall T (N : usize) with [Ne T N] [Lt 0 N]] |x : T y : [Array u8 N] -> [Array u8 (- N 1)]| (rest y)})
+         (define b : [[forall T (N : usize) with [Ne T N]] T [Array u8 N] -> u8] =
+             {fn [forall T (N : usize) with [Ne T N] [Le 1 N]] |x : T y : [Array u8 N] -> u8| 1})
+         (define c : [[forall (N : usize) (M : usize) with [Lt N M]] [Array u8 N] [Array u8 M] -> u8] =
+             {fn [forall (N : usize) (M : usize) with [Lt N M] [Le N M]] |x : [Array u8 N] y : [Array u8 M] -> u8| 1})
+         (trait [Aa T] aa : [T -> u8])
+         (trait [Sub T] with [Aa T])
+         (define d = {fn [forall T with [Sub T]] |x : T -> u8| (do
+             (let g : [[forall U with [Aa T]] U -> u8] = {fn [forall U] |u : U -> u8| 1})
+             1)})",
+    );
+    // what only follows from a fact, or from a list around the type, counts
+    assert_errors(
+        &t,
+        &["5 type_mismatch", "7 type_mismatch", "11 type_mismatch"],
+    );
+}
+
+#[test]
+fn an_error_beside_an_implied_bound_is_one_error() {
+    // #forall_bounds: a may be b or c, which are one type, and d is another
+    let t = typed(
+        "(trait [Aa T U] aa : [T U -> u8])
+         (trait [Sub T U] with [Aa T U])
+         (define f = {fn |a : [[[forall T with [Sub T [Array u8]]] T -> u8] -> u8]
+             b : [[[forall T with [Sub T u8] [Aa T u8]] T -> u8] -> u8]
+             c : [[[forall T with [Sub T u8]] T -> u8] -> u8]
+             d : [[[forall T with [Sub T u16] [Aa T u16]] T -> u8] -> u8] -> Unit| (do
+           (let l = (list a b c))
+           (let m = (list c a b))
+           (let n = (list a c d))
+           ())})",
+    );
+    assert_errors(&t, &["3 type", "9 type_mismatch"]);
+
+    // a trait whose supertrait has an error may imply what T is asked for
+    for (list, want) in [
+        ("[Sub T] [Aa T]", &["1 name"] as &[&str]),
+        ("[Aa T] [Sub T]", &["1 name"]),
+        ("[Aa T]", &["1 name", "3 type_mismatch"]),
+        ("[Sub T] [Aa U]", &["1 name", "3 type_mismatch"]),
+    ] {
+        let t = typed(&format!(
+            "(trait [Sub T] with [Aaa T])
+(trait [Aa T] aa : [T -> u8])
+(define f : [[forall T U with [Sub T]] T U -> u8] = {{fn [forall T U with {list}] |x : T y : U -> u8| 1}})"
+        ));
+        assert_errors(&t, want);
+    }
 }
 
 #[test]

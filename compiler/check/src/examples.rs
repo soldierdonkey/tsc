@@ -276,7 +276,7 @@ pub fn check_example(project: &Project, module: usize, ex: &Example) -> ExampleP
             }
         };
         match found {
-            Ok(t) if t.has_error() || ty::same(&t, want) => {}
+            Ok(t) if t.has_error() || ty::same(&t, want, &typed.traits) => {}
             Ok(t) => failures.push(Diagnostic::error(
                 category::DOC,
                 o.span,

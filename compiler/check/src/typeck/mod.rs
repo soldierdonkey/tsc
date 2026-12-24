@@ -1239,7 +1239,9 @@ impl<'a> Checker<'a> {
     /// Puts a bound in scope, with its supertraits (`#supertraits_implied`).
     fn push_bound(&mut self, g: Goal) {
         let mut bounds = std::mem::take(&mut self.cx.bounds);
-        lookup::add_bound(&mut bounds, g, |g| lookup::supertraits_of(&self.traits, g));
+        lookup::add_bound(&mut bounds, g, &self.traits, |g| {
+            lookup::supertraits_of(&self.traits, g)
+        });
         self.cx.bounds = bounds;
     }
 
@@ -1502,7 +1504,7 @@ impl<'a> Checker<'a> {
     /// variant with no fields, where its call would fit, is the error
     /// uncalled_variant (`#uncalled_variant`).
     fn coerce(&mut self, e: &ir::Expr, want: &Ty, place: &str) -> bool {
-        if ty::fits(&e.ty, want) {
+        if ty::fits(&e.ty, want, &self.traits) {
             return true;
         }
         if let Some(call) = self.uncalled_variant(e, want) {
@@ -1534,7 +1536,7 @@ impl<'a> Checker<'a> {
         let Ty::Fn(f) = &e.ty else {
             return None;
         };
-        if !f.params.is_empty() || !ty::fits(&f.output, want) {
+        if !f.params.is_empty() || !ty::fits(&f.output, want, &self.traits) {
             return None;
         }
         match &e.kind {

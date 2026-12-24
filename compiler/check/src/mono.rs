@@ -120,7 +120,8 @@ impl Program {
                 let fields = &info.variants[0].fields;
                 let field = match access {
                     Access::Field(i) => fields[*i].ty.clone(),
-                    Access::Shared(idx) => info.shared_field(&fields[idx[0]].name)?.0,
+                    // the names are the first variant's (AdtInfo::shared_field)
+                    Access::Shared(idx) => fields[idx[0]].ty.clone(),
                     Access::ListIndex(_) | Access::ArrayIndex(_) => return None,
                 };
                 accessor_ty(info, field).filled(targs)
@@ -962,7 +963,7 @@ impl Mono<'_> {
         }));
         self.closures
             .iter()
-            .filter(|c| ty::same(&c.ty, &f))
+            .filter(|c| ty::same(&c.ty, &f, &self.typed.traits))
             .flat_map(|c| {
                 c.captures.iter().map(|ty| Part {
                     ty: ty.clone(),

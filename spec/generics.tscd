@@ -145,14 +145,19 @@ Couple.first                             ; type: [[forall A B] [Couple A B] -> A
 ; - #forall_bounds A forall list may end with the keyword with and one or
 ;   more bounds: [forall T U with [Shape T]]. A bound says which traits the
 ;   type parameters must implement (#bounds). The bounds are part of the
-;   function's type, as a set: two types have the same bounds when each
-;   bound of either is one of the other's, the same trait with the same
-;   arguments. So neither their order nor a repeated bound
-;   (#duplicate_bounds) makes two types differ. A bound that another one
-;   implies does (#supertraits_implied). The order still says which bound
-;   settles an output (#bounds_settle_outputs).
-;   why?: a bound asks the same of a caller wherever it stands in the
+;   function's type. Two types have the same bounds when each bound of
+;   either is one of the other's, the same trait with the same arguments,
+;   or is implied by one of them through supertraits
+;   (#supertraits_implied). So neither the order of the bounds nor one that
+;   is repeated or implied (#duplicate_bounds) makes two types differ.
+;   Nothing else is implied: beside [Lt N M], [Le N M] is one more bound,
+;   though the first proves it (#facts_in_scope, #open_proved_bounds).
+;   The order still says which bound settles an output
+;   (#bounds_settle_outputs).
+;   why: a bound asks the same of a caller wherever it stands in the
 ;   list, and asking twice asks no more
+;   why implied: with the implied bound or without it, the two lists have
+;   the same bounds
 ; - #checked_once The body is checked once, where the function is
 ;   written, against its bounds. It is never checked again for each
 ;   call (#bounds_permit_calls). The exceptions are found where copies are
@@ -212,6 +217,15 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 (let fewer : [[forall T with [Shape T]] T -> f64] =
     {fn [forall T with [Shape T] [Canonical T]] |x : T -> f64| (area x)})
     ; error: the fn has a bound that the annotation has not  [#forall_bounds]
+(trait [Solid T] with [Shape T]
+    height : [T -> f64])
+(let solid : [[forall T with [Solid T]] T -> f64] =
+    {fn [forall T with [Solid T] [Shape T]] |x : T -> f64| (area x)})
+    ; ok: [Solid T] implies [Shape T], so the bounds are the same  [#forall_bounds, #supertraits_implied]
+(let below : [[forall (N : usize) (M : usize) with [Lt N M]] [Array u8 N] [Array u8 M] -> usize] =
+    {fn [forall (N : usize) (M : usize) with [Lt N M] [Le N M]]
+        |_ : [Array u8 N] _ : [Array u8 M] -> usize| (value_of [(- M N)])})
+    ; error: [Le N M] follows from [Lt N M], but only a supertrait is implied  [#forall_bounds]
 (define depth = {fn [forall T] |x : T n : u32 -> u32|
     (if (== n 0_u32) 0_u32 (depth (list x) (- n 1_u32)))})
     ; error: depth calls itself with T as [List T], so T -> T expands  [#no_growing_recursion]

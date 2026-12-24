@@ -299,7 +299,9 @@ impl<'t> Builder<'t> {
     fn in_scope(&mut self, bounds: &[Goal]) {
         let traits = &self.typed.traits;
         for b in bounds {
-            add_bound(&mut self.bounds, b.clone(), |g| supertraits_of(traits, g));
+            add_bound(&mut self.bounds, b.clone(), traits, |g| {
+                supertraits_of(traits, g)
+            });
         }
     }
 

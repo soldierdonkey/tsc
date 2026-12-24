@@ -93,8 +93,8 @@ pub fn type_text(program: &Program, t: &Ty) -> String {
 /// For data, the item type of an empty list or array included, they are the
 /// names that its place gives. The groups on a function's path keep the names
 /// in the type arguments that the function was made with, wherever it is
-/// passed. The order and the repeats of the bounds in such a type go with the
-/// names.
+/// passed. The order of the bounds in such a type, and those that are repeated
+/// or implied, go with the names.
 fn arg_text(program: &Program, a: &GArg) -> String {
     match a {
         GArg::Ty(t) => type_text(program, t),

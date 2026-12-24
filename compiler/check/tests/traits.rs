@@ -670,6 +670,96 @@ fn an_entry_may_list_the_bounds_in_another_order() {
     }
 }
 
+#[test]
+fn an_entry_may_list_what_its_bounds_imply() {
+    // #impl_method_types, #forall_bounds, #supertraits_implied
+    let entry = |method: &str, bounds: &str| {
+        typed(&format!(
+            "(trait [Aa T] aa : [T -> u8])
+             (trait [Bb T] bb : [T -> u8])
+             (trait [Sub T] with [Aa T])
+             (trait [M T] m : [[forall U with {method}] T U -> u8])
+             (impl [M u8] m = {{fn [forall U with {bounds}] |t : u8 u : U -> u8| (aa u)}})"
+        ))
+        .reports
+    };
+    for (method, bounds, fits) in [
+        ("[Sub U]", "[Sub U] [Aa U]", true),
+        ("[Sub U]", "[Aa U] [Sub U]", true),
+        ("[Aa U] [Sub U]", "[Sub U]", true),
+        ("[Sub U]", "[Sub U] [Aa U] [Bb U]", false),
+        ("[Sub U]", "[Aa U]", false),
+        ("[Aa U]", "[Sub U]", false),
+    ] {
+        let want: &[String] = match fits {
+            true => &[],
+            false => &[format!(
+                "src/main.tsc:5: error (impl): m must be a [[forall U with {method}] u8 U -> u8]"
+            )],
+        };
+        assert_eq!(entry(method, bounds), want, "{method} {bounds}");
+    }
+}
+
+#[test]
+fn lookup_counts_no_implied_bound() {
+    // #lookup_by_inputs, #forall_bounds: a header that has T twice, and one goal
+    // at each name of the type
+    let t = typed(
+        "(trait [Aa T] aa : [T -> u8])
+(trait [Sub T] with [Aa T])
+(define k = {fn |g : [[forall T with [Sub T]] T -> u8] -> u8| 1})
+(define m = {fn |g : [[forall U with [Aa U] [Sub U]] U -> u8] -> u8| 2})
+(trait [Same A B] same : [A B -> u8])
+(impl [forall T] [Same T T] same = {fn |a : T b : T -> u8| 1})
+(trait [Who T] who : [T -> u8])
+(impl [Who [[[forall T with [Sub T] [Aa T]] T -> u8] -> u8]] who = {fn |x : [[[forall T with [Sub T]] T -> u8] -> u8] -> u8| 1})
+(define a = {fn |-> u8| (+ (same k m) (+ (who k) (who m)))})
+(define b = {fn |-> u8| (same k 1_u8)})",
+    );
+    assert_errors(&t, &["10 impl"]);
+}
+
+#[test]
+fn supertraits_are_known_wherever_bounds_are_compared() {
+    // #forall_bounds, #supertraits_implied: in any order of the items, and
+    // further up than the 64 goals that a bound brings into scope
+    assert_in_every_order(
+        &[
+            "(trait [Top T] with [Sub T])",
+            "(trait [Sub T] with [Aa T])",
+            "(trait [Aa T] aa : [T -> u8])",
+            "(define f : [[forall T with [Top T]] T -> u8] = {fn [forall T with [Top T] [Aa T]] |x : T -> u8| (aa x)})",
+        ],
+        &[],
+    );
+    // through an alias that a trait's supertrait names, before all are read
+    assert_in_every_order(
+        &[
+            "(type F = [[[forall T with [Sub T]] T -> u8] -> u8])",
+            "(trait [Sub T] with [Aa T])",
+            "(trait [Aa T] aa : [T -> u8])",
+            "(define f : F = {fn |g : [[forall T with [Aa T] [Sub T]] T -> u8] -> u8| 1})",
+        ],
+        &[],
+    );
+    let mut chain = String::from("(trait [S0 T] s : [T -> u8])\n");
+    for k in 1..=70 {
+        chain += &format!("(trait [S{k} T] with [S{} T])\n", k - 1);
+    }
+    let t = typed(&format!(
+        "{chain}(define f : [[forall T with [S70 T]] T -> u8] = {{fn [forall T with [S70 T] [S0 T]] |x : T -> u8| (s x)}})"
+    ));
+    assert_eq!(t.reports, [] as [&str; 0]);
+    // #supertrait_cycles is not checked yet, but the comparison ends
+    let t = typed(
+        "(trait [Up T] with [Dn T] up : [T -> u8])
+(trait [Dn T] with [Up T] dn : [T -> u8])
+(define f : [[forall T with [Up T]] T -> u8] = {fn [forall T with [Dn T]] |x : T -> u8| (up x)})",
+    );
+    assert_eq!(t.reports, [] as [&str; 0]);
+}
+
 /// Two names of one type, whose bounds are in another order (`#forall_bounds`),
 /// and a function of each.
 const TURNED: &str = "(trait [Aa T] aa : [T -> u8])

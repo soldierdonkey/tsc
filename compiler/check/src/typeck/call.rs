@@ -740,7 +740,7 @@ impl<'a> Checker<'a> {
         let by_args;
         let takes = match &target {
             Target::Value { generic: false, .. } if accessor.is_none() => {
-                by_args = lookup::settles(&sig.params, &sig.forall);
+                by_args = lookup::settles(&sig.params, &sig.forall, &self.traits);
                 TypeArgs::Never(text, &by_args)
             }
             _ => TypeArgs::of(text),
@@ -804,7 +804,7 @@ impl<'a> Checker<'a> {
             };
             let v = self.expr(arg, want.as_ref());
             let mut trial = s.clone();
-            match ty::match_ty(&pty, &v.ty, &varset, &mut trial) {
+            match ty::match_ty(&pty, &v.ty, &varset, &mut trial, &self.traits) {
                 Ok(()) => {
                     for (k, t) in &trial {
                         if s.get(k) != Some(t) {
@@ -846,9 +846,9 @@ impl<'a> Checker<'a> {
             let v = self.name_expr(name, &[], name.span);
             let whole = sig.output.clone();
             let mut trial = s.clone();
-            let _ = ty::match_ty(&whole, &v.ty, &varset, &mut trial);
+            let _ = ty::match_ty(&whole, &v.ty, &varset, &mut trial, &self.traits);
             s = trial;
-            if !ty::fits(&v.ty, &whole.subst(&s)) {
+            if !ty::fits(&v.ty, &whole.subst(&s), &self.traits) {
                 let (got, want) = (self.show(&v.ty), self.show(&whole.subst(&s)));
                 self.error(
                     category::TYPE_MISMATCH,
@@ -1039,7 +1039,7 @@ impl<'a> Checker<'a> {
                 None if !matches!(v.ty, Ty::Never) => {
                     item = Some((v.ty.clone(), v.span));
                 }
-                Some((t, from)) if !ty::fits(&v.ty, t) => {
+                Some((t, from)) if !ty::fits(&v.ty, t, &self.traits) => {
                     let t = t.clone();
                     if let Some(call) = self.uncalled_variant(&v, &t) {
                         let from = self.src(*from);
@@ -1064,7 +1064,7 @@ impl<'a> Checker<'a> {
                 }
                 // an error in a type says nothing, so the next may say more
                 Some((t, _)) if given.is_none() && t.has_error() => {
-                    let merged = ty::merge(t, &v.ty);
+                    let merged = ty::merge(t, &v.ty, &self.traits);
                     if merged != *t {
                         item = Some((merged, v.span));
                     }

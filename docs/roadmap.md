@@ -523,6 +523,7 @@ the freeze at the latest.
 | Past 1.0 | `#open_inference_sugar` | Sugar that lets the arguments settle less |
 | Past 1.0 | `#open_value_kinds` | More kinds of value parameter |
 | Past 1.0 | `#open_bound_branches` | Branches chosen by whether a bound holds |
+| Past 1.0 | `#open_proved_bounds` | Whether function types stay apart that differ only in a Lt or Le bound that the others prove |
 | Past 1.0 | `#open_generic_function_values`, [generics-loosen-generic-functions](todo/generics-loosen-generic-functions.md) | Using or passing a generic function without its type arguments |
 
 ## Notes

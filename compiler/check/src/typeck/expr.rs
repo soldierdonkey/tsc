@@ -177,7 +177,7 @@ impl<'a> Checker<'a> {
     /// An if's or when's condition (`#if_condition`).
     fn condition(&mut self, cond: &'a ast::Expr) -> ir::Expr {
         let c = self.expr(cond, None);
-        if !ty::fits(&c.ty, &Ty::Bool) {
+        if !ty::fits(&c.ty, &Ty::Bool, &self.traits) {
             let shown = self.show(&c.ty);
             self.error(
                 category::TYPE_MISMATCH,
@@ -192,8 +192,8 @@ impl<'a> Checker<'a> {
     /// (`#if_branch_types`, `#arm_types`). A Never fits either
     /// (`#never_fits_anywhere`).
     fn join(&mut self, x: &ir::Expr, y: &ir::Expr, what: &str) -> Ty {
-        if matches!(x.ty, Ty::Never) || ty::fits(&y.ty, &x.ty) {
-            return ty::merge(&x.ty, &y.ty);
+        if matches!(x.ty, Ty::Never) || ty::fits(&y.ty, &x.ty, &self.traits) {
+            return ty::merge(&x.ty, &y.ty, &self.traits);
         }
         if let Some(call) = self.uncalled_variant(y, &x.ty) {
             self.error(
@@ -542,7 +542,7 @@ impl<'a> Checker<'a> {
                             }
                         }
                     } else {
-                        match info.shared_field(&f.name) {
+                        match info.shared_field(&f.name, &self.traits) {
                             Some((t, idx)) => (Access::Shared(idx), self.flat(t.subst(&s), span)),
                             None => {
                                 // #unshared_fields
@@ -676,7 +676,7 @@ impl<'a> Checker<'a> {
             return ir::Expr::error(span);
         };
         let (access, fty) = if info.is_enum {
-            match info.shared_field(&field.name) {
+            match info.shared_field(&field.name, &self.traits) {
                 Some((t, idx)) => (Access::Shared(idx), t),
                 None => {
                     self.error(
@@ -1410,7 +1410,8 @@ impl<'a> Checker<'a> {
             out[i].body = ir::ArmBody::Ditto(target);
             let (mine, theirs) = (&binds[i], &binds[target]);
             // an error is reported where it is
-            let agree = |t: &Ty, u: &Ty| t.has_error() || u.has_error() || ty::same(t, u);
+            let agree =
+                |t: &Ty, u: &Ty| t.has_error() || u.has_error() || ty::same(t, u, &self.traits);
             let same = mine.len() == theirs.len()
                 && mine
                     .iter()

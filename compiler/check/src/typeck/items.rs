@@ -60,14 +60,18 @@ impl AdtInfo {
     /// variant has, with one type, and its index in each. The variants may
     /// name the type parameters inside the type otherwise; the names are the
     /// first variant's (`#text_describes_value`).
-    pub fn shared_field(&self, name: &str) -> Option<(Ty, Vec<usize>)> {
+    pub fn shared_field(
+        &self,
+        name: &str,
+        traits: &dyn ty::Supertraits,
+    ) -> Option<(Ty, Vec<usize>)> {
         let mut ty: Option<Ty> = None;
         let mut idx = Vec::new();
         for v in &self.variants {
             let i = v.fields.iter().position(|f| f.name == name)?;
             let t = &v.fields[i].ty;
             match &ty {
-                Some(first) if !ty::same(first, t) => return None,
+                Some(first) if !ty::same(first, t, traits) => return None,
                 Some(_) => {}
                 None => ty = Some(t.clone()),
             }
@@ -1166,7 +1170,7 @@ impl<'a> Checker<'a> {
             if written.tr != TraitRef::Error
                 && !written.args.iter().any(wrong)
                 && !(is_fact && goal.args.iter().any(GArg::has_error))
-                && !goals.iter().any(|g| ty::same_goal(g, &goal))
+                && !goals.iter().any(|g| ty::same_goal(g, &goal, &self.traits))
             {
                 goals.push(goal);
             }
@@ -1183,7 +1187,7 @@ impl<'a> Checker<'a> {
     /// `#lt_le_supertraits`).
     fn implied_facts(&self, g: &Goal) -> Vec<Goal> {
         let mut all = Vec::new();
-        lookup::add_bound(&mut all, g.clone(), |g| self.required(g));
+        lookup::add_bound(&mut all, g.clone(), &self.traits, |g| self.required(g));
         all.retain(|g| matches!(g.tr, TraitRef::Lt | TraitRef::Le));
         all
     }
@@ -1304,7 +1308,7 @@ impl<'a> Checker<'a> {
                 }
                 let want = c.flat(want, e.value.span);
                 // an error is reported where it is
-                if !got.has_error() && !want.has_error() && !ty::same(&got, &want) {
+                if !got.has_error() && !want.has_error() && !ty::same(&got, &want, &c.traits) {
                     let w = c.show(&want);
                     c.error(
                         category::IMPL,

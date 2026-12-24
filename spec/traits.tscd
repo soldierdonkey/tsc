@@ -442,6 +442,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ;   order (#trait_parameter_order), and a bad chain is an error where it
 ;   is written.
 ;   Settling in any order later only accepts more programs
+;   why: lists with the same bounds make one type (#forall_bounds), so
+;   they have to settle the same
 ;   - Cost: the author orders the bounds.
 ; - #bound_value_arguments A bound's value arguments are literals and
 ;   value parameters, never expressions (#where_expressions_appear).
@@ -518,7 +520,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ;   auto-implementations (#auto_body_checked_once), in a generic impl's
 ;   bounds when its own supertraits are proved (#supertraits_required), in
 ;   bounds that pass through (#bounds_prove_in_body), in the bounds that
-;   settle outputs (#bounds_settle_outputs), and in the overlap check
+;   settle outputs (#bounds_settle_outputs), where two lists of bounds are
+;   compared (#forall_bounds), and in the overlap check
 ;   (#bound_overlap_judgment).
 ; - #supertrait_cycles A trait that reaches itself by following supertraits
 ;   is an error at its declaration. The error names every trait in the

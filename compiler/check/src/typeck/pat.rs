@@ -42,7 +42,7 @@ impl<'a> Checker<'a> {
             PatternKind::Pin(name) => self.compare_pat(name, ty, span),
             PatternKind::Literal(l) => {
                 let v = self.literal(l, Some(ty), span);
-                if !ty::fits(&v.ty, ty) {
+                if !ty::fits(&v.ty, ty, &self.traits) {
                     let (x, y) = (self.show(&v.ty), self.show(ty));
                     self.error(
                         category::TYPE_MISMATCH,
