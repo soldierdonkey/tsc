@@ -323,6 +323,8 @@ impl Namer for Checker<'_> {
         self.params.name(p).to_string()
     }
 
+    // A temporary choice: the name alone, also for an item of another module
+    // (`#open_error_categories`)
     fn item_name(&self, id: ItemId) -> String {
         self.res.item(id).name.clone()
     }

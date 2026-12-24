@@ -126,6 +126,10 @@ names.
 - Impl lookup searches every impl of the program, not only the module's
   search scope (`#impl_search_scope`). By the orphan rule the two agree for
   a program that compiles.
+- A message shows a type or trait of another module by its name alone, `Thing`
+  and not `shapes::Thing` (`#open_error_categories`). So where one says which
+  type arguments to write, such a type still needs its prefix
+  (`#prefix_qualified_access`).
 
 ### Checks left for later
 
