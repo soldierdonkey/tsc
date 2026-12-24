@@ -627,11 +627,12 @@ impl<'a> Checker<'a> {
         for &t in &traits {
             self.trait_head(t);
         }
-        let reports = self.diags.len();
+        let (reports, first_error) = (self.diags.len(), self.first_error);
         let headers = self.adt_params.clone();
         self.read_supertraits(&traits);
         // what is read once is read again, with its reports
         self.diags.truncate(reports);
+        self.first_error = first_error;
         self.adt_params = headers;
         self.aliases.clear();
         self.facts_known = true;

@@ -168,6 +168,7 @@ impl<'a> Checker<'a> {
             // only an impl entry's value, which the impl's check reads
             AstExpr::Error | AstExpr::Intrinsic => ir::Expr::error(span),
         };
+        self.note_error(&out.ty, span);
         if !matches!(e.kind, AstExpr::Literal(_)) {
             self.check_bracket(e, &out.ty);
         }

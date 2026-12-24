@@ -56,6 +56,10 @@ pub fn check(project: &Project) -> Checked {
 /// [`check`], for a doc example with a `returns:`: `returned` is its hidden
 /// main, by module and index, whose last item is turned into canonical text
 /// (`#returns_as_text`).
+///
+/// Panics if an error in the program has no report. The type pass is quiet
+/// about what an error is part of, so the program would be accepted, and would
+/// run without it or crash the evaluator.
 pub(crate) fn check_with(project: &Project, returned: Option<(ModuleId, usize)>) -> Checked {
     let res = resolve(project);
     let mut deps = Dependencies::new(project, &res);
@@ -66,6 +70,11 @@ pub(crate) fn check_with(project: &Project, returned: Option<(ModuleId, usize)>)
     let program = if diagnostics.iter().any(Diagnostic::is_error) {
         None
     } else {
+        if let Some(span) = typed.first_error {
+            let file = &project.sources.file(span.file).name;
+            let (line, _) = project.sources.line_col(span);
+            panic!("tsc compiler bug: {file}:{line}: an error here has no report");
+        }
         // a generic fn that grows would need copies without end
         let graph = growth::graph(&typed, &res);
         let growth = graph.errors(&typed, &res);

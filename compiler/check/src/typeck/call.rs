@@ -847,6 +847,7 @@ impl<'a> Checker<'a> {
         // ..source settles every type argument (#copy_source)
         let copy = bound.copy.map(|(name, dots)| {
             let v = self.name_expr(name, &[], name.span);
+            self.note_error(&v.ty, name.span);
             let whole = sig.output.clone();
             let mut trial = s.clone();
             let _ = ty::match_ty(&whole, &v.ty, &varset, &mut trial, &self.traits);

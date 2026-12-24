@@ -163,6 +163,7 @@ impl<'a> Checker<'a> {
     /// (`#pin_compares`, `#unpinned_name`).
     fn compare_pat(&mut self, name: &'a ast::Name, ty: &Ty, span: Span) -> P {
         let v = self.name_expr(name, &[], span);
+        self.note_error(&v.ty, span);
         if v.ty.is_error() || ty.is_error() {
             return P::Wild;
         }

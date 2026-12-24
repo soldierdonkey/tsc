@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 24/31 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 25/31 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -47,7 +47,7 @@ only the spec has to say.
 | [Every supertrait of an impl](#every-supertrait-of-an-impl) | Fixed: it was accepted, and could crash the interpreter | `typeck/supertraits.rs`, `check_supertraits` |
 | [Supertraits that are not bare, or go in a cycle](#supertraits-that-are-not-bare-or-go-in-a-cycle) | Fixed: it was accepted, and might never finish compiling | `typeck/items.rs`, `bare_supertrait`; `typeck/supertraits.rs`, `cut_cycles` |
 | [A main that is no fn literal](#a-main-that-is-no-fn-literal) | Fixed: a valid program crashed the interpreter, and an invalid one was accepted, or crashed it too | `typeck/mod.rs`, `check_define`; `compiler/eval/src/interp.rs`, `run_main` |
-| [Lt or Le outside a bound](#lt-or-le-outside-a-bound) | Accepted, and crashes the interpreter | not looked for yet |
+| [Lt or Le outside a bound](#lt-or-le-outside-a-bound) | Fixed: it was accepted, and could crash the interpreter. So was a special form, list or array that is copied or matched | `typeck/expr.rs`, `name_expr` |
 | [Brackets around a type that takes no arguments](#brackets-around-a-type-that-takes-no-arguments) | Accepted, and the spec does not say | not looked for yet |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | The message is wrong | `typeck/lookup.rs`, `nobody_gave` |
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | The message is wrong | `typeck/call.rs`, `apply` |
@@ -947,9 +947,32 @@ Now every example that defines a main runs it, in the same way as the program.
 (define main = {fn |-> Unit| (print "hi")})
 ```
 
-The interpreter crashes, "a form with an error reached the evaluator", and so it
-does for `(define d = (Lt [u8] 1))`. Lt and Le stand only in a bound, so both
-should be errors.
+Fixed. The interpreter crashed, "a form with an error reached the evaluator". It
+is an error now, "Lt is a built-in bound, not a value", since Lt and Le stand
+only in a bound and in a supertrait list (`#lt_le_built_in`). It had no report
+wherever Lt was a value or was called, also with type arguments or a field after
+it, as in `(Lt [u8] 1)` and `Lt.foo`. A program that never evaluated it ran.
+
+There was more of the same kind. In a copy or a pattern, a special form, list or
+array had no report either. `(P ..print)` crashed too, and a pattern with an
+error matches everything, so this printed 2:
+
+```
+(define main = {fn |-> Unit| (debug (match 1 ^list => 2 _ => 1))})
+```
+
+`name_expr` took each of these names for one that name resolution had reported,
+which it had not. All of them have their report there now. An impl of Lt or Le
+had one report or two, by its arguments. It has one now, that Lt is built in.
+
+`tsym test` had a silent error too. It left out the errors in the text of the
+project, such as `(+ x ^two)`, and crashed when an example ran that code. Each
+example fails with them now.
+
+So that no other error is silent, the compiler now stops if a type or a value is
+an error and the program has no report: "tsc compiler bug: src/main.tsc:1: an
+error here has no report" (`check_with` in `lib.rs`). No program is known to
+reach it.
 
 ### Brackets around a type that takes no arguments
 
@@ -1238,7 +1261,7 @@ One commit or a few for each, with a test that fails before the fix.
       `#supertrait_bare_parameters` and `#supertrait_cycles` out of the same
       list there.
 - [x] [A main that is no fn literal](#a-main-that-is-no-fn-literal).
-- [ ] [Lt or Le outside a bound](#lt-or-le-outside-a-bound).
+- [x] [Lt or Le outside a bound](#lt-or-le-outside-a-bound).
 - [ ] [Brackets around a type that takes no
       arguments](#brackets-around-a-type-that-takes-no-arguments).
 - [ ] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
@@ -1261,7 +1284,8 @@ One commit or a few for each, with a test that fails before the fix.
   `compiler/check/src/mono.rs`,
   `compiler/check/src/growth.rs`, `compiler/check/src/ir.rs`,
   `compiler/check/src/deps.rs`, `compiler/check/src/ty.rs`,
-  `compiler/check/src/resolve.rs`
+  `compiler/check/src/resolve.rs`, `compiler/check/src/lib.rs`,
+  `compiler/check/src/examples.rs`
 - `compiler/syntax/src/parser.rs`, `compiler/syntax/src/ast.rs`, and tests in
   `compiler/syntax/tests/`
 - `compiler/eval/src/text.rs`, `compiler/eval/src/interp.rs`,
@@ -1280,7 +1304,8 @@ One commit or a few for each, with a test that fails before the fix.
 - `spec/value-parameters.tscd`, for nested value arguments in a pattern, literal
   offsets, names that cancel, the parameters that a call counts, where an
   expression may appear, where a value that does not fit is an error, where a
-  subtraction is proved, and that an expression is at most itself
+  subtraction is proved, that an expression is at most itself, and where Lt and
+  Le stand
 - `spec/traits.tscd`, for an expression in a bound, and for a name after given
 - `spec/programs.tscd` and `spec/doc-comments.tscd`, for what main may be
 
@@ -1328,6 +1353,18 @@ None blocks a step.
   Leaning: (a). The reason given there, "defining a function runs nothing",
   holds only for a literal: `{mk 1}` gives a function too, and runs mk. (b) can
   come later and breaks nothing.
+- [ ] **d. A local or a type parameter named Lt or Le.** May one have the name?
+  `#shadowing` makes hiding a built-in name a warning, and hiding a trait's name
+  an error (`#type_parameter_not_a_trait`). Lt and Le are both: built in, and
+  written where a trait is. The compiler accepts `{fn |Lt : u8 -> u8| Lt}`, with
+  no warning, since no lint is built yet. In
+  `[forall Lt (N : usize) with [Lt 0 N]]` it says "Lt is not a trait". It stays
+  so until this is settled.
+  - (a) An error, as for a trait. `#shadowing` and `#type_parameter_not_a_trait`
+    say so, and `Resolver::bind` in `resolve.rs` checks it.
+  - (b) The warning of `#shadowing`, once lints are built.
+
+  Leaning: (a). Under a type parameter named Lt, the bound can't be written.
 
 ## Notes
 
@@ -2157,3 +2194,26 @@ None blocks a step.
   two values just differ, such as two branches with no type written for them,
   two items of a list, or two arguments for one T: the other value may be the
   wrong one, and correcting that leaves the bracket wrong.
+- 2026-12-24, the report on Lt or Le used as a value: Inferred: "Lt is a
+  built-in bound, not a value", with the category type (mirrors "Shape is a
+  trait, not a value" in `name_expr`, and "Lt is a built-in bound, not a type"
+  in `builtin_type`). `(Lt Lt)` has two, one for each, as with a trait.
+- 2026-12-24, a special form, list or array in a copy or a pattern: Inferred: it
+  has the words that it has as a value (mirrors `#builtin_special_forms` and
+  `#list_array_not_values`). "wrap it in a fn" is no help in a pattern; the
+  words of reports are open (`#open_error_categories`).
+- 2026-12-24, a pattern `list` where a local has that name: Inferred: it is an
+  error, since a name that is built in compares, and list has no value (mirrors
+  `#unpinned_name`). It matched everything before.
+- 2026-12-24, an impl of Lt or Le: Inferred: "Lt is built in; a program writes
+  no impl of it" is the one report, whatever its arguments are (mirrors
+  `#lt_le_built_in`). A name in the header that is not bound still has its own.
+- 2026-12-24, an error that has no report: Inferred: the compiler stops with a
+  panic that names the place, and gives no error of the program (mirrors `bug`
+  in `compiler/eval/src/interp.rs`). A doc example that states an error can't
+  pass because of it.
+- 2026-12-24, a doc example in a project whose text has an error: Inferred: it
+  fails with that error, wherever in the project it is (mirrors an error in the
+  types or names of any module, and `#example_checking`, "compiles each example
+  with its module"). So `tsym test` repeats the error for each example, as it
+  does for those.

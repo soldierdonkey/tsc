@@ -64,6 +64,9 @@ pub struct Typed {
     /// The type of each built-in function and special form that has one
     /// ([`Sigs`]).
     pub builtin_sigs: HashMap<BuiltinId, FnTy>,
+    /// The first type or value in the program that is an error, if there is one.
+    /// Then the program has a report ([`crate::check`]).
+    pub first_error: Option<Span>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -129,6 +132,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         fn_sigs: HashMap::new(),
         unsettled: HashMap::new(),
         next_recur: 0,
+        first_error: None,
         cx: Ctx::default(),
     };
     c.builtin_adts();
@@ -158,6 +162,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
             })
             .collect(),
         builtin_sigs: c.sigs.sigs,
+        first_error: c.first_error,
         diagnostics: c.diags,
     }
 }
@@ -320,6 +325,8 @@ pub(crate) struct Checker<'a> {
     /// (`#unsettled_type_parameter`): a call's arguments may settle them.
     unsettled: HashMap<Span, String>,
     next_recur: u32,
+    /// As [`Typed::first_error`].
+    first_error: Option<Span>,
     cx: Ctx,
 }
 
@@ -338,6 +345,14 @@ impl Namer for Checker<'_> {
 impl<'a> Checker<'a> {
     fn error(&mut self, cat: &'static str, span: Span, message: impl Into<String>) {
         self.diags.push(Diagnostic::error(cat, span, message));
+    }
+
+    /// Takes note of a type or a value with type `t` that is an error. What is
+    /// made of it says nothing more, so without a report it would be accepted.
+    fn note_error(&mut self, t: &Ty, span: Span) {
+        if t.is_error() && self.first_error.is_none() {
+            self.first_error = Some(span);
+        }
     }
 
     fn show(&self, t: &Ty) -> String {
@@ -569,6 +584,7 @@ impl<'a> Checker<'a> {
     fn lower_ty_opt(&mut self, t: &ast::Type, allow_optional: bool) -> (Ty, usize) {
         let written = self.values_written();
         let out = self.lower_ty_in(t, allow_optional);
+        self.note_error(&out.0, t.span);
         if out.0.is_error() {
             self.forget_values(written);
         }
