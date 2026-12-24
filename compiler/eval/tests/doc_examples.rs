@@ -802,6 +802,41 @@ fn a_project_whose_text_is_wrong_fails_its_examples() {
 }
 
 #[test]
+fn an_outcomes_type_has_no_extra_brackets() {
+    // #no_bracketed_names, #outcome_words: a stated type is read as any other
+    let text = |lines: &str| {
+        format!(
+            ";: Gives one.\n;: example main:\n{lines}(define uno = {{fn |-> u8| 1}})\n\
+             (define main = {{fn |-> Unit| ()}})\n"
+        )
+    };
+    let wrong = "error (type): u8 takes no type arguments; write u8";
+    for line in [
+        ";:   (uno)  ; type: [u8]\n",
+        ";:   (uno)  ; type: [[u8]]\n",
+        ";:   (let a = (uno))  ; a : [u8]\n",
+        ";:   (let a : [u8] = (uno))  ; a : u8\n",
+    ] {
+        let report = test_text(&text(line)).render();
+        assert_eq!(report.matches("error (").count(), 1, "{line}{report}");
+        assert!(report.contains(wrong), "{line}{report}");
+        assert!(report.ends_with("0 passed, 1 failed\n"), "{line}{report}");
+    }
+    for line in [
+        ";:   (uno)  ; type: u8\n",
+        ";:   (let a : [u8] = (uno))  ; error: type\n",
+    ] {
+        let report = test_text(&text(line));
+        assert_eq!(
+            (report.passed(), report.failed()),
+            (1, 0),
+            "{line}{}",
+            report.render()
+        );
+    }
+}
+
+#[test]
 fn an_error_in_an_examples_code_is_its_own() {
     // #errors_stated: an error in its text or in its values has one report,
     // which an error: may state

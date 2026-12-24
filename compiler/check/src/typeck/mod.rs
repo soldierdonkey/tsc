@@ -503,6 +503,7 @@ impl<'a> Checker<'a> {
             && main
             && !self.main_fits(&t, a.span)
         {
+            self.take_back_type_brackets(a);
             t = Ty::Error;
         }
         if !self.define_values.contains_key(&id) {
@@ -593,7 +594,14 @@ impl<'a> Checker<'a> {
 
     fn lower_ty_in(&mut self, t: &ast::Type, allow_optional: bool) -> (Ty, usize) {
         match &t.kind {
-            ast::TypeKind::Name(name) => (self.named_type(name, &[], t.span), 0),
+            ast::TypeKind::Name(name) => {
+                let ty = self.named_type(name, &[], t.span);
+                // a name that is wrong by itself has the report that says why
+                if !ty.is_error() {
+                    self.no_brackets(t);
+                }
+                (ty, 0)
+            }
             ast::TypeKind::App { head, args } => (self.named_type(head, args, t.span), 0),
             ast::TypeKind::Fn {
                 forall,
@@ -723,6 +731,20 @@ impl<'a> Checker<'a> {
                 category::TYPE,
                 span,
                 format!("{what} takes no type arguments"),
+            );
+        }
+    }
+
+    /// Reports the brackets around a name that is right without them
+    /// (`#no_bracketed_names`). The type is still what the name says, so
+    /// nothing follows from the error.
+    fn no_brackets(&mut self, t: &ast::Type) {
+        if let (ast::TypeKind::Name(name), Some(span)) = (&t.kind, t.brackets) {
+            let what = name_text(name);
+            self.error(
+                category::TYPE,
+                span,
+                format!("{what} takes no type arguments; write {what}"),
             );
         }
     }
@@ -1219,15 +1241,17 @@ impl<'a> Checker<'a> {
             ast::TypeParam::Type(id) => (id, Kind::Type),
             ast::TypeParam::Value { name, kind, .. } => {
                 let k = match &kind.kind {
-                    ast::TypeKind::Name(n) if name_text(n) == "usize" => Kind::Usize,
-                    ast::TypeKind::Name(n) if name_text(n) == "bool" => Kind::Bool,
-                    _ => {
-                        // #value_parameter_kinds
-                        self.error(category::TYPE, kind.span, "the kinds are usize and bool");
-                        Kind::Usize
-                    }
+                    ast::TypeKind::Name(n) if name_text(n) == "usize" => Some(Kind::Usize),
+                    ast::TypeKind::Name(n) if name_text(n) == "bool" => Some(Kind::Bool),
+                    _ => None,
                 };
-                (name, k)
+                if k.is_some() {
+                    self.no_brackets(kind);
+                } else {
+                    // #value_parameter_kinds
+                    self.error(category::TYPE, kind.span, "the kinds are usize and bool");
+                }
+                (name, k.unwrap_or(Kind::Usize))
             }
         };
         let name = ident.name.clone();
@@ -1558,6 +1582,16 @@ impl<'a> Checker<'a> {
             return;
         }
         let about = |d: &Diagnostic| d.category == category::BRACKET && d.span == e.span;
+        if let Some(i) = self.diags.iter().rposition(about) {
+            self.diags.remove(i);
+        }
+    }
+
+    /// Takes back the report on the brackets around a type's name, where a
+    /// function type is wanted and that type is none. One is written in [ ], so
+    /// the brackets are right there, and the type is the one mistake.
+    fn take_back_type_brackets(&mut self, t: &ast::Type) {
+        let about = |d: &Diagnostic| d.category == category::TYPE && Some(d.span) == t.brackets;
         if let Some(i) = self.diags.iter().rposition(about) {
             self.diags.remove(i);
         }

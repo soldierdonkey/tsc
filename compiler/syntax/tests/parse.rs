@@ -2,7 +2,7 @@
 //! names the id it checks.
 
 use syntax::ast::*;
-use syntax::{Diagnostic, FileId, parse_module};
+use syntax::{Diagnostic, FileId, Span, parse_module};
 
 fn parse(text: &str) -> (Vec<Item>, Vec<Diagnostic>) {
     let mut diags = Vec::new();
@@ -247,9 +247,54 @@ fn function_type_syntax() {
             ..
         }
     ));
-    // #one_argument_per_bracket: [u32] is u32
-    let ty = define_type("(define x : [u32] = 1)");
-    assert!(matches!(ty.kind, TypeKind::Name(_)));
+}
+
+#[test]
+fn a_name_alone_in_brackets_is_kept() {
+    // #no_bracketed_names: the type pass needs the brackets for its report
+    let at = |text: &str, s: Span| text[s.start as usize..s.end as usize].to_string();
+    let written = |text: &str, ty: &Type| ty.brackets.map(|s| at(text, s));
+    for (ty, want) in [
+        ("u32", None),
+        ("[u32]", Some("[u32]")),
+        ("[[u32]]", Some("[[u32]]")),
+        ("[List u32]", None),
+        ("[u32 -> u32]", None),
+        ("[-> u32]", None),
+    ] {
+        let text = format!("(define x : {ty} = 1)");
+        let got = define_type(&text);
+        assert_eq!(written(&text, &got).as_deref(), want, "{ty}");
+        assert_eq!(at(&text, got.span), ty);
+    }
+    let text = "(define x : [List [u32] i32] = 1)";
+    let TypeKind::App { args, .. } = define_type(text).kind else {
+        panic!()
+    };
+    assert_eq!(written(text, &args[0]).as_deref(), Some("[u32]"));
+    assert_eq!(written(text, &args[1]), None);
+    // #one_argument_per_bracket: the [ ] after a name are not the type's
+    for (text, want) in [
+        ("(list [u32] 1)", None),
+        ("(list [[u32]] 1)", Some("[u32]")),
+        ("(list [[[u32]]] 1)", Some("[[u32]]")),
+        ("(list [[List u32]])", None),
+    ] {
+        let ExprKind::Call { callee, .. } = expr(text).kind else {
+            panic!()
+        };
+        let ExprKind::Name { type_args, .. } = callee.kind else {
+            panic!()
+        };
+        assert_eq!(written(text, &type_args[0]).as_deref(), want, "{text}");
+    }
+    // a name in brackets is not the head of an applied type
+    for ty in ["[[List] u32]", "[[u32] i32]", "[List [[List] u32]]"] {
+        error_with(
+            &format!("(define x : {ty} = 1)"),
+            "a type with arguments starts with its name",
+        );
+    }
 }
 
 #[test]

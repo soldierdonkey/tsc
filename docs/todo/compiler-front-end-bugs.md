@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 25/31 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 26/31 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -48,7 +48,7 @@ only the spec has to say.
 | [Supertraits that are not bare, or go in a cycle](#supertraits-that-are-not-bare-or-go-in-a-cycle) | Fixed: it was accepted, and might never finish compiling | `typeck/items.rs`, `bare_supertrait`; `typeck/supertraits.rs`, `cut_cycles` |
 | [A main that is no fn literal](#a-main-that-is-no-fn-literal) | Fixed: a valid program crashed the interpreter, and an invalid one was accepted, or crashed it too | `typeck/mod.rs`, `check_define`; `compiler/eval/src/interp.rs`, `run_main` |
 | [Lt or Le outside a bound](#lt-or-le-outside-a-bound) | Fixed: it was accepted, and could crash the interpreter. So was a special form, list or array that is copied or matched | `typeck/expr.rs`, `name_expr` |
-| [Brackets around a type that takes no arguments](#brackets-around-a-type-that-takes-no-arguments) | Accepted, and the spec does not say | not looked for yet |
+| [Brackets around a type that takes no arguments](#brackets-around-a-type-that-takes-no-arguments) | Fixed: it was accepted, and the spec allowed it | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs`, `lower_ty_in` |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | The message is wrong | `typeck/lookup.rs`, `nobody_gave` |
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | The message is wrong | `typeck/call.rs`, `apply` |
 | [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | The category and the message are wrong | `typeck/expr.rs`, `settled` |
@@ -994,11 +994,16 @@ reach the stop now.
 (define main = {fn |-> Unit| (print (to_string x))})
 ```
 
-It prints `1`: `[u8]` is read as u8 with no type arguments. So are `[[u8]]`,
-`[S]` for a struct with no parameters, and an alias of u8 in brackets. As
-[decided](#decisions), it is an error, such as "u8 takes no type arguments;
-write u8", and the spec says so. Brackets that give a type argument in a call,
-as in `(list [u8] 1 2)`, stay as they are.
+Fixed. It printed `1`: the parser dropped the brackets, so `[u8]` was read as
+u8. As [decided](#decisions), it is an error, "u8 takes no type arguments; write
+u8" (`#no_bracketed_names`). So are `[[u8]]`, with one report, `[S]` for a
+struct with no parameters, an alias of u8 in brackets, a type parameter as in
+`|x : [T] -> T|`, and the kind in `(N : [usize])`. Nothing else is reported for
+it, since the type is still u8. `[[List] u8]` was read as `[List u8]`, and is an
+error of the parser. Brackets that give a type argument in a call, as in
+`(list [u8] 1 2)`, stay as they are. `(list [[u8]] 1 2)` is an error.
+
+Other brackets that add nothing in a type are still accepted: open question e.
 
 ### As given, when nobody gave it
 
@@ -1275,7 +1280,7 @@ One commit or a few for each, with a test that fails before the fix.
       list there.
 - [x] [A main that is no fn literal](#a-main-that-is-no-fn-literal).
 - [x] [Lt or Le outside a bound](#lt-or-le-outside-a-bound).
-- [ ] [Brackets around a type that takes no
+- [x] [Brackets around a type that takes no
       arguments](#brackets-around-a-type-that-takes-no-arguments).
 - [ ] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
 - [ ] [A second report for an open value
@@ -1305,9 +1310,10 @@ One commit or a few for each, with a test that fails before the fix.
   `compiler/eval/src/lib.rs`, `compiler/eval/src/examples.rs`
 - Tests in `compiler/check/tests/` and `compiler/eval/tests/`
 - `compiler/README.md`
-- `spec/generics.tscd`, for what uses a generic function as a value and for a
-  header with no parameters, and `spec/conventions.tscd`, for examples that are
-  only one
+- `spec/generics.tscd`, for what uses a generic function as a value, for a
+  header with no parameters and for brackets around a type's name,
+  `spec/lexical.tscd`, for one example that had such brackets, and
+  `spec/conventions.tscd`, for examples that are only one
 - `spec/types.tscd`, for the kinds in a forall list
 - `spec/declarations.tscd`, for a default that builds its own type, for an
   alias in an impl's input, for an alias's forall list, for a value that an
@@ -1378,6 +1384,29 @@ None blocks a step.
   - (b) The warning of `#shadowing`, once lints are built.
 
   Leaning: (a). Under a type parameter named Lt, the bound can't be written.
+- [ ] **e. Other brackets that add nothing in a type.** Are they errors too, as
+  in `x : [[List u8]]`, `[[u8 -> u8]]` and `[Array u8 [4]]`? The forms at
+  `#types_parameters_fields` have none of them, but no rule says that they are
+  errors, and `#no_bracketed_names` speaks only of types that take no type
+  arguments. The compiler reads them as if the extra brackets were not there,
+  and does so until this is settled. `(list [[List u8]])` is not in question:
+  a type argument is a type in [ ] or a bracketed type as it is.
+  - (a) Errors under the same rule: "write [List u8]", "write 4".
+  - (b) Leave them, and say so at `#no_bracketed_names`.
+
+  Leaning: (a), since they say as little as those of `[u8]`. No program in the
+  repo writes one.
+- [ ] **f. A name before @ that a top-level or built-in name has.** `#shadowing`
+  says that a pattern never hides such a name, since there it compares
+  (`#unpinned_name`). But the name before @ always binds
+  (`#no_pin_before_at`). So with `(define z = 5)`, `(match 1 z @ _ => z)` gives
+  1: the z of the pattern hides the define. It stays so until this is settled.
+  - (a) `#shadowing` makes an exception for the name before @, which hides the
+    other one with the warning of that rule.
+  - (b) Such a name before @ is an error.
+
+  Leaning: (a). The name before @ then binds always, as `#no_pin_before_at`
+  says, and a new top-level name breaks no pattern.
 
 ## Notes
 
@@ -2234,3 +2263,24 @@ None blocks a step.
   types or names of any module, and `#example_checking`, "compiles each example
   with its module"). So `tsym test` repeats the error for each example, as it
   does for those.
+- 2026-12-24, what stands for a type in brackets that has an error: Inferred:
+  the type that the name says, so nothing follows from the error (mirrors
+  `no_args` in `typeck/mod.rs`, for `[u8 i32]`).
+- 2026-12-24, which names may not be in brackets: Inferred: a type parameter too
+  (mirrors "T takes no type arguments" for `[T u8]`, in `named_type`), and the
+  kind of a value parameter (mirrors `#value_parameter_syntax`). A name that is
+  wrong for another reason keeps the report that says why: `[NoSuch]`, `[List]`
+  and `[Show]` have the ones they had.
+- 2026-12-24, `[[u8]]`: Inferred: it is one mistake, reported at the outer
+  brackets, or in a call's type argument at those inside the call's own (mirrors
+  `#one_argument_per_bracket`).
+- 2026-12-24, `[[List] u8]`: Inferred: "a type with arguments starts with its
+  name" (mirrors the parser's report for `[[List u8] i32]`).
+- 2026-12-24, brackets where a function type is wanted, as in
+  `(trait [Q T] q : [u8])` and `(define main : [Unit] = ...)`: Inferred: that
+  the type is no function type is the one report, since a function type is
+  written in brackets (mirrors the Note on a value in the wrong bracket). If an
+  annotation and its value differ, as in `(define x : [u8] = "s")`, both reports
+  stay: correcting one leaves the other.
+- 2026-12-24, the category of the report: Inferred: `type` (mirrors "takes no
+  type arguments"; `bracket` is for ( ) and { }, `#wrong_bracket`).

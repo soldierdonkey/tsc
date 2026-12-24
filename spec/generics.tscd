@@ -251,9 +251,17 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;   (first_or [i32] xs 0) calls first_or [i32]. A [ ] directly after a name
 ;   belongs to that name, so in (combine [i32] 2 3 + [i32]) the second [i32]
 ;   belongs to +.
-; - #one_argument_per_bracket Each [ ] holds exactly one type or one value
-;   argument (#value_arguments): [u32], [List i32], [u32 -> u32], [4]. A
-;   bracketed type with no arguments is that type, so [u32] is u32.
+; - #one_argument_per_bracket Each [ ] after a name holds exactly one type
+;   or one value argument (#value_arguments): [u32], [List i32],
+;   [u32 -> u32], [4].
+; - #no_bracketed_names Where a type is expected, one that takes no type
+;   arguments is its name alone: x : u32, never x : [u32]. That holds for
+;   built-in types, structs, enums, aliases and type parameters, and inside
+;   another type: [List u32], never [List [u32]]. The [ ] after a name are
+;   not part of the type argument in them, so (list [u32] 7) is fine, and
+;   (list [[u32]] 7) is an error.
+;   why?: [ ] in a type then always say that a name is given arguments, or
+;   that the type is a function's
 ; - #omitted_type_arguments A call of a generic function may leave type
 ;   arguments out. The ones it writes fill the forall list from the
 ;   left, and the call's arguments settle the rest. To give a later
@@ -349,6 +357,15 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
 (pair_up [i32] [string] [bool] 1 "one")  ; error: pair_up takes two type arguments  [#omitted_type_arguments]
 (pair_up [i32 string] 1 "one")
     ; error: [i32 string] reads as i32 applied to string; one type per [ ]  [#one_argument_per_bracket]
+(let bare : u32 = 7)               ; ok: the type is its name alone            [#no_bracketed_names]
+(let wrapped : [u32] = 7)
+    ; error: u32 takes no type arguments; write u32  [#no_bracketed_names]
+(let inner : [List [u32]] = (list [u32] 7))
+    ; error: u32 takes no type arguments; write u32  [#no_bracketed_names]
+(list [[u32]] 7)
+    ; error: the outer [ ] hold the type argument, and u32 takes none  [#no_bracketed_names]
+{fn [forall T] |x : [T] -> T| x}
+    ; error: T takes no type arguments; write T  [#no_bracketed_names]
 (identity [Employee] jane)         ; returns: jane; [Employee] is the type    [#type_arguments_in_calls]
 (identity Employee jane)
     ; error: identity takes one argument; here Employee is the constructor, a value  [#type_arguments_in_calls]

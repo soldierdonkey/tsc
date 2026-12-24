@@ -211,6 +211,10 @@ pub struct Param {
 pub struct Type {
     pub kind: TypeKind,
     pub span: Span,
+    /// The brackets around a name that stands alone in them, where a type is
+    /// expected: an error if the name is a type's (`#no_bracketed_names`). The
+    /// [ ] of a type argument after a name are not among them.
+    pub brackets: Option<Span>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

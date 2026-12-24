@@ -723,6 +723,7 @@ impl<'t> Parser<'t, '_> {
                 Ok(Type {
                     span: name.span,
                     kind: TypeKind::Name(name),
+                    brackets: None,
                 })
             }
             Some(TokenKind::Open(Delim::Bracket)) => self.bracket_type(),
@@ -750,13 +751,21 @@ impl<'t> Parser<'t, '_> {
         Ok(name)
     }
 
-    /// `[...]`: a function type, an applied type, or one type or value
-    /// argument (`#function_type_syntax`, `#one_argument_per_bracket`).
+    /// `[...]` where a type is expected: a function type or an applied type. A
+    /// name that is alone in them keeps its brackets (`#no_bracketed_names`).
     fn bracket_type(&mut self) -> PResult<Type> {
+        let ty = self.type_argument()?;
+        let brackets = matches!(ty.kind, TypeKind::Name(_)).then_some(ty.span);
+        Ok(Type { brackets, ..ty })
+    }
+
+    /// `[...]` after a name: a function type, an applied type, or one type or
+    /// value argument (`#function_type_syntax`, `#one_argument_per_bracket`).
+    fn type_argument(&mut self) -> PResult<Type> {
         let start = self.pos;
         let close = self.matching[start];
         let span = self.span_of(start, close);
-        let kind = self.group(|p, close| {
+        let (kind, brackets) = self.group(|p, close| {
             let forall = if p.at_forall() {
                 Some(Box::new(p.forall()?))
             } else {
@@ -790,11 +799,12 @@ impl<'t> Parser<'t, '_> {
                 params.push(FnTypeParam { ty, optional });
             }
             if let Some(output) = output {
-                return Ok(TypeKind::Fn {
+                let kind = TypeKind::Fn {
                     forall,
                     params,
                     output: Box::new(output),
-                });
+                };
+                return Ok((kind, None));
             }
             if let Some(forall) = forall {
                 p.error(
@@ -814,12 +824,12 @@ impl<'t> Parser<'t, '_> {
                     p.error(span, "[ ] holds a type");
                     Err(())
                 }
-                (Some(one), 0) => Ok(one.kind),
-                (Some(head), _) => match head.kind {
-                    TypeKind::Name(head) => Ok(TypeKind::App {
-                        head,
-                        args: types.collect(),
-                    }),
+                (Some(one), 0) => Ok((one.kind, one.brackets)),
+                (Some(head), _) => match (head.kind, head.brackets) {
+                    (TypeKind::Name(head), None) => {
+                        let args = types.collect();
+                        Ok((TypeKind::App { head, args }, None))
+                    }
                     _ => {
                         p.error(head.span, "a type with arguments starts with its name");
                         Err(())
@@ -827,7 +837,11 @@ impl<'t> Parser<'t, '_> {
                 },
             }
         })?;
-        Ok(Type { kind, span })
+        Ok(Type {
+            kind,
+            span,
+            brackets,
+        })
     }
 
     /// One part of a bracketed type: a type, or a value argument
@@ -840,6 +854,7 @@ impl<'t> Parser<'t, '_> {
                 Ok(Type {
                     span: name.span,
                     kind: TypeKind::Name(name),
+                    brackets: None,
                 })
             }
             Some(TokenKind::Open(Delim::Bracket)) => self.bracket_type(),
@@ -848,6 +863,7 @@ impl<'t> Parser<'t, '_> {
                 Ok(Type {
                     span,
                     kind: TypeKind::Literal(Literal::Number(n.clone())),
+                    brackets: None,
                 })
             }
             Some(TokenKind::Bool(b)) => {
@@ -855,6 +871,7 @@ impl<'t> Parser<'t, '_> {
                 Ok(Type {
                     span,
                     kind: TypeKind::Literal(Literal::Bool(*b)),
+                    brackets: None,
                 })
             }
             // (+ N 1) (#value_operators)
@@ -871,6 +888,7 @@ impl<'t> Parser<'t, '_> {
                 Ok(Type {
                     span: self.span_of(start, self.pos - 1),
                     kind: TypeKind::Op { op, operands },
+                    brackets: None,
                 })
             }
             Some(TokenKind::Open(Delim::Brace)) => {
@@ -1096,7 +1114,7 @@ impl<'t> Parser<'t, '_> {
         let mut span = name.span;
         let mut type_args = Vec::new();
         while self.at(&TokenKind::Open(Delim::Bracket)) {
-            let ty = self.bracket_type()?;
+            let ty = self.type_argument()?;
             span = span.to(ty.span);
             type_args.push(ty);
         }

@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{follows, typed};
+use common::{follows, typed, typed_files};
 
 fn assert_errors(t: &common::Typed, want: &[&str]) {
     assert_eq!(t.errors, want, "\n{}", t.reports.join("\n"));
@@ -203,6 +203,237 @@ fn too_many_type_arguments_are_an_error() {
         t.reports[0],
         "src/main.tsc:3: error (type): pair_up takes two type arguments"
     );
+}
+
+/// Where a type may be written, one place on a line, with `$` for the type u8.
+const TYPE_PLACES: &str = "\
+(define ann : $ = 1)
+(define let_ann = {fn |-> Unit| (do (let x : $ = 1) (debug x))})
+(define let_inner = {fn |-> Unit| (do (let x : [List $] = (list [u8] 1)) (debug x))})
+(define param = {fn |x : $ -> Unit| ()})
+(define param_default = {fn |x : $ = 1 -> Unit| ()})
+(define called = {fn |-> u8| ({fn |x : $ -> u8| x} 1)})
+(define output = {fn |-> $| 1})
+(define looped = (loop |i : $ = 0 -> u8| (if (> i 3_u8) i (recur (+ i 1_u8)))))
+(struct Field |a : $|)
+(struct [Generic T] |a : $ b : T|)
+(enum Kinds One |a : $| Two)
+(type Alias = $)
+(type [Paired T] = [Pair $ T])
+(define argument = {fn |x : [Option $] -> Unit| ()})
+(define items = {fn |x : [Array $ 2] -> Unit| ()})
+(define fn_param = {fn |g : [$ -> Unit] -> Unit| ()})
+(define fn_output = {fn |g : [-> $] -> Unit| ()})
+(type GenericFn = [[forall T] T $ -> T])
+(define bound = {fn [forall T with [Widen T $]] |x : T -> Unit| ()})
+(type AliasBound = [[forall T with [Widen T $]] T -> T])
+(impl [A $] a = {fn |x : u8 -> u8| x})
+(impl [B [List $]] b = {fn |x : [List u8] -> u8| 1})
+(impl [C u8] c = {fn |x : $ -> u8| x})
+(trait [D T] d : [T -> $])
+(trait [E T] e = {fn |x : T -> $| 1})
+(define in_argument = {fn |-> Unit| (debug (list [List $]))})
+";
+
+/// What the places use, on one line.
+const TYPE_PLACES_USE: &str = "(trait [A T] a : [T -> u8]) \
+    (trait [B T] b : [T -> u8]) (trait [C T] c : [T -> u8])\n";
+
+/// The same for a type argument, with `$` for u8 in the brackets of a call.
+const ARGUMENT_PLACES: &str = "\
+(define items = {fn |-> Unit| (debug (list [$] 1))})
+(define function = + [$])
+(define constructor = Option.Some [$])
+(define variant = {fn |-> Unit| (debug (Option.None [$]))})
+(define accessor = {fn |p : [Pair u8 i32] -> Unit| (debug (Pair.first [$] p))})
+(define cast = {fn |-> Unit| (debug (as [$] 1_u8))})
+(define parsed = {fn |-> Unit| (debug (parse [$] \"1\"))})
+";
+
+#[test]
+fn a_type_that_takes_no_arguments_has_no_brackets() {
+    // #no_bracketed_names: one report for each, and nothing follows from it
+    let message = "error (type): u8 takes no type arguments; write u8";
+    for (places, wrong) in [
+        (TYPE_PLACES, ["[u8]", "[[u8]]"]),
+        (ARGUMENT_PLACES, ["[u8]", "[[u8]]"]),
+    ] {
+        let with = |ty: &str| {
+            let mut t = typed(&format!("{TYPE_PLACES_USE}{}", places.replace('$', ty)));
+            let line = |r: &String| r.split(':').nth(1).and_then(|n| n.parse::<usize>().ok());
+            t.reports.sort_by_key(line);
+            t.reports
+        };
+        assert_eq!(with("u8"), [""; 0]);
+        for ty in wrong {
+            let want: Vec<String> = (0..places.lines().count())
+                .map(|i| format!("src/main.tsc:{}: {message}", i + 2))
+                .collect();
+            assert_eq!(with(ty), want, "{ty}");
+        }
+    }
+    // a struct, an enum, an alias, a type parameter and a value's kind too, and
+    // the whole of two pairs of brackets is one mistake
+    let items = "(struct S |a : u8|) (enum E A B) (type B = u8) (type F = [u8 -> u8]) \
+                 (type [G T] = [List T]) (trait [Show T] show : [T -> u8])\n";
+    for (text, name) in [
+        ("(define f = {fn |x : [S] -> u8| x.a})", "S"),
+        ("(define f = {fn |x : [List [[E]]] -> Unit| ()})", "E"),
+        ("(define x : [B] = 1)", "B"),
+        ("(define f : [F] = {fn |x : u8 -> u8| x})", "F"),
+        ("(define f = {fn |-> [Unit]| ()})", "Unit"),
+        ("(define f = {fn |-> [Never]| (panic)})", "Never"),
+        ("(define x : [ParseError] = (panic))", "ParseError"),
+        // the call settles T still
+        (
+            "(define f = {fn [forall T] |x : [T] -> T| x}) (define a : i32 = (f 1))",
+            "T",
+        ),
+        ("(struct [Q T] |a : [T]|) (define q = (Q a = 1))", "T"),
+        (
+            "(type [Q T] = [T]) (define x : [Q u8] = 1) (define y : [Q bool] = true)",
+            "T",
+        ),
+        ("(trait [Q T] with [Show [T]])", "T"),
+        ("(trait [Q T] q : [[T] -> u8])", "T"),
+        (
+            "(impl [forall T] [Show [G [T]]] show = {fn |x : [List T] -> u8| 1})",
+            "T",
+        ),
+        (
+            "(define f = {fn [forall (N : [usize])] |x : [Array u8 N] -> Unit| ()})",
+            "usize",
+        ),
+        ("(struct [Q (N : [[bool]])] |x : u8|)", "bool"),
+        // its error stands for the type, so a use has no second one
+        (
+            "(type Q = [u8]) (define x : Q = 1) (define y : [List Q] = (list x))",
+            "u8",
+        ),
+    ] {
+        let t = typed(&format!("{items}{text}"));
+        let want =
+            format!("src/main.tsc:2: error (type): {name} takes no type arguments; write {name}");
+        assert_eq!(t.reports, [want], "{text}");
+    }
+    // two mistakes: correcting one leaves the other
+    for (text, other) in [
+        ("(define x : [u8] = \"s\")", "2 type_mismatch"),
+        ("(define f : [u8] = {fn |-> u8| 1})", "2 type_mismatch"),
+        ("(type Q = [[u8] -> [u8]])", "2 type"),
+        ("(trait [Q T] with [Show [u8]])", "2 type"),
+    ] {
+        let t = typed(&format!("{items}{text}"));
+        assert_errors(&t, &["2 type", other]);
+    }
+    // a struct of another module, by its prefix
+    let t = typed_files(&[
+        (
+            "main",
+            "(mod geo::shapes)\n\
+             (define f = {fn |x : [shapes::Dot] -> u8| x.a})\n\
+             (define main = {fn |-> Unit| (debug (f (shapes::Dot a = 1)))})\n",
+        ),
+        ("geo::shapes", "(struct Dot |a : u8|)\n(export Dot)\n"),
+    ]);
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:2: error (type): shapes::Dot takes no type arguments; write shapes::Dot"]
+    );
+}
+
+#[test]
+fn brackets_that_are_not_around_a_types_name() {
+    // #type_identifiers, #one_argument_per_bracket, #no_bracketed_names
+    let items = "(struct S |a : u8|) (type B = u8) (type [G T] = [List T]) \
+                 (trait [Show T] show : [T -> u8]) (type Bad = NoSuch) \
+                 (struct [Wrong] |a : u8|) (struct [V (N : usize)] |n : usize|) \
+                 (define id = {fn [forall T] |x : T -> T| x})\n";
+    let alone = typed(items).reports;
+    assert_eq!(alone.len(), 2, "{}", alone.join("\n"));
+    for text in [
+        "(define f : [u8 -> u8] = id [u8])",
+        "(define f : [-> u8] = {fn |-> u8| 1})",
+        "(type P = [[forall T] T -> T])",
+        "(define x : [List u8] = (list [u8] 1 2))",
+        "(define x : [G u8] = (list [u8] 1))",
+        "(define x = (list [[List u8]]))",
+        "(define f = {fn [forall (N : usize)] |x : [Array u8 N] -> Unit| \
+             (debug (Option.None [[Array u8 (+ N 1)]]))})",
+        "(define f = {fn [forall (N : usize) with [Show [Array u8 N]] [Lt 0 N]] \
+             |x : [Array u8 N] -> usize| (value_of [N])})",
+        "(define x = (value_of [4]))",
+        "(define f = {fn [forall (N : usize)] |x : [Array u8 N] -> usize| \
+             (value_of [(+ N 1)])})",
+        "(define x = (V [4] n = 1))",
+        "(define x = (id [B] 1))",
+        "(define x = id [u8])",
+        // the header has its report, and the use none
+        "(define f = {fn |x : [Wrong] -> Unit| ()})",
+        "(define f = {fn |x : [Bad] -> Unit| ()})",
+    ] {
+        let t = typed(&format!("{items}{text}"));
+        assert_eq!(t.reports, alone, "{text}");
+    }
+    // these have the report that says more, and no other
+    for (text, want) in [
+        ("(define x : [NoSuch2] = 1)", "NoSuch2 is not bound"),
+        ("(define x : [u8 i32] = 1)", "u8 takes no type arguments"),
+        (
+            "(define x : [List] = (list 1))",
+            "List takes one type argument",
+        ),
+        ("(define x : [G] = (list 1))", "G takes one type argument"),
+        ("(define x : [Show] = 1)", "Show is a trait, not a type"),
+        (
+            "(define x : [Lt] = 1)",
+            "Lt is a built-in bound, not a type",
+        ),
+        ("(define x : [id] = 1)", "id is not a type"),
+        (
+            "(define x : [4] = 1)",
+            "a value argument is not a type here",
+        ),
+        (
+            "(define f = {fn [forall (N : usize)] |x : [N] -> Unit| ()})",
+            "N is a value parameter, not a type",
+        ),
+        (
+            "(define f = {fn |x : [Array u8 [B]] -> Unit| ()})",
+            "N expects a usize value, found the type B",
+        ),
+        (
+            "(define f = {fn [forall T with [Show]] |x : T -> Unit| ()})",
+            "Show takes one type argument",
+        ),
+        (
+            "(define f = {fn [forall (N : [u8])] |x : [Array u8 N] -> Unit| ()})",
+            "the kinds are usize and bool",
+        ),
+        ("(define x = (S [u8] a = 1))", "S takes no type arguments"),
+        (
+            "(define x = (id [u8] [[u8]] 1))",
+            "id takes one type argument",
+        ),
+        // a function type is wanted, and written as one its brackets are right
+        (
+            "(trait [Q T] q : [u8])",
+            "a trait holds only methods, and u8 is not a function type",
+        ),
+        (
+            "(trait [Q T] q : [[T]])",
+            "a trait holds only methods, and T is not a function type",
+        ),
+        (
+            "(define main : [Unit] = {fn |-> Unit| ()})",
+            "expected a [-> Unit] for main, found a Unit",
+        ),
+    ] {
+        let t = typed(&format!("{items}{text}"));
+        let new: Vec<&String> = t.reports.iter().filter(|r| !alone.contains(r)).collect();
+        assert_eq!(new.len(), 1, "{text}\n{}", t.reports.join("\n"));
+        assert!(new[0].ends_with(&format!(": {want}")), "{text}\n{}", new[0]);
+    }
 }
 
 #[test]

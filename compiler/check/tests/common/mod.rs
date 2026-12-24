@@ -119,7 +119,12 @@ pub fn typed(text: &str) -> Typed {
     } else {
         format!("{text}\n{MAIN}")
     };
-    let project = project(&[("main", &text)]);
+    typed_files(&[("main", &text)])
+}
+
+/// A project of `(module path, text)` pairs through every pass.
+pub fn typed_files(files: &[(&str, &str)]) -> Typed {
+    let project = project(files);
     let c = check::check(&project);
     let errors = c
         .diagnostics

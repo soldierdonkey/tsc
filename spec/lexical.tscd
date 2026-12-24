@@ -338,7 +338,7 @@ true  ; type: bool  [#bool_literals]
 ;     word, bracket         none inside the brackets: (+ and x); one space
 ;                           outside them: first_or [i32]
 ;     separator, bracket    none inside the brackets, one space outside
-;                           them: [-> u32], -> [u32], |-> Unit|
+;                           them: [-> u32], -> [List u32], |-> Unit|
 ;     word, separator       one space: x : u32, a = 1, l @ (list ..)
 ;     word, word            one space
 ;     joiner                no space on either side: jane.dept,
