@@ -1314,12 +1314,13 @@ None blocks a step.
   - (b) Leave it, and say at `#lt_le_supertraits` that two literals are fine.
 
   Leaning: (a), since such a bound says nothing of the trait's types.
-- [ ] **c. A cycle through a function that is no fn literal.** Is it an error, as
-  in `(define main = d)` where the body of d calls main? `#define_dependencies`
-  says that a cycle is one if it reaches "a define whose value is not a
-  function". The value of main is a function here. But the compiler asks whether
-  the value is a fn literal (`Dependencies::check` in `deps.rs`), so it refuses
-  this program, "cycle main -> d -> main". It stays so until this is settled.
+- [ ] **c. A cycle through a function that is no fn literal.** Is it an error,
+  as in `(define main = d)` where the body of d calls main?
+  `#define_dependencies` says that a cycle is one if it reaches "a define whose
+  value is not a function". The value of main is a function here. But the
+  compiler asks whether the value is a fn literal (`Dependencies::check` in
+  `deps.rs`), so it refuses this program, "cycle main -> d -> main". It stays so
+  until this is settled.
   - (a) The spec says "a define whose value is not a fn literal".
   - (b) The compiler also lets through a value that is only the name of a
     function, since reading a name runs nothing.
@@ -2143,9 +2144,9 @@ None blocks a step.
   program or in a doc example (mirrors `check_main` in `resolve.rs`, which
   reports it).
 - 2026-12-24, what the value of an example's main prints, or a panic in it:
-  Inferred: it counts for `prints:` and `panics:` (mirrors `#outcome_words`, "the
-  item writes X", where the item is main's define). `#outcome_placement` says
-  so.
+  Inferred: it counts for `prints:` and `panics:` (mirrors `#outcome_words`,
+  "the item writes X", where the item is main's define). `#outcome_placement`
+  says so.
 - 2026-12-24, a value in the wrong bracket whose type is wrong too, as in
   `(define main = {print "hi"})`: it had two reports, and the advice of one, to
   write it in ( ), was no help. Inferred: if a function is wanted and the value
