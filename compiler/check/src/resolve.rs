@@ -782,9 +782,8 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    /// Resolves a name and records it. `with_locals` is false for a pattern
-    /// name, which compares only with a top-level or built-in name
-    /// (`#unpinned_name`).
+    /// Resolves a name and records it, or reports that it is not bound. A name
+    /// that a pattern reads goes through [`Resolver::pattern_name`].
     fn resolve_name(&mut self, name: &Name, ns: Ns) -> Option<NameRes> {
         let NamePart::Ident(first) = &name.parts[0] else {
             return None;

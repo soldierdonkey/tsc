@@ -1154,11 +1154,19 @@ fn a_pin_names_what_is_bound_outside_its_pattern() {
         ),
         "11"
     );
-    // so does the arm that a ditto shares
-    assert_eq!(
-        on("", two, "(list 1 2)", "(list z ^z) => ditto (list z 7)"),
-        "1"
-    );
+    // so does the value that a ditto shares, whichever pattern matches
+    for subject in ["(list 1 2)", "(list 1 7)"] {
+        assert_eq!(
+            shown(
+                "",
+                &format!(
+                    "(do (let z = 2) (match {subject} (list z ^z) => ditto (list z 7) => (+ z 10) _ => 0))"
+                )
+            ),
+            "11",
+            "{subject}"
+        );
+    }
     // a type's name before @ does not hide the constructors in the pattern
     assert_eq!(
         on("", "", "(Option.Some 3)", "Option @ (Option.Some 3)"),
