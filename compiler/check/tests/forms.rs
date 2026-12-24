@@ -581,6 +581,25 @@ fn a_bare_variant_with_no_fields_is_uncalled() {
 }
 
 #[test]
+fn a_bare_variant_in_a_list_whose_item_type_is_given() {
+    // #uncalled_variant: the item type is from an item only if none is given
+    let t = typed(
+        "(enum W Fist Sword)
+(define a = (list [W] W.Fist))
+(define b = (list [W] (W.Sword) W.Fist))
+(define c = (array [W] W.Fist))
+(define d = (list (W.Sword) W.Fist))
+(define e = (array (W.Sword) (W.Fist) W.Fist))",
+    );
+    let given = "W.Fist is a constructor, a [-> W], where a W is expected; write (W.Fist)";
+    let settled = "W.Fist is a constructor; T is W from (W.Sword); write (W.Fist)";
+    let says = [given, given, given, settled, settled];
+    let line = |(i, says)| format!("src/main.tsc:{}: error (uncalled_variant): {says}", i + 2);
+    let want: Vec<String> = says.iter().enumerate().map(line).collect();
+    assert_eq!(t.reports, want);
+}
+
+#[test]
 fn defines_that_need_each_others_types() {
     // #annotation_optional, #annotation_cycles
     let t = typed(

@@ -1049,7 +1049,9 @@ impl<'a> Checker<'a> {
                 }
                 Some((t, from)) if !ty::fits(&v.ty, t, &self.traits) => {
                     let t = t.clone();
-                    if let Some(call) = self.uncalled_variant(&v, &t) {
+                    if given.is_some() {
+                        self.coerce(&v, &t, "an item");
+                    } else if let Some(call) = self.uncalled_variant(&v, &t) {
                         let from = self.src(*from);
                         self.error(
                             category::UNCALLED_VARIANT,
@@ -1059,8 +1061,6 @@ impl<'a> Checker<'a> {
                                 self.show(&t)
                             ),
                         );
-                    } else if given.is_some() {
-                        self.coerce(&v, &t, "an item");
                     } else {
                         // either item may be the wrong one, so a report on the
                         // bracket of this one stays
