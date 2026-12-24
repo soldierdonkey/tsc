@@ -485,6 +485,15 @@ impl<'a> Checker<'a> {
                     );
                     return ir::Expr::error(span);
                 }
+                BuiltinKind::Bound => {
+                    // #lt_le_built_in
+                    self.error(
+                        category::TYPE,
+                        span,
+                        format!("{what} is a built-in bound, not a value"),
+                    );
+                    return ir::Expr::error(span);
+                }
                 // name resolution reported it
                 _ => return ir::Expr::error(span),
             },

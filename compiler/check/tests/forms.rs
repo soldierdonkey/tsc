@@ -1984,6 +1984,112 @@ fn a_shared_field_has_an_accessor() {
     );
 }
 
+/// What the items of [`reports_of_each`] use.
+const NAMES: &str = "(trait [Shape T] area : [T -> u8])
+(struct P |a : u8|)
+(define h = {fn |x : u8 -> u8| x})
+";
+
+/// The reports on each item, without the place, which is the item's line. The
+/// items are one program, after [`NAMES`], and `~` in one stands for its number.
+fn reports_of_each(items: &[String]) -> Vec<Vec<String>> {
+    let mut text = NAMES.to_string();
+    for (i, item) in items.iter().enumerate() {
+        assert!(!item.contains('\n'), "{item}");
+        text.push_str(&item.replace('~', &i.to_string()));
+        text.push('\n');
+    }
+    let mut out = vec![Vec::new(); items.len()];
+    for r in typed(&text).reports {
+        let at = r
+            .strip_prefix("src/main.tsc:")
+            .and_then(|r| r.split_once(": error "));
+        let (line, report) = at.unwrap_or_else(|| panic!("{r}"));
+        let line: usize = line.parse().unwrap();
+        let item = line.checked_sub(NAMES.lines().count() + 1);
+        out[item.unwrap_or_else(|| panic!("{r}"))].push(report.to_string());
+    }
+    out
+}
+
+#[test]
+fn a_built_in_bound_is_no_value() {
+    // #lt_le_built_in: with the reports of a trait's name, whatever stands
+    // around it
+    let items = [
+        "(define a~ = @)",
+        "(define a~ : u8 = @)",
+        "(define a~ = {fn |-> u8| @})",
+        "(define a~ = {fn |-> u8| (do @ 1)})",
+        "(define a~ = {fn |-> u8| (do (let q = @) 1)})",
+        "(define a~ = {fn |-> u8| (do (let q : u8 = @) 1)})",
+        "(define a~ = {fn |-> u8| (h @)})",
+        "(define a~ = {fn |-> u8| (h x = @)})",
+        "(define a~ = (list @ 1_u8))",
+        "(define a~ = {fn |-> u8| (if @ 1 2)})",
+        "(define a~ = {fn |-> Unit| (when true @)})",
+        "(define a~ = {fn |x : u8 -> u8| (match @ _ => 1)})",
+        "(define a~ = {fn |x : u8 -> u8| (match x 1 => @ _ => 1)})",
+        "(define a~ = {fn |x : u8 -> u8| (match x _ if @ => 1 _ => 2)})",
+        "(define a~ = {fn |x : u8 = @ -> u8| x})",
+        "(struct Q~ |x : u8 = @|)",
+        "(trait [Au T] au = {fn |x : T -> u8| @})",
+        "(define main = @)",
+        // called, with type arguments, with a field
+        "(define a~ = (@))",
+        "(define a~ = (@ 1))",
+        "(define a~ = {@ 1 2})",
+        "(define a~ = (@ [u8] 1))",
+        "(define a~ = (@ [1] [2]))",
+        "(define a~ = @ [u8])",
+        "(define a~ = @ [1] [2])",
+        "(define a~ = @.foo)",
+        "(define a~ = @.0)",
+        "(define a~ = @.foo [u8])",
+        "(define a~ = (@.foo 1))",
+        "(define a~ = (@.foo [u8] 1))",
+        // #copy_source
+        "(define a~ = (P ..@))",
+        "(define a~ = (P ..@ a = 1))",
+        // #unpinned_name, #pin_compares: each of these matched everything
+        "(define a~ = {fn |x : u8 -> u8| (match x @ => 2 _ => 1)})",
+        "(define a~ = {fn |x : u8 -> u8| (match x ^@ => 2 _ => 1)})",
+        "(define a~ = {fn |x : u8 -> u8| (match x @.foo => 2 _ => 1)})",
+        "(define a~ = {fn |x : [Option u8] -> u8| (match x (Option.Some ^@) => 2 _ => 1)})",
+    ];
+    for (name, what) in [
+        ("Shape", "a trait"),
+        ("Lt", "a built-in bound"),
+        ("Le", "a built-in bound"),
+    ] {
+        let items = items.map(|item| item.replace('@', name));
+        let want = [format!("(type): {name} is {what}, not a value")];
+        for (item, reports) in items.iter().zip(reports_of_each(&items)) {
+            assert_eq!(reports, want, "{item}");
+        }
+    }
+    // what stands beside it is still checked
+    let lt = "(type): Lt is a built-in bound, not a value";
+    let table: [(&str, &[&str]); 5] = [
+        ("(define a~ = (Lt Lt))", &[lt, lt]),
+        (
+            "(define a~ = (Lt nope))",
+            &["(name): nope is not bound", lt],
+        ),
+        (
+            "(define a~ = Lt [Nope])",
+            &["(name): Nope is not bound", lt],
+        ),
+        // a variant or a field may have the name: neither is top-level
+        ("(enum E Lt B) (define a~ = (E.Lt))", &[]),
+        ("(struct Q |Lt : u8|) (define a~ = (Q.Lt (Q Lt = 1)))", &[]),
+    ];
+    let items = table.map(|(item, _)| item.to_string());
+    for ((item, want), reports) in table.iter().zip(reports_of_each(&items)) {
+        assert_eq!(reports, *want, "{item}");
+    }
+}
+
 /// What the main of these tests is, or is not.
 const DEFINES: &str = "(define d = {fn |-> Unit| (print \"hi\")})
 (define eat = {fn |x : u8 -> Unit| ()})

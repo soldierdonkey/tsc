@@ -291,8 +291,10 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;   an error.
 ;   Both arguments are inputs.
 ; - #lt_le_built_in The compiler decides them (#bound_facts). They have no
-;   methods, and a program writes no impl of them. Lt and Le are top-level
-;   names that no program may take (#unique_top_level_names).
+;   methods, and a program writes no impl of them. They stand only in a
+;   bound and in a supertrait list, and are neither values nor types
+;   (#trait_not_a_type). Lt and Le are top-level names that no program may
+;   take (#unique_top_level_names).
 ;   why: an impl for every pair of numbers cannot be written, and a
 ;   program's impl could claim that 5 < 3
 ; - #no_equality_bound There is no equality bound, and no Gt or Ge. Two
@@ -321,6 +323,8 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 {fn [forall (A : bool) (B : bool) with [Lt A B]] |g : [Gate A] -> string| g.name}
     ; error: Lt takes usize arguments  [#lt_le_meaning]
 (impl [Lt 5 3])                  ; error: Lt is built in; a program writes no impl of it  [#lt_le_built_in]
+(define a = (Lt 1 2))            ; error: Lt is a built-in bound, not a value  [#lt_le_built_in]
+(define b : [Lt 1 2] = 1)        ; error: Lt is a built-in bound, not a type  [#lt_le_built_in]
 {fn [forall (N : usize) (M : usize) with [Gt N M]] |_ : [Dial N] -> usize| 0}
     ; error: there is no Gt; write [Lt M N]  [#no_equality_bound]
 (trait [NonEmpty T (N : usize)] given T with [Lt 0 N]
