@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 17/25 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 18/25 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -40,7 +40,7 @@ only the spec has to say.
 | [A let-bound generic fn that its bounds settle](#a-let-bound-generic-fn-that-its-bounds-settle) | Fixed: a valid use was refused | `typeck/expr.rs`, `settled` |
 | [Literal offsets on the left of a subtraction](#literal-offsets-on-the-left-of-a-subtraction) | Fixed: a valid program was refused | `ty.rs`, `norm_op` |
 | [When two lists of bounds are the same](#when-two-lists-of-bounds-are-the-same) | Fixed: a valid program was refused | `ty.rs`, `same` and `fill_errors` |
-| [An expression is at most itself](#an-expression-is-at-most-itself) | A valid program is refused, as the spec has it | `typeck/lookup.rs`, `Facts` |
+| [An expression is at most itself](#an-expression-is-at-most-itself) | Fixed: a valid program was refused, as the spec had it | `typeck/lookup.rs`, `Facts` |
 | [An alias that does not reach itself](#an-alias-that-does-not-reach-itself) | A valid program is refused | `typeck/items.rs`, `alias` |
 | [Advice that drops type arguments](#advice-that-drops-type-arguments) | The message gives advice that cannot work | `typeck/expr.rs`, `settled` |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | The message is wrong | `typeck/lookup.rs`, `nobody_gave` |
@@ -708,11 +708,18 @@ a second report too, for a wrong bound beside an error:
     (print (to_string (len (f (array 1_u8) (array 2_u8 3_u8)))))})
 ```
 
-It is refused, "[Le (+ M N) (+ M N)] is not proved". It should print `3`. The
-compiler follows the spec here: `#facts_in_scope` lists all the rules by which a
-bound may be proved, and none says that an expression is at most itself. `max`
-and `min` are proved, by other rules. As [decided](#decisions), the list gets
-the rule, and the compiler follows.
+Fixed. It was refused, "[Le (+ M N) (+ M N)] is not proved". It prints `3`. The
+compiler followed the spec: `#facts_in_scope` lists all the rules by which a
+bound may be proved, and none said that an expression is at most itself. `max`
+and `min` were proved, by other rules. As [decided](#decisions), the list has
+the rule now, and so has the compiler (`Facts::hold`).
+
+The normal form counts, so `[Le (+ N M) (+ M N)]` holds. So does
+`[Lt (+ N M) (+ N M 1)]`, since a literal in a sum is an offset, which the list
+now says of a sum of several names too. A literal on the left of a `-` is none,
+so `[Le (- 8 N) (- 9 N)]` is true but not proved. Nor is
+`[Le (+ N M) (+ N M L)]`. A `-` in the expression still needs its own bound, and
+has the one report without it.
 
 ### An alias that does not reach itself
 
@@ -1000,7 +1007,7 @@ One commit or a few for each, with a test that fails before the fix.
       settle](#a-let-bound-generic-fn-that-its-bounds-settle).
 - [x] [When two lists of bounds are the
       same](#when-two-lists-of-bounds-are-the-same).
-- [ ] [An expression is at most itself](#an-expression-is-at-most-itself).
+- [x] [An expression is at most itself](#an-expression-is-at-most-itself).
 - [ ] [An alias that does not reach
       itself](#an-alias-that-does-not-reach-itself).
 - [ ] [Advice that drops type arguments](#advice-that-drops-type-arguments).
@@ -1041,8 +1048,8 @@ One commit or a few for each, with a test that fails before the fix.
   whose type holds a generic one
 - `spec/value-parameters.tscd`, for nested value arguments in a pattern, literal
   offsets, names that cancel, the parameters that a call counts, where an
-  expression may appear, where a value that does not fit is an error, and where
-  a subtraction is proved
+  expression may appear, where a value that does not fit is an error, where a
+  subtraction is proved, and that an expression is at most itself
 - `spec/traits.tscd`, for an expression in a bound, and for a name after given
 
 ## Open questions
@@ -1704,3 +1711,15 @@ One commit or a few for each, with a test that fails before the fix.
 - 2026-12-23, the limit of 64 goals for a bound and its supertraits: Inferred:
   it stays, and `compiler/README.md` names it (mirrors its other limits in
   Checks left for later).
+- 2026-12-23, which expressions are at most themselves: Inferred: those with one
+  normal form (mirrors `#normal_form`). `[Le (+ N M) (+ N M 1)]` and the Lt of
+  it follow, as the list of `#facts_in_scope` now says that a sum of several
+  names can have an offset. The compiler took it off already, for
+  `[Le (+ L 2) (+ N M 2)]` (mirrors `offset` in `typeck/lookup.rs`).
+- 2026-12-23, two expressions that differ in more than an offset, as in
+  `[Le (- 8 N) (- 9 N)]` and `[Le (+ N M) (+ N M L)]`: Inferred: they stay
+  unproved, and the list says that `(- c N)` has no offset (mirrors the Cost
+  line of `#facts_in_scope`). Allowing them later only accepts more programs.
+- 2026-12-23, a `-` on both sides of a goal that no bound proves safe: Inferred:
+  it has its one report, and the goal none (mirrors `#subtraction_needs_bound`,
+  where a `-` is proved where it is written).

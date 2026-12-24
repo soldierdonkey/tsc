@@ -741,6 +741,11 @@ impl Facts {
     /// Whether `x + d <= y` follows. The rules are those of `#facts_in_scope`,
     /// and no others: a true goal that they do not reach is not proved.
     fn hold(&self, x: &Val, y: &Val, d: i128) -> bool {
+        // an expression is at most itself. One with an offset gets here too: of
+        // (+ N M) and (+ N M 1), it is (+ N M) once the literal is taken off
+        if x == y && d <= 0 {
+            return true;
+        }
         if let (Some((a, c)), Some((b, e))) = (self.node(x), self.node(y)) {
             return c + d - e <= self.path(a, Way::From, b);
         }
@@ -1254,9 +1259,21 @@ mod tests {
                 .filter(|at| bounds.iter().all(|b| holds(at, b) == Some(true)))
                 .collect();
             for depth in [0, 1, 1, 2] {
-                let goal = (dice.value(depth), dice.value(depth), dice.below(2) == 0);
+                let x = dice.value(depth);
+                // one expression on both sides is rare unless it is asked for
+                let y = match dice.below(4) {
+                    0 => x.clone(),
+                    1 => {
+                        let more = Val::Nat(dice.below(3));
+                        let y = Val::Op(ValOp::Add, vec![x.clone(), more]);
+                        y.normalize().unwrap_or(y)
+                    }
+                    _ => dice.value(depth),
+                };
+                let goal = (x, y, dice.below(2) == 0);
                 let wrong = within.iter().find(|at| holds(at, &goal) == Some(false));
                 let facts = Facts::new(&scope, [&goal.0, &goal.1]);
+                assert!(facts.hold(&goal.0, &goal.0, 0), "{:?}", goal.0);
                 if !facts.hold(&goal.0, &goal.1, goal.2.into()) {
                     open += 1;
                     continue;

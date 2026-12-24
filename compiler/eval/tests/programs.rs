@@ -2266,6 +2266,41 @@ fn a_method_subtracts_by_the_bound_of_its_trait() {
 }
 
 #[test]
+fn an_expression_is_at_most_itself() {
+    // #facts_in_scope, #goals_at_call
+    let r = run(
+        "(define cut = {fn [forall (K : usize) (L : usize) with [Le K L]]
+             |xs : [Array u8 L] -> [Array u8 K]| (take [K] [(- L K)] xs)})
+         (define f = {fn [forall (N : usize) (M : usize)]
+             |a : [Array u8 N] b : [Array u8 M] -> [Array u8 (+ N M)]|
+             (cut [(+ N M)] (append a b))})
+         (define main = {fn |-> Unit|
+             (print (to_string (len (f (array 1_u8) (array 2_u8 3_u8)))))})",
+    );
+    assert_eq!(r.ok(), "3\n");
+    // #lt_le_supertraits: the outputs of an impl, and then an impl's bound
+    let r = run(
+        "(struct [Two (N : usize) (M : usize)] |a : [Array u8 N] b : [Array u8 M]|)
+         (trait [Fit T (A : usize) (B : usize)] given T with [Le A B]
+             fit : [T -> usize])
+         (impl [forall (N : usize) (M : usize)] [Fit [Two N M] (+ N M) (+ M N)]
+             fit = {fn |t : [Two N M] -> usize| (value_of [(+ N M)])})
+         (trait [Pre T U] pre : [T U -> usize])
+         (impl [forall (A : usize) (B : usize) with [Le A B]]
+             [Pre [Array u8 A] [Array u8 B]]
+             pre = {fn |a : [Array u8 A] b : [Array u8 B] -> usize|
+                 (value_of [(- B A)])})
+         (define g = {fn [forall (N : usize) (M : usize)]
+             |a : [Array u8 (+ N M)] b : [Array u8 (+ M N)] -> usize| (pre a b)})
+         (define main = {fn |-> Unit| (do
+             (print (to_string (fit (Two a = (array 1_u8) b = (array 2_u8 3_u8)))))
+             (print (to_string
+                 (g [1] [2] (array 1_u8 2_u8 3_u8) (array 1_u8 2_u8 3_u8)))))})",
+    );
+    assert_eq!(r.ok(), "3\n0\n");
+}
+
+#[test]
 fn a_copy_takes_the_impl_that_its_generic_body_took() {
     // #sum_overflow is not checked in a copy. Until it is, a sum in an impl's
     // output that overflows only there must not lead to another impl than the

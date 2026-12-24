@@ -344,10 +344,14 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;     transitively, as paths in a graph.
 ;   - Each usize parameter has an interval: its kind's range, narrowed
 ;     by the literal facts about it.
+;   - An expression is at most itself: [Le E E] holds for any usize value
+;     argument E. The normal form counts (#normal_form), so
+;     [Le (+ N M) (+ M N)] holds too.
 ;   - A goal over an expression is broken down by its operator. (+ N c)
-;     and (- N c) are N with an offset. (+ N M...) is at least each
-;     operand. (min N M...) is at most each operand, and at least c when
-;     every operand is. max is the reverse. (- N M) is at most N.
+;     and (- N c) are N with an offset, and (+ N M... c) is (+ N M...)
+;     with one. (- c N) has none. (+ N M...) is at least each operand.
+;     (min N M...) is at most each operand, and at least c when every
+;     operand is. max is the reverse. (- N M) is at most N.
 ;   - Each expression has an interval. + adds the lower ends and the
 ;     upper ends. min takes the lowest of each, and max the highest.
 ;     (- N M) runs from lo N - hi M, at least 0, to hi N - lo M. A
@@ -392,6 +396,14 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 {fn [forall (N : usize) (M : usize) with [Le N 32] [Le M 32]] |d : [Dial (+ N M)] -> usize|
     (small d)}
     ; ok: (+ N M) is in [0, 64], by intervals  [#facts_in_scope]
+(define cut = {fn [forall (K : usize) (L : usize) with [Le K L]] |xs : [Array u8 L] -> [Array u8 K]|
+    (take [K] [(- L K)] xs)})
+{fn [forall (N : usize) (M : usize)] |a : [Array u8 N] b : [Array u8 M] -> [Array u8 (+ N M)]|
+    (cut [(+ N M)] (append a b))}
+    ; ok: [Le (+ N M) (+ N M)] holds, an expression is at most itself  [#facts_in_scope, #goals_at_call]
+{fn [forall (N : usize) with [Le N 8]] |xs : [Array u8 (- 9 N)] -> [Array u8 (- 8 N)]|
+    (cut [(- 8 N)] xs)}
+    ; error: [Le (- 8 N) (- 9 N)] is true, but no rule proves it  [#facts_in_scope]
 {fn [forall T (N : usize)] |xs : [Array T N] d : T -> T|
     (if (> (value_of [N]) 0) (head xs) d)}
     ; error: [Lt 0 N] is not proved; the test adds no fact  [#runtime_tests_add_no_facts]

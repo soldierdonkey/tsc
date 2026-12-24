@@ -787,6 +787,13 @@ fn bounds_are_proved_by_every_rule() {
         ("[Le N L] [Le M L]", "[Le (max N M) (max L 3)]"),
         ("", "[Le (min N M) (max N M)]"),
         ("[Le N L] [Le 4 N]", "[Le (- N 4) (- L 4)]"),
+        // an expression is at most itself, also with an offset taken off
+        ("", "[Le (+ N M) (+ M N)]"),
+        ("", "[Le (+ N N) (+ N N)]"),
+        ("", "[Lt (+ N M) (+ N M 1)]"),
+        ("", "[Le (+ N M 2) (+ N M 5)]"),
+        ("[Le M N]", "[Le (- N M) (- N M)]"),
+        ("[Le N 8]", "[Le (- 8 N) (- 8 N)]"),
     ];
     let head = "(define le = {fn [forall (A : usize) (B : usize) with [Le A B]] |-> Unit| ()})
 (define lt = {fn [forall (A : usize) (B : usize) with [Lt A B]] |-> Unit| ()})
@@ -822,12 +829,20 @@ fn bounds_are_proved_by_every_rule() {
             );
         }
     }
-    // true, but no rule reaches it, and that list is complete
-    let more = check("[Le M L]", "[Le (+ N M) (+ N L)]");
-    assert_eq!(
-        more,
-        ["src/main.tsc:5: error (impl): [Le (+ M N) (+ L N)] is not proved"]
-    );
+    let open = [
+        // false
+        ("", "[Lt (+ N M) (+ M N)]", "[Lt (+ M N) (+ M N)]"),
+        ("", "[Le (+ N M 1) (+ N M)]", "[Le (+ 1 M N) (+ M N)]"),
+        ("[Le M N]", "[Lt (- N M) (- N M)]", "[Lt (- N M) (- N M)]"),
+        // true, but no rule reaches it, and that list is complete
+        ("[Le M L]", "[Le (+ N M) (+ N L)]", "[Le (+ M N) (+ L N)]"),
+        ("", "[Le (+ N M) (+ N M L)]", "[Le (+ M N) (+ L M N)]"),
+        ("[Le N 8]", "[Le (- 8 N) (- 9 N)]", "[Le (- 8 N) (- 9 N)]"),
+    ];
+    for (facts, goal, shown) in open {
+        let want = format!("src/main.tsc:5: error (impl): {shown} is not proved");
+        assert_eq!(check(facts, goal), [want], "{facts} {goal}");
+    }
 }
 
 // ---- #subtraction_needs_bound ----
@@ -916,6 +931,28 @@ fn a_subtraction_that_no_bound_proves_is_an_error() {
         ["src/main.tsc:3: error (type): (- K 1) may underflow; add [Lt 0 K]"]
     );
     assert_eq!(with_bounds("", &inner(" with [Lt 0 K]")), [] as [&str; 0]);
+}
+
+#[test]
+fn a_subtraction_at_most_itself_still_needs_its_bound() {
+    // #subtraction_needs_bound, #facts_in_scope: [Le E E] says nothing of
+    // whether E goes below 0, and has no report of its own
+    for (goal, bound) in [
+        ("(le [(- N M)] [(- N M)])", "[Le M N]"),
+        ("(le [(- 8 N)] [(- 8 N)])", "[Le N 8]"),
+    ] {
+        let reports = |bounds: &str| {
+            typed(&format!(
+                "(define le = {{fn [forall (A : usize) (B : usize) with [Le A B]] |-> Unit| ()}})
+(define f = {{fn [forall (N : usize) (M : usize) with {bounds} [Le M 9]] |-> Unit| {goal}}})"
+            ))
+            .reports
+        };
+        let shown = &goal[5..12];
+        let want = format!("src/main.tsc:2: error (type): {shown} may underflow; add {bound}");
+        assert_eq!(reports(""), [want], "{goal}");
+        assert_eq!(reports(bound), [] as [&str; 0], "{goal}");
+    }
 }
 
 #[test]

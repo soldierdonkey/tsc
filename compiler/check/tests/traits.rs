@@ -1134,6 +1134,42 @@ fn a_supertrait_at_an_impl_has_the_output_that_lookup_finds() {
 }
 
 #[test]
+fn an_expression_is_at_most_itself_in_an_impl() {
+    // #lt_le_supertraits, #facts_in_scope: a supertrait of an impl
+    let fit = |outputs: &str| {
+        typed(&format!(
+            "(struct [Two (N : usize) (M : usize)] |a : [Array u8 N] b : [Array u8 M]|)
+(trait [Fit T (A : usize) (B : usize)] given T with [Le A B])
+(impl [forall (N : usize) (M : usize)] [Fit [Two N M] {outputs}])"
+        ))
+        .reports
+    };
+    assert_eq!(fit("(+ N M) (+ M N)"), [] as [&str; 0]);
+    assert_eq!(fit("(+ N M) (+ N M 1)"), [] as [&str; 0]);
+    assert_eq!(
+        fit("(+ N M 1) (+ N M)"),
+        ["src/main.tsc:3: error (impl): [Le (+ 1 M N) (+ M N)] is not proved"]
+    );
+
+    // #bounds_prove_in_body: a bound of an impl, at a call
+    let pre = |b: &str| {
+        typed(&format!(
+            "(trait [Pre T U] pre : [T U -> usize])
+(impl [forall (A : usize) (B : usize) with [Le A B]] [Pre [Array u8 A] [Array u8 B]]
+    pre = {{fn |a : [Array u8 A] b : [Array u8 B] -> usize| (value_of [(- B A)])}})
+(define f = {{fn [forall (N : usize) (M : usize)]
+    |a : [Array u8 (+ N M)] b : [Array u8 {b}] -> usize| (pre a b)}})"
+        ))
+        .reports
+    };
+    assert_eq!(pre("(+ M N)"), [] as [&str; 0]);
+    assert_eq!(
+        pre("(+ N N)"),
+        ["src/main.tsc:5: error (impl): [Le (+ M N) (+ N N)] is not proved"]
+    );
+}
+
+#[test]
 fn an_impl_proves_the_lt_and_le_of_its_trait() {
     // #lt_le_supertraits, #facts_in_scope
     assert_supertraits(
