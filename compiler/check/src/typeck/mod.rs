@@ -1531,6 +1531,22 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Takes back the report on the bracket of a value whose type is about to be
+    /// reported, if the bracket is right for what is wanted there: a function,
+    /// or a value that is none. The value is then the one mistake, and has its
+    /// error still (`#wrong_bracket`). Gives whether there was a report.
+    fn take_back_bracket(&mut self, e: &ir::Expr, wants_fn: bool) -> bool {
+        if e.ty.is_fn() == wants_fn {
+            return false;
+        }
+        let about = |d: &Diagnostic| d.category == category::BRACKET && d.span == e.span;
+        let found = self.diags.iter().rposition(about);
+        if let Some(i) = found {
+            self.diags.remove(i);
+        }
+        found.is_some()
+    }
+
     // ---- type errors ----
 
     /// Reports a value that does not fit the type expected of it. A bare
@@ -1552,6 +1568,7 @@ impl<'a> Checker<'a> {
             );
             return false;
         }
+        self.take_back_bracket(e, want.is_fn());
         self.error(
             category::TYPE_MISMATCH,
             e.span,

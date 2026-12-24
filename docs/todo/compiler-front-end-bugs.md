@@ -2146,3 +2146,10 @@ None blocks a step.
   Inferred: it counts for `prints:` and `panics:` (mirrors `#outcome_words`, "the
   item writes X", where the item is main's define). `#outcome_placement` says
   so.
+- 2026-12-24, a value in the wrong bracket whose type is wrong too, as in
+  `(define main = {print "hi"})`: it had two reports, and the advice of one, to
+  write it in ( ), was no help. Inferred: if a function is wanted and the value
+  is none, or the other way round, the type is the one report (mirrors one
+  report for one mistake, as elsewhere here). It is so wherever a value is
+  compared with what is wanted, or with another value. If the bracket is wrong
+  for what is wanted too, both reports stay.

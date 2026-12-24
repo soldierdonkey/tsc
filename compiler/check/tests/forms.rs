@@ -134,6 +134,114 @@ fn a_form_is_in_braces_when_it_gives_a_function() {
 }
 
 #[test]
+fn a_value_in_the_wrong_bracket_is_reported_once() {
+    // #wrong_bracket: where a function is wanted, the braces of {print "x"} are
+    // right and its type is not. In ( ) it would be no better
+    let items = "(define d = {fn |-> Unit| ()})
+(define mk = {fn |x : u8 -> [-> Unit]| {fn |-> Unit| (debug x)}})
+(define call = {fn |g : [-> Unit] -> Unit| (g)})
+(define half = {fn |n : u8 -> u8| n})
+(define two = {fn [forall T] |a : T b : T -> T| a})
+";
+    let mismatch = |found: &str| format!("(type_mismatch): {found}");
+    let unit = "(bracket): the call gives a Unit, not a function; write it in ( )";
+    let function = "(bracket): the call gives a function, a [-> Unit]; write it in { }";
+    let one = |form: &str, want: &[&str]| {
+        let t = typed(&format!("{items}{form}"));
+        let want: Vec<String> = want
+            .iter()
+            .map(|w| format!("src/main.tsc:6: error {w}"))
+            .collect();
+        assert_eq!(t.reports, want, "{form}");
+    };
+    for (form, found) in [
+        (
+            "(define main = {print \"x\"})",
+            "expected a [-> Unit] for main, found a Unit",
+        ),
+        (
+            "(define a : [-> Unit] = {print \"x\"})",
+            "expected a [-> Unit] for the define's annotation, found a Unit",
+        ),
+        (
+            "(define a : u8 = (mk 1))",
+            "expected a u8 for the define's annotation, found a [-> Unit]",
+        ),
+        (
+            "(define a = (do (let g : [-> Unit] = {print \"x\"}) (g)))",
+            "expected a [-> Unit] for the let's annotation, found a Unit",
+        ),
+        (
+            "(define a = (call {print \"x\"}))",
+            "expected a [-> Unit] for g, found a Unit",
+        ),
+        (
+            "(define a = (half (mk 1)))",
+            "expected a u8 for n, found a [-> Unit]",
+        ),
+        (
+            "(define a = {two d {print \"x\"}})",
+            "T is [-> Unit] from d but Unit from {print \"x\"}",
+        ),
+        (
+            "(define a = (list 1 (mk 1)))",
+            "an i32 and a [-> Unit] in one list",
+        ),
+        (
+            "(define a = {if true d {print \"x\"}})",
+            "the branches are a [-> Unit] and a Unit",
+        ),
+        (
+            "(define a = (if true (mk 1) ()))",
+            "the branches are a [-> Unit] and a Unit",
+        ),
+        (
+            "(define a = (if (mk 1) 1 2))",
+            "the condition must be a bool, not a [-> Unit]",
+        ),
+        (
+            "(define a = ({print \"x\"} 1))",
+            "{print \"x\"} is a Unit, not a function",
+        ),
+    ] {
+        one(form, &[&mismatch(found)]);
+    }
+    // the bracket is the one mistake
+    for (form, want) in [
+        ("(define a = {print \"x\"})", unit),
+        ("(define a : Unit = {print \"x\"})", unit),
+        ("(define a = (mk 1))", function),
+        ("(define main = (mk 1))", function),
+        ("(define a = (call (mk 1)))", function),
+    ] {
+        one(form, &[want]);
+    }
+    // the bracket and the type are both wrong
+    one(
+        "(define a : [-> u8] = (mk 1))",
+        &[
+            function,
+            &mismatch("expected a [-> u8] for the define's annotation, found a [-> Unit]"),
+        ],
+    );
+    one(
+        "(define a : u8 = {print \"x\"})",
+        &[
+            unit,
+            &mismatch("expected a u8 for the define's annotation, found a Unit"),
+        ],
+    );
+    // both branches are in the wrong bracket: one report on that stays
+    one(
+        "(define a = (if true (mk 1) {print \"x\"}))",
+        &[
+            function,
+            &mismatch("the branches are a [-> Unit] and a Unit"),
+        ],
+    );
+}
+
+#[test]
 fn if_and_match_branches_have_one_type() {
     // #if_condition, #if_branch_types, #never_fits_anywhere, #arm_types
     let t = typed(

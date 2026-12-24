@@ -178,6 +178,7 @@ impl<'a> Checker<'a> {
     fn condition(&mut self, cond: &'a ast::Expr) -> ir::Expr {
         let c = self.expr(cond, None);
         if !ty::fits(&c.ty, &Ty::Bool, &self.traits) {
+            self.take_back_bracket(&c, false);
             let shown = self.show(&c.ty);
             self.error(
                 category::TYPE_MISMATCH,
@@ -210,6 +211,10 @@ impl<'a> Checker<'a> {
                 format!("{call} is a constructor; write ({call})"),
             );
             return y.ty.clone();
+        }
+        // if both are in the wrong bracket, one of the reports stays
+        if !self.take_back_bracket(y, x.ty.is_fn()) {
+            self.take_back_bracket(x, y.ty.is_fn());
         }
         let (sx, sy) = (self.show(&x.ty), self.show(&y.ty));
         self.error(

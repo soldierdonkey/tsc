@@ -234,6 +234,7 @@ impl<'a> Checker<'a> {
             Ty::Error => None,
             t => {
                 let shown = self.show(t);
+                self.take_back_bracket(&v, true);
                 self.error(
                     category::TYPE_MISMATCH,
                     span,
@@ -831,6 +832,7 @@ impl<'a> Checker<'a> {
                             format!("{call} is a constructor; {pname} is {o} from {from}; write ({call})"),
                         );
                     } else {
+                        self.take_back_bracket(&v, pty.subst(&s).is_fn());
                         self.error(
                             category::TYPE_MISMATCH,
                             v.span,
@@ -1054,6 +1056,7 @@ impl<'a> Checker<'a> {
                     } else if given.is_some() {
                         self.coerce(&v, &t, "an item");
                     } else {
+                        self.take_back_bracket(&v, t.is_fn());
                         let (x, y) = (self.show(&t), self.show(&v.ty));
                         self.error(
                             category::TYPE_MISMATCH,
