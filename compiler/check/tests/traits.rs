@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{follows, typed};
+use common::{follows, typed, typed_files};
 
 fn assert_errors(t: &common::Typed, want: &[&str]) {
     assert_eq!(t.errors, want, "\n{}", t.reports.join("\n"));
@@ -2492,7 +2492,221 @@ fn an_output_that_nobody_gave_is_not_as_given() {
             format!("src/main.tsc:9: error (type_mismatch): {in_bound}"),
             format!("src/main.tsc:10: error (type_mismatch): {in_bound}"),
             "src/main.tsc:11: error (type_mismatch): Out is [P4 i32 i32 V 3] in the bound [Quad u8 [P4 i32 i32 V 3]], but the impl [Quad u8 [P4 i32 string bool 3]] gives [P4 i32 string bool 3]".to_string(),
-            format!("src/main.tsc:12: error (type_mismatch): Out is [P3 i32 i32 bool] as given, {tri}"),
+            format!("src/main.tsc:12: error (type_mismatch): Out is [P3 i32 i32 bool] in the bound [Tri u8 [P3 i32 i32 bool]], {tri}"),
+        ]
+    );
+}
+
+/// Traits whose outputs lookup finds, and functions with bounds on them. An
+/// item that follows is on line 12.
+const OUTPUTS: &str = "(trait [Open T Out] given T)
+(impl [Open u8 string])
+(impl [Open bool i32])
+(trait [Leng T (N : usize)] given T)
+(impl [Leng u8 3])
+(trait [Tw T A B] given T)
+(impl [Tw u8 string bool])
+(define ou = {fn [forall T U with [Open T U]] |x : T y : U -> Unit| ()})
+(define same = {fn [forall T with [Tw T string string]] |x : T -> Unit| ()})
+(define two = {fn [forall A B U with [Open A U] [Open B U]] |x : A y : B -> Unit| ()})
+(define ln = {fn [forall T (N : usize) with [Leng T N]] |x : T y : [Array i32 N] -> Unit| ()})
+";
+
+/// Checks that each item has one report, a type mismatch that starts with what
+/// stands beside it. The report goes on with what lookup finds.
+fn assert_sources(cases: &[(&str, &str)]) {
+    for (item, says) in cases {
+        let t = typed(&format!("{OUTPUTS}{item}"));
+        let start = format!("error (type_mismatch): {says}, but the ");
+        assert!(
+            t.reports.len() == 1 && t.reports[0].contains(&start),
+            "{item}\n{:#?}",
+            t.reports
+        );
+    }
+}
+
+#[test]
+fn an_output_is_said_to_come_from_what_settled_it() {
+    // #bounds_proved_at_call, #type_argument_conflicts: as given only if a type
+    // argument gave it
+    assert_sources(&[
+        ("(define a = (ou [u8] [i32] 1 5))", "Out is i32 as given"),
+        ("(define a = ou [u8] [i32])", "Out is i32 as given"),
+        ("(define a = ln [u8] [2])", "N is 2 as given"),
+        ("(define a = (ou 1_u8 5))", "Out is i32 from 5"),
+        ("(define a = (ou [u8] 1 5))", "Out is i32 from 5"),
+        (
+            "(define a = (ou y = (+ 1 2) x = 1_u8))",
+            "Out is i32 from (+ 1 2)",
+        ),
+        (
+            "(define a = (ln 1_u8 (array 1 2)))",
+            "N is 2 from (array 1 2)",
+        ),
+        // an earlier bound settles U
+        (
+            "(define a = (two 1_u8 true))",
+            "Out is string in the bound [Open bool string]",
+        ),
+        (
+            "(define a = two [u8] [bool])",
+            "Out is string in the bound [Open bool string]",
+        ),
+        // the bound names the output, or a type around it
+        (
+            "(define a = (same 1_u8))",
+            "B is string in the bound [Tw u8 string string]",
+        ),
+        (
+            "(define a = same [u8])",
+            "B is string in the bound [Tw u8 string string]",
+        ),
+        (
+            "(define a = ({fn [forall T with [Leng T 4]] |x : T -> Unit| ()} 1_u8))",
+            "N is 4 in the bound [Leng u8 4]",
+        ),
+        (
+            "(define pr = {fn [forall T U with [Open T [Pair U U]]] |x : T -> Unit| ()})
+(define a = (pr [u8] [i32] 1))",
+            "Out is [Pair i32 i32] in the bound [Open u8 [Pair i32 i32]]",
+        ),
+        (
+            "(define pr = {fn [forall T U with [Open T [Pair U U]]] |x : T y : U -> Unit| ()})
+(define a = (pr 1_u8 5))",
+            "Out is [Pair i32 i32] in the bound [Open u8 [Pair i32 i32]]",
+        ),
+        // an alias is what it stands for
+        (
+            "(type [Id X] = X)
+(define al = {fn [forall T U with [Open T [Id U]]] |x : T y : U -> Unit| ()})
+(define a = (al 1_u8 5))",
+            "Out is i32 from 5",
+        ),
+        // each output has its own source
+        (
+            "(define ab = {fn [forall T A B with [Tw T A B]] |x : T a : A b : B -> Unit| ()})
+(define a = (ab [u8] [i32] 1 5 6))",
+            "A is i32 as given",
+        ),
+        (
+            "(define ab = {fn [forall T A B with [Tw T A B]] |x : T a : A b : B -> Unit| ()})
+(define a = (ab [u8] [string] 1 \"s\" 6))",
+            "B is i32 from 6",
+        ),
+        // the first of two that agree
+        (
+            "(define z = {fn [forall T U with [Open T U]] |x : T y : U z : U -> Unit| ()})
+(define a = (z 1_u8 5 6))",
+            "Out is i32 from 5",
+        ),
+    ]);
+}
+
+#[test]
+fn an_output_has_its_source_however_the_function_is_reached() {
+    // #bounds_proved_at_call, #type_parameters_per_call
+    let run = |body: &str| format!("(define f = {{fn |-> Unit| {body}}})");
+    let let_bound = |body: &str| {
+        run(&format!(
+            "(do (let g = {{fn [forall T U with [Open T U]] |x : T y : U -> Unit| ()}}) {body} ())"
+        ))
+    };
+    let within = |bound: &str| {
+        format!(
+            "(define f = {{fn [forall V] |v : V -> Unit| (do
+    (let g = {{fn [forall T with [Open T {bound}]] |x : T -> Unit| ()}})
+    (g 1_u8))}})"
+        )
+    };
+    let cases = [
+        // a let-bound fn, a literal, and a parameter with a generic type
+        (let_bound("(g 1_u8 5)"), "Out is i32 from 5"),
+        (let_bound("(g [u8] [i32] 1 5)"), "Out is i32 as given"),
+        (let_bound("(let h = g [u8] [i32])"), "Out is i32 as given"),
+        (
+            run("({fn [forall T U with [Open T U]] |x : T y : U -> Unit| ()} 1_u8 5)"),
+            "Out is i32 from 5",
+        ),
+        (
+            "(define f = {fn |g : [[forall T U with [Open T U]] T U -> Unit] -> Unit| (g 1_u8 5)})"
+                .into(),
+            "Out is i32 from 5",
+        ),
+        (
+            "(define f = {fn |g : [[forall T with [Open T bool]] T -> Unit] -> Unit| (g 1_u8)})"
+                .into(),
+            "Out is bool in the bound [Open u8 bool]",
+        ),
+        // its own name, where U is also the parameter of the code around
+        (
+            "(define f = {fn go [forall T U with [Open T U]] |x : T y : U -> Unit| (go 1_u8 y)})"
+                .into(),
+            "Out is U from y",
+        ),
+        // a method
+        (
+            "(define a = (push (list [u8] 1) 5))".into(),
+            "T is i32 from 5",
+        ),
+        // a parameter of the fn around: written, an argument's, or the bound's
+        (
+            "(define f = {fn [forall V] |v : V -> Unit| (ou [u8] [V] 1 v)})".into(),
+            "Out is V as given",
+        ),
+        (
+            "(define f = {fn [forall V] |v : V -> Unit| (ou 1_u8 v)})".into(),
+            "Out is V from v",
+        ),
+        (within("V"), "Out is V in the bound [Open u8 V]"),
+        (
+            within("[List V]"),
+            "Out is [List V] in the bound [Open u8 [List V]]",
+        ),
+        // a bound in scope gives another
+        (
+            "(define s = {fn [forall T with [Open T bool]] |x : T -> Unit| ()})
+(define f = {fn [forall T with [Open T string]] |x : T -> Unit| (s x)})"
+                .into(),
+            "Out is bool in the bound [Open T bool]",
+        ),
+        (
+            "(define f = {fn [forall T with [Open T string]] |x : T -> Unit| (ou x 5)})".into(),
+            "Out is i32 from 5",
+        ),
+    ];
+    let cases: Vec<(&str, &str)> = cases.iter().map(|(i, s)| (&i[..], *s)).collect();
+    assert_sources(&cases);
+}
+
+#[test]
+fn the_source_of_an_output_is_in_the_file_of_the_call() {
+    // #bounds_proved_at_call: the function and its bound are in another module
+    let t = typed_files(&[
+        (
+            "main",
+            "(mod lib::geo)
+(define a = (geo::ou 1_u8 55))
+(define b = (geo::so 1_u8))
+(define main = {fn |-> Unit| ()})",
+        ),
+        (
+            "lib::geo",
+            "(trait [Open T Out] given T)
+(impl [Open u8 string])
+(define ou = {fn [forall T U with [Open T U]] |x : T y : U -> Unit| ()})
+(define so = {fn [forall T with [Open T bool]] |x : T -> Unit| ()})
+(export ou so)",
+        ),
+    ]);
+    let gives = "but the impl [Open u8 string] gives string";
+    assert_eq!(
+        t.reports,
+        [
+            format!("src/main.tsc:2: error (type_mismatch): Out is i32 from 55, {gives}"),
+            format!(
+                "src/main.tsc:3: error (type_mismatch): Out is bool in the bound [Open u8 bool], {gives}"
+            ),
         ]
     );
 }

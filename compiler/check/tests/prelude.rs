@@ -162,7 +162,7 @@ fn list_operations_are_prelude_methods() {
             "src/main.tsc:1: error (impl): string has no SetItem impl",
             "src/main.tsc:2: error (type): nothing settles C; write set [C]",
             "src/main.tsc:3: error (impl): [Array i32 2] has no Push impl",
-            "src/main.tsc:4: error (type_mismatch): T is i32 as given, but the impl [Push [List T] T] gives u8",
+            "src/main.tsc:4: error (type_mismatch): T is i32 from 5, but the impl [Push [List T] T] gives u8",
             "src/main.tsc:5: error (impl): [Array i32 2] has no Filter impl",
         ],
     );

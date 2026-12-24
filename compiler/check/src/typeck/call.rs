@@ -462,6 +462,7 @@ impl<'a> Checker<'a> {
             missing,
             failed,
             before,
+            settled_by: HashMap::new(),
         }
     }
 
@@ -867,7 +868,8 @@ impl<'a> Checker<'a> {
             v
         });
         // outputs settled by lookup (#lookup_by_inputs)
-        let open = self.settle_by_bounds(&sig.bounds, &mut s, &vars);
+        let mut open = self.settle_by_bounds(&sig.bounds, &mut s, &vars);
+        open.settled_by = settled_by;
         let arg_error = irs.iter().any(|(_, v, _)| v.ty.has_error());
         let explained = !open.is_empty() && (arg_error || bind_failed);
         if !explained && !open.missing.is_empty() {

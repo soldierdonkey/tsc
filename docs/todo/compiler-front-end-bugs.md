@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 26/31 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 27/31 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -49,7 +49,7 @@ only the spec has to say.
 | [A main that is no fn literal](#a-main-that-is-no-fn-literal) | Fixed: a valid program crashed the interpreter, and an invalid one was accepted, or crashed it too | `typeck/mod.rs`, `check_define`; `compiler/eval/src/interp.rs`, `run_main` |
 | [Lt or Le outside a bound](#lt-or-le-outside-a-bound) | Fixed: it was accepted, and could crash the interpreter. So was a special form, list or array that is copied or matched | `typeck/expr.rs`, `name_expr` |
 | [Brackets around a type that takes no arguments](#brackets-around-a-type-that-takes-no-arguments) | Fixed: it was accepted, and the spec allowed it | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs`, `lower_ty_in` |
-| [As given, when nobody gave it](#as-given-when-nobody-gave-it) | The message is wrong | `typeck/lookup.rs`, `nobody_gave` |
+| [As given, when nobody gave it](#as-given-when-nobody-gave-it) | Fixed: the message was wrong | `typeck/lookup.rs`, `output_source`; `typeck/call.rs`, `apply` and `list_call` |
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | The message is wrong | `typeck/call.rs`, `apply` |
 | [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | The category and the message are wrong | `typeck/expr.rs`, `settled` |
 | [Parameters that a call gives nothing](#parameters-that-a-call-gives-nothing) | Right, and the spec says so now | none |
@@ -1017,16 +1017,35 @@ Other brackets that add nothing in a type are still accepted: open question e.
 (define main = {fn |-> Unit| (print "hi")})
 ```
 
-The errors are right, since neither bound holds (`#several_headers_match`,
-`#bounds_proved_at_call`). But they say "Out is [Pair i32 i32] as given" and
-"Out is bool as given". The call gives neither: the bound names the output, and
-lookup found the i32. They should say "in the bound [Tri u8 [Pair U U]]" and
-"in the bound [Tri u8 bool]", as the message does where an output is still
-open.
+Fixed. The errors are right, since neither bound holds
+(`#several_headers_match`, `#bounds_proved_at_call`). But they said "Out is
+[Pair i32 i32] as given" and "Out is bool as given". The call gives neither: the
+bound names the output, and lookup found the i32. Now they say "Out is [Pair i32
+i32] in the bound [Tri u8 [Pair i32 i32]]" and "Out is bool in the bound [Tri u8
+bool]".
 
-`nobody_gave` in `typeck/lookup.rs` is true only if the output shown holds a
-parameter that is still open. A fix needs to know which type arguments were
-written, or settled by an argument.
+An output that lookup refuses is now said to be:
+
+- "as given", if it is just a type parameter that has a type argument, as in
+  `(mix [Circle] [Square] [Square] ...)` (`#type_argument_conflicts`);
+- "from" the argument, if it is just a parameter that an argument settled: "T is
+  i32 from 5" for `(push (list [u8] 1) 5)`;
+- "in the bound", if an earlier bound settled that parameter;
+- "in the bound" too, if the bound names the output, or a type around its
+  parameters, or a parameter of the code around the function.
+
+It said "as given" for all of these, unless the output was still open.
+`output_source` in `typeck/lookup.rs` looks at the bound as it is declared, and
+`apply` passes on which argument settled what.
+
+Two other messages named a source that was none:
+
+- `(same (Pair 1 "a"))`, where `same` takes a `[Pair T T]`, said "T is i32 from
+  an earlier argument but string from (Pair 1 "a")". It says "T is both i32 and
+  string from (Pair 1 "a")".
+- `(list [W] W.Fist)`, with a bare variant, said "T is W from (list [W]
+  W.Fist)". It says "W.Fist is a constructor, a [-> W], where a W is expected",
+  as a call with a type argument does.
 
 ### A second report for an open value parameter
 
@@ -1282,7 +1301,7 @@ One commit or a few for each, with a test that fails before the fix.
 - [x] [Lt or Le outside a bound](#lt-or-le-outside-a-bound).
 - [x] [Brackets around a type that takes no
       arguments](#brackets-around-a-type-that-takes-no-arguments).
-- [ ] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
+- [x] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
 - [ ] [A second report for an open value
       parameter](#a-second-report-for-an-open-value-parameter).
 - [ ] [A bare variant whose type argument is
@@ -2286,3 +2305,20 @@ None blocks a step.
   `(define x : [u8] = "s")`, both reports stay: correcting one leaves the other.
 - 2026-12-24, the category of the report: Inferred: `type` (mirrors "takes no
   type arguments"; `bracket` is for ( ) and { }, `#wrong_bracket`).
+- 2026-12-24, an output that lookup refuses: Inferred: where an argument settled
+  it, the message says "from" and the argument (mirrors "T is u32 from x", the
+  example at `#type_argument_conflicts`). A type argument counts before an
+  argument for the same parameter (mirrors `apply` in `typeck/call.rs`, which
+  checks the argument against it).
+- 2026-12-24, an output that the bound names, or that an earlier bound settled:
+  Inferred: "in the bound", with the bound's parameters filled in (mirrors
+  `an_output_that_nobody_gave_is_not_as_given` in `check/tests/traits.rs`). This
+  todo asked for `[Pair U U]`, but showing U would hide what it is where an
+  earlier bound settled it. A type built around type arguments is not "as given"
+  either, such as `[Pair U U]` with U given: the bound names the Pair.
+- 2026-12-24, one argument that gives a parameter two types: Inferred: "T is
+  both X and Y from" the argument (mirrors the message for two arguments, in
+  `apply`).
+- 2026-12-24, a bare variant in a list whose item type is written: Inferred: it
+  has the words that it has in a call with a type argument (mirrors `coerce` in
+  `typeck/mod.rs`).

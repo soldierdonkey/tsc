@@ -122,7 +122,8 @@ pub(super) struct Lack {
     pub message: String,
 }
 
-/// The type parameters that nothing settled where a function is used.
+/// The type parameters that nothing settled where a function is used, and what
+/// settled the others, for messages.
 #[derive(Default)]
 pub struct Open {
     /// A type argument must give these (`#unsettled_type_parameter`), in the
@@ -134,6 +135,10 @@ pub struct Open {
     /// What was open before the bounds were read, in the order of the forall
     /// list: what no type argument that is written gives, and no argument.
     pub before: Vec<ParamId>,
+    /// The argument that settled each parameter that one did. A parameter that
+    /// is neither here nor in `before` has a type argument, or it is of a
+    /// constructor, which has no bounds, and `..source` settled it.
+    pub settled_by: HashMap<ParamId, Span>,
 }
 
 impl Open {
@@ -952,7 +957,7 @@ impl<'a> Checker<'a> {
     /// (`#bounds_proved_at_call`). An output the goal already has must be
     /// the one the impl gives (`#type_argument_conflicts`).
     pub(super) fn prove(&mut self, g: &Goal, span: Span) -> bool {
-        self.prove_open(g, &Open::default(), span) != Proved::No
+        self.prove_open(g, &Subst::new(), &Open::default(), span) != Proved::No
     }
 
     /// Proves a function's bounds where it is used, at the type arguments
@@ -975,20 +980,17 @@ impl<'a> Checker<'a> {
         let vars = open.all();
         let mut proved = Proved::Yes;
         for b in bounds {
-            let g = b.subst(s);
-            let n = self.inputs_of(g.tr).min(g.args.len());
-            if free_params(&g.args[..n]).is_disjoint(&vars) {
-                proved = proved.min(self.prove_open(&g, open, span));
+            if self.inputs_known(b, s, &vars) {
+                proved = proved.min(self.prove_open(b, s, open, span));
             }
         }
         if proved != Proved::No && !open.failed.is_empty() {
             // One that a bound implies may be what failed, where the bound itself
             // could not be proved or says less for an error
             let implied = bounds.iter().flat_map(|b| ty::implied_by(b, &self.traits));
-            for g in implied.map(|g| g.subst(s)).collect::<Vec<_>>() {
-                let n = self.inputs_of(g.tr).min(g.args.len());
-                if free_params(&g.args[..n]).is_disjoint(&vars)
-                    && self.prove_open(&g, open, span) == Proved::No
+            for b in implied.collect::<Vec<_>>() {
+                if self.inputs_known(&b, s, &vars)
+                    && self.prove_open(&b, s, open, span) == Proved::No
                 {
                     return Proved::No;
                 }
@@ -1001,6 +1003,14 @@ impl<'a> Checker<'a> {
             return Proved::No;
         }
         proved
+    }
+
+    /// Whether the inputs of a bound, filled in by `s`, hold none of the `open`
+    /// parameters.
+    fn inputs_known(&self, b: &Goal, s: &Subst, open: &HashSet<ParamId>) -> bool {
+        let g = b.subst(s);
+        let n = self.inputs_of(g.tr).min(g.args.len());
+        free_params(&g.args[..n]).is_disjoint(open)
     }
 
     /// Which of the missing type parameters to ask type arguments for: the
@@ -1099,10 +1109,11 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Proves a goal as [`Checker::prove`] does. An output may hold open
-    /// parameters, which take what lookup finds. One that meets an error type
-    /// is not proved, and has no report here.
-    fn prove_open(&mut self, g: &Goal, open: &Open, span: Span) -> Proved {
+    /// Proves a bound as [`Checker::prove`] does, at the type arguments `s`. An
+    /// output may hold open parameters, which take what lookup finds. One that
+    /// meets an error type is not proved, and has no report here.
+    fn prove_open(&mut self, b: &Goal, s: &Subst, open: &Open, span: Span) -> Proved {
+        let g = &b.subst(s);
         let n = self.inputs_of(g.tr).min(g.args.len());
         let vars = open.all();
         match self.solver().find(g) {
@@ -1123,24 +1134,20 @@ impl<'a> Checker<'a> {
                     if ty::same_arg(&named, got, &self.traits) {
                         continue;
                     }
-                    // as the message shows it, so before what lookup found
-                    // is filled in
-                    let nobody_gave =
+                    // what is missing is reported as such. An output that has a
+                    // failed one is reported here, as the message shows it:
+                    // before what lookup found is filled in
+                    let failed =
                         !free_params(std::slice::from_ref(given)).is_disjoint(&open.failed);
-                    // what is missing is reported as such
                     let free = free_params(std::slice::from_ref(&named));
-                    if !nobody_gave && open.missing.iter().any(|p| free.contains(p)) {
+                    if !failed && open.missing.iter().any(|p| free.contains(p)) {
                         continue;
                     }
-                    let place = if nobody_gave {
-                        format!("in the bound {}", self.show_goal(g))
-                    } else {
-                        "as given".into()
-                    };
                     let message = format!(
-                        "{} is {} {place}, but {}",
+                        "{} is {} {}, but {}",
                         self.output_name(g.tr, k),
                         self.show_arg(given),
+                        self.output_source(b, &b.args[n + k], s, open),
                         self.gives(g, k, &found)
                     );
                     self.error(category::TYPE_MISMATCH, span, message);
@@ -1278,6 +1285,26 @@ impl<'a> Checker<'a> {
                 .map(|p| self.params.name(*p).to_string())
                 .unwrap_or_default(),
             _ => "the output".into(),
+        }
+    }
+
+    /// Where `output` of the bound `b` has its argument from, for a message.
+    /// Both are as they are declared, and `s` is what is known. It is the bound,
+    /// unless the output is just a parameter that a type argument or an argument
+    /// settled.
+    fn output_source(&self, b: &Goal, output: &GArg, s: &Subst, open: &Open) -> String {
+        let param = match output {
+            GArg::Ty(Ty::Param(p)) | GArg::Val(Val::Param(p)) => Some(p),
+            _ => None,
+        };
+        // not a parameter of the code around, which `s` does not have, nor one
+        // that an earlier bound settled
+        match param.filter(|p| s.contains_key(p) && !open.before.contains(p)) {
+            Some(p) => match open.settled_by.get(p) {
+                Some(arg) => format!("from {}", self.src(*arg)),
+                None => "as given".into(),
+            },
+            None => format!("in the bound {}", self.show_goal(&b.subst(s))),
         }
     }
 
