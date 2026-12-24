@@ -741,6 +741,66 @@ fn a_given_type_argument_and_an_argument_that_disagree() {
 }
 
 #[test]
+fn an_argument_that_disagrees_with_itself() {
+    // #type_argument_conflicts: the message names an earlier argument only if
+    // that one settled the type
+    let same = "(define same = {fn [forall T] |x : [Pair T T] -> Unit| ()})";
+    let after = "(define same = {fn [forall T] |a : T x : [Pair T T] -> Unit| ()})";
+    let cases = [
+        (
+            same,
+            "(same (Pair 1 \"a\"))",
+            "T is both i32 and string from (Pair 1 \"a\")",
+        ),
+        (
+            "(define same = {fn [forall T] |f : [T -> T] -> Unit| ()})",
+            "(same {fn |x : i32 -> bool| true})",
+            "T is both i32 and bool from {fn |x : i32 -> bool| true}",
+        ),
+        (
+            "(define same = {fn [forall (N : usize)] |x : [Pair [Array u8 N] [Array u8 N]] -> Unit| ()})",
+            "(same (Pair (array 1_u8) (array 1_u8 2_u8)))",
+            "N is both 1 and 2 from (Pair (array 1_u8) (array 1_u8 2_u8))",
+        ),
+        // nothing says what T is in a Never
+        (
+            after,
+            "(same (panic \"\") (Pair 1 \"a\"))",
+            "T is both i32 and string from (Pair 1 \"a\")",
+        ),
+        (
+            after,
+            "(same 1 (Pair 1 \"a\"))",
+            "T is i32 from 1 but string from (Pair 1 \"a\")",
+        ),
+        (
+            after,
+            "(same 1 (Pair \"a\" 1))",
+            "T is i32 from 1 but string from (Pair \"a\" 1)",
+        ),
+    ];
+    for (define, call, says) in cases {
+        let t = typed(&format!("{define}\n(define a = {call})"));
+        assert_eq!(
+            t.reports[0],
+            format!("src/main.tsc:2: error (type_mismatch): {says}"),
+        );
+    }
+    // the first argument has an error in its type, which the second fills in
+    let t = typed(&format!(
+        "{after}\n(define f = {{fn |p : [Pair Nope u8] -> Unit|
+    (same p (Pair (Pair 1_u8 1_u8) (Pair \"a\" 1_u8)))}})"
+    ));
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:2: error (name): Nope is not bound",
+            "src/main.tsc:3: error (type_mismatch): T is both [Pair u8 u8] and [Pair string u8] from (Pair (Pair 1_u8 1_u8) (Pair \"a\" 1_u8))",
+        ]
+    );
+}
+
+#[test]
 fn a_generic_fns_own_name_is_checked_like_its_define() {
     // #fn_name_per_call, #type_argument_conflicts,
     // #unsettled_type_parameter, #bounds_proved_at_call

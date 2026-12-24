@@ -818,28 +818,32 @@ impl<'a> Checker<'a> {
                 Err((p, old, new)) => {
                     // #type_argument_conflicts
                     let pname = self.params.name(p).to_string();
-                    let from = settled_by
-                        .get(&p)
-                        .map(|sp| self.src(*sp))
-                        .unwrap_or_else(|| "an earlier argument".into());
+                    // the argument before this one that settled p, if `old` is
+                    // what it gave. If not, this one gives both
+                    let from = settled_by.get(&p).filter(|_| s.get(&p) == Some(&old));
+                    let from = from.map(|sp| self.src(*sp));
+                    let call = self.uncalled_variant(&v, old.as_ty().unwrap_or(&Ty::Error));
                     let (o, n) = (self.show_arg(&old), self.show_arg(&new));
                     let here = self.src(v.span);
-                    if let Some(call) = self.uncalled_variant(&v, old.as_ty().unwrap_or(&Ty::Error))
-                    {
-                        self.error(
+                    // either argument may be the wrong one, so a report on the
+                    // bracket of this one stays
+                    let (category, message) = match (from, call) {
+                        (Some(from), Some(call)) => (
                             category::UNCALLED_VARIANT,
-                            v.span,
-                            format!("{call} is a constructor; {pname} is {o} from {from}; write ({call})"),
-                        );
-                    } else {
-                        // either argument may be the wrong one, so a report on
-                        // the bracket of this one stays
-                        self.error(
+                            format!(
+                                "{call} is a constructor; {pname} is {o} from {from}; write ({call})"
+                            ),
+                        ),
+                        (Some(from), None) => (
                             category::TYPE_MISMATCH,
-                            v.span,
                             format!("{pname} is {o} from {from} but {n} from {here}"),
-                        );
-                    }
+                        ),
+                        (None, _) => (
+                            category::TYPE_MISMATCH,
+                            format!("{pname} is both {o} and {n} from {here}"),
+                        ),
+                    };
+                    self.error(category, v.span, message);
                     irs.push((pi, v, true));
                 }
             }
