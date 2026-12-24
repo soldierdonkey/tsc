@@ -809,6 +809,10 @@ fn a_generic_fn_used_as_a_value_settles_by_its_bounds() {
         "(type): nothing settles T; write z [T]",
     );
     literal(
+        "U T with [Open u8 U]",
+        "(type): nothing settles T; write z [string] [T]",
+    );
+    literal(
         "(N : usize) with [Lt N 1]",
         "(type): nothing settles N; write z [N]",
     );

@@ -205,6 +205,156 @@ fn too_many_type_arguments_are_an_error() {
     );
 }
 
+/// One use, what its only report says to write, and the use with that done,
+/// which has no report. The use is a define's value or an item of a body.
+fn follows(items: &str, place: impl Fn(&str) -> String, table: &[(&str, &str, &str)]) {
+    for (used, advice, followed) in table {
+        let t = typed(&format!("{items}\n{}", place(used)));
+        let line = items.lines().count() + 1;
+        let start = format!("src/main.tsc:{line}: error (type): nothing settles ");
+        assert_eq!(t.reports.len(), 1, "{used}\n{}", t.reports.join("\n"));
+        let said = t.reports[0].strip_prefix(&start);
+        assert_eq!(said, Some(*advice), "{used}\n{}", t.reports[0]);
+        let t = typed(&format!("{items}\n{}", place(followed)));
+        assert_eq!(t.reports, [""; 0], "{followed}");
+    }
+}
+
+#[test]
+fn advice_can_be_followed() {
+    // #unsettled_type_parameter, #omitted_type_arguments: what to write has
+    // every type argument up to the last open one, those that are written or
+    // settled as well
+    let items = "(trait [Open T Out] given T open : [T -> Out])
+(impl [Open u8 string] open = {fn |x : u8 -> string| \"u\"})
+(trait [Make T] make : [[forall X] X -> T])
+(impl [Make u8] make = {fn [forall X] |x : X -> u8| 7})
+(struct [Trip A B C] |a : A b : B c : C|)
+(enum [Tw A B] X Y |a : A|)
+(struct [N (Size : usize) B] |xs : [Array B Size]|)";
+    let pick = "pick = {fn [forall T X] |x : T -> T| x}";
+    let e = "e = {fn [forall U T with [Open u8 U]] |x : T -> U| (open 1_u8)}";
+    let fns = [
+        ("pick [u8]", "X; write pick [u8] [X]", "pick [u8] [i32]"),
+        (
+            "(pick [u8] 1)",
+            "X; write pick [u8] [X]",
+            "(pick [u8] [i32] 1)",
+        ),
+        (
+            "(pick [u8] x = 1)",
+            "X; write pick [u8] [X]",
+            "(pick [u8] [i32] x = 1)",
+        ),
+        ("pick", "T or X; write pick [T] [X]", "pick [u8] [i32]"),
+        ("e", "T; write e [string] [T]", "e [string] [i32]"),
+        ("e [string]", "T; write e [string] [T]", "e [string] [i32]"),
+    ];
+    let define = |used: &str| format!("(define a = {used})");
+    let local = |used: &str| format!("(define a = {{fn |-> Unit| (do (let b = {used}) ())}})");
+    follows(
+        &format!("{items}\n(define {pick})\n(define {e})"),
+        define,
+        &fns,
+    );
+    // a let-bound fn says the same
+    let lets = |used: &str| {
+        format!("(define a = {{fn |-> Unit| (do (let {pick}) (let {e}) (let b = {used}) ())}})")
+    };
+    follows(items, lets, &fns);
+    let others = [
+        (
+            "Trip [u8]",
+            "B or C; write Trip [u8] [B] [C]",
+            "Trip [u8] [i32] [bool]",
+        ),
+        (
+            "Trip.b [u8]",
+            "B or C; write Trip.b [u8] [B] [C]",
+            "Trip.b [u8] [i32] [bool]",
+        ),
+        ("Tw.X", "A or B; write Tw.X [A] [B]", "Tw.X [u8] [i32]"),
+        ("Tw.X [u8]", "B; write Tw.X [u8] [B]", "Tw.X [u8] [i32]"),
+        ("(Tw.X)", "A or B; write Tw.X [A] [B]", "(Tw.X [u8] [i32])"),
+        ("(Tw.X [u8])", "B; write Tw.X [u8] [B]", "(Tw.X [u8] [i32])"),
+        (
+            "(Tw.Y a = 1)",
+            "B; write Tw.Y [i32] [B]",
+            "(Tw.Y [i32] [u8] a = 1)",
+        ),
+        ("N [3]", "B; write N [3] [B]", "N [3] [u8]"),
+        ("N.xs [3]", "B; write N.xs [3] [B]", "N.xs [3] [u8]"),
+        ("make [u8]", "X; write make [u8] [X]", "make [u8] [string]"),
+        ("fill [3]", "T; write fill [3] [T]", "fill [3] [u8]"),
+        (
+            "Option.None",
+            "T; write Option.None [T]",
+            "Option.None [u8]",
+        ),
+    ];
+    follows(items, define, &others);
+    follows(items, local, &others);
+    // a variant with one type parameter has no other to name
+    let t = typed("(define a = (Option.None))\n(define b = (Option.None [u8]))");
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:1: error (type): Option.None needs its type argument"]
+    );
+}
+
+#[test]
+fn a_place_to_fill_in_has_no_name_that_the_advice_shows() {
+    // #unsettled_type_parameter: T is the caller's own, so the other T, which
+    // is to be filled in, is `_`. One that the text does not show is no reason
+    let items = "(define pick = {fn [forall A T] |a : A -> A| a})
+(define first = {fn [forall T A] |a : A -> A| a})";
+    let within = |params: &'static str, ty: &'static str| {
+        move |used: &str| format!("(define f = {{fn [forall {params}] |x : {ty} -> {ty}| {used}}})")
+    };
+    follows(
+        items,
+        within("T", "T"),
+        &[
+            ("(pick x)", "T; write pick [T] [_]", "(pick [T] [i32] x)"),
+            ("(first x)", "T; write first [T]", "(first [i32] x)"),
+            (
+                "(do (let h = pick [List T]) x)",
+                "T; write pick [List T] [_]",
+                "(do (let h = pick [List T] [i32]) x)",
+            ),
+            (
+                "(do (let h = pick) x)",
+                "A or T; write pick [A] [T]",
+                "(do (let h = pick [i32] [u8]) x)",
+            ),
+        ],
+    );
+    follows(
+        items,
+        within("(T : usize)", "[Array u8 T]"),
+        &[(
+            "(pick x)",
+            "T; write pick [Array u8 T] [_]",
+            "(pick [Array u8 T] [i32] x)",
+        )],
+    );
+    // nor has it the name of a parameter inside a type that is shown
+    let two = "(define two = {fn [forall T X] |x : [Option T] -> Unit| ()})";
+    let with = |used: &str| {
+        format!("(define a = {{fn |o : [Option [[forall X] X -> X]] -> Unit| {used}}})")
+    };
+    let ty = "[[forall X] X -> X]";
+    follows(
+        two,
+        with,
+        &[(
+            "(two o)",
+            &format!("X; write two {ty} [_]"),
+            &format!("(two {ty} [u8] o)"),
+        )],
+    );
+}
+
 #[test]
 fn advice_writes_one_pair_of_brackets() {
     // #one_argument_per_bracket: as canonical text does

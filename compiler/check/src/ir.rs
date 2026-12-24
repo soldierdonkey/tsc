@@ -222,6 +222,20 @@ pub enum FnRef {
     ValueOf(Val),
 }
 
+impl FnRef {
+    /// Its type arguments. A copy has none left, nor has `value_of [N]`.
+    pub fn targs(&self) -> &[GArg] {
+        match self {
+            FnRef::Define { targs, .. }
+            | FnRef::Method { targs, .. }
+            | FnRef::Builtin { targs, .. }
+            | FnRef::Ctor { targs, .. }
+            | FnRef::Accessor { targs, .. } => targs,
+            FnRef::Instance(_) | FnRef::ValueOf(_) => &[],
+        }
+    }
+}
+
 /// A fn literal, or the default of a field, as a fn that takes the fields
 /// before it ([`crate::typeck::FieldInfo::default`]).
 #[derive(Clone, Debug)]

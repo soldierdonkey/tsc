@@ -735,11 +735,7 @@ impl<'a> Checker<'a> {
             return ir::Expr::error(span);
         }
         let left = open.missing;
-        let targs: Vec<GArg> = f
-            .forall
-            .iter()
-            .map(|p| s.get(p).cloned().unwrap_or_else(|| p.arg()))
-            .collect();
+        let targs = ty::filled(&f.forall, &s);
         let ty = if left.is_empty() {
             let ty = Ty::func(
                 f.params.iter().map(|p| p.subst(&s)).collect(),
@@ -787,7 +783,8 @@ impl<'a> Checker<'a> {
         if !open.is_empty() {
             // a bound that fails is reported
             if proved != Proved::No {
-                let message = self.unsettled_message(what, &f.forall, &s, &open.missing);
+                let message =
+                    self.unsettled_message(what, &ty::filled(&f.forall, &s), &open.missing);
                 self.error(category::TYPE, span, message);
             }
             return ir::Expr::error(span);
@@ -915,18 +912,21 @@ impl<'a> Checker<'a> {
             }
         }
         let message = match &e.kind {
-            AstExpr::Name { .. } => {
-                let text = self.src(v.span);
-                self.unsettled_message(&text, &f.forall, &Subst::new(), &f.forall)
+            AstExpr::Name { name, .. } => {
+                // the span of some has the type arguments that are written
+                let text = name_text(name);
+                let args = match &v.kind {
+                    // with those before the open ones, written or settled
+                    E::Func(r) => r.targs().to_vec(),
+                    _ => ty::param_args(&f.forall),
+                };
+                self.unsettled_message(&text, &args, &f.forall)
             }
             // what a call, a loop or a recur gives. Binding it is no help,
             // since that uses it as a value too
             _ => {
-                let names: Vec<&str> = f.forall.iter().map(|p| self.params.name(*p)).collect();
-                format!(
-                    "nothing settles {}; give type arguments where the function is named",
-                    names.join(" or ")
-                )
+                let names = self.or_names(&f.forall);
+                format!("nothing settles {names}; give type arguments where the function is named")
             }
         };
         self.error(category::TYPE, v.span, message);

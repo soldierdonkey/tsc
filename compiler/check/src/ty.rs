@@ -49,6 +49,13 @@ pub fn param_args(ps: &[ParamId]) -> Vec<GArg> {
     ps.iter().map(|p| p.arg()).collect()
 }
 
+/// The argument that `s` has for each parameter of a forall list, or the
+/// parameter itself where it is open.
+pub fn filled(forall: &[ParamId], s: &Subst) -> Vec<GArg> {
+    let arg = |p: &ParamId| s.get(p).cloned().unwrap_or_else(|| p.arg());
+    forall.iter().map(arg).collect()
+}
+
 /// What a parameter takes: a type, or a value of a kind
 /// (`#value_parameter_kinds`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

@@ -428,33 +428,53 @@ impl<'a> Checker<'a> {
     }
 
     /// The message for type parameters that a type argument must give
-    /// (`#unsettled_type_parameter`). What to write ends at the last of them,
-    /// since bounds settle what follows (`#omitted_type_arguments`). A callee
-    /// that is no name can be given none (`#dot_left_side`).
+    /// (`#unsettled_type_parameter`). `args` has what is known of the callee's
+    /// type arguments, and each parameter in `missing` as itself. What to write
+    /// ends at the last of those, since bounds settle what follows
+    /// (`#omitted_type_arguments`). A callee that is no name can be given none
+    /// (`#dot_left_side`).
     pub(super) fn unsettled_message(
         &self,
         text: &str,
-        forall: &[ParamId],
-        s: &Subst,
+        args: &[GArg],
         missing: &[ParamId],
     ) -> String {
-        let name = |p: &ParamId| self.params.name(*p);
-        let names = missing.iter().map(name).collect::<Vec<_>>().join(" or ");
+        let names = self.or_names(missing);
         if text == UNNAMED {
             return format!(
                 "nothing settles {names}; type arguments follow a name, so bind the fn first"
             );
         }
-        let last = forall.iter().rposition(|p| missing.contains(p));
+        let open = |a: &GArg| missing.iter().find(|p| p.arg() == *a);
+        let end = args.iter().rposition(|a| open(a).is_some());
+        let args = &args[..end.map_or(0, |i| i + 1)];
+        // what is known is written as it is, so a place to fill in can't have a
+        // name that stands there: a parameter of the code around the use, or a
+        // type of another module
+        let known: Vec<String> = args
+            .iter()
+            .filter(|a| open(a).is_none())
+            .map(|a| self.show_arg(a))
+            .collect();
+        let taken = |name: &str| {
+            let words = |k: &String| k.split([' ', '[', ']', '(', ')']).any(|w| w == name);
+            known.iter().any(words)
+        };
         let mut w = text.to_string();
-        for p in &forall[..last.map_or(0, |i| i + 1)] {
+        for a in args {
             w.push(' ');
-            w.push_str(&match s.get(p) {
-                Some(g) => ty::bracketed(self.show_arg(g)),
-                None => format!("[{}]", name(p)),
+            w.push_str(&match open(a) {
+                Some(p) if taken(self.params.name(*p)) => "[_]".to_string(),
+                _ => ty::bracketed(self.show_arg(a)),
             });
         }
         format!("nothing settles {names}; write {w}")
+    }
+
+    /// Type parameters as "nothing settles" names them.
+    pub(super) fn or_names(&self, params: &[ParamId]) -> String {
+        let names: Vec<&str> = params.iter().map(|p| self.params.name(*p)).collect();
+        names.join(" or ")
     }
 
     /// Binds a call's or a recur's arguments to parameters, by position
@@ -747,10 +767,10 @@ impl<'a> Checker<'a> {
         let arg_error = irs.iter().any(|(_, v, _)| v.ty.has_error());
         let explained = !open.is_empty() && (arg_error || bind_failed);
         if !explained && !open.missing.is_empty() {
-            let message = if fieldless {
+            let message = if fieldless && sig.forall.len() == 1 {
                 format!("{text} needs its type argument")
             } else {
-                self.unsettled_message(text, &sig.forall, &s, &open.missing)
+                self.unsettled_message(text, &ty::filled(&sig.forall, &s), &open.missing)
             };
             self.error(category::TYPE, span, message);
         }
@@ -807,11 +827,7 @@ impl<'a> Checker<'a> {
         {
             self.fault_at_use(fault, proved, span);
         }
-        let targs_out: Vec<GArg> = sig
-            .forall
-            .iter()
-            .map(|p| s.get(p).cloned().unwrap_or_else(|| p.arg()))
-            .collect();
+        let targs_out = ty::filled(&sig.forall, &s);
         let callee = match target {
             Target::Fn { maker, .. } => Callee::Fn(maker.make(targs_out)),
             Target::Value { value, generic, .. } => {

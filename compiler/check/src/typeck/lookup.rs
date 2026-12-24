@@ -913,7 +913,7 @@ impl<'a> Checker<'a> {
                 .copied()
                 .filter(|p| open.failed.contains(p))
                 .collect();
-            let message = self.unsettled_message(what, forall, s, &failed);
+            let message = self.unsettled_message(what, &ty::filled(forall, s), &failed);
             self.error(category::TYPE, span, message);
             return Proved::No;
         }
