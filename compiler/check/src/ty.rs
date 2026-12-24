@@ -932,13 +932,20 @@ pub fn lost_values(params: &[ParamId], args: &[GArg]) -> HashSet<ParamId> {
 /// Whether two types are the same type. Two generic function types are the
 /// same when they differ only in the names of their parameters, which are
 /// compared by position: what each parameter takes is a part of the type
-/// (`#generic_function_type`).
+/// (`#generic_function_type`). Their bounds are compared as sets
+/// (`#forall_bounds`). So two types that are the same can still differ in `==`
+/// and in their hashes.
 pub fn same(a: &Ty, b: &Ty) -> bool {
     same_in(a, b, true, 0)
 }
 
 pub fn same_arg(a: &GArg, b: &GArg) -> bool {
     same_arg_in(a, b, true, 0)
+}
+
+/// Whether two goals ask for the same.
+pub fn same_goal(g: &Goal, h: &Goal) -> bool {
+    same_goal_in(g, h, true, 0)
 }
 
 /// Whether two arguments are the same, or can be, as [`fits`] says it of types.
@@ -974,20 +981,11 @@ fn same_in(a: &Ty, b: &Ty, exact: bool, depth: u32) -> bool {
                 renamed = (rename_params(x, &own), rename_params(y, &own));
                 (&renamed.0, &renamed.1)
             };
-            let same_args = |g: &Goal, h: &Goal| {
-                let mut args = g.args.iter().zip(&h.args);
-                args.all(|(a, b)| same_arg_in(a, b, exact, depth))
-            };
-            let same_bounds = x.bounds.len() == y.bounds.len()
-                && x.bounds
-                    .iter()
-                    .zip(&y.bounds)
-                    .all(|(g, h)| g.tr == h.tr && same_args(g, h));
             let unknown = x.has_wrong_bound() || y.has_wrong_bound();
             let mut params = x.params.iter().zip(&y.params);
             params.all(|(p, q)| same_in(p, q, exact, depth))
                 && same_in(&x.output, &y.output, exact, depth)
-                && (same_bounds || !exact && unknown)
+                && (!exact && unknown || same_bounds(&x.bounds, &y.bounds, exact, depth))
         }
         (Ty::Adt(x, xs), Ty::Adt(y, ys)) => {
             let mut args = xs.iter().zip(ys);
@@ -995,6 +993,31 @@ fn same_in(a: &Ty, b: &Ty, exact: bool, depth: u32) -> bool {
         }
         _ => a == b,
     }
+}
+
+/// Whether each bound of either list is one of the other's (`#forall_bounds`).
+/// If not `exact`, a bound with an error is one of those that it may be.
+fn same_bounds(xs: &[Goal], ys: &[Goal], exact: bool, depth: u32) -> bool {
+    // Each pair is compared once, not once for each direction: a bound may hold
+    // a function type with bounds of its own, and so on down
+    let mut met = vec![false; ys.len()];
+    xs.iter().all(|g| {
+        let mut any = false;
+        for (h, met) in ys.iter().zip(&mut met) {
+            if same_goal_in(g, h, exact, depth) {
+                any = true;
+                *met = true;
+            }
+        }
+        any
+    }) && met.iter().all(|m| *m)
+}
+
+fn same_goal_in(g: &Goal, h: &Goal, exact: bool, depth: u32) -> bool {
+    let mut args = g.args.iter().zip(&h.args);
+    g.tr == h.tr
+        && g.args.len() == h.args.len()
+        && args.all(|(a, b)| same_arg_in(a, b, exact, depth))
 }
 
 fn same_arg_in(a: &GArg, b: &GArg, exact: bool, depth: u32) -> bool {
@@ -1041,7 +1064,8 @@ pub fn merge(a: &Ty, b: &Ty) -> Ty {
 /// `a` with each error in it replaced by what `b`, which fits it, has there.
 /// Without an error it is `a`, with the names of its parameters. A forall list
 /// with an error under it takes the parameters of b's list if that can't take
-/// its own.
+/// its own. Its bounds are b's if all of those are known, or if one of its own
+/// is wrong. Otherwise each takes what the bounds of b that it may be agree on.
 fn fill_errors(a: &Ty, b: &Ty) -> Ty {
     match (a, b) {
         (Ty::Error, _) => b.clone(),
@@ -1072,17 +1096,33 @@ fn fill_errors(a: &Ty, b: &Ty) -> Ty {
                 *p = fill_errors(p, q);
             }
             f.output = fill_errors(&f.output, &y.output);
-            if f.has_wrong_bound() {
+            let known = |bounds: &[Goal]| !bounds.iter().any(Goal::has_error);
+            if f.has_wrong_bound() || !known(&f.bounds) && known(&y.bounds) {
                 f.bounds = y.bounds;
-            } else {
-                for (g, h) in f.bounds.iter_mut().zip(&y.bounds) {
-                    g.args = fill_args(&g.args, &h.args);
+            } else if !y.has_wrong_bound() {
+                // else any of them may be the one that is wrong in b
+                for g in &mut f.bounds {
+                    *g = fill_goal(g, &y.bounds);
                 }
             }
             Ty::Fn(Box::new(f))
         }
         (Ty::Adt(adt, xs), Ty::Adt(_, ys)) => Ty::Adt(*adt, fill_args(xs, ys)),
         _ => a.clone(),
+    }
+}
+
+/// `g` with each error in it replaced by what the bounds of `hs` that fit it
+/// have there, or `g` as it is if they do not all say the same.
+fn fill_goal(g: &Goal, hs: &[Goal]) -> Goal {
+    let fitting = hs.iter().filter(|h| same_goal_in(g, h, false, 0));
+    let mut filled = fitting.map(|h| Goal {
+        tr: g.tr,
+        args: fill_args(&g.args, &h.args),
+    });
+    match filled.next() {
+        Some(first) if filled.all(|f| same_goal(&first, &f)) => first,
+        _ => g.clone(),
     }
 }
 
@@ -1688,6 +1728,210 @@ mod tests {
         let other = list(a, list(t, pair(Ty::Param(a), Ty::Bool)));
         assert!(fits(&error, &other));
         assert_eq!(merge(&error, &other), error);
+    }
+
+    /// `[[forall T U with bounds] T U -> u8]`.
+    fn bounded(bounds: &[Goal]) -> Ty {
+        let kind = Kind::Type;
+        let forall = [0, 1].map(|index| ParamId { index, kind });
+        let mut f = Ty::func(
+            forall.iter().map(|p| Ty::Param(*p)).collect(),
+            Ty::Num(NumType::U8),
+        );
+        if let Ty::Fn(f) = &mut f {
+            f.forall = forall.to_vec();
+            f.bounds = bounds.to_vec();
+        }
+        f
+    }
+
+    fn bound(tr: u32, args: &[Ty]) -> Goal {
+        Goal {
+            tr: TraitRef::Item(ItemId(tr)),
+            args: args.iter().cloned().map(GArg::Ty).collect(),
+        }
+    }
+
+    #[test]
+    fn bounds_are_compared_as_sets() {
+        // #forall_bounds
+        let kind = Kind::Type;
+        let [t, u] = [0, 1].map(|index| Ty::Param(ParamId { index, kind }));
+        let (a, b, c) = (
+            bound(0, std::slice::from_ref(&t)),
+            bound(1, std::slice::from_ref(&t)),
+            bound(0, std::slice::from_ref(&u)),
+        );
+        let (tu, ut) = (bound(2, &[t.clone(), u.clone()]), bound(2, &[u, t]));
+        let cases: [(&[&Goal], &[&Goal], bool); 13] = [
+            (&[&a, &b], &[&b, &a], true),
+            (&[&a, &b, &tu], &[&tu, &a, &b], true),
+            (&[&a], &[&a, &a], true),
+            (&[&a, &b], &[&b, &a, &b], true),
+            (&[&a, &a, &b], &[&a, &b, &b], true),
+            (&[&tu, &ut], &[&ut, &tu], true),
+            (&[&a, &a], &[&a, &b], false),
+            (&[&a, &b], &[&a, &tu], false),
+            (&[&a], &[], false),
+            (&[&a], &[&a, &b], false),
+            (&[&a], &[&b], false),
+            (&[&a], &[&c], false),
+            (&[&tu], &[&ut], false),
+        ];
+        for (xs, ys, want) in cases {
+            let ty = |gs: &[&Goal]| bounded(&gs.iter().copied().cloned().collect::<Vec<_>>());
+            let (x, y) = (ty(xs), ty(ys));
+            for (x, y) in [(&x, &y), (&y, &x)] {
+                assert_eq!(same(x, y), want, "{xs:?} {ys:?}");
+                assert_eq!(fits(x, y), want, "{xs:?} {ys:?}");
+                // what has no error stays as it is written
+                assert_eq!(merge(x, y), *x);
+            }
+        }
+    }
+
+    #[test]
+    fn an_error_in_a_bound_takes_what_the_bounds_it_may_be_agree_on() {
+        // #forall_bounds
+        let n = |t: NumType| Ty::Num(t);
+        let (u8, u16) = (n(NumType::U8), n(NumType::U16));
+        let a = bound(0, std::slice::from_ref(&u8));
+        let one = |t: &Ty| bound(1, std::slice::from_ref(t));
+        let two = |t: &Ty, u: &Ty| bound(2, &[t.clone(), u.clone()]);
+        let e = Ty::Error;
+        let wrong = Goal {
+            tr: TraitRef::Error,
+            args: Vec::new(),
+        };
+        let cases: [(Vec<Goal>, Vec<Goal>, Vec<Goal>); 10] = [
+            // b's list, which is known
+            (
+                vec![a.clone(), one(&e)],
+                vec![one(&u8), a.clone()],
+                vec![one(&u8), a.clone()],
+            ),
+            (
+                vec![one(&e), one(&u8)],
+                vec![one(&u8), one(&u16)],
+                vec![one(&u8), one(&u16)],
+            ),
+            // neither is known: found in another place
+            (
+                vec![two(&e, &u8)],
+                vec![two(&u16, &e)],
+                vec![two(&u16, &u8)],
+            ),
+            (
+                vec![a.clone(), two(&e, &u8)],
+                vec![two(&u16, &e), a.clone()],
+                vec![a.clone(), two(&u16, &u8)],
+            ),
+            // twice the same
+            (
+                vec![two(&e, &u8)],
+                vec![two(&u16, &e), two(&u16, &u8)],
+                vec![two(&u16, &u8)],
+            ),
+            // it may be either
+            (
+                vec![two(&e, &u8)],
+                vec![two(&u16, &e), two(&u8, &e)],
+                vec![two(&e, &u8)],
+            ),
+            // a wrong bound may be any, so the other list says more
+            (
+                vec![one(&u8), wrong.clone()],
+                vec![one(&e), a.clone()],
+                vec![one(&e), a.clone()],
+            ),
+            (
+                vec![one(&e), one(&u8)],
+                vec![one(&u8), wrong.clone()],
+                vec![one(&e), one(&u8)],
+            ),
+            (vec![one(&e)], vec![wrong.clone()], vec![one(&e)]),
+            (vec![one(&u8)], vec![one(&e)], vec![one(&u8)]),
+        ];
+        for (x, y, want) in cases {
+            let (x, y) = (bounded(&x), bounded(&y));
+            assert!(fits(&x, &y) && fits(&y, &x), "{x:?} {y:?}");
+            let one = merge(&x, &y);
+            assert_eq!(one, bounded(&want), "{x:?} {y:?}");
+            for (x, y) in [(&one, &y), (&one, &x)] {
+                assert!(fits(x, y), "{x:?} {y:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_merging_gives_refuses_no_type_that_both_may_be() {
+        // Every list of one or two bounds, each with two arguments that are u8,
+        // u16 or an error, or wrong as a whole
+        let types = [Ty::Num(NumType::U8), Ty::Num(NumType::U16), Ty::Error];
+        let mut goals: Vec<Goal> = Vec::new();
+        for x in &types {
+            for y in &types {
+                goals.push(bound(0, &[x.clone(), y.clone()]));
+            }
+        }
+        goals.push(Goal {
+            tr: TraitRef::Error,
+            args: Vec::new(),
+        });
+        let known: Vec<&Goal> = goals.iter().filter(|g| !g.has_error()).collect();
+        // what a bound may be, as bits over `known`
+        let may_be = |g: &Goal| -> Vec<u32> {
+            let is = |k: &Goal| g.tr == TraitRef::Error || same_goal_in(g, k, false, 0);
+            (0..known.len())
+                .filter(|i| is(known[*i]))
+                .map(|i| 1 << i)
+                .collect()
+        };
+        let mut lists: Vec<(Ty, HashSet<u32>)> = Vec::new();
+        for (i, g) in goals.iter().enumerate() {
+            lists.push((
+                bounded(std::slice::from_ref(g)),
+                may_be(g).into_iter().collect(),
+            ));
+            for h in &goals[i..] {
+                let sets = may_be(g);
+                let sets = sets
+                    .iter()
+                    .flat_map(|x| may_be(h).into_iter().map(move |y| x | y));
+                lists.push((bounded(&[g.clone(), h.clone()]), sets.collect()));
+            }
+        }
+        let of = |set: u32| {
+            let some = (0..known.len()).filter(|i| set & 1 << i != 0);
+            bounded(&some.map(|i| known[i].clone()).collect::<Vec<_>>())
+        };
+        for (x, xs) in &lists {
+            for (y, ys) in &lists {
+                let mut both = xs.intersection(ys).peekable();
+                if !fits(x, y) {
+                    assert!(both.peek().is_none(), "{x:?} {y:?}");
+                    continue;
+                }
+                let one = merge(x, y);
+                assert!(fits(&one, x) && fits(&one, y), "{one:?} {x:?} {y:?}");
+                for set in both {
+                    assert!(fits(&one, &of(*set)), "{one:?} {x:?} {y:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bounds_inside_bounds_are_compared_once() {
+        // twice each at 40 levels would never end
+        let mut t = Ty::Num(NumType::U8);
+        let mut e = Ty::Error;
+        for _ in 0..40 {
+            t = bounded(&[bound(0, &[t])]);
+            e = bounded(&[bound(0, &[e])]);
+        }
+        assert!(same(&t, &t) && fits(&t, &e) && !same(&t, &e));
+        assert_eq!(merge(&e, &t), t);
     }
 
     #[test]

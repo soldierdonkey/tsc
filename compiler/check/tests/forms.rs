@@ -1075,6 +1075,150 @@ fn names_in_a_forall_list_do_not_count() {
 }
 
 #[test]
+fn the_order_of_bounds_does_not_count() {
+    // #forall_bounds: nor does one that is there twice, wherever two types meet
+    let t = typed(
+        "(trait [Aa T] aa : [T -> u8])
+         (trait [Bb T] bb : [T -> u8])
+         (trait [Leng T (N : usize)] given T)
+         (type Ab = [[forall T with [Aa T] [Bb T]] T -> u8])
+         (type Ba = [[forall U with [Bb U] [Aa U] [Bb U]] U -> u8])
+         (define a : Ab = {fn [forall T with [Bb T] [Aa T]] |x : T -> u8| (aa x)})
+         (define b : [[forall T with [Aa T] [Aa T]] T -> u8] = {fn [forall T with [Aa T]] |x : T -> u8| (aa x)})
+         (define c : [[forall T (N : usize) with [Aa T] [Leng T N] [Lt 0 N]] T [Array u8 N] -> u8] =
+             {fn [forall T (N : usize) with [Lt 0 N] [Aa T] [Leng T N]] |x : T y : [Array u8 N] -> u8| (aa x)})
+         (define k = {fn |g : Ab -> u8| 1})
+         (define m = {fn |g : Ba -> u8| 2})
+         (struct S |f : [Ab -> u8]|)
+         (enum E A |f : [Ab -> u8]| B |f : [Ba -> u8]|)
+         (define arg = {fn |h : [[Ab -> u8] -> u8] -> u8| (h m)})
+         (define field = {fn |-> S| (S f = m)})
+         (define branches = {fn |c : bool -> u8| (do (let x = {if c k m}) 1)})
+         (define items = {fn |-> u8| (do (let x = (list k m)) 1)})
+         (define shared = {fn |e : E -> Unit| (do (let x = e.f) ())})
+         (define two = {fn [forall U] |x : U y : U -> U| x})
+         (define settled = {fn |-> u8| (do {two k m} 1)})
+         (define annotated = {fn |-> u8| (do (let x : Ba = {fn [forall T with [Aa T] [Bb T]] |x : T -> u8| 1}) 1)})",
+    );
+    assert_eq!(t.reports, Vec::<String>::new());
+
+    // each list has a bound that the other has not. One that another implies
+    // counts too (#supertraits_implied)
+    let t = typed(
+        "(trait [Aa T] aa : [T -> u8])
+         (trait [Bb T] bb : [T -> u8])
+         (trait [Sub T] with [Aa T])
+         (define a : [[forall T with [Sub T]] T -> u8] = {fn [forall T with [Sub T] [Aa T]] |x : T -> u8| 1})
+         (define b : [[forall T with [Aa T] [Aa T]] T -> u8] = {fn [forall T with [Aa T] [Bb T]] |x : T -> u8| 1})
+         (define c : [[forall T U with [Aa T]] T U -> u8] = {fn [forall T U with [Aa U]] |x : T y : U -> u8| 1})
+         (define d : [[forall T] T -> u8] = {fn [forall T with [Aa T]] |x : T -> u8| 1})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:4: error (type_mismatch): expected a [[forall T with [Sub T]] T -> u8] for the define's annotation, found a [[forall T with [Sub T] [Aa T]] T -> u8]",
+            "src/main.tsc:5: error (type_mismatch): expected a [[forall T with [Aa T] [Aa T]] T -> u8] for the define's annotation, found a [[forall T with [Aa T] [Bb T]] T -> u8]",
+            "src/main.tsc:6: error (type_mismatch): expected a [[forall T U with [Aa T]] T U -> u8] for the define's annotation, found a [[forall T U with [Aa U]] T U -> u8]",
+            "src/main.tsc:7: error (type_mismatch): expected a [[forall T] T -> u8] for the define's annotation, found a [[forall T with [Aa T]] T -> u8]",
+        ]
+    );
+}
+
+#[test]
+fn two_bounds_may_become_one() {
+    // #forall_bounds: once N is filled in, one bound is there twice
+    let t = typed(
+        "(trait [Leng T (N : usize)] given T)
+         (define mk = {fn [forall (N : usize)]
+                 |x : [Array u8 N] -> [[[forall T with [Leng T N] [Leng T 3]] T -> u8] -> u8]|
+             {fn |g : [[forall T with [Leng T N] [Leng T 3]] T -> u8] -> u8| 1}})
+         (define ok : [[[forall T with [Leng T 3]] T -> u8] -> u8] = {mk (array 1_u8 2_u8 3_u8)})
+         (define bad : [[[forall T with [Leng T 3]] T -> u8] -> u8] = {mk (array 1_u8 2_u8)})",
+    );
+    assert_errors(&t, &["6 type_mismatch"]);
+}
+
+#[test]
+fn an_error_in_a_bound_is_one_error_in_any_order() {
+    // #forall_bounds: c differs from b, whatever a's bound was meant to be
+    let takes = |bounds: &str| format!("[[[forall T with {bounds}] T -> u8] -> u8]");
+    for (a, b, c) in [
+        (
+            "[Aa T] [Cv T [Array u8]]",
+            "[Cv T u8] [Aa T]",
+            "[Cv T u16] [Aa T]",
+        ),
+        (
+            "[Cv T [Array u8]] [Aa T]",
+            "[Cv T u8] [Aa T]",
+            "[Aa T] [Cv T u16]",
+        ),
+        (
+            "[Aa T] [Cv T [Array u8]] [Aa T]",
+            "[Aa T] [Cv T u8]",
+            "[Cv T u16] [Aa T] [Aa T]",
+        ),
+    ] {
+        let t = typed(&format!(
+            "(trait [Cv T U] cv : [T U -> u8])
+             (trait [Aa T] aa : [T -> u8])
+             (define f = {{fn |a : {}
+                 b : {}
+                 c : {} -> Unit| (do
+                 (let l = (list a b))
+                 (let m = (list b a))
+                 (let n = (list a b c))
+                 ())}})",
+            takes(a),
+            takes(b),
+            takes(c)
+        ));
+        assert_eq!(
+            t.reports,
+            [
+                "src/main.tsc:3: error (type): Array takes two type arguments".to_string(),
+                format!(
+                    "src/main.tsc:8: error (type_mismatch): a {} and a {} in one list",
+                    takes(b),
+                    takes(c)
+                ),
+            ]
+        );
+    }
+
+    // the wrong bound of b may be any, so no two of the three have to differ
+    let array = "src/main.tsc:3: error (type): Array takes two type arguments";
+    let nope = "src/main.tsc:4: error (name): Nope is not bound";
+    for (a, b, c) in [
+        ("[Cv T [Array u8]]", "[Nope T U]", "[Cv T u8]"),
+        (
+            "[Cv T [Array u8]] [Cv T u16]",
+            "[Cv T u16] [Nope T U]",
+            "[Cv T u8] [Cv T u16]",
+        ),
+    ] {
+        let takes = |bounds: &str| format!("[[[forall T U with {bounds}] T U -> u8] -> u8]");
+        for items in ["a b c", "b a c", "c a b", "b c a"] {
+            let t = typed(&format!(
+                "(trait [Cv T U] cv : [T U -> u8])
+                 (define f = {{fn |
+                     a : {}
+                     b : {}
+                     c : {} -> Unit| (do
+                     (let l = (list {items}))
+                     ())}})",
+                takes(a),
+                takes(b),
+                takes(c)
+            ));
+            let mut reports = t.reports.clone();
+            reports.sort();
+            assert_eq!(reports, [array, nope], "{b} {items}");
+        }
+    }
+}
+
+#[test]
 fn a_forall_list_inside_its_own_copy_is_compared() {
     // #generic_function_type, #alias_is_expansion: both lists of [P [P u8]]
     // are copies of one, but each type parameter belongs to its own list

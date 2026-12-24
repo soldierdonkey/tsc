@@ -645,6 +645,74 @@ fn what_a_refused_bound_may_prove_is_quiet() {
 }
 
 #[test]
+fn an_entry_may_list_the_bounds_in_another_order() {
+    // #impl_method_types, #forall_bounds
+    let entry = |bounds: &str| {
+        typed(&format!(
+            "(trait [Aa T] aa : [T -> u8])
+             (trait [Bb T] bb : [T -> u8])
+             (trait [M T] m : [[forall U with [Aa U] [Bb U]] T U -> u8])
+             (impl [M u8] m = {{fn [forall U with {bounds}] |t : u8 u : U -> u8| (aa u)}})"
+        ))
+        .reports
+    };
+    let must =
+        "src/main.tsc:4: error (impl): m must be a [[forall U with [Aa U] [Bb U]] u8 U -> u8]";
+    for (bounds, want) in [
+        ("[Aa U] [Bb U]", &[] as &[&str]),
+        ("[Bb U] [Aa U]", &[]),
+        ("[Bb U] [Aa U] [Bb U]", &[]),
+        ("[Aa U]", &[must]),
+        ("[Aa U] [Aa U]", &[must]),
+        ("[Bb U] [M U] [Aa U]", &[must]),
+    ] {
+        assert_eq!(entry(bounds), want, "{bounds}");
+    }
+}
+
+/// Two names of one type, whose bounds are in another order (`#forall_bounds`),
+/// and a function of each.
+const TURNED: &str = "(trait [Aa T] aa : [T -> u8])
+(trait [Bb T] bb : [T -> u8])
+(type Ab = [[[forall T with [Aa T] [Bb T]] T -> u8] -> u8])
+(type Ba = [[[forall U with [Bb U] [Aa U] [Bb U]] U -> u8] -> u8])
+(define ab = {fn |g : [[forall T with [Aa T] [Bb T]] T -> u8] -> u8| 1})
+(define ba = {fn |g : [[forall T with [Bb T] [Aa T] [Bb T]] T -> u8] -> u8| 2})
+(struct [W T] |x : T|)
+";
+
+#[test]
+fn lookup_compares_bounds_as_sets() {
+    // #lookup_by_inputs, #forall_bounds: a header that has T twice
+    let t = typed(&format!(
+        "{TURNED}(trait [Same A B] same : [A B -> u8])
+(impl [forall T] [Same T T] same = {{fn |a : T b : T -> u8| 1}})
+(define a = {{fn |-> u8| (same ab ba)}})
+(define b = {{fn |-> u8| (same (W x = ba) (W x = ab))}})
+(define c = {{fn |-> u8| (same ab 1_u8)}})"
+    ));
+    assert_errors(&t, &["12 impl"]);
+
+    // #goal_stack: with the two types turned round, it is the same goal again
+    let t = typed(&format!(
+        "{TURNED}(trait [Needs T U] needs : [T U -> u8])
+(impl [forall T U with [Needs [W U] [W T]]] [Needs [W T] [W U]]
+    needs = {{fn |t : [W T] u : [W U] -> u8| 1}})
+(define a = {{fn |-> u8| (needs (W x = ab) (W x = ba))}})"
+    ));
+    assert_errors(&t, &["11 impl"]);
+    assert!(t.reports[0].ends_with("repeats: it depends on itself"));
+
+    // #supertraits_required: one supertrait is missing, not two
+    let t = typed(&format!(
+        "{TURNED}(trait [Who T] who : [T -> u8])
+(trait [Sub T U] with [Who [W T]] [Who [W U]])
+(impl [Sub Ab Ba])"
+    ));
+    assert_errors(&t, &["10 impl"]);
+}
+
+#[test]
 fn a_function_type_with_a_wrong_bound_is_not_compared() {
     // #impl_method_types, #lookup_by_inputs, #generic_function_type: what the
     // bound was meant to be is not known, so neither is whether two types that

@@ -2427,3 +2427,80 @@ fn an_impl_of_a_supertrait_may_count_on_the_impl_that_needs_it() {
          (define main = {fn |-> Unit| (print (f (Crate item = 1_u8)))})");
     assert_eq!(r.ok(), "top\n");
 }
+
+#[test]
+fn bounds_in_another_order_run() {
+    // #forall_bounds
+    let r = run("(trait [Aa T] aa : [T -> u8])
+         (trait [Bb T] bb : [T -> u8])
+         (impl [Aa u8] aa = {fn |x : u8 -> u8| 1})
+         (impl [Bb u8] bb = {fn |x : u8 -> u8| 2})
+         (define a : [[forall T with [Aa T] [Bb T]] T -> u8] =
+             {fn [forall T with [Bb T] [Aa T]] |x : T -> u8| (aa x)})
+         (define b : [[forall T with [Aa T] [Aa T]] T -> u8] =
+             {fn [forall T with [Aa T]] |x : T -> u8| (aa x)})
+         (trait [M T] m : [[forall U with [Aa U] [Bb U]] T U -> u8])
+         (impl [M u8] m = {fn [forall U with [Bb U] [Aa U]] |t : u8 u : U -> u8| (+ (aa u) (bb u))})
+         (define main = {fn |-> Unit| (do
+             (print (to_string (a 1_u8)))
+             (print (to_string (b 1_u8)))
+             (print (to_string (m 1_u8 2_u8))))})");
+    assert_eq!(r.ok(), "1\n1\n3\n");
+}
+
+#[test]
+fn copies_whose_bounds_trade_places_end() {
+    // #forall_bounds, #monomorphization, #no_growing_recursion: Ab and Ba are
+    // one type, which each call writes the other way round. Another order may
+    // cost a copy more, but no copies without end
+    let items = "(trait [Aa T] aa : [T -> u8])
+        (trait [Bb T] bb : [T -> u8])
+        (trait [Cv T U] cv : [T U -> u8])
+        (type Ab = [[[forall T with [Aa T] [Bb T]] T -> u8] -> u8])
+        (type Ba = [[[forall U with [Bb U] [Aa U] [Bb U]] U -> u8] -> u8])
+        (define ab : Ab = {fn |g : [[forall T with [Aa T] [Bb T]] T -> u8] -> u8| 1})
+        (define ba : Ba = {fn |g : [[forall T with [Bb T] [Aa T] [Bb T]] T -> u8] -> u8| 2})
+        (struct [W T] |x : T|)
+        (trait [Word T] word : [T -> string])
+        (impl [forall T] [Word [W T]] word = {fn |x : [W T] -> string| \"w\"})
+        (define swap = {fn [forall T U with [Word T] [Word U]] |t : T u : U n : u32 -> string|
+            (if (== n 0_u32) (word t) (swap u t (- n 1_u32)))})
+        (define lists = {fn [forall T U] |t : T u : U
+                g : [[[forall V with [Cv V T] [Cv V U]] V -> u8] -> u8] n : u32 -> string|
+            (if (== n 0_u32) \"lists\" (lists u t g (- n 1_u32)))})
+        (define both = {fn [forall T] |t : T n : u32 -> string|
+            (if (== n 0_u32) \"both\" (if (== n 1_u32) (both ab 0_u32) (both ba (- n 1_u32))))})
+        (trait [Step T U] step : [T U u32 -> string])
+        (define go = {fn [forall T U with [Step T U]] |t : T u : U n : u32 -> string| (step t u n)})
+        (impl [forall T U] [Step [W T] [W U]] step = {fn |t : [W T] u : [W U] n : u32 -> string|
+            (if (== n 0_u32) \"step\" (go u t (- n 1_u32)))})
+        (trait [Open T Out] given T open : [T -> Out])
+        (impl [Open u8 Ab] open = {fn |x : u8 -> Ab| ab})
+        (define outs = {fn [forall T U with [Open T U]] |x : T y : U n : u32 -> [List U]|
+            (if (== n 0_u32) (list y (open x)) (outs x (open x) (- n 1_u32)))})";
+    for (call, want) in [
+        ("(swap (W x = ab) (W x = ba) 201_u32)", "w"),
+        (
+            "(lists ab ba {fn |g : [[forall V with [Cv V Ba] [Cv V Ab]] V -> u8] -> u8| 3} 201_u32)",
+            "lists",
+        ),
+        (
+            "(lists 1_u8 \"s\" {fn |g : [[forall V with [Cv V string] [Cv V u8]] V -> u8] -> u8| 3} 201_u32)",
+            "lists",
+        ),
+        ("(both ab 200_u32)", "both"),
+        ("(go (W x = ab) (W x = ba) 201_u32)", "step"),
+        (
+            "(do
+                (let f = {fn f [forall T U] |t : T u : U n : u32 -> string|
+                    (if (== n 0_u32) \"let\" (f u t (- n 1_u32)))})
+                (f ab ba 201_u32))",
+            "let",
+        ),
+        // the impl gives a Ab where the argument is a Ba
+        ("(to_string (len (outs 1_u8 ba 201_u32)))", "2"),
+    ] {
+        let r = run_main(items, &format!("(print {call})"));
+        assert_eq!(r.ok(), format!("{want}\n"), "{call}");
+    }
+}

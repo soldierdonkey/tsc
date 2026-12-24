@@ -1108,7 +1108,7 @@ impl<'a> Checker<'a> {
             if written.tr != TraitRef::Error
                 && !written.args.iter().any(wrong)
                 && !(is_fact && goal.args.iter().any(GArg::has_error))
-                && !goals.contains(&goal)
+                && !goals.iter().any(|g| ty::same_goal(g, &goal))
             {
                 goals.push(goal);
             }
