@@ -971,8 +971,21 @@ example fails with them now.
 
 So that no other error is silent, the compiler now stops if a type or a value is
 an error and the program has no report: "tsc compiler bug: src/main.tsc:1: an
-error here has no report" (`check_with` in `lib.rs`). No program is known to
-reach it.
+error here has no report" (`check_with` in `lib.rs`).
+
+A name in a pattern could be one that the same pattern binds, and before its
+type was known that reached the stop:
+
+```
+(define main = {fn |-> Unit| (do (let z = 5)
+    (debug (match 1 z @ ^z => 1 _ => 2)))})
+```
+
+It is a name from outside the pattern now (`#pin_needs_binding`,
+`#arm_bindings`), so this prints 2, and without the let z is not bound.
+`(match (list 1 2) (list z ^z) => 1 _ => 2)` was accepted, and compared the
+second item with the first; z is not bound there either. No program is known to
+reach the stop now.
 
 ### Brackets around a type that takes no arguments
 
@@ -2212,6 +2225,10 @@ None blocks a step.
   panic that names the place, and gives no error of the program (mirrors `bug`
   in `compiler/eval/src/interp.rs`). A doc example that states an error can't
   pass because of it.
+- 2026-12-24, which names a pattern reads: Inferred: a name with a field, as in
+  `z @ (list z.0)`, and a constructor's name are from outside the pattern, as a
+  pin's is (mirrors `#arm_bindings`, "visible in that arm's guard and value
+  only"). So `Option @ (Option.Some v)` is fine; it was refused.
 - 2026-12-24, a doc example in a project whose text has an error: Inferred: it
   fails with that error, wherever in the project it is (mirrors an error in the
   types or names of any module, and `#example_checking`, "compiles each example

@@ -1341,8 +1341,9 @@ impl<'a> Resolver<'a> {
 
     // ---- patterns (#patterns) ----
 
-    /// Resolves a pattern, binding its names in the current scope. `bound`
-    /// holds the names this pattern binds, for `#unique_pattern_names`.
+    /// Resolves a pattern, binding its names in the current scope, which is
+    /// its arm's and holds nothing else. `bound` holds the names this pattern
+    /// binds, for `#unique_pattern_names`.
     fn pattern(&mut self, p: &Pattern, bound: &mut HashMap<String, Span>) {
         match &p.kind {
             PatternKind::Wildcard | PatternKind::Literal(_) => {}
@@ -1380,15 +1381,15 @@ impl<'a> Resolver<'a> {
                         self.pattern_bind(id, bound);
                     }
                 } else {
-                    self.resolve_name(name, Ns::Value);
+                    self.pattern_name(name);
                 }
             }
             PatternKind::Pin(name) => {
                 // #pin_needs_binding
-                self.resolve_name(name, Ns::Value);
+                self.pattern_name(name);
             }
             PatternKind::Ctor { name, args } => {
-                self.resolve_name(name, Ns::Value);
+                self.pattern_name(name);
                 for a in args {
                     match a {
                         PatArg::Positional(p) | PatArg::Field(_, p) => self.pattern(p, bound),
@@ -1410,6 +1411,15 @@ impl<'a> Resolver<'a> {
                 self.pattern(pattern, bound);
             }
         }
+    }
+
+    /// Resolves a name that a pattern reads. What the pattern binds is
+    /// visible only in the arm's guard and value (`#arm_bindings`), so the
+    /// arm's scope is set aside.
+    fn pattern_name(&mut self, name: &Name) {
+        let arm = self.scopes.pop();
+        self.resolve_name(name, Ns::Value);
+        self.scopes.extend(arm);
     }
 
     fn pattern_bind(&mut self, id: &Ident, bound: &mut HashMap<String, Span>) {

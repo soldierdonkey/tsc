@@ -1110,6 +1110,63 @@ fn pins() {
 }
 
 #[test]
+fn a_pin_names_what_is_bound_outside_its_pattern() {
+    // #pin_needs_binding, #arm_bindings: the pattern binds the same name
+    let on = |defs: &str, outer: &str, subject: &str, pattern: &str| {
+        shown(
+            defs,
+            &format!("(do {outer} (match {subject} {pattern} => 1 _ => 2))"),
+        )
+    };
+    let five = "(let z = 5)";
+    let two = "(let z = 2)";
+    let point = "(struct P |x : i32|)";
+    for (defs, outer, subject, pattern, want) in [
+        ("", five, "1", "z @ ^z", "2"),
+        ("", five, "5", "z @ ^z", "1"),
+        ("", five, "1", "z @ y @ ^z", "2"),
+        ("", two, "(list 1 2)", "(list z ^z)", "1"),
+        ("", two, "(list 1 1)", "(list z ^z)", "2"),
+        ("", two, "(list 2 1)", "(list ^z z)", "1"),
+        ("", two, "(array 1 2)", "(array z ^z)", "1"),
+        ("", two, "(Pair 1 2)", "(Pair z ^z)", "1"),
+        ("", two, "(Option.Some 2)", "z @ (Option.Some ^z)", "1"),
+        ("", two, "(box 1)", "(box z @ ^z)", "2"),
+        (point, "(let z = (P x = 5))", "1", "z @ ^z.x", "2"),
+        (point, "(let z = (P x = 5))", "5", "z @ z.x", "1"),
+        (
+            "",
+            "(let z = (list 3 4))",
+            "(list 4 3)",
+            "z @ (list ^z.1 z.0)",
+            "1",
+        ),
+        ("(define z = 5)", "", "1", "z @ ^z", "2"),
+        ("(define z = 5)", "", "5", "z @ ^z", "1"),
+    ] {
+        assert_eq!(on(defs, outer, subject, pattern), want, "{pattern}");
+    }
+    // the guard and the value read the pattern's own z
+    assert_eq!(
+        shown(
+            "",
+            "(do (let z = 2) (match (list 1 2) (list z ^z) if (== z 1) => (+ z 10) _ => 0))"
+        ),
+        "11"
+    );
+    // so does the arm that a ditto shares
+    assert_eq!(
+        on("", two, "(list 1 2)", "(list z ^z) => ditto (list z 7)"),
+        "1"
+    );
+    // a type's name before @ does not hide the constructors in the pattern
+    assert_eq!(
+        on("", "", "(Option.Some 3)", "Option @ (Option.Some 3)"),
+        "1"
+    );
+}
+
+#[test]
 fn box_patterns() {
     // #box_patterns
     assert_eq!(

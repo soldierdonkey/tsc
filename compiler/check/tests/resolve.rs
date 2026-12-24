@@ -192,6 +192,82 @@ fn patterns_bind_compare_and_pin() {
 }
 
 #[test]
+fn no_name_in_a_pattern_is_one_the_pattern_binds() {
+    // #arm_bindings, #pin_needs_binding: before the binding or after it, at
+    // any depth, pinned, with a field or an index, or as a constructor's name
+    let some = "(Option.Some (list 1 2))";
+    for (subject, pattern) in [
+        ("1", "z @ ^z"),
+        ("1", "z @ y @ ^z"),
+        ("1", "z @ z.x"),
+        ("(list 1 2)", "(list z ^z)"),
+        ("(list 1 2)", "(list ^z z)"),
+        ("(list 1 2)", "(list z .. ^z)"),
+        ("(list 1 2)", "z @ (list ^z.0 _)"),
+        ("(list 1 2)", "z @ (list 1 z.0)"),
+        ("(list 1 2)", "(list z (z 1))"),
+        ("(array 1 2)", "(array z ^z)"),
+        ("(box 1)", "(box z @ ^z)"),
+        ("(box 1)", "z @ (box ^z)"),
+        (some, "(Option.Some z @ (list _ ^z))"),
+        (some, "(Option.Some value = (list z ^z))"),
+        ("(Pair 1 2)", "(Pair z ^z)"),
+    ] {
+        let c = check_main(&format!(
+            "(define t = (match {subject} {pattern} => 1 _ => 2))\n{MAIN}"
+        ));
+        assert_reports(
+            &c.reports,
+            &["src/main.tsc:1: error (name): z is not bound"],
+        );
+        // an outer z is the one named, and the guard and the value still see
+        // the pattern's own
+        let c = check_main(&format!(
+            "(define t = (do (let z = 1) (match {subject} {pattern} if (f z) => z _ => 2)))\n\
+             (define f = {{fn |_ : i32 -> bool| true}})\n{MAIN}"
+        ));
+        assert_reports(&c.reports, &[]);
+        let uses = |kind: LocalKind| {
+            c.res
+                .names
+                .values()
+                .filter_map(|n| match n.res {
+                    Res::Local(l) => Some(c.res.local(l)),
+                    _ => None,
+                })
+                .filter(|l| l.name == "z" && l.kind == kind)
+                .count()
+        };
+        assert_eq!(
+            (uses(LocalKind::Let), uses(LocalKind::Pattern)),
+            (1, 2),
+            "{pattern}"
+        );
+    }
+    // the arms do not see each other's names, and a name bound twice has the
+    // report that it had
+    let c = check_main(&format!(
+        "(define t1 = (match 1 z if (== z 2) => z ^z => 1 _ => 2))\n\
+         (define t2 = (match (list 1 2) (list z z) => 1 z @ (list z ..) => 2 _ => 3))\n{MAIN}"
+    ));
+    assert_reports(
+        &c.reports,
+        &[
+            "src/main.tsc:1: error (name): z is not bound",
+            "src/main.tsc:2: error (name): z is bound twice in one pattern",
+            "src/main.tsc:2: error (name): z is bound twice in one pattern",
+        ],
+    );
+    // a top-level z is outside the pattern too, so t needs it
+    let c = check_main(&format!(
+        "(define t = (match 1 z @ ^z => 1 _ => 2))\n(define z = 5)\n{MAIN}"
+    ));
+    assert_reports(&c.reports, &[]);
+    let [t, z] = ["t", "z"].map(|n| c.res.define(check::ModuleId(0), n).unwrap());
+    assert_eq!(c.res.mentions[&check::resolve::Owner::Item(t)], vec![z]);
+}
+
+#[test]
 fn variants_and_type_parameters() {
     // #enum_construction, #option_result_variants, #generic_types,
     // #forall_list

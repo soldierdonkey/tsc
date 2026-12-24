@@ -835,3 +835,13 @@ fn an_error_in_an_examples_code_is_its_own() {
         assert_eq!(report(&format!("{code}{main}")), want, "{code}");
     }
 }
+
+#[test]
+fn a_pin_of_a_name_its_own_pattern_binds_can_be_stated() {
+    // #pin_needs_binding, #errors_stated: this one stopped `tsym test`
+    let r = report(
+        ";: example main:\n;:   (match 1 z @ ^z => 1 _ => 2)  ; error: name\n\
+         (define single = 1)\n(define main = {fn |-> Unit| ()})\n",
+    );
+    assert_eq!(r, "1 passed, 0 failed\n");
+}
