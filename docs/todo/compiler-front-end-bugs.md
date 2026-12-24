@@ -674,7 +674,11 @@ The lists stay as they are written, for messages and for text, and are sets only
 where two types are compared (`same_bounds` in `ty.rs`). So two types that are
 the same can still differ in `==` and in their hashes, as they did when only the
 names of their parameters differ. That can cost a second copy of a function, and
-it shows in the text of a type argument. It changes no answer of the compiler.
+it shows in the text of a type argument. It changes no answer of the compiler,
+since goals are compared as types are. Two places did not do so at first
+(`add_bound` and `prove_supertrait` in `typeck/lookup.rs`). An impl got a second
+report for one missing impl that two of its supertraits need, and a long chain
+of supertraits, asked for at both types, ran into the limit of 64 goals.
 
 An error in a bound was paired by position with a bound of the other type. Now
 it takes what all the bounds that it may be agree on (`fill_errors`). That fixes
@@ -1695,4 +1699,8 @@ One commit or a few for each, with a test that fails before the fix.
   which may be any (mirrors `fits` and `merge` in `ty.rs`).
 - 2026-12-23, a supertrait that an impl lacks: Inferred: it is reported once
   where the trait asks for it at two types that are the same (mirrors the same
-  goal written twice).
+  goal written twice). So is an impl that two of its supertraits need (mirrors
+  `required` in `typeck/items.rs`).
+- 2026-12-23, the limit of 64 goals for a bound and its supertraits: Inferred:
+  it stays, and `compiler/README.md` names it (mirrors its other limits in
+  Checks left for later).

@@ -172,7 +172,10 @@ pub fn add_bound(bounds: &mut Vec<Goal>, g: Goal, mut supertraits: impl FnMut(&G
     let mut seen = 0;
     while let Some(g) = todo.pop() {
         seen += 1;
-        if seen > 64 || bounds.contains(&g) {
+        // the limit ends a chain of supertraits that grows, since
+        // #supertrait_cycles and #supertrait_bare_parameters are not checked
+        // yet. compiler/README.md names it
+        if seen > 64 || bounds.iter().any(|b| ty::same_goal(b, &g)) {
             continue;
         }
         todo.extend(supertraits(&g));
@@ -1049,7 +1052,7 @@ impl<'a> Checker<'a> {
                 (category::TYPE_MISMATCH, format!("but {gives}"))
             }
             Err(e) => {
-                if failed.contains(e.goal()) {
+                if failed.iter().any(|f| ty::same_goal(f, e.goal())) {
                     return false;
                 }
                 failed.push(e.goal().clone());

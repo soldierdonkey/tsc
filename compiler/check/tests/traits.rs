@@ -713,6 +713,58 @@ fn lookup_compares_bounds_as_sets() {
 }
 
 #[test]
+fn an_impl_that_two_supertraits_need_is_missed_once() {
+    // #supertraits_required, #forall_bounds: P1 and P2 both need [Who [W Ab]],
+    // in either order of its bounds
+    let top = |args: &str| {
+        typed(&format!(
+            "{TURNED}(struct [V T] |x : T|)
+(trait [Who T] who : [T -> u8])
+(trait [P1 T] p1 : [T -> u8])
+(trait [P2 T] p2 : [T -> u8])
+(impl [forall T with [Who [W T]]] [P1 [V T]] p1 = {{fn |x : [V T] -> u8| 1}})
+(impl [forall T with [Who [W T]]] [P2 [V T]] p2 = {{fn |x : [V T] -> u8| 1}})
+(trait [Top T U] with [P1 [V T]] [P2 [V U]])
+(impl [Top {args}])"
+        ))
+        .reports
+    };
+    for (args, ty) in [
+        ("Ab Ba", "[[[forall T with [Aa T] [Bb T]] T -> u8] -> u8]"),
+        (
+            "Ba Ab",
+            "[[[forall U with [Bb U] [Aa U] [Bb U]] U -> u8] -> u8]",
+        ),
+        ("Ab Ab", "[[[forall T with [Aa T] [Bb T]] T -> u8] -> u8]"),
+    ] {
+        let want = format!(
+            "src/main.tsc:15: error (impl): Top needs [P1 [V {ty}]], and [W {ty}] has no Who impl"
+        );
+        assert_eq!(top(args), [want], "{args}");
+    }
+    // two types that differ are two impls that are missing
+    assert_eq!(top("Ab u8").len(), 2);
+}
+
+#[test]
+fn a_long_chain_of_supertraits_counts_a_type_once() {
+    // #supertraits_implied, #forall_bounds: the chain at both types would pass
+    // the limit of add_bound, and Z comes last
+    let mut chain = String::from("(trait [C0 T])\n");
+    for k in 1..40 {
+        chain += &format!("(trait [C{k} T] with [C{} T])\n", k - 1);
+    }
+    for sups in ["[C39 [W Ab]] [C39 [W Ba]]", "[C39 [W Ba]] [C39 [W Ab]]"] {
+        let t = typed(&format!(
+            "{TURNED}(trait [Z T] z : [T -> u8])
+{chain}(trait [Top T] with [Z T] {sups})
+(define f = {{fn [forall T with [Top T]] |x : T -> u8| (z x)}})"
+        ));
+        assert_eq!(t.reports, [] as [&str; 0], "{sups}");
+    }
+}
+
+#[test]
 fn a_function_type_with_a_wrong_bound_is_not_compared() {
     // #impl_method_types, #lookup_by_inputs, #generic_function_type: what the
     // bound was meant to be is not known, so neither is whether two types that
