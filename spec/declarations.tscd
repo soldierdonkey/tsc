@@ -674,6 +674,14 @@ Shape.Circle.name ; error: Shape.Circle is a constructor, a function with no fie
 (type Ring = [List Ring])           ; error: Ring reaches itself                       [#recursive_alias]
 (type Ping = [Option Pong])
 (type Pong = [Box Ping])            ; error: Ping and Pong reach each other            [#recursive_alias]
+(type [Visitor T] = [[forall V with [Visits V]] V T -> u8])
+(trait [Visits T]
+    visit : [T [Visitor T] -> u8])
+    ; ok: the expansion of Visitor names Visits, not its methods  [#recursive_alias]
+(trait [Feeds V T]
+    feed : [V T -> u8])
+(type [Loop T] = [[forall V with [Feeds V [Loop T]]] V -> T])
+    ; error: Loop reaches itself, in a bound of its expansion  [#recursive_alias]
 (let t : [Twin i32] = (Couple [i32] [i32] first = 1 second = 2))  ; ok                 [#alias_only_a_type]
 (Twin [i32] first = 1 second = 2)   ; error: Twin is a type alias; write Couple        [#alias_only_a_type]
 (Twin.first [i32] t)                ; error: Twin is a type alias; write Couple.first  [#alias_only_a_type]

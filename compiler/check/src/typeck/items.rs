@@ -597,38 +597,70 @@ impl<'a> Checker<'a> {
 
     // ---- traits (#trait_declarations) ----
 
-    /// A trait, read once, or None while its supertraits are being read.
-    pub(super) fn trait_info(&mut self, t: ItemId) -> Option<&TraitInfo> {
-        if self.traits.contains_key(&t) {
-            return self.traits.get(&t);
+    /// Reads each trait but for its methods, before any type that may name one.
+    /// So an alias reads no trait, and only its expansion and the aliases in that
+    /// can lead back to it (`#recursive_alias`).
+    ///
+    /// A supertrait may name an alias too, and the Lt or Le of any trait may prove
+    /// a - in that. So the supertraits are read twice: the first time no - is
+    /// checked, and nothing is kept but what they are. Each type that is wrong
+    /// then is wrong the second time too, which reports it.
+    pub(super) fn trait_heads(&mut self) {
+        let items = (0..self.res.items.len()).map(|i| ItemId(i as u32));
+        let traits: Vec<ItemId> = items
+            .filter(|&id| self.res.item(id).kind == ItemKind::Trait)
+            .collect();
+        for &t in &traits {
+            self.trait_head(t);
         }
-        if self.trait_state.contains_key(&t) {
-            return None;
-        }
-        self.trait_state.insert(t, true);
+        let reports = self.diags.len();
+        let headers = self.adt_params.clone();
+        self.read_supertraits(&traits);
+        // what is read once is read again, with its reports
+        self.diags.truncate(reports);
+        self.adt_params = headers;
+        self.aliases.clear();
+        self.facts_known = true;
+        self.read_supertraits(&traits);
+    }
+
+    /// A trait with no supertraits and no methods yet.
+    fn trait_head(&mut self, t: ItemId) {
         let mut path = self.module_path(self.res.item(t).module);
         if syntax::prelude::is_prelude(&path) {
             path.clear();
         }
         path.push(self.res.item(t).name.clone());
-        let inputs = self.trait_inputs(t);
-        let (supertraits, held) = self.supertraits(t);
-        // the supertraits are facts for the methods (#method_is_generic,
-        // #supertraits_implied), also for those of a trait that is read
-        // on the way and names this one
         let info = TraitInfo {
             item: t,
             path: path.join("::"),
             params: self.adt_params(t),
-            inputs,
-            supertraits,
+            inputs: self.trait_inputs(t),
+            supertraits: Vec::new(),
             methods: Vec::new(),
         };
         self.traits.insert(t, info);
-        let methods = self.methods(t, held);
-        let info = self.traits.get_mut(&t)?;
-        info.methods = methods;
-        Some(info)
+    }
+
+    /// Reads the supertraits of all traits, and then puts them in place together,
+    /// so that the order of the traits decides nothing that an alias finds.
+    fn read_supertraits(&mut self, traits: &[ItemId]) {
+        let read: Vec<_> = traits.iter().map(|&t| self.supertraits(t)).collect();
+        for (&t, (supertraits, held)) in traits.iter().zip(read) {
+            let info = self.traits.get_mut(&t).expect("its head has been read");
+            info.supertraits = supertraits;
+            self.unread.insert(t, held);
+        }
+    }
+
+    /// A trait, with its methods, which are read once.
+    pub(super) fn trait_info(&mut self, t: ItemId) -> &TraitInfo {
+        if let Some(held) = self.unread.remove(&t) {
+            let methods = self.methods(t, held);
+            let info = self.traits.get_mut(&t).expect("its head has been read");
+            info.methods = methods;
+        }
+        &self.traits[&t]
     }
 
     /// Runs `f` with a fresh context for a trait, whose parameters it is given.
@@ -809,7 +841,7 @@ impl<'a> Checker<'a> {
         let ItemKind::Method { trait_item, .. } = self.res.item(method).kind else {
             return None;
         };
-        let info = self.trait_info(trait_item)?;
+        let info = self.trait_info(trait_item);
         let m = info.methods.iter().find(|m| m.item == method)?.clone();
         Some((trait_item, m))
     }
@@ -818,9 +850,7 @@ impl<'a> Checker<'a> {
     /// forall list of the trait's parameters, bounded by the trait itself
     /// (`#auto_body_checked_once`).
     pub(super) fn check_trait_bodies(&mut self, t: ItemId) {
-        let Some(info) = self.trait_info(t).cloned() else {
-            return;
-        };
+        let info = self.trait_info(t).clone();
         let module = self.res.item(t).module;
         let AstItem::Trait { entries, .. } = &self.item_ast(t).kind else {
             unreachable!()
@@ -924,9 +954,7 @@ impl<'a> Checker<'a> {
                     );
                 }
             }
-            let Some(info) = c.trait_info(t).cloned() else {
-                return Err(None);
-            };
+            let info = c.trait_info(t).clone();
             // #impl_value_arguments
             let inputs = &goal.args[..info.inputs.min(goal.args.len())];
             if !c.no_expression(inputs, &header.args, "an impl's input") {
@@ -1161,9 +1189,7 @@ impl<'a> Checker<'a> {
         let TraitRef::Item(t) = info.header.tr else {
             return;
         };
-        let Some(tinfo) = self.trait_info(t).cloned() else {
-            return;
-        };
+        let tinfo = self.trait_info(t).clone();
         let module = self.res.item(id).module;
         let AstItem::Impl {
             entries, forall, ..

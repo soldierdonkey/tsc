@@ -2632,8 +2632,8 @@ fn a_subtraction_in_an_impl_or_a_trait() {
 
 #[test]
 fn traits_that_name_each_other_know_their_supertraits() {
-    // #supertraits_implied: B is read while A is, and its method counts on
-    // the supertrait of A
+    // #supertraits_implied: the method of B counts on the supertrait of A,
+    // which names B
     let a = "(trait [A T (N : usize)] given T with [Lt 0 N]
     a : [[forall U with [B U N]] T U -> u8])";
     let b = "(trait [B T (N : usize)] given T
@@ -2641,6 +2641,352 @@ fn traits_that_name_each_other_know_their_supertraits() {
     for text in [format!("{a}\n{b}"), format!("{b}\n{a}")] {
         assert_eq!(typed(&text).reports, [] as [&str; 0]);
     }
+}
+
+/// Checks items, one on each line, in every order: each order is a module of its
+/// own in one project. `check` gets the order, and its reports as text, each
+/// after the index of the item it is in, sorted.
+fn in_every_order(items: &[&str], check: impl Fn(&[usize], Vec<String>)) {
+    fn orders(left: &[usize]) -> Vec<Vec<usize>> {
+        if left.is_empty() {
+            return vec![Vec::new()];
+        }
+        let mut out = Vec::new();
+        for i in left {
+            let rest: Vec<usize> = left.iter().copied().filter(|j| j != i).collect();
+            out.extend(orders(&rest).into_iter().map(|o| [vec![*i], o].concat()));
+        }
+        out
+    }
+    let orders = orders(&Vec::from_iter(0..items.len()));
+    let mut files = vec![("main".to_string(), common::MAIN.to_string())];
+    for (k, order) in orders.iter().enumerate() {
+        let lines: Vec<&str> = order.iter().map(|&i| items[i]).collect();
+        files.push((format!("m{k}"), lines.join("\n")));
+    }
+    let files = Vec::from_iter(files.iter().map(|(name, text)| (&name[..], &text[..])));
+    let project = common::project(&files);
+    let mut got = vec![Vec::new(); orders.len()];
+    for d in &check::check(&project).diagnostics {
+        let report = d.render(&project.sources);
+        let (place, message) = report.split_once(": ").unwrap();
+        let place = place.strip_prefix("src/m").unwrap();
+        let (module, line) = place.split_once(".tsc:").unwrap();
+        let k: usize = module.parse().unwrap();
+        let line: usize = line.parse().unwrap();
+        got[k].push(format!("{} {message}", orders[k][line - 1]));
+    }
+    for (order, mut got) in orders.iter().zip(got) {
+        got.sort();
+        check(order, got);
+    }
+}
+
+fn assert_in_every_order(items: &[&str], want: &[&str]) {
+    in_every_order(items, |order, got| {
+        assert_eq!(got, want, "{order:?} of {items:?}")
+    });
+}
+
+#[test]
+fn an_alias_does_not_reach_itself_through_a_trait() {
+    // #recursive_alias: a bound in the expansion names a trait, whose methods
+    // and supertraits are no part of it
+    let ty = "(type [Ty T] = [[forall V with [Aa V]] V T -> u8])";
+    let cases: &[&[&str]] = &[
+        &[
+            "(type [Ty T (N : usize)] = [[forall V with [Aa V N]] V T -> [Array u8 N]])",
+            "(trait [Aa T (N : usize)] given T aa : [T [Ty T N] -> u8])",
+        ],
+        // an auto-implemented method
+        &[ty, "(trait [Aa T] aa = {fn |x : T f : [Ty T] -> u8| 1})"],
+        // a method of a supertrait, and of the trait of a method's bound
+        &[
+            ty,
+            "(trait [Aa T] with [Bb T])",
+            "(trait [Bb T] bb : [T [Ty T] -> u8])",
+        ],
+        &[
+            ty,
+            "(trait [Aa T] aa : [[forall U with [Cc U]] T U -> u8])",
+            "(trait [Cc T] cc : [T [Ty T] -> u8])",
+        ],
+        // two traits, of which the alias names one
+        &[
+            ty,
+            "(trait [Aa T] aa : [T [Ty T] -> u8])",
+            "(trait [Cc T] cc : [T [Ty T] -> u8])",
+        ],
+        // through another alias, and another trait
+        &[
+            ty,
+            "(type [Tz T] = [List [Ty T]])",
+            "(trait [Aa T] aa : [T [Tz T] -> u8])",
+        ],
+        &[
+            ty,
+            "(type [Tz T] = [[forall V with [Bb V]] V T -> u8])",
+            "(trait [Aa T] aa : [T [Tz T] -> u8])",
+            "(trait [Bb T] bb : [T [Ty T] -> u8])",
+        ],
+        // first met in a struct or an enum
+        &[
+            "(type [Ty T] = [[forall V with [Aa V]] V [S T] -> u8])",
+            "(struct [S T] |a : T b : [Ty T]|)",
+            "(trait [Aa T] aa : [T [Ty T] -> u8])",
+        ],
+        &[
+            "(type [Ty T] = [[forall V with [Aa V]] V [S T] -> u8])",
+            "(enum [S T] No Yes |b : [Ty T]|)",
+            "(trait [Aa T] aa : [T [Ty T] -> u8])",
+        ],
+        // what the trait implies proves the - of the alias, far up too
+        &[
+            "(type [Ty U (N : usize)] = [[forall V with [Aa V N]] V U -> [Array u8 (- N 1)]])",
+            "(trait [Aa T (N : usize)] given T with [Bb T N] aa : [[Ty T N] -> [Array u8 N]])",
+            "(trait [Bb T (N : usize)] given T with [Lt 0 N] bb : [[Ty T N] -> [Array u8 (- N 1)]])",
+            "(define f = {fn [forall (N : usize)] |x : [Ty u8 N] -> Unit| ()})",
+        ],
+        &[
+            "(type [Ty U] = [[forall V (N : usize) with [Aa V N]] V U -> [Array u8 (- N 1)]])",
+            "(trait [Aa T (N : usize)] given T with [Lt 0 N] aa : [T [Ty T] -> u8])",
+        ],
+        // an impl may be read before its trait
+        &[
+            "(type [Ty U (N : usize)] = [[forall V with [Aa V N]] V U -> [Array u8 (- N 1)]])",
+            "(trait [Aa T (N : usize)] given T with [Lt 0 N] aa : [T -> [Ty T N]])",
+            "(impl [Aa u8 3] aa = {fn |x : u8 -> [Ty u8 3]| (panic \"\")})",
+        ],
+        // a supertrait at the alias. #supertrait_bare_parameters will refuse
+        // these once it is checked, but not as a cycle
+        &[ty, "(trait [Aa T] with [Bb [Ty T]])", "(trait [Bb T])"],
+        &[
+            "(type [Ty T] = [[forall V with [Cc V]] V T -> u8])",
+            "(trait [Aa T] with [Bb [Ty T]])",
+            "(trait [Cc T] with [Bb [Ty T]])",
+            "(trait [Bb T])",
+        ],
+        &[
+            "(type [Id T] = T)",
+            "(trait [Aa T (N : usize)] given T with [Bb [Id T] N] aa : [T -> [Array u8 (- N 1)]])",
+            "(trait [Bb T (N : usize)] given T with [Lt 0 N] bb : [T -> [Array u8 (- N 1)]])",
+        ],
+    ];
+    for items in cases {
+        assert_in_every_order(items, &[]);
+    }
+}
+
+#[test]
+fn an_alias_that_reaches_itself_has_one_report() {
+    // #recursive_alias: an argument of a bound is part of the expansion
+    let itself = |i: usize, name: &str| {
+        vec![format!(
+            "{i} error (cycle): the alias reaches itself: {name} -> {name}"
+        )]
+    };
+    let through = "(type [Ty T] = [[forall V with [Aa V [Ty T]]] V T -> u8])";
+    for (items, i, name) in [
+        (vec!["(type Ring = [List Ring])"], 0, "Ring"),
+        (vec!["(type A = [List B])", "(type B = [List B])"], 1, "B"),
+        (vec![through, "(trait [Aa T U] aa : [T U -> u8])"], 0, "Ty"),
+        // also where a method leads back to it too
+        (
+            vec![through, "(trait [Aa T U] aa : [T [Ty U] -> u8])"],
+            0,
+            "Ty",
+        ),
+        (
+            vec![
+                "(type [Ty T] = [[forall V with [Aa V]] V [Ty T] -> u8])",
+                "(trait [Aa T] with [Bb [Ty T]] aa : [T [Ty T] -> u8])",
+                "(trait [Bb T])",
+            ],
+            0,
+            "Ty",
+        ),
+    ] {
+        in_every_order(&items, |order, got| {
+            assert_eq!(got, itself(i, name), "{order:?} of {items:?}")
+        });
+    }
+    // the first that is reached comes first: a supertrait is read before any
+    // other signature
+    for (trait_, first) in [
+        ("(trait [Aa T] aa : [T Ping -> u8])", None),
+        ("(trait [Aa T] with [Bb Ping])", Some(0)),
+    ] {
+        let items = [
+            "(type Ping = [Option Pong])",
+            "(type Pong = [Box Ping])",
+            trait_,
+            "(trait [Bb T])",
+            "(struct S |a : Pong|)",
+        ];
+        in_every_order(&items, |order, got| {
+            // the trait names Ping, and the struct Pong
+            let met = order.iter().find(|i| **i != 3).unwrap();
+            let start = first.unwrap_or([0, 1, 0, 0, 1][*met]);
+            let (a, b) = [("Ping", "Pong"), ("Pong", "Ping")][start];
+            let want =
+                format!("{start} error (cycle): the alias reaches itself: {a} -> {b} -> {a}");
+            assert_eq!(got, [want], "{order:?} of {items:?}");
+        });
+    }
+}
+
+#[test]
+fn what_is_wrong_in_a_trait_is_reported_once() {
+    // its supertraits are read twice, but only the second time with reports
+    let cases: &[(&[&str], &[&str])] = &[
+        // a supertrait and a method, with an alias that names the trait
+        (
+            &[
+                "(type [Ty T] = [[forall V with [Aa V]] V T -> u8])",
+                "(trait [Aa T] with [Nope T] aa : [T [Ty T] Nada -> u8])",
+            ],
+            &[
+                "1 error (name): Nada is not bound",
+                "1 error (name): Nope is not bound",
+            ],
+        ),
+        // the headers of a trait, an alias and a struct that supertraits name,
+        // which may be the first to do so
+        (
+            &[
+                "(trait [Aa T T])",
+                "(trait [Bb T] with [Aa T T] [Cc [Tw T T]] [Cc [St T T]])",
+                "(trait [Cc T])",
+                "(type [Tw T T] = [List T])",
+                "(struct [St T T] |x : T|)",
+            ],
+            &[
+                "0 error (type): T is already a type parameter here",
+                "3 error (type): T is already a type parameter here",
+                "3 error (type): T is not used in the expansion of Tw",
+                "4 error (type): T is already a type parameter here",
+            ],
+        ),
+        // the names after given, and values in a supertrait
+        (
+            &[
+                "(trait [Aa T (N : usize)] given T T with [Bb T] [Bb N T] [Bb T (+ N 1)] [Bb T 5_u8] [u8 T])",
+                "(trait [Bb T (N : usize)] given N)",
+            ],
+            &[
+                "0 error (type): Bb takes two type arguments",
+                "0 error (type): N expects a usize value, found the type T",
+                "0 error (type): T expects a type, found a value parameter",
+                "0 error (type): T is named twice after given",
+                "0 error (type): a bound holds no expression",
+                "0 error (type): a value argument's literal takes no suffix",
+                "0 error (type): u8 is not a trait",
+                "1 error (type): the inputs come first in the header, and the outputs after them",
+            ],
+        ),
+        // types in a supertrait
+        (
+            &[
+                "(trait [Aa T] with [Bb [List]] [Bb [Less 1]] [Bb Show])",
+                "(trait [Bb T])",
+                "(trait [Show T])",
+                "(type [Less (N : usize)] = [Array u8 (- N 2)])",
+            ],
+            &[
+                "0 error (type): (- 1 2) underflows",
+                "0 error (type): List takes one type argument",
+                "0 error (type): Show is a trait, not a type",
+            ],
+        ),
+        // a - that nothing proves: in a use, and in the alias itself, whose
+        // trait leads back to it
+        (
+            &[
+                "(type [Ty U (N : usize)] = [[forall V with [Aa V N]] V U -> [Array u8 (- N 1)]])",
+                "(trait [Aa T (N : usize)] given T aa : [T -> [Array u8 N]])",
+                "(define f = {fn [forall (N : usize)] |x : [Ty u8 N] -> Unit| ()})",
+            ],
+            &["2 error (type): (- N 1) may underflow; add [Lt 0 N]"],
+        ),
+        (
+            &[
+                "(type [Ty U] = [[forall V (N : usize) with [Aa V N]] V U -> [Array u8 (- N 1)]])",
+                "(trait [Aa T (N : usize)] given T aa : [T [Ty T] -> u8])",
+            ],
+            &["0 error (type): (- N 1) may underflow; add [Lt 0 N]"],
+        ),
+        // the same where a supertrait leads back to it: the first look at that
+        // must not make the second one quiet
+        (
+            &[
+                "(type [Ty U] = [[forall V (N : usize) with [Aa V N]] V U -> [Array u8 (- N 1)]])",
+                "(trait [Aa T (N : usize)] given T with [Bb [Ty T]])",
+                "(trait [Bb T])",
+            ],
+            &["0 error (type): (- N 1) may underflow; add [Lt 0 N]"],
+        ),
+        (
+            &[
+                "(type [Up (K : usize) (J : usize)] = [Array u8 (+ K J)])",
+                "(type [Ty (N : usize)] = [[forall V with [Aa V N]] V -> [Up (- N 1) 1]])",
+                "(trait [Aa T (N : usize)] given T with [Cc T N])",
+                "(trait [Cc T (N : usize)] given T with [Aa [Ty N] N])",
+            ],
+            &["3 error (type): (- N 1) may underflow; add [Lt 0 N]"],
+        ),
+    ];
+    for (items, want) in cases {
+        assert_in_every_order(items, want);
+    }
+    // Qq may have been meant to prove the - of Ty, so only what is wrong in it
+    // is reported, also where Pp reads Ty first
+    for (wrong, report) in [
+        ("[Bb [List Nope]]", "error (name): Nope is not bound"),
+        ("[Bb List]", "error (type): List takes one type argument"),
+        ("[Bb Bb]", "error (type): Bb is a trait, not a type"),
+        (
+            "[Bb [Array u8 (+ N 1)]]",
+            "error (type): a bound holds no expression, and [Array u8 (+ 1 N)] holds (+ 1 N)",
+        ),
+    ] {
+        let qq = format!("(trait [Qq T (N : usize)] given T with {wrong})");
+        assert_in_every_order(
+            &[
+                "(type [Ty (N : usize)] = [[forall V with [Qq V N]] V -> [Array u8 (- N 1)]])",
+                "(trait [Pp T] with [Bb [Ty 3]])",
+                &qq,
+                "(trait [Bb T])",
+                "(define f = {fn [forall (N : usize)] |x : [Ty N] -> Unit| ()})",
+            ],
+            &[&format!("2 {report}")],
+        );
+    }
+}
+
+#[test]
+fn an_alias_in_a_supertrait_knows_every_fact() {
+    // #supertraits_implied, #subtraction_needs_bound: Pp reads Ty, which needs
+    // what Qq implies, whichever comes first
+    let qq = "(trait [Qq T (N : usize)] given T with [Lt 0 N])";
+    let bb = "(trait [Bb T])";
+    let f = "(define f = {fn [forall (N : usize)] |x : [Ty N] -> Unit| ()})";
+    assert_in_every_order(
+        &[
+            "(type [Ty (N : usize)] = [[forall V with [Qq V N]] V -> [Array u8 (- N 1)]])",
+            "(trait [Pp T] with [Bb [Ty 3]])",
+            qq,
+            bb,
+            f,
+        ],
+        &[],
+    );
+    let ty = "(type [Ty (N : usize)] = [[forall V with [Qq V N]] V -> [Up (- N 1) 1]])";
+    let pp = "(trait [Pp T (N : usize)] given T with [Bb [Ty N]])";
+    let up = "(type [Up (K : usize) (J : usize)] = [Array u8 (+ K J)])";
+    assert_in_every_order(&[up, ty, pp, qq, f, bb], &[]);
+    // the trait whose supertrait it is, where a method then uses Ty
+    let qq = "(trait [Qq T (N : usize)] given T with [Bb [Ty 3]] [Lt 0 N] q : [T [Ty N] -> u8])";
+    assert_in_every_order(&[up, ty, qq, bb], &[]);
 }
 
 #[test]

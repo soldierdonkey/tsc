@@ -119,7 +119,8 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         aliases: HashMap::new(),
         alias_stack: Vec::new(),
         traits: HashMap::new(),
-        trait_state: HashMap::new(),
+        facts_known: false,
+        unread: HashMap::new(),
         impls: Vec::new(),
         impl_of: HashMap::new(),
         trait_bodies: HashMap::new(),
@@ -299,7 +300,13 @@ pub(crate) struct Checker<'a> {
     aliases: HashMap<ItemId, Option<AliasInfo>>,
     alias_stack: Vec<ItemId>,
     traits: HashMap<ItemId, TraitInfo>,
-    trait_state: HashMap<ItemId, bool>,
+    /// Whether the supertraits of every trait are known, and with them each Lt
+    /// and Le that a bound implies. No - is checked before
+    /// ([`Checker::trait_heads`]).
+    facts_known: bool,
+    /// The traits whose methods have not been read, each with what its
+    /// supertraits write, which is checked with them.
+    unread: HashMap<ItemId, Vec<(Written, Span)>>,
     impls: Vec<ImplInfo>,
     /// The index of each impl in `impls`, or None after an error.
     impl_of: HashMap<ItemId, Option<usize>>,
@@ -367,7 +374,9 @@ impl<'a> Checker<'a> {
 
     fn run(&mut self) {
         let n = self.res.items.len();
-        // signatures first: structs and enums, traits, impls
+        // what each bound implies first, which any signature may need
+        self.trait_heads();
+        // then the signatures: structs and enums, traits, impls
         for i in 0..n {
             let id = ItemId(i as u32);
             match self.res.item(id).kind {
@@ -863,6 +872,9 @@ impl<'a> Checker<'a> {
     /// the A of `[Le A K]` around `(- N 1)`, each use has the error, though
     /// none can prove it. Gives false after a report.
     fn written(&mut self, mut w: Written, span: Span) -> bool {
+        if !self.facts_known {
+            return true;
+        }
         if let Some(around) = w.unproved.take() {
             let mut facts: Vec<Goal> = Vec::new();
             for g in self.cx.bounds.iter().chain(&around) {
@@ -1220,12 +1232,7 @@ impl<'a> Checker<'a> {
     /// Puts a bound in scope, with its supertraits (`#supertraits_implied`).
     fn push_bound(&mut self, g: Goal) {
         let mut bounds = std::mem::take(&mut self.cx.bounds);
-        lookup::add_bound(&mut bounds, g, |g| {
-            if let TraitRef::Item(t) = g.tr {
-                self.trait_info(t);
-            }
-            lookup::supertraits_of(&self.traits, g)
-        });
+        lookup::add_bound(&mut bounds, g, |g| lookup::supertraits_of(&self.traits, g));
         self.cx.bounds = bounds;
     }
 
@@ -1338,10 +1345,10 @@ impl<'a> Checker<'a> {
             Res::Item(t) if self.res.item(t).kind == ItemKind::Trait => {
                 let ps = self.adt_params(t);
                 let kinds = self.param_kinds(&ps);
-                let mut inputs = ps.len();
-                if header && let Some(info) = self.trait_info(t) {
-                    inputs = info.inputs;
-                }
+                let inputs = match header {
+                    true => self.traits[&t].inputs,
+                    false => ps.len(),
+                };
                 let (args, held) = self.bound_args(&what, &kinds, &b.args, inputs, b.span)?;
                 let tr = TraitRef::Item(t);
                 Some((Goal { tr, args }, held))

@@ -2266,6 +2266,17 @@ fn a_method_subtracts_by_the_bound_of_its_trait() {
 }
 
 #[test]
+fn an_alias_and_a_trait_that_name_each_other_run() {
+    // #recursive_alias: a method of Aa takes a Ty, whose bound names Aa
+    let ty = "(type [Ty T (N : usize)] = [[forall V with [Aa V N]] V T -> [Array u8 N]])";
+    let aa = "(trait [Aa T (N : usize)] given T aa : [T [Ty T N] -> u8])";
+    for items in [[ty, aa], [aa, ty]] {
+        let r = run_main(&items.join("\n"), "(print \"hi\")");
+        assert_eq!(r.ok(), "hi\n");
+    }
+}
+
+#[test]
 fn an_expression_is_at_most_itself() {
     // #facts_in_scope, #goals_at_call
     let r = run(

@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 18/25 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 19/25 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -33,7 +33,7 @@ only the spec has to say.
 | [An alias nested in itself](#an-alias-nested-in-itself) | Fixed: it was accepted | `ty.rs`, `same_in` and `fill_errors` |
 | [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind) | Fixed: it was accepted | `ty.rs`, `Val::fault`; `typeck/call.rs`, `flat`; `typeck/items.rs`, `expand_alias` |
 | [A subtraction that no bound proves safe](#a-subtraction-that-no-bound-proves-safe) | Fixed: it was accepted, and could crash the interpreter | `typeck/mod.rs`, `written`; `typeck/lookup.rs`, `Facts` |
-| [A name after given that is no parameter](#a-name-after-given-that-is-no-parameter) | Fixed: the compiler crashed on an invalid program | `typeck/items.rs`, `trait_info`; `typeck/lookup.rs`, `find_in` |
+| [A name after given that is no parameter](#a-name-after-given-that-is-no-parameter) | Fixed: the compiler crashed on an invalid program | `typeck/items.rs`, `trait_inputs`; `typeck/lookup.rs`, `find_in` |
 | [The supertraits of an impl](#the-supertraits-of-an-impl) | Fixed: it was accepted, and could crash the interpreter | `typeck/items.rs`, `check_supertraits`; `typeck/lookup.rs`, `prove_supertrait` |
 | [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
@@ -41,7 +41,7 @@ only the spec has to say.
 | [Literal offsets on the left of a subtraction](#literal-offsets-on-the-left-of-a-subtraction) | Fixed: a valid program was refused | `ty.rs`, `norm_op` |
 | [When two lists of bounds are the same](#when-two-lists-of-bounds-are-the-same) | Fixed: a valid program was refused | `ty.rs`, `same` and `fill_errors` |
 | [An expression is at most itself](#an-expression-is-at-most-itself) | Fixed: a valid program was refused, as the spec had it | `typeck/lookup.rs`, `Facts` |
-| [An alias that does not reach itself](#an-alias-that-does-not-reach-itself) | A valid program is refused | `typeck/items.rs`, `alias` |
+| [An alias that does not reach itself](#an-alias-that-does-not-reach-itself) | Fixed: a valid program was refused | `typeck/items.rs`, `trait_heads` |
 | [Advice that drops type arguments](#advice-that-drops-type-arguments) | The message gives advice that cannot work | `typeck/expr.rs`, `settled` |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | The message is wrong | `typeck/lookup.rs`, `nobody_gave` |
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | The message is wrong | `typeck/call.rs`, `apply` |
@@ -730,12 +730,22 @@ has the one report without it.
 (define main = {fn |-> Unit| (print "hi")})
 ```
 
-It is refused, "the alias reaches itself: Ty -> Ty". It should print `hi`, as it
-does with the trait written before the alias. The expansion of Ty names the
+Fixed. It was refused, "the alias reaches itself: Ty -> Ty". It prints `hi`, as
+it did with the trait written before the alias. The expansion of Ty names the
 trait Aa in a bound, and a method of Aa uses Ty. An alias may not reach itself
 through its expansion or other aliases (`#recursive_alias`), and a trait's
-method is neither. To read the bound, the compiler reads the whole trait, its
-methods included, while the alias is still being read.
+method is neither. To read the bound, the compiler read the whole trait, its
+methods included, while the alias was still being read. A trait that was still
+being read proved no `-` either, so an alias in its own supertraits could be
+refused with "may underflow".
+
+An alias reads no trait now. All it needs of one is the Lt and Le that its bound
+implies, which may prove a `-` in the expansion. So the supertraits of every
+trait are read before any other signature, and its methods later. A supertrait
+may name an alias too, so they are read twice: first with no `-` checked and no
+report, then in full. An alias in an argument of a bound is still part of the
+expansion, so
+`(type [Ty T] = [[forall V with [Aa V [Ty T]]] V T -> u8])` is an error.
 
 ### Advice that drops type arguments
 
@@ -1008,7 +1018,7 @@ One commit or a few for each, with a test that fails before the fix.
 - [x] [When two lists of bounds are the
       same](#when-two-lists-of-bounds-are-the-same).
 - [x] [An expression is at most itself](#an-expression-is-at-most-itself).
-- [ ] [An alias that does not reach
+- [x] [An alias that does not reach
       itself](#an-alias-that-does-not-reach-itself).
 - [ ] [Advice that drops type arguments](#advice-that-drops-type-arguments).
 - [ ] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
@@ -1042,8 +1052,8 @@ One commit or a few for each, with a test that fails before the fix.
   only one
 - `spec/types.tscd`, for the kinds in a forall list
 - `spec/declarations.tscd`, for a default that builds its own type, for an
-  alias in an impl's input, for an alias's forall list, and for a value that an
-  alias hides
+  alias in an impl's input, for an alias's forall list, for a value that an
+  alias hides, and for an alias that its own bounds do not reach
 - `spec/canonical-text.tscd`, for a fn in a generic type's default, and for a fn
   whose type holds a generic one
 - `spec/value-parameters.tscd`, for nested value arguments in a pattern, literal
@@ -1723,3 +1733,27 @@ One commit or a few for each, with a test that fails before the fix.
 - 2026-12-23, a `-` on both sides of a goal that no bound proves safe: Inferred:
   it has its one report, and the goal none (mirrors `#subtraction_needs_bound`,
   where a `-` is proved where it is written).
+- 2026-12-23, what leads an alias back to itself: Inferred: only its written
+  expansion, with the arguments of a bound in it. The supertraits and the
+  methods of the bound's trait do not (mirrors `#alias_expansion`, "bounds
+  included", and the `why:` of `#recursive_alias`).
+- 2026-12-23, when a trait is read: Inferred: its supertraits before any alias,
+  and its methods after (mirrors `run` in `typeck/mod.rs`, which reads the
+  signatures before the bodies). So a report about a trait's header, its given
+  or its supertraits comes before those about structs and aliases.
+- 2026-12-23, an alias in an argument of a supertrait, as in
+  `(trait [Aa T] with [Bb [Ty T]])`: Inferred: it is no cycle (mirrors
+  `compiler/README.md`, which leaves `#supertrait_bare_parameters` for later).
+- 2026-12-23, what an alias in a supertrait knows of another trait: considered
+  (a) to read only the values of the supertraits first, and (b) to read all of
+  them twice. Chose (b): with (a), a wrong type in a supertrait does not make
+  the `-` of such an alias quiet, so one mistake has two reports.
+- 2026-12-23, a trait whose supertraits grow, as in
+  `(trait [Aa T] with [Aa [Pair T T]])`: the compiler does not end on it in 20
+  seconds, since the limit of 64 goals does not limit their size. It is older.
+  The checks of `#supertrait_cycles` and `#supertrait_bare_parameters` will
+  refuse it, and are left for later. The false cycle hid it where an alias was
+  on the way.
+- 2026-12-23, the spec on an alias in a bound: Inferred: two examples and no new
+  rule, since `#recursive_alias` says it already (mirrors the note on calls of a
+  let-bound generic fn).
