@@ -510,9 +510,10 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ;   trait is an error unless each of the trait's supertraits, at the impl's
 ;   types, can be proved from the impl's own bounds (#supertraits_implied)
 ;   and the impls its module can find (#impl_search_scope). The error is at
-;   the impl and names the missing impl. Only direct supertraits are
-;   checked: each of their impls was checked for its own supertraits in
-;   turn, so every supertrait further up holds too.
+;   the impl and names the missing impl. Every supertrait is checked, those
+;   further up too (#supertraits_implied), not only the direct ones.
+;   why: impls may count on each other, so that each direct supertrait has
+;   an impl while one further up has none
 ; - #supertraits_implied Supertraits are implied at the bound,
 ;   transitively. A bound stands for itself, plus every supertrait at the
 ;   same types, plus their supertraits, and so on. This holds everywhere a
@@ -541,6 +542,15 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 (struct Rod |long : f64|)
 (impl [Solid Rod]
     height = {fn |r : Rod -> f64| r.long})   ; error: Solid needs [Shape Rod], and Rod has no Shape impl  [#supertraits_required]
+; with Crate (#impl_lookup)
+(trait [Top T] top : [T -> string])
+(trait [Sup T] with [Top T])
+(trait [Sub T] with [Sup T])
+(impl [forall T with [Sub [Crate T]]] [Sup [Crate T]])
+    ; ok: [Sub [Crate T]] implies [Top [Crate T]]  [#supertraits_required, #supertraits_implied]
+(impl [forall T] [Sub [Crate T]])
+    ; error: Sub needs [Top [Crate T]], further up, and no impl gives it. The
+    ; impl above gives [Sup [Crate T]]  [#supertraits_required]
 (define bulk = {fn [forall T with [Solid T]] |x : T -> f64| (+ (area x) (volume x))})
     ; [Solid T] implies [Shape T], so area is covered  [#supertraits_implied]
 ; with Mix (#trait_declarations)
@@ -1010,8 +1020,10 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ; - #open_diagnostic_wording The wording of the new errors and warnings:
 ;   - the latent-overlap warnings (#latent_overlap_message); the layout
 ;     there is a sketch
-;   - a missing supertrait impl (#supertraits_required): name only the
-;     direct supertrait, or the whole chain from the bound that needed it?
+;   - a missing supertrait impl (#supertraits_required): it is short for now,
+;     and names only the supertrait that has no impl, also one further up.
+;     Showing the whole chain from the bound that needed it, perhaps only in
+;     a verbose mode, is left for later
 ;   - the expanding-cycle error (#recursive_groups, #no_growing_recursion):
 ;     where it points, and whether it lists the whole cycle of parameters
 ;   - "contains itself without a Box" (#no_inline_recursion): should it list

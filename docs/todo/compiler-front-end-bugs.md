@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 21/31 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 22/31 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -34,7 +34,7 @@ only the spec has to say.
 | [A value that does not fit its kind](#a-value-that-does-not-fit-its-kind) | Fixed: it was accepted | `ty.rs`, `Val::fault`; `typeck/call.rs`, `flat`; `typeck/items.rs`, `expand_alias` |
 | [A subtraction that no bound proves safe](#a-subtraction-that-no-bound-proves-safe) | Fixed: it was accepted, and could crash the interpreter | `typeck/mod.rs`, `written`; `typeck/lookup.rs`, `Facts` |
 | [A name after given that is no parameter](#a-name-after-given-that-is-no-parameter) | Fixed: the compiler crashed on an invalid program | `typeck/items.rs`, `trait_inputs`; `typeck/lookup.rs`, `find_in` |
-| [The supertraits of an impl](#the-supertraits-of-an-impl) | Fixed: it was accepted, and could crash the interpreter | `typeck/items.rs`, `check_supertraits`; `typeck/lookup.rs`, `prove_supertrait` |
+| [The supertraits of an impl](#the-supertraits-of-an-impl) | Fixed: it was accepted, and could crash the interpreter | `typeck/supertraits.rs`, `check_supertraits`; `typeck/lookup.rs`, `prove_supertrait` |
 | [Some type arguments for a let-bound generic fn](#some-type-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [A let-bound generic fn that its bounds settle](#a-let-bound-generic-fn-that-its-bounds-settle) | Fixed: a valid use was refused | `typeck/expr.rs`, `settled` |
@@ -44,7 +44,7 @@ only the spec has to say.
 | [An alias that does not reach itself](#an-alias-that-does-not-reach-itself) | Fixed: a valid program was refused | `typeck/items.rs`, `trait_heads` |
 | [Advice that drops type arguments](#advice-that-drops-type-arguments) | Fixed: the message gave advice that could not work | `typeck/call.rs`, `unsettled_message`; `typeck/expr.rs`, `settled` |
 | [Bounds that another bound implies](#bounds-that-another-bound-implies) | Fixed: a valid program was refused | `ty.rs`, the comparison of bounds; `typeck/lookup.rs`, `settle_outputs` |
-| [Every supertrait of an impl](#every-supertrait-of-an-impl) | Accepted, and may crash the interpreter | `typeck/items.rs`, `check_supertraits` |
+| [Every supertrait of an impl](#every-supertrait-of-an-impl) | Fixed: it was accepted, and could crash the interpreter | `typeck/supertraits.rs`, `check_supertraits` |
 | [Supertraits that are not bare, or go in a cycle](#supertraits-that-are-not-bare-or-go-in-a-cycle) | Accepted, and may never finish compiling | `typeck/items.rs`, `read_supertraits` |
 | [A main that is no fn literal](#a-main-that-is-no-fn-literal) | A valid program crashes the interpreter, and so does an invalid one | `compiler/eval/src/lib.rs` |
 | [Lt or Le outside a bound](#lt-or-le-outside-a-bound) | Accepted, and crashes the interpreter | not looked for yet |
@@ -569,8 +569,9 @@ wrong number of types, may be the one that was meant to prove a goal, so the
 goal has no report. Before, each use had a second one. Where `[Lt 0 N]` fails, a
 `(- N 1)` in the trait's methods has none either, at the impl or at a use.
 
-A supertrait further up is not checked, as the spec has it, and that leaves a
-hole: see [every supertrait of an impl](#every-supertrait-of-an-impl).
+A supertrait further up was not checked, as the spec had it, and that left a
+hole. The step on [every supertrait of an impl](#every-supertrait-of-an-impl)
+closed it.
 
 ### Some type arguments for a let-bound generic fn
 
@@ -850,19 +851,28 @@ bounds that it implies settle.
 (define main = {fn |-> Unit| (print (f (Crate item = 1_u8)))})
 ```
 
-It ends in "no impl runs top here". With `[Lt 0 N]` in the place of Top, it can
-crash the interpreter. The second impl should be an error, since `[Top [Crate
-T]]` fails there.
+Fixed. It ended in "no impl runs top here". With `[Lt 0 N]` in the place of Top,
+it could crash the interpreter. The second impl is an error now, "Sub needs [Top
+[Crate T]], and there is no [Top [Crate T]] bound". With an impl of `[Top [Crate
+T]]`, the program is valid, and still runs.
 
-`#supertraits_required` says: "Only direct supertraits are checked: each of
+`#supertraits_required` said: "Only direct supertraits are checked: each of
 their impls was checked for its own supertraits in turn, so every supertrait
 further up holds too." That is not so where two impls count on each other. The
 first impl proves `[Top [Crate T]]` from its bound, since Sub implies Sup and
 Sup implies Top. The second proves `[Sup [Crate T]]` by the first. There is no
-impl of Top, and both are accepted. As [decided](#decisions), an impl proves
-every supertrait, those further up too, and the spec's sentence changes, with
-this program as an example. With an impl of `[Top [Crate T]]`, the program is
-valid and has to stay so.
+impl of Top, and both were accepted. As [decided](#decisions), an impl proves
+every supertrait, those further up too. The spec says so, with this program as
+an example.
+
+`check_supertraits` goes up from the direct supertraits. It goes on from one
+only if an impl with bounds proves it. A bound in scope brings all that is above
+it, and an impl without bounds has proved the same goals at its own check. So a
+plain program does no more lookups than before.
+
+One mistake has one report. A supertrait further up that fails only because of
+what another impl lacks has none of its own. Where the impls of a loop hide a
+missing impl from each other, each of them has a report, in any order.
 
 ### Supertraits that are not bare, or go in a cycle
 
@@ -1181,7 +1191,7 @@ One commit or a few for each, with a test that fails before the fix.
 - [x] [Bounds that another bound implies](#bounds-that-another-bound-implies).
       Make the reason at `#forall_bounds` a `why:`, since the owner confirmed
       it.
-- [ ] [Every supertrait of an impl](#every-supertrait-of-an-impl). Take the
+- [x] [Every supertrait of an impl](#every-supertrait-of-an-impl). Take the
       sentence on it out of Checks left for later in `compiler/README.md`.
 - [ ] [Supertraits that are not bare, or go in a
       cycle](#supertraits-that-are-not-bare-or-go-in-a-cycle). Take
@@ -1973,3 +1983,27 @@ None.
 - 2026-12-23, an implied bound that no impl proves: Inferred: it is reported
   only where no written bound that can be looked up fails (mirrors
   `#bounds_proved_at_call`: one missing impl has one report).
+- 2026-12-23, the words for a supertrait further up: considered (a) the same
+  words as for a direct one, "Sub needs [Top [Crate T]], and ...", (b) "through
+  Sup" after the goal, and (c) the whole chain. The owner chose (a), short for
+  now. A message with the whole chain, perhaps only in a verbose mode, may come
+  later: `#open_diagnostic_wording` says so.
+- 2026-12-23, a supertrait further up that fails because of another impl:
+  Inferred: it has no report of its own if each way to it counts on an impl that
+  lacks the same trait (mirrors `a_mistake_at_a_supertrait_is_reported_once` in
+  `check/tests/traits.rs`). One that lacks another trait hides nothing. A direct
+  supertrait is still reported at each impl that lacks it.
+- 2026-12-23, impls in a loop that lack a supertrait: Inferred: the report is at
+  the impl that lacks it whatever the others give, and at each impl of the loop
+  if there is none (mirrors the note that the order of the impls makes no
+  difference). An impl that only counts on the loop has none.
+- 2026-12-23, an impl whose Lt or Le fails behind a wrong header: Inferred: its
+  uses are quiet, whatever else is wrong in the program (mirrors
+  `ImplInfo::refused`). Before, that took another impl with a failing Lt.
+- 2026-12-23, an impl whose bound implies its own supertrait, as the program's
+  first one: Inferred: it stays accepted, since the impl of the bound has to
+  prove that supertrait (mirrors `#supertraits_implied`).
+- 2026-12-23, a supertrait further up that is not bare: Inferred: it is not
+  checked at an impl until the step on `#supertrait_bare_parameters` refuses the
+  trait. The walk goes only to what `ty::implied_by` gives, so it ends where
+  supertraits grow.

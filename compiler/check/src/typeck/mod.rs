@@ -18,6 +18,7 @@ mod expr;
 mod items;
 pub mod lookup;
 mod pat;
+mod supertraits;
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;

@@ -114,6 +114,14 @@ pub(super) enum Proved {
     Yes,
 }
 
+/// The report on a supertrait that an impl does not prove.
+pub(super) struct Lack {
+    /// The goal that fails: the supertrait, or one that it needs.
+    pub missing: Goal,
+    pub category: &'static str,
+    pub message: String,
+}
+
 /// The type parameters that nothing settled where a function is used.
 #[derive(Default)]
 pub struct Open {
@@ -1209,18 +1217,17 @@ impl<'a> Checker<'a> {
         (category, message)
     }
 
-    /// Proves a supertrait of the trait `tr` at an impl, reporting what fails
+    /// Proves a supertrait of the trait `tr` at an impl, one further up too
     /// (`#supertraits_required`). An output must be the one that lookup finds
-    /// (`#lookup_by_inputs`). Gives false if one fails. `failed` has the goals
-    /// that are reported at this impl: two supertraits may need the same one.
-    pub(super) fn prove_supertrait(
-        &mut self,
-        tr: TraitRef,
-        g: &Goal,
-        failed: &mut Vec<Goal>,
-        span: Span,
-    ) -> bool {
-        let (category, why) = match self.solver().find(g) {
+    /// (`#lookup_by_inputs`). Gives how it is proved, or the report.
+    pub(super) fn prove_supertrait(&self, tr: TraitRef, g: &Goal) -> Result<Proof, Lack> {
+        let lack = |missing: &Goal, category, message| Lack {
+            missing: missing.clone(),
+            category,
+            message,
+        };
+        let needs = || format!("{} needs {}", ty::trait_name(tr, self), self.show_goal(g));
+        match self.solver().find(g) {
             Ok(found) => {
                 let n = self.inputs_of(g.tr).min(g.args.len());
                 let mut outputs = g.args[n..].iter().zip(&found.outputs);
@@ -1231,36 +1238,42 @@ impl<'a> Checker<'a> {
                         && !ty::same_arg(named, got, &self.traits)
                 });
                 let Some(k) = other else {
-                    return true;
+                    return Ok(found.proof);
                 };
                 let gives = self.gives(g, k, &found);
-                (category::TYPE_MISMATCH, format!("but {gives}"))
+                let message = format!("{}, but {gives}", needs());
+                Err(lack(g, category::TYPE_MISMATCH, message))
             }
             Err(e) => {
-                if failed
-                    .iter()
-                    .any(|f| ty::same_goal(f, e.goal(), &self.traits))
-                {
-                    return false;
-                }
-                failed.push(e.goal().clone());
                 let (category, why) = self.failure(&e, &HashSet::new());
-                if matches!(g.tr, TraitRef::Lt | TraitRef::Le) {
+                let message = if matches!(g.tr, TraitRef::Lt | TraitRef::Le) {
                     // it says which bound was needed
-                    self.error(category, span, why);
-                    return false;
-                }
-                let there = if why.starts_with("no [") {
-                    "there is "
+                    why
+                } else if why.starts_with("no [") {
+                    format!("{}, and there is {why}", needs())
                 } else {
-                    ""
+                    format!("{}, and {why}", needs())
                 };
-                (category, format!("and {there}{why}"))
+                Err(lack(e.goal(), category, message))
             }
-        };
-        let (name, goal) = (ty::trait_name(tr, self), self.show_goal(g));
-        self.error(category, span, format!("{name} needs {goal}, {why}"));
-        false
+        }
+    }
+
+    /// Adds the impls that the proof of a goal counts on, however far down.
+    /// `seen` has the goals that were looked at.
+    pub(super) fn counts_on(&self, g: &Goal, seen: &mut Vec<Goal>, on: &mut HashSet<usize>) {
+        if seen.iter().any(|s| ty::same_goal(s, g, &self.traits)) {
+            return;
+        }
+        seen.push(g.clone());
+        if let Ok(found) = self.solver().find(g)
+            && let Proof::Impl { index, subst } = found.proof
+        {
+            on.insert(index);
+            for b in &self.impls[index].bounds {
+                self.counts_on(&b.subst(&subst), seen, on);
+            }
+        }
     }
 
     /// The name of a trait's output `k`, counted from 0.

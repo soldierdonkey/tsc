@@ -1490,6 +1490,205 @@ others = {fn |t : T -> [Array u8 (- N 1)]| (panic \"\")})"
     );
 }
 
+/// Types and a chain of traits, on one line. Sub needs Top only through Sup.
+const CHAIN: &str = "(struct Rod |x : u8|) (struct [Crate T] |item : T|) \
+(struct [Lid T] |item : T|) (trait [Top T]) (trait [Sup T] with [Top T]) \
+(trait [Sub T] with [Sup T])";
+
+#[test]
+fn an_impl_proves_every_supertrait() {
+    // #supertraits_required, #supertraits_implied, #goal_stack: impls that count
+    // on each other, so that every direct supertrait has an impl
+    let sup = "(impl [forall T with [Sub [Crate T]]] [Sup [Crate T]])";
+    let sub = "(impl [forall T] [Sub [Crate T]])";
+    let more = "(trait [More T] with [Sub T])";
+    let has = "(trait [Has T])";
+    let conv = "(struct [Crate T] |item : T|) (trait [Top T U] given T) \
+        (trait [Sup T U] given T with [Top T U]) (trait [Sub T U] given T with [Sup T U])";
+    let items = "(struct [Bx T (N : usize)] |xs : [Array T N]|) \
+        (trait [Sup T (N : usize)] given T with [Lt 0 N]) \
+        (trait [Sub T (N : usize)] given T with [Sup T N])";
+    // the items, the one report, and what makes them right: an item more, or
+    // another one in the place of the last
+    let add = |item: &'static str| (item, false);
+    let turn = |item: &'static str| (item, true);
+    for (items, want, (right, instead)) in [
+        (
+            vec![CHAIN, sup, sub],
+            "2 error (impl): Sub needs [Top [Crate T]], and there is no [Top [Crate T]] bound",
+            add("(impl [forall T] [Top [Crate T]])"),
+        ),
+        // at one type
+        (
+            vec![
+                CHAIN,
+                "(impl [forall T with [Sub T]] [Sup T])",
+                "(impl [Sub Rod])",
+            ],
+            "2 error (impl): Sub needs [Top Rod], and Rod has no Top impl",
+            add("(impl [Top Rod])"),
+        ),
+        // a longer loop
+        (
+            vec![
+                CHAIN,
+                more,
+                "(impl [forall T with [More [Crate T]]] [Sub [Crate T]])",
+                sup,
+                "(impl [forall T] [More [Crate T]])",
+            ],
+            "4 error (impl): More needs [Top [Crate T]], and there is no [Top [Crate T]] bound",
+            add("(impl [forall T] [Top [Crate T]])"),
+        ),
+        // through another type
+        (
+            vec![
+                CHAIN,
+                has,
+                "(impl [forall T with [Sub [Lid T]]] [Has [Crate T]])",
+                "(impl [forall T with [Has [Crate T]] [Sub [Lid T]]] [Sup [Lid T]])",
+                "(impl [forall T] [Sub [Lid T]])",
+            ],
+            "4 error (impl): Sub needs [Top [Lid T]], and there is no [Top [Lid T]] bound",
+            add("(impl [forall T] [Top [Lid T]])"),
+        ),
+        // with another output (#lookup_by_inputs)
+        (
+            vec![
+                conv,
+                "(impl [forall T with [Sub [Crate T] string]] [Sup [Crate T] string])",
+                "(impl [forall T] [Sub [Crate T] string])",
+                "(impl [forall T] [Top [Crate T] u8])",
+            ],
+            "2 error (type_mismatch): Sub needs [Top [Crate T] string], but the impl [Top [Crate T] u8] gives u8",
+            turn("(impl [forall T] [Top [Crate T] string])"),
+        ),
+        // #lt_le_supertraits
+        (
+            vec![
+                items,
+                "(impl [forall T (N : usize) with [Sub [Bx T N] N]] [Sup [Bx T N] N])",
+                "(impl [forall T (N : usize)] [Sub [Bx T N] N])",
+            ],
+            "2 error (impl): [Lt 0 N] is not proved",
+            turn("(impl [forall T (N : usize) with [Lt 0 N]] [Sub [Bx T N] N])"),
+        ),
+    ] {
+        assert_in_every_order(&items, &[want]);
+        let mut items = items;
+        if instead {
+            items.pop();
+        }
+        items.push(right);
+        assert_in_every_order(&items, &[]);
+    }
+}
+
+#[test]
+fn a_supertrait_further_up_is_missed_once() {
+    // #supertraits_required: what an impl lacks has no second report at one that
+    // counts on it
+    let sup = "(impl [forall T with [Sub [Crate T]]] [Sup [Crate T]])";
+    let sub = "(impl [forall T] [Sub [Crate T]])";
+    let no_top = "error (impl): Sub needs [Top [Crate T]], and there is no [Top [Crate T]] bound";
+    // More needs Sub, whose impl lacks it, with a bound or none
+    let more = "(trait [Q T]) (trait [More T] with [Sub T])";
+    let all = "(impl [forall U with [Q U]] [More [Crate U]])";
+    assert_in_every_order(&[CHAIN, more, all, sup, sub], &[&format!("4 {no_top}")]);
+    let sub_q = "(impl [forall T with [Q T]] [Sub [Crate T]])";
+    let sup_q = "(impl [forall T with [Q T] [Sub [Crate T]]] [Sup [Crate T]])";
+    assert_in_every_order(&[CHAIN, more, all, sup_q, sub_q], &[&format!("4 {no_top}")]);
+    // what Sup lacks itself
+    let own = "(impl [forall T with [Q T]] [Sup [Crate T]])";
+    assert_in_every_order(
+        &[
+            CHAIN,
+            "(trait [Q T]) (impl [Q Rod])",
+            own,
+            "(impl [Sub [Crate Rod]])",
+        ],
+        &["2 error (impl): Sup needs [Top [Crate T]], and there is no [Top [Crate T]] bound"],
+    );
+    // Oth reaches it through a supertrait of its own, which counts on Sub
+    let oth = "(trait [Q T]) (trait [Oth T] with [Sup T])";
+    assert_in_every_order(
+        &[CHAIN, oth, sup, sub, "(impl [forall T] [Oth [Crate T]])"],
+        &[&format!("3 {no_top}")],
+    );
+    // a direct one that is missing hides nothing
+    let two = "(struct Rod |x : u8|) (trait [Top T]) (trait [Oth T]) \
+        (trait [Sup T] with [Top T]) (trait [Sub T] with [Sup T] [Oth T])";
+    assert_in_every_order(
+        &[
+            two,
+            "(impl [forall T with [Sub T]] [Sup T])",
+            "(impl [Sub Rod])",
+        ],
+        &[
+            "2 error (impl): Sub needs [Oth Rod], and Rod has no Oth impl",
+            "2 error (impl): Sub needs [Top Rod], and Rod has no Top impl",
+        ],
+    );
+}
+
+#[test]
+fn impls_that_hide_a_missing_supertrait_from_each_other_are_reported() {
+    // #supertraits_required: P and R count on each other, and M on both
+    let traits = "(struct Rod |x : u8|) (trait [Top T]) (trait [Oth T]) \
+        (trait [Q T] with [Top T]) (trait [S T] with [Top T]) \
+        (trait [P T] with [Q T]) (trait [R T] with [S T]) (trait [M T] with [Q T])";
+    let sups = "(impl [forall T with [R T]] [Q T]) (impl [forall T with [P T]] [S T])";
+    let p = "1 error (impl): P needs [Top Rod], and Rod has no Top impl";
+    let r = "2 error (impl): R needs [Top Rod], and Rod has no Top impl";
+    let impls = ["(impl [P Rod])", "(impl [R Rod])"];
+    assert_in_every_order(&[traits, impls[0], impls[1], sups], &[p, r]);
+    assert_in_every_order(
+        &[traits, impls[0], impls[1], sups, "(impl [M Rod])"],
+        &[p, r],
+    );
+    assert_in_every_order(&[traits, impls[0], impls[1], sups, "(impl [Top Rod])"], &[]);
+    // another trait that P lacks does not explain what R lacks
+    let more = traits.replace("[P T] with [Q T]", "[P T] with [Q T] [Oth T]");
+    assert_in_every_order(
+        &[&more, impls[0], impls[1], sups],
+        &[
+            "1 error (impl): P needs [Oth Rod], and Rod has no Oth impl",
+            p,
+            r,
+        ],
+    );
+}
+
+#[test]
+fn a_supertrait_that_grows_is_not_followed() {
+    // #supertrait_bare_parameters is not checked yet, but the check of an impl
+    // ends: [Aa [List T]] is proved by an impl with a bound, and so on
+    let t = typed(
+        "(trait [Zed T])
+(trait [Aa T] with [Aa [List T]])
+(impl [forall T with [Zed T]] [Aa T])
+(impl [forall T] [Zed T])",
+    );
+    assert_eq!(t.reports, [] as [&str; 0]);
+}
+
+#[test]
+fn what_follows_from_a_wrong_header_is_not_reported() {
+    // #lt_le_supertraits: Sub counts on an impl whose header is wrong, so what
+    // its values break has no report, whatever else is wrong
+    let traits = "(trait [Items T (N : usize)] given T with [Lt 0 N] fewer = {fn |t : T -> [Array u8 (- N 1)]| (panic \"\")}) \
+        (trait [Sub T (N : usize)] given T with [Items T N] subs = {fn |t : T -> [Array u8 (- N 1)]| (fewer t)})";
+    let wrong = "(impl [Itemz bool 0])";
+    let sub = "(impl [Sub bool 0])";
+    let uses = "(define u = (subs true))";
+    let name = "1 error (name): Itemz is not bound";
+    assert_in_every_order(&[traits, wrong, sub, uses], &[name]);
+    assert_in_every_order(
+        &[traits, wrong, sub, uses, "(impl [Items string 0])"],
+        &[name, "4 error (impl): [Lt 0 0] does not hold"],
+    );
+}
+
 #[test]
 fn an_impl_entry_has_the_kinds_of_the_method() {
     // #impl_method_types, #generic_function_type

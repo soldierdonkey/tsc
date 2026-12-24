@@ -2494,6 +2494,22 @@ fn an_impl_of_a_supertrait_may_count_on_the_impl_that_needs_it() {
 }
 
 #[test]
+fn an_impl_that_another_counts_on_proves_the_lt_further_up() {
+    // #supertraits_required, #lt_le_supertraits
+    let r = run("(struct [Bx T (N : usize)] |xs : [Array T N]|)
+         (trait [Sup T (N : usize)] given T with [Lt 0 N]
+             items : [T -> [Array u8 N]]
+             fewer = {fn |t : T -> [Array u8 1]| (take [1] [(- N 1)] (items t))})
+         (trait [Sub T (N : usize)] given T with [Sup T N])
+         (impl [forall T (N : usize) with [Sub [Bx T N] N]] [Sup [Bx T N] N]
+             items = {fn |b : [Bx T N] -> [Array u8 N]| (fill [N] 0_u8)})
+         (impl [forall T (N : usize) with [Lt 0 N]] [Sub [Bx T N] N])
+         (define main = {fn |-> Unit|
+             (print (to_string (at [0] (fewer (Bx [u8] [1] xs = (array 1_u8))))))})");
+    assert_eq!(r.ok(), "0\n");
+}
+
+#[test]
 fn bounds_in_another_order_run() {
     // #forall_bounds
     let r = run("(trait [Aa T] aa : [T -> u8])

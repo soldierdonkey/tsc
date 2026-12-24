@@ -11,7 +11,7 @@ use syntax::ast::{self, Binder, ExprKind as AstExpr, ItemKind as AstItem};
 use syntax::diag::category;
 
 use super::expr::join_path;
-use super::lookup::{self, Proof};
+use super::lookup;
 use super::{A_BOUND, Checker, LocalTy, Values, Written, fn_segments, name_text};
 use crate::builtins::BuiltinKind;
 use crate::ir;
@@ -1054,64 +1054,8 @@ impl<'a> Checker<'a> {
             Some(Res::Item(t)) if self.res.item(t).kind == ItemKind::Trait)
     }
 
-    /// Checks that each impl has the supertraits of its trait
-    /// (`#supertraits_required`): each is a goal, proved from the impl's own
-    /// bounds and the impls of the program. All of those have been read.
-    ///
-    /// The header is not in scope, or the impl would vouch for itself. Nor is it
-    /// a goal being proved (`#goal_stack`), so the impl of a supertrait may count
-    /// on this impl.
-    pub(super) fn check_supertraits(&mut self) {
-        let mut proved = Vec::new();
-        let mut broken = Vec::new();
-        for i in 0..self.impls.len() {
-            let goals = self.supertrait_goals(i);
-            if goals.is_empty() {
-                continue;
-            }
-            let item = self.impls[i].item;
-            let AstItem::Impl { header, .. } = &self.item_ast(item).kind else {
-                unreachable!()
-            };
-            self.in_impl(i, |c, info| {
-                let mut holds = true;
-                let mut failed = Vec::new();
-                for g in &goals {
-                    holds &= c.prove_supertrait(info.header.tr, g, &mut failed, header.span);
-                }
-                if holds {
-                    proved.push((i, goals));
-                } else if c.breaks_a_fact(&info.header) {
-                    broken.push(i);
-                }
-            });
-        }
-        // The types of such an impl may hold a value that its trait rules out,
-        // as (- N 1) does where [Lt 0 N] fails. That follows from the report, so
-        // the impl is refused, and so is one that counts on it for the same Lt.
-        // All are checked before, or their order would decide what is reported.
-        while !broken.is_empty() {
-            for i in broken.drain(..) {
-                self.impls[i].refused = true;
-            }
-            proved.retain(|(i, goals)| {
-                let lost = self.in_impl(*i, |c, info| {
-                    let holds = |g| match c.solver().find(g) {
-                        Ok(found) => !matches!(found.proof, Proof::Meant),
-                        Err(_) => false,
-                    };
-                    !goals.iter().all(holds) && c.breaks_a_fact(&info.header)
-                });
-                if lost {
-                    broken.push(*i);
-                }
-                !lost
-            });
-        }
-    }
-
     /// Runs `f` with an impl's bounds in scope.
-    fn in_impl<T>(&mut self, i: usize, f: impl FnOnce(&mut Self, &ImplInfo) -> T) -> T {
+    pub(super) fn in_impl<T>(&mut self, i: usize, f: impl FnOnce(&mut Self, &ImplInfo) -> T) -> T {
         let info = self.impls[i].clone();
         let module = self.res.item(info.item).module;
         self.in_fresh_ctx(module, |c| {
@@ -1123,10 +1067,10 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// The supertraits that an impl has to prove: the direct ones of its trait,
-    /// at the header's types. None are looked at if a report leaves open what
-    /// the header was meant to be, or which parameter a supertrait is about.
-    fn supertrait_goals(&self, i: usize) -> Vec<Goal> {
+    /// The direct supertraits of an impl's trait, at the header's types. None are
+    /// looked at if a report leaves open what the header was meant to be, or
+    /// which parameter a supertrait is about.
+    pub(super) fn supertrait_goals(&self, i: usize) -> Vec<Goal> {
         let ImplInfo { forall, header, .. } = &self.impls[i];
         let TraitRef::Item(t) = header.tr else {
             return Vec::new();
@@ -1158,7 +1102,7 @@ impl<'a> Checker<'a> {
     /// The direct supertraits of a goal, each once, without those that have a
     /// report elsewhere: one that the trait writes with an error or an
     /// expression, and an Lt or Le that gets an error from the goal.
-    fn required(&self, g: &Goal) -> Vec<Goal> {
+    pub(super) fn required(&self, g: &Goal) -> Vec<Goal> {
         let TraitRef::Item(t) = g.tr else {
             return Vec::new();
         };
@@ -1179,7 +1123,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether an Lt or Le that a goal implies is not proved.
-    fn breaks_a_fact(&self, g: &Goal) -> bool {
+    pub(super) fn breaks_a_fact(&self, g: &Goal) -> bool {
         !self.implied_facts(g).iter().all(|f| self.holds(f))
     }
 
