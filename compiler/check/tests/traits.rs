@@ -751,13 +751,17 @@ fn supertraits_are_known_wherever_bounds_are_compared() {
         "{chain}(define f : [[forall T with [S70 T]] T -> u8] = {{fn [forall T with [S70 T] [S0 T]] |x : T -> u8| (s x)}})"
     ));
     assert_eq!(t.reports, [] as [&str; 0]);
-    // #supertrait_cycles is not checked yet, but the comparison ends
+    // #supertrait_cycles: what the two imply is not known, so they may be the
+    // same
     let t = typed(
         "(trait [Up T] with [Dn T] up : [T -> u8])
 (trait [Dn T] with [Up T] dn : [T -> u8])
 (define f : [[forall T with [Up T]] T -> u8] = {fn [forall T with [Dn T]] |x : T -> u8| (up x)})",
     );
-    assert_eq!(t.reports, [] as [&str; 0]);
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:1: error (cycle): supertrait cycle Up -> Dn -> Up"]
+    );
 }
 
 /// Two names of one type, whose bounds are in another order (`#forall_bounds`),
@@ -3780,6 +3784,141 @@ fn a_supertrait_that_grows_ends() {
             "(impl [forall T] [Zed T])",
         ],
         &[&not_bare(0, "[List T]")],
+    );
+}
+
+/// Checks items in every order, where each of the `groups` is a group of traits
+/// that reach each other: for each of its items, the cycle from it.
+fn assert_cycles(items: &[&str], groups: &[&[(usize, &str)]], rest: &[&str]) {
+    in_every_order(items, |order, got| {
+        let first = |group: &&[(usize, &str)]| {
+            let place = |i: usize| order.iter().position(|j| *j == i);
+            let (i, cycle) = group.iter().min_by_key(|(i, _)| place(*i)).unwrap();
+            format!("{i} error (cycle): supertrait cycle {cycle}")
+        };
+        let mut want: Vec<String> = groups.iter().map(first).collect();
+        want.extend(rest.iter().map(|r| r.to_string()));
+        want.sort();
+        assert_eq!(got, want, "{order:?} of {items:?}");
+    });
+}
+
+#[test]
+fn a_supertrait_cycle_is_reported_once() {
+    // #supertrait_cycles: at the first trait of each group, with the shortest
+    // cycle from it
+    assert_cycles(&["(trait [Aa T] with [Aa T])"], &[&[(0, "Aa -> Aa")]], &[]);
+    assert_cycles(
+        &["(trait [Sw A B] with [Sw B A] sw : [A B -> u8])"],
+        &[&[(0, "Sw -> Sw")]],
+        &[],
+    );
+    let two = ["(trait [Aa T] with [Bb T])", "(trait [Bb T] with [Aa T])"];
+    let of_two: &[_] = &[(0, "Aa -> Bb -> Aa"), (1, "Bb -> Aa -> Bb")];
+    assert_cycles(&two, &[of_two], &[]);
+    assert_cycles(
+        &[
+            "(trait [Aa T] with [Bb T])",
+            "(trait [Bb T] with [Cc T])",
+            "(trait [Cc T] with [Aa T])",
+        ],
+        &[&[
+            (0, "Aa -> Bb -> Cc -> Aa"),
+            (1, "Bb -> Cc -> Aa -> Bb"),
+            (2, "Cc -> Aa -> Bb -> Cc"),
+        ]],
+        &[],
+    );
+    // a trait that leads to one, and a trait that one leads to
+    assert_cycles(
+        &[
+            two[0],
+            "(trait [Bb T] with [Zz T] [Aa T])",
+            "(trait [Out T] with [Zz T] [Bb T])",
+            "(trait [Zz T])",
+        ],
+        &[of_two],
+        &[],
+    );
+    // two, also where the first leads to the second
+    for second in [
+        "(trait [Bb T] with [Aa T])",
+        "(trait [Bb T] with [Aa T] [Cc T])",
+    ] {
+        assert_cycles(
+            &[
+                two[0],
+                second,
+                "(trait [Cc T] with [Dd T])",
+                "(trait [Dd T] with [Cc T])",
+            ],
+            &[of_two, &[(2, "Cc -> Dd -> Cc"), (3, "Dd -> Cc -> Dd")]],
+            &[],
+        );
+    }
+    // one supertrait closes two cycles
+    assert_cycles(
+        &[
+            "(trait [Aa T] with [Bb T] [Cc T])",
+            "(trait [Bb T] with [Dd T])",
+            "(trait [Cc T] with [Dd T])",
+            "(trait [Dd T] with [Aa T])",
+        ],
+        &[&[
+            (0, "Aa -> Bb -> Dd -> Aa"),
+            (1, "Bb -> Dd -> Aa -> Bb"),
+            (2, "Cc -> Dd -> Aa -> Cc"),
+            (3, "Dd -> Aa -> Bb -> Dd"),
+        ]],
+        &[],
+    );
+    // a supertrait with a report of its own leads nowhere
+    assert_in_every_order(
+        &["(trait [Aa T] with [Bb T T])", two[1]],
+        &["0 error (type): Bb takes one type argument"],
+    );
+}
+
+#[test]
+fn what_follows_from_a_supertrait_cycle_is_not_reported() {
+    // #supertrait_cycles, #supertraits_required, #bounds_prove_in_body,
+    // #forall_bounds
+    let two = [
+        "(trait [Aa T] with [Bb T] aa : [T -> u8])",
+        "(trait [Bb T] with [Aa T] bb : [T -> u8])",
+    ];
+    let of_two: &[_] = &[(0, "Aa -> Bb -> Aa"), (1, "Bb -> Aa -> Bb")];
+    assert_cycles(
+        &[
+            two[0],
+            two[1],
+            "(impl [Aa u8] aa = {fn |x : u8 -> u8| x})",
+            "(define f = {fn [forall T with [Aa T]] |x : T -> u8| (+ (aa x) (bb x))})",
+            "(define g : [[forall T with [Aa T]] T -> u8] = {fn [forall T with [Bb T]] |x : T -> u8| 1})",
+        ],
+        &[of_two],
+        &[],
+    );
+    // what the cycle is not about still has its report
+    assert_cycles(
+        &[
+            "(trait [Aa T] with [Bb T])",
+            "(trait [Bb T] with [Aa T] [Zz T])",
+            "(trait [Zz T] zz : [T -> u8])",
+            "(impl [Aa u8])",
+            "(impl [Bb u8])",
+        ],
+        &[of_two],
+        &["4 error (impl): Bb needs [Zz u8], and u8 has no Zz impl"],
+    );
+    assert_cycles(
+        &[
+            two[0],
+            two[1],
+            "(define f = {fn [forall T U with [Aa T]] |x : U -> u8| (bb x)})",
+        ],
+        &[of_two],
+        &["2 error (impl): no [Bb U] bound"],
     );
 }
 

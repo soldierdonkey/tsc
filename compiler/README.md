@@ -107,6 +107,9 @@ names.
 - A cycle of defines is reported once for each group of defines that need
   each other, at the last one evaluated in file order, naming the shortest
   cycle from it. Where its message starts is part of a report's wording.
+- A cycle of supertraits is reported once for each group too, at the first trait
+  of the group in file order, naming the shortest cycle from it
+  (`#supertrait_cycles`).
 - The wording of a failed example's report (`#failed_example_report`) and
   of a `tsym test` path error is chosen here.
 
@@ -137,8 +140,8 @@ names.
 The type pass leaves out checks that only reject programs and that no example
 needs, so a program that breaks one may still run: the orphan rule and overlap
 (`#coherence`, `#latent_overlap`), `#bounds_must_not_grow`, `#covered_outputs`,
-`#impl_input_parameters`, `#supertrait_cycles`, `#duplicate_bounds`, the order
-check of `#bounds_settle_outputs`, `#recursive_groups`, `#no_inline_recursion`,
+`#impl_input_parameters`, `#duplicate_bounds`, the order check of
+`#bounds_settle_outputs`, `#recursive_groups`, `#no_inline_recursion`,
 `#uninhabited`, `#contradictory_bounds`, `#redundant_value_parameters`,
 `#no_generic_function_headers`, `#no_generic_function_bounds`, `#sum_overflow`,
 `#private_in_public`, and every lint and warning. Of `#sum_overflow`, only what

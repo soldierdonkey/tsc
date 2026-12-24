@@ -1,16 +1,81 @@
-//! The check that an impl has every supertrait of its trait
-//! (`#supertraits_required`), and which of the failures get a report.
+//! The check that no trait is its own supertrait, however far up
+//! (`#supertrait_cycles`), and the check that an impl has every supertrait of
+//! its trait (`#supertraits_required`), with which of the failures get a report.
 
 use std::collections::{HashMap, HashSet};
 
 use syntax::ast::ItemKind as AstItem;
-use syntax::diag::Diagnostic;
+use syntax::diag::{Diagnostic, category};
 
 use super::Checker;
 use super::lookup::{Lack, Proof};
+use crate::deps::{reach, shortest_cycle};
+use crate::resolve::ItemId;
 use crate::ty::{self, Goal, TraitRef};
 
 impl Checker<'_> {
+    /// Reports the traits that reach themselves (`#supertrait_cycles`), and cuts
+    /// each cycle. `read` has the supertraits of each of the `traits`, which are
+    /// in file order. What the arguments are makes no difference.
+    ///
+    /// Each group of traits that reach each other is reported once, at the first
+    /// of them, with the shortest cycle from it, as [`Dependencies::check`] does
+    /// for defines. Any supertrait inside the group may be the mistake, so each
+    /// is unknown from here on. Those that lead out of it stay.
+    ///
+    /// [`Dependencies::check`]: crate::deps::Dependencies::check
+    pub(super) fn cut_cycles(&mut self, traits: &[ItemId], read: &mut [Vec<Goal>]) {
+        let index: HashMap<ItemId, usize> = traits.iter().copied().zip(0..).collect();
+        let to = |g: &Goal| match g.tr {
+            TraitRef::Item(t) => Some(index[&t]),
+            _ => None,
+        };
+        let edges = |sups: &Vec<Goal>| sups.iter().filter_map(to).collect();
+        let edges: Vec<Vec<usize>> = read.iter().map(edges).collect();
+
+        // Those that lead to no cycle are taken off, from the top down. In a
+        // right program that is all of them
+        let mut users = vec![Vec::new(); traits.len()];
+        for (i, to) in edges.iter().enumerate() {
+            to.iter().for_each(|&j| users[j].push(i));
+        }
+        let mut left: Vec<usize> = edges.iter().map(Vec::len).collect();
+        let mut done: Vec<usize> = (0..left.len()).filter(|&i| left[i] == 0).collect();
+        while let Some(j) = done.pop() {
+            for &i in &users[j] {
+                left[i] -= 1;
+                if left[i] == 0 {
+                    done.push(i);
+                }
+            }
+        }
+
+        let mut reported = vec![false; traits.len()];
+        for x in (0..traits.len()).filter(|&i| left[i] > 0) {
+            if reported[x] {
+                continue;
+            }
+            // it may only lead to one
+            let Some(cycle) = shortest_cycle(&edges, x) else {
+                continue;
+            };
+            let names = cycle.iter().map(|&i| &self.res.item(traits[i]).name[..]);
+            let names = names.collect::<Vec<_>>().join(" -> ");
+            let message = format!("supertrait cycle {names}");
+            self.error(category::CYCLE, self.res.item(traits[x]).span, message);
+            let (up, down) = (reach(&edges, &[x], false), reach(&edges, &[x], true));
+            let group = |i: usize| up[i] && down[i];
+            for i in (0..traits.len()).filter(|&i| group(i)) {
+                reported[i] = true;
+                for g in &mut read[i] {
+                    if to(g).is_some_and(group) {
+                        g.tr = TraitRef::Error;
+                    }
+                }
+            }
+        }
+    }
+
     /// Checks that each impl has every supertrait of its trait, those further up
     /// too (`#supertraits_required`): each is a goal, proved from the impl's own
     /// bounds and the impls of the program. All of those have been read.

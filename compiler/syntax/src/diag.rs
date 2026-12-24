@@ -50,9 +50,9 @@ pub mod category {
     /// `#export`). Provisional: not in `#open_error_categories`.
     pub const NAME: &str = "name";
     /// Defines whose values need each other (`#define_dependencies`), or
-    /// whose types do (`#annotation_cycles`), and aliases that reach
-    /// themselves (`#recursive_alias`). Provisional: not in
-    /// `#open_error_categories`.
+    /// whose types do (`#annotation_cycles`), and aliases and traits that
+    /// reach themselves (`#recursive_alias`, `#supertrait_cycles`).
+    /// Provisional: not in `#open_error_categories`.
     pub const CYCLE: &str = "cycle";
     /// A value of the wrong type (`#open_error_categories`).
     pub const TYPE_MISMATCH: &str = "type_mismatch";

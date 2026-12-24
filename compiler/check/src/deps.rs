@@ -205,11 +205,11 @@ impl Dependencies {
             if reported[x] {
                 continue;
             }
-            let Some(cycle) = self.shortest_cycle(x) else {
+            let Some(cycle) = shortest_cycle(&self.edges, x) else {
                 continue;
             };
-            let forward = self.reach(&[x], false);
-            let backward = self.reach(&[x], true);
+            let forward = reach(&self.edges, &[x], false);
+            let backward = reach(&self.edges, &[x], true);
             for n in 0..self.nodes.len() {
                 if forward[n] && backward[n] {
                     reported[n] = true;
@@ -235,59 +235,6 @@ impl Dependencies {
             ));
         }
         diagnostics
-    }
-
-    /// The shortest path from `x` back to itself, both ends included.
-    fn shortest_cycle(&self, x: usize) -> Option<Vec<usize>> {
-        let mut parent: Vec<Option<usize>> = vec![None; self.nodes.len()];
-        let mut seen = vec![false; self.nodes.len()];
-        seen[x] = true;
-        let mut queue = VecDeque::from([x]);
-        while let Some(n) = queue.pop_front() {
-            for &m in &self.edges[n] {
-                if m == x {
-                    let mut back = Vec::new();
-                    let mut at = n;
-                    while at != x {
-                        back.push(at);
-                        at = parent[at].expect("a node on the walk has a parent");
-                    }
-                    let mut cycle = vec![x];
-                    cycle.extend(back.into_iter().rev());
-                    cycle.push(x);
-                    return Some(cycle);
-                }
-                if !seen[m] {
-                    seen[m] = true;
-                    parent[m] = Some(n);
-                    queue.push_back(m);
-                }
-            }
-        }
-        None
-    }
-
-    /// The nodes reachable from `from`, following edges forward, or
-    /// backward when `backward`.
-    fn reach(&self, from: &[usize], backward: bool) -> Vec<bool> {
-        let mut seen = vec![false; self.nodes.len()];
-        let mut stack: Vec<usize> = from.to_vec();
-        while let Some(n) = stack.pop() {
-            let next: Vec<usize> = if backward {
-                (0..self.nodes.len())
-                    .filter(|&m| self.edges[m].contains(&n))
-                    .collect()
-            } else {
-                self.edges[n].clone()
-            };
-            for m in next {
-                if !seen[m] {
-                    seen[m] = true;
-                    stack.push(m);
-                }
-            }
-        }
-        seen
     }
 
     /// What a node uses: the defines it mentions, followed through every
@@ -360,7 +307,7 @@ impl Dependencies {
             .iter()
             .filter_map(|r| self.index.get(&(*r).into()).copied())
             .collect();
-        let mut needed = self.reach(&from, false);
+        let mut needed = reach(&self.edges, &from, false);
         for &n in &from {
             needed[n] = true;
         }
@@ -411,4 +358,58 @@ fn module_order(project: &Project, res: &Resolution) -> Vec<ModuleId> {
         }
     }
     order
+}
+
+/// The shortest path from `x` back to itself, both ends included. `edges` gives
+/// the nodes that each node leads to.
+pub(crate) fn shortest_cycle(edges: &[Vec<usize>], x: usize) -> Option<Vec<usize>> {
+    let mut parent: Vec<Option<usize>> = vec![None; edges.len()];
+    let mut seen = vec![false; edges.len()];
+    seen[x] = true;
+    let mut queue = VecDeque::from([x]);
+    while let Some(n) = queue.pop_front() {
+        for &m in &edges[n] {
+            if m == x {
+                let mut back = Vec::new();
+                let mut at = n;
+                while at != x {
+                    back.push(at);
+                    at = parent[at].expect("a node on the walk has a parent");
+                }
+                let mut cycle = vec![x];
+                cycle.extend(back.into_iter().rev());
+                cycle.push(x);
+                return Some(cycle);
+            }
+            if !seen[m] {
+                seen[m] = true;
+                parent[m] = Some(n);
+                queue.push_back(m);
+            }
+        }
+    }
+    None
+}
+
+/// The nodes reachable from `from`, following edges forward, or backward when
+/// `backward`.
+pub(crate) fn reach(edges: &[Vec<usize>], from: &[usize], backward: bool) -> Vec<bool> {
+    let mut seen = vec![false; edges.len()];
+    let mut stack: Vec<usize> = from.to_vec();
+    while let Some(n) = stack.pop() {
+        let next: Vec<usize> = if backward {
+            (0..edges.len())
+                .filter(|&m| edges[m].contains(&n))
+                .collect()
+        } else {
+            edges[n].clone()
+        };
+        for m in next {
+            if !seen[m] {
+                seen[m] = true;
+                stack.push(m);
+            }
+        }
+    }
+    seen
 }

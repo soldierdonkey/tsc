@@ -659,7 +659,8 @@ impl<'a> Checker<'a> {
     /// Reads the supertraits of all traits, and then puts them in place together,
     /// so that the order of the traits decides nothing that an alias finds.
     fn read_supertraits(&mut self, traits: &[ItemId]) {
-        let read: Vec<_> = traits.iter().map(|&t| self.supertraits(t)).collect();
+        let mut read: Vec<_> = traits.iter().map(|&t| self.supertraits(t)).collect();
+        self.cut_cycles(traits, &mut read);
         for (&t, supertraits) in traits.iter().zip(read) {
             let info = self.traits.get_mut(&t).expect("its head has been read");
             info.supertraits = supertraits;

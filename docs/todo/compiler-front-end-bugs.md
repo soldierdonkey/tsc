@@ -2045,3 +2045,19 @@ Neither blocks a step.
   an impl, in a body and at a call (mirrors a bound with an error in a forall
   list). The supertrait may be about the parameters that it names, or about any
   of the trait's if it names none, as `[Shape u8]` does.
+- 2026-12-24, what a cycle of supertraits is: Inferred: one of traits, whatever
+  their arguments are, so `(trait [Sw A B] with [Sw B A])` is one (mirrors
+  `#supertrait_cycles`, "a trait that reaches itself"). A supertrait with a
+  report of its own leads nowhere.
+- 2026-12-24, reports on a cycle of supertraits: Inferred: there is one for each
+  group of traits that reach each other, with the shortest cycle (mirrors
+  `Dependencies::check` in `deps.rs`), at its first trait in file order (mirrors
+  `alias`). If a group holds two mistakes, the second shows once the first is
+  fixed.
+- 2026-12-24, what follows from a cycle of supertraits: Inferred: every
+  supertrait inside the group is unknown, not only the one that closes it, as
+  any of them may be the mistake (mirrors the note that the order of the impls
+  makes no difference). Those that lead out of the group still count.
+- 2026-12-24, a cycle of supertraits through modules that import each other:
+  Inferred: it has its report beside the one on the imports (mirrors a cycle of
+  aliases or defines there).

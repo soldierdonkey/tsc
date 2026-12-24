@@ -564,6 +564,9 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
     ; error: a supertrait bound names the trait's parameters bare  [#supertrait_bare_parameters]
 (trait [Above T] with [Below T])
 (trait [Below T] with [Above T])   ; error: supertrait cycle Above -> Below -> Above  [#supertrait_cycles]
+(trait [Turns A B] with [Turns B A])
+    ; error: supertrait cycle Turns -> Turns. The order of the parameters makes
+    ; no difference  [#supertrait_cycles]
 
 ;;; coherence #coherence
 ; For each trait and each tuple of input types (#input_positions), a whole
