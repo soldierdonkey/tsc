@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 19/25 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 20/25 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -42,7 +42,7 @@ only the spec has to say.
 | [When two lists of bounds are the same](#when-two-lists-of-bounds-are-the-same) | Fixed: a valid program was refused | `ty.rs`, `same` and `fill_errors` |
 | [An expression is at most itself](#an-expression-is-at-most-itself) | Fixed: a valid program was refused, as the spec had it | `typeck/lookup.rs`, `Facts` |
 | [An alias that does not reach itself](#an-alias-that-does-not-reach-itself) | Fixed: a valid program was refused | `typeck/items.rs`, `trait_heads` |
-| [Advice that drops type arguments](#advice-that-drops-type-arguments) | The message gives advice that cannot work | `typeck/expr.rs`, `settled` |
+| [Advice that drops type arguments](#advice-that-drops-type-arguments) | Fixed: the message gave advice that could not work | `typeck/call.rs`, `unsettled_message`; `typeck/expr.rs`, `settled` |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | The message is wrong | `typeck/lookup.rs`, `nobody_gave` |
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | The message is wrong | `typeck/call.rs`, `apply` |
 | [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | The category and the message are wrong | `typeck/expr.rs`, `settled` |
@@ -755,12 +755,45 @@ expansion, so
 (define main = {fn |-> Unit| (print "hi")})
 ```
 
-The error is right (`#unsettled_type_parameter`), but it says "nothing settles
-X; write pick [X]", which would fill T. For the call `(pick [u8] 1)` it says
-"write pick [u8] [X]", which is right.
+Fixed. The error is right (`#unsettled_type_parameter`), but it said "nothing
+settles X; write pick [X]", which would fill T. It now says "write pick [u8]
+[X]", as it did for the call `(pick [u8] 1)`. `settled` wrote the name alone,
+then the parameters that are left. Now one function writes the advice for every
+use, from the type arguments that are written or settled. So a define and a let
+of the same fn say the same.
 
-`settled` writes the source of the name alone, then the parameters that are
-left. `unsettled_message` in `typeck/call.rs` writes the ones before them too.
+Whoever follows the advice, with a type in each place that is named, gets past
+the error. These did not:
+
+- **An output that a bound settles** was asked for: "write get [C] [T]". Now it
+  is "write get [C]", as the example of `#get_trait` has it, since a wrong type
+  for T is a new error.
+- **A place to fill in with the name of a parameter around it.** In a fn with a
+  T of its own, "write pick [T] [T]" had two different Ts. The place is `_` now,
+  "write pick [T] [_]", which is no type and cannot be left there.
+- **A parameter, a field or a define with a generic type** was told to "write g
+  [T]", but takes no type arguments ([decided](#decisions)). It can only be
+  called, and the message says so. A call that leaves one open says that only
+  its arguments can settle it, or that no argument can.
+- **A call of a variant with no fields and several type parameters** said "needs
+  its type argument", and not which.
+- **A called accessor** lost the type arguments that were written:
+  `(Trip.b [u8] (panic))` said "write Trip.b [B] [C]".
+
+Two more bugs came up here, and are fixed. Both are invalid programs that were
+accepted, as a function has no fields (`#dot_field_read`):
+
+```
+(define main = {fn |-> Unit| (do
+    (let c = {fn [forall T] |x : T -> T| x})
+    (let d = c.foo [u8])
+    (print (to_string (d 1)))
+    (print (to_string.foo 1)))})
+```
+
+This printed `1` twice. `c.foo [u8]` compiled as `c [u8]`: the type arguments
+made a copy of the fn before anything read the field. After the name of a method
+or of a built-in function, a field was never read at all.
 
 ### As given, when nobody gave it
 
@@ -855,8 +888,8 @@ A parameter can have the type of a generic function
 
 `(g [u8] 1)` is an error, "g takes no type arguments", though they may follow
 any name of a generic function (`#type_argument_order`). `(g 1_u8)` is fine. To
-pass `g` on gives the advice "write g [T]", which gives the same error again. No
-call of such a fn ever runs, since no generic function can be passed to it
+pass `g` on is an error, "g takes no type arguments, so it can only be called".
+No call of such a fn ever runs, since no generic function can be passed to it
 (`#unsettled_type_parameter`).
 
 It stays an error, as [decided](#decisions). `#open_generic_function_values`
@@ -1020,7 +1053,7 @@ One commit or a few for each, with a test that fails before the fix.
 - [x] [An expression is at most itself](#an-expression-is-at-most-itself).
 - [x] [An alias that does not reach
       itself](#an-alias-that-does-not-reach-itself).
-- [ ] [Advice that drops type arguments](#advice-that-drops-type-arguments).
+- [x] [Advice that drops type arguments](#advice-that-drops-type-arguments).
 - [ ] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
 - [ ] [A second report for an open value
       parameter](#a-second-report-for-an-open-value-parameter).
@@ -1757,3 +1790,43 @@ One commit or a few for each, with a test that fails before the fix.
 - 2026-12-23, the spec on an alias in a bound: Inferred: two examples and no new
   rule, since `#recursive_alias` says it already (mirrors the note on calls of a
   let-bound generic fn).
+- 2026-12-23, what the advice writes: Inferred: every type argument up to the
+  last open one, with those that are written or settled (mirrors
+  `unsettled_message` for a call, `#omitted_type_arguments`).
+- 2026-12-23, an output that a bound settles once its inputs are given:
+  Inferred: it is not asked for (mirrors the example `get [C]` of `#get_trait`,
+  `#unsettled_type_parameter`). It is still named where a later parameter has to
+  be given, since a type argument before another cannot be left out.
+- 2026-12-23, a place to fill in: Inferred: it is the parameter's name, or `_`
+  where the text shows that name for something else (mirrors `show_lookup` in
+  `typeck/lookup.rs`). That can be a parameter of the code around the use, one
+  inside a type, or a type of another module.
+- 2026-12-23, a name with a generic type: Inferred: used as a value, it is told
+  that it can only be called (mirrors the decision on type arguments for such a
+  parameter, and `#open_generic_function_values`). Where its bounds settle all
+  of it, or fail, nothing is named as open. The same goes for what a call gives.
+- 2026-12-23, a call of such a name that leaves a parameter open: Inferred: the
+  message says that only its arguments can settle it (mirrors
+  `#settled_by_arguments`), or that no argument can, if no parameter's type
+  names it. Then no call of it works, whatever the caller writes.
+- 2026-12-23, type arguments on such a name: Inferred: they have one report,
+  with the whole name, and the arguments of the call are not compared (mirrors
+  `args_only` after `given_targs`). A field that is not there is reported
+  instead.
+- 2026-12-23, a variant with no fields and several type parameters: Inferred: it
+  has the common text (mirrors `Result.Ok` in `#option_type_arguments`). With
+  one parameter it keeps "needs its type argument", as in the example there.
+- 2026-12-23, `c.foo [u8]` on a let-bound generic fn compiled as `c [u8]`: found
+  with the step on advice, and fixed in it. Inferred: it has the error of
+  `c.foo`, and so has a define, whose type arguments were read first (mirrors
+  `with_fields` in `typeck/expr.rs`).
+- 2026-12-23, a field after a method or a built-in function, as in
+  `(to_string.foo 1)`: it was ignored too, called or not. Found with the note
+  above. Inferred: it is an error, "to_string is a function, with no fields"
+  (mirrors the words for a constructor and an accessor in `adt_name`).
+- 2026-12-23, a type of another module in advice: `write shapes::pick [Thing]
+  [X]` cannot be copied, since the type is `shapes::Thing`
+  (`#prefix_qualified_access`). Every message shows a type so. Considered (a) to
+  leave it, with a line in `compiler/README.md`, (b) the prefix in every
+  message, and (c) only in advice. The owner chose (b), as a todo of its own.
+  Until then `compiler/README.md` names it.
