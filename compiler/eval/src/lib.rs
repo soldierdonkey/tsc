@@ -47,14 +47,9 @@ pub fn run(c: &Checked, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), 
         .res
         .define(ModuleId(0), "main")
         .expect("the entry module defines main");
-    let inst = program
-        .define_fn(main)
-        .expect("main is a fn with no type parameters");
-    let span = program.instance(inst).def.span;
     let mut interp = Interp::new(program, out, err);
     for &item in &c.order {
         interp.define(item)?;
     }
-    interp.call(inst, span)?;
-    Ok(())
+    interp.run_main(main)
 }

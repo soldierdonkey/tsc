@@ -2633,3 +2633,111 @@ fn a_method_far_up_runs() {
     );
     assert_eq!(r.ok(), "2\n3\n");
 }
+
+#[test]
+fn any_function_of_its_type_is_main() {
+    // #main_type
+    let items = "(define d = {fn |-> Unit| (print \"d\")})
+        (define mk = {fn |s : string -> [-> Unit]| {fn |-> Unit| (print s)}})
+        (define id = {fn [forall T] |x : T -> T| x})
+        (define any = {fn [forall T] |-> Unit| (debug (list [T]))})
+        (trait [Go T] go : [-> Unit])
+        (impl [Go u8] go = {fn |-> Unit| (print \"go\")})
+        (trait [Op U V] given U op : [U -> V])
+        (impl [Op u8 u32] op = {fn |x : u8 -> u32| 7})
+        (define pick = {fn [forall V with [Op u8 V]] |-> Unit| (debug (op [u8] [V] 1))})
+        (struct S |f : [-> Unit]|)
+        (define s = (S f = d))
+        (type Run = [-> Unit])
+        (type Nil = Unit)";
+    for (main, out, err) in [
+        ("= d", "d\n", ""),
+        ("= later", "later\n", ""),
+        ("= {do (print \"a\") d}", "a\nd\n", ""),
+        ("= {if true d (panic \"no\")}", "d\n", ""),
+        ("= {match 1 2 => d _ => {mk \"m\"}}", "m\n", ""),
+        (
+            "= {loop |i : u32 = 0 -> [-> Unit]| {if (== i 2_u32) d {recur (+ i 1_u32)}}}",
+            "d\n",
+            "",
+        ),
+        ("= {mk \"made\"}", "made\n", ""),
+        ("= {id d}", "d\n", ""),
+        ("= {unbox (box d)}", "d\n", ""),
+        // #closures
+        (
+            "= {do (let s = \"kept\") {fn |-> Unit| (print s)}}",
+            "kept\n",
+            "",
+        ),
+        ("= s.f", "d\n", ""),
+        ("= go [u8]", "go\n", ""),
+        ("= any [u8]", "", "(list [u8])\n"),
+        ("= pick", "", "7\n"),
+        (
+            "= {do {fn [forall V with [Op u8 V]] |-> Unit| (debug (op [u8] [V] 1))}}",
+            "",
+            "7\n",
+        ),
+        (": [-> Unit] = d", "d\n", ""),
+        (": Run = d", "d\n", ""),
+        (": Run = {fn |-> Nil| (print \"n\")}", "n\n", ""),
+        // #define_fn_path
+        (
+            "= {do {fn go |-> Unit| (debug go)}}",
+            "",
+            "<fn main::main::go [-> Unit]>\n",
+        ),
+    ] {
+        let r = run(&format!(
+            "{items}\n(define main {main})\n(define later = {{fn |-> Unit| (print \"later\")}})"
+        ));
+        assert_eq!(r.ok(), out, "{main}");
+        assert_eq!(r.err, err, "{main}");
+    }
+    // one of another module
+    let r = eval::with_stack(|| {
+        common::run_project(&common::project(&[
+            ("main", "(mod lib::util)\n(define main = util::go)"),
+            (
+                "lib::util",
+                "(export go)\n(define go = {fn |-> Unit| (print \"util\")})",
+            ),
+        ]))
+    });
+    assert_eq!(r.ok(), "util\n");
+}
+
+#[test]
+fn mains_value_is_evaluated_as_any_defines() {
+    // #define_evaluation_order: once, in its place among the defines
+    let r = run("(define a : u8 = (do (print \"a\") 1))
+        (define main = {do (print \"main\") {fn |-> Unit| (print \"run\")}})
+        (define z : u8 = (do (print \"z\") (main) 2))");
+    assert_eq!(r.ok(), "a\nmain\nz\nrun\nrun\n");
+    // #exit_codes: a panic in it stops the program there
+    for main in [
+        "{do (panic \"no\") {fn |-> Unit| (print \"run\")}}",
+        "(panic \"no\")",
+    ] {
+        let r = run(&format!(
+            "(define a : u8 = (do (print \"a\") 1))
+            (define main = {main})
+            (define z : u8 = (do (print \"z\") 2))"
+        ));
+        r.panics("explicit");
+        assert_eq!(r.out, "a\n", "{main}");
+        let want = "src/main.tsc:2: panic (explicit): no";
+        assert_eq!(r.failure.as_deref(), Some(want), "{main}");
+    }
+    // one in the call has the line of the form that panicked
+    let r = run("(define main = d)\n(define d = {fn |-> Unit|\n(panic \"no\")})");
+    r.panics("explicit");
+    assert_eq!(
+        r.failure.as_deref(),
+        Some("src/main.tsc:3: panic (explicit): no")
+    );
+    // #resource_panics
+    let r = run("(define main = {do {fn go |-> Unit| (do (go) ())}})");
+    r.panics("stack_overflow");
+}

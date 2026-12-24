@@ -476,16 +476,51 @@ impl<'a> Checker<'a> {
     }
 
     fn check_define(&mut self, id: ItemId) {
-        let t = self.define_type(id, self.res.item(id).span);
-        if self.define_values.contains_key(&id) {
-            return;
-        }
+        let mut t = self.define_type(id, self.res.item(id).span);
         let module = self.res.item(id).module;
-        let AstItem::Define { value, .. } = &self.item_ast(id).kind else {
+        let AstItem::Define { ty, value, .. } = &self.item_ast(id).kind else {
             unreachable!()
         };
-        let ir = self.in_fresh_ctx(module, |c| c.define_value(id, value, Some(&t)));
-        self.define_values.insert(id, ir);
+        let main = self.is_main(id);
+        // an annotation that main may not have is wrong whatever the value is,
+        // so the value is not compared with it
+        if let Some(a) = ty
+            && main
+            && !self.main_fits(&t, a.span)
+        {
+            t = Ty::Error;
+        }
+        if !self.define_values.contains_key(&id) {
+            let ir = self.in_fresh_ctx(module, |c| c.define_value(id, value, Some(&t)));
+            self.define_values.insert(id, ir);
+        }
+        if main && ty.is_none() {
+            self.main_fits(&t, value.span);
+        }
+    }
+
+    /// Whether a define is the main that a run calls: the entry module's, or
+    /// the one that an `example:` defines (`#main_type`, `#example_kinds`).
+    /// Any other main has a report already (`#entry_module`), but for the
+    /// hidden one of an `example main:`, which may have any type.
+    fn is_main(&self, id: ItemId) -> bool {
+        let m = self.res.item(id).module;
+        let defined_by_example = || {
+            let module = &self.project.modules[m.0 as usize];
+            let is_define = |&i: &usize| matches!(module.items[i].kind, AstItem::Define { .. });
+            self.project.example == Some(m.0 as usize) && !module.hidden.iter().any(is_define)
+        };
+        self.res.define(m, "main") == Some(id) && (m == ModuleId(0) || defined_by_example())
+    }
+
+    /// Checks main's type, which is written or found at `span` (`#main_type`).
+    fn main_fits(&mut self, ty: &Ty, span: Span) -> bool {
+        let main = ir::Expr {
+            kind: ir::ExprKind::Error,
+            ty: ty.clone(),
+            span,
+        };
+        self.coerce(&main, &Ty::func(Vec::new(), Ty::Unit), "main")
     }
 
     /// Checks a define's value against its type, if it has one yet.

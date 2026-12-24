@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 23/31 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 24/31 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -46,7 +46,7 @@ only the spec has to say.
 | [Bounds that another bound implies](#bounds-that-another-bound-implies) | Fixed: a valid program was refused | `ty.rs`, the comparison of bounds; `typeck/lookup.rs`, `settle_outputs` |
 | [Every supertrait of an impl](#every-supertrait-of-an-impl) | Fixed: it was accepted, and could crash the interpreter | `typeck/supertraits.rs`, `check_supertraits` |
 | [Supertraits that are not bare, or go in a cycle](#supertraits-that-are-not-bare-or-go-in-a-cycle) | Fixed: it was accepted, and might never finish compiling | `typeck/items.rs`, `bare_supertrait`; `typeck/supertraits.rs`, `cut_cycles` |
-| [A main that is no fn literal](#a-main-that-is-no-fn-literal) | A valid program crashes the interpreter, and so does an invalid one | `compiler/eval/src/lib.rs` |
+| [A main that is no fn literal](#a-main-that-is-no-fn-literal) | Fixed: a valid program crashed the interpreter, and an invalid one was accepted, or crashed it too | `typeck/mod.rs`, `check_define`; `compiler/eval/src/interp.rs`, `run_main` |
 | [Lt or Le outside a bound](#lt-or-le-outside-a-bound) | Accepted, and crashes the interpreter | not looked for yet |
 | [Brackets around a type that takes no arguments](#brackets-around-a-type-that-takes-no-arguments) | Accepted, and the spec does not say | not looked for yet |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | The message is wrong | `typeck/lookup.rs`, `nobody_gave` |
@@ -906,10 +906,39 @@ hand on their parameters in another order, and eight parameters have 40320.
 (define main = d)
 ```
 
-The interpreter crashes, "main is a fn with no type parameters". By
-`#main_type`, main is a function of type `[-> Unit]`, and d is one, so it should
-print `hi`. With `(define d = 1)` it crashes in the same way, and should be an
-error of the type pass.
+Fixed. The interpreter crashed, "main is a fn with no type parameters". It
+prints `hi`: by `#main_type`, main is a function of type `[-> Unit]`, and d is
+one. There were three faults.
+
+The first was that nothing checked main's type. With `(define d = 1)` the
+interpreter crashed in the same way. A fn literal was no better:
+
+```
+(define main = {fn |x : u8 -> Unit| (print "hi")})
+```
+
+This printed `hi`. With `x : u8 = 1` in it, and x in the body, the interpreter
+crashed, "a local is read before it is bound". `{fn |-> u8| 1}` ran and ended
+with code 0. Now `check_define` checks the type, so each of these is an error,
+such as "expected a [-> Unit] for main, found a [u8 -> Unit]".
+
+The second was that the evaluator called main only as an instance, which only a
+fn literal is. Now `run_main` evaluates main's define, as any other, and calls
+the value.
+
+The third was in `tsym test`. An `example:` whose main was no fn literal was not
+run, and passed. This one did:
+
+```
+;: Says hi.
+;: returns: ()
+;: example:
+;:   (define main = hi)  ; prints: wrong
+(define hi = {fn |-> Unit| (print "hi")})
+(define main = {fn |-> Unit| ()})
+```
+
+Now every example that defines a main runs it, in the same way as the program.
 
 ### Lt or Le outside a bound
 
@@ -1208,7 +1237,7 @@ One commit or a few for each, with a test that fails before the fix.
       cycle](#supertraits-that-are-not-bare-or-go-in-a-cycle). Take
       `#supertrait_bare_parameters` and `#supertrait_cycles` out of the same
       list there.
-- [ ] [A main that is no fn literal](#a-main-that-is-no-fn-literal).
+- [x] [A main that is no fn literal](#a-main-that-is-no-fn-literal).
 - [ ] [Lt or Le outside a bound](#lt-or-le-outside-a-bound).
 - [ ] [Brackets around a type that takes no
       arguments](#brackets-around-a-type-that-takes-no-arguments).
@@ -1235,7 +1264,8 @@ One commit or a few for each, with a test that fails before the fix.
   `compiler/check/src/resolve.rs`
 - `compiler/syntax/src/parser.rs`, `compiler/syntax/src/ast.rs`, and tests in
   `compiler/syntax/tests/`
-- `compiler/eval/src/text.rs`, `compiler/eval/src/interp.rs`
+- `compiler/eval/src/text.rs`, `compiler/eval/src/interp.rs`,
+  `compiler/eval/src/lib.rs`, `compiler/eval/src/examples.rs`
 - Tests in `compiler/check/tests/` and `compiler/eval/tests/`
 - `compiler/README.md`
 - `spec/generics.tscd`, for what uses a generic function as a value and for a
@@ -1252,10 +1282,11 @@ One commit or a few for each, with a test that fails before the fix.
   expression may appear, where a value that does not fit is an error, where a
   subtraction is proved, and that an expression is at most itself
 - `spec/traits.tscd`, for an expression in a bound, and for a name after given
+- `spec/programs.tscd` and `spec/doc-comments.tscd`, for what main may be
 
 ## Open questions
 
-Neither blocks a step.
+None blocks a step.
 
 - [ ] **a. A repeated parameter in a supertrait.** Is it bare, as in
   `(trait [Arith T] with [Mix T T T])`? It fits the words of
@@ -1283,6 +1314,19 @@ Neither blocks a step.
   - (b) Leave it, and say at `#lt_le_supertraits` that two literals are fine.
 
   Leaning: (a), since such a bound says nothing of the trait's types.
+- [ ] **c. A cycle through a function that is no fn literal.** Is it an error, as
+  in `(define main = d)` where the body of d calls main? `#define_dependencies`
+  says that a cycle is one if it reaches "a define whose value is not a
+  function". The value of main is a function here. But the compiler asks whether
+  the value is a fn literal (`Dependencies::check` in `deps.rs`), so it refuses
+  this program, "cycle main -> d -> main". It stays so until this is settled.
+  - (a) The spec says "a define whose value is not a fn literal".
+  - (b) The compiler also lets through a value that is only the name of a
+    function, since reading a name runs nothing.
+
+  Leaning: (a). The reason given there, "defining a function runs nothing",
+  holds only for a literal: `{mk 1}` gives a function too, and runs mk. (b) can
+  come later and breaks nothing.
 
 ## Notes
 
@@ -2054,8 +2098,9 @@ Neither blocks a step.
   where the argument has a report already (mirrors `Checker::forall`).
 - 2026-12-24, what follows from a refused supertrait: Inferred: it is quiet, at
   an impl, in a body and at a call (mirrors a bound with an error in a forall
-  list). The supertrait may be about the parameters that it names, or about any
-  of the trait's if it names none, as `[Shape u8]` does.
+  list). The supertrait may be about the parameters that it names. If one of
+  its arguments names none, as in `[Shape u8]`, it may be about any of the
+  trait's.
 - 2026-12-24, what a cycle of supertraits is: Inferred: one of traits, whatever
   their arguments are, so `(trait [Sw A B] with [Sw B A])` is one (mirrors
   `#supertrait_cycles`, "a trait that reaches itself"). A supertrait with a
@@ -2080,4 +2125,24 @@ Neither blocks a step.
 - 2026-12-24, how the goals of a bound are found: by where each argument comes
   from, and no longer by comparing each goal with all others. That took more
   than a minute for seven parameters over 25 traits, even with the limit, and
-  takes less than a second now.
+  takes about 1.5 s now, in a debug build on a busy machine.
+- 2026-12-24, which functions can be main: Inferred: those whose type is
+  `[-> Unit]` itself, as at an annotation (mirrors `coerce` in `typeck/mod.rs`).
+  These are errors: a function that returns Never, though the literal ran
+  before; one whose parameters all have defaults (mirrors
+  `#function_types_no_defaults`); and a generic fn literal, also if its bounds
+  settle it (mirrors `#generic_function_type`). The name of such a generic fn is
+  fine, since it is settled where it is used.
+- 2026-12-24, a main whose value is a Never, `(define main = (panic "no"))`:
+  Inferred: it is accepted, and panics when it is evaluated (mirrors
+  `#never_fits_anywhere`).
+- 2026-12-24, a wrong annotation of main: Inferred: it is the one report, at the
+  annotation, and the value is not compared with it (mirrors an annotation with
+  an error of its own).
+- 2026-12-24, a main in another module: Inferred: its type has no report, in the
+  program or in a doc example (mirrors `check_main` in `resolve.rs`, which
+  reports it).
+- 2026-12-24, what the value of an example's main prints, or a panic in it:
+  Inferred: it counts for `prints:` and `panics:` (mirrors `#outcome_words`, "the
+  item writes X", where the item is main's define). `#outcome_placement` says
+  so.

@@ -215,13 +215,12 @@ fn run(
             let mut after = |_k: usize| marks.push(capture.len());
             interp.run_do(id, &mut after)
         }
-        Entry::Main(id) => match program.define_fn(id) {
-            Some(inst) => {
-                let span = program.instance(inst).def.span;
-                interp.call(inst, span).map_err(|f| (0, f))
-            }
-            None => return,
-        },
+        // its value is evaluated here, after the marks: what that prints is
+        // main's too (#outcome_placement)
+        Entry::Main(id) => interp
+            .run_main(id)
+            .map(|()| Value::Unit)
+            .map_err(|f| (0, f)),
     };
     marks.push(capture.len());
     // #returns_as_text: the last item's value as text, which may run its

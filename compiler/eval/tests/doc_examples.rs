@@ -698,3 +698,82 @@ fn each_failure_of_the_check_says_why() {
         assert_eq!(r, "1 passed, 0 failed\n", "{text}");
     }
 }
+
+#[test]
+fn an_examples_main_is_any_function() {
+    // #example_kinds, #main_type: the example calls it, whatever its value is
+    let with = |code: &str| {
+        let r = report(&format!(
+            ";: Says hi.\n;: returns: ()\n;: example:\n;:   {code}\n\
+             (define hi = {{fn |-> Unit| (print \"hi\")}})\n\
+             (define main = {{fn |-> Unit| ()}})\n"
+        ));
+        r.strip_prefix("src/main.tsc:4: ")
+            .map(str::to_string)
+            .unwrap_or(r)
+    };
+    for code in [
+        "(define main = hi)  ; prints: hi",
+        // #outcome_placement: about all that main does, its value included
+        "(define main = {do (print \"a\") hi})  ; prints: a\n\
+         ;:                                        ;       : hi",
+        "(define main = {do (panic \"no\") hi})  ; panics: explicit",
+        "(define main = (panic \"no\"))  ; panics: explicit",
+        "(define main = 1)  ; error: type_mismatch",
+        "(define main = {fn |x : u8 = 1 -> Unit| ()})  ; error: type_mismatch",
+    ] {
+        assert_eq!(with(code), "1 passed, 0 failed\n", "{code}");
+    }
+    let not = "error (type_mismatch): expected a [-> Unit] for main, found";
+    for (code, want) in [
+        (
+            "(define main = hi)  ; prints: wrong",
+            "prints:\n--- left\n+++ right\n-wrong\n+hi\n",
+        ),
+        (
+            "(define main = hi)  ; panics: explicit",
+            "panics: explicit, but the example ended without a panic\n",
+        ),
+        ("(define main = 1)", &format!("{not} an i32\n")),
+        (
+            "(define main = {fn |-> u8| 1})",
+            &format!("{not} a [-> u8]\n"),
+        ),
+        (
+            "(define main = {fn |x : u8 = 1 -> Unit| ()})  ; prints: 1",
+            &format!("{not} a [u8 -> Unit]\n"),
+        ),
+    ] {
+        assert_eq!(with(code), format!("{want}0 passed, 1 failed\n"), "{code}");
+    }
+}
+
+#[test]
+fn the_main_of_an_example_main_has_any_type() {
+    // #example_kinds: its last item may have any type, in every module, and it
+    // is not the module's own main
+    let util = ";: One.\n;: example main:\n;:   ONE  ; returns: 1\n(define ONE = 1_u8)\n";
+    let entry = "(define main = {fn |-> Unit| ()})\n";
+    let project = common::project(&[
+        ("main", &format!("(mod lib::util)\n{util}{entry}")),
+        ("lib::util", &format!("(export ONE)\n{util}")),
+    ]);
+    assert_eq!(test(&project).render(), "2 passed, 0 failed\n");
+    // a main that another module may not have is reported by the program, and
+    // is not what the example runs
+    let project = common::project(&[
+        ("main", &format!("(mod lib::util)\n{entry}")),
+        (
+            "lib::util",
+            &format!("(export ONE)\n{util}(define main = 1)\n"),
+        ),
+    ]);
+    assert_eq!(test(&project).render(), "1 passed, 0 failed\n");
+    // the entry module's own main is wrong, so is its program
+    let r = report(&format!("{util}(define main = 1)\n"));
+    assert_eq!(
+        r,
+        "src/main.tsc:5: error (type_mismatch): expected a [-> Unit] for main, found an i32\n\
+         0 passed, 1 failed\n"
+    );
+}

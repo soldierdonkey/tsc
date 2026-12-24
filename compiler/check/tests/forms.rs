@@ -1785,3 +1785,162 @@ fn a_shared_field_has_an_accessor() {
         "src/main.tsc:6: error (type): Mixed has no shared field x"
     );
 }
+
+/// What the main of these tests is, or is not.
+const DEFINES: &str = "(define d = {fn |-> Unit| (print \"hi\")})
+(define eat = {fn |x : u8 -> Unit| ()})
+(define opt = {fn |x : u8 = 1 -> Unit| ()})
+(define byte = {fn |-> u8| 1})
+(define never = {fn |-> Never| (panic \"no\")})
+(define any = {fn [forall T] |-> Unit| ()})
+(define mk = {fn |x : u8 -> [-> Unit]| {fn |-> Unit| (debug x)}})
+(define id = {fn [forall T] |x : T -> T| x})
+(trait [Go T] go : [-> Unit])
+(impl [Go u8] go = {fn |-> Unit| ()})
+(trait [Op U V] given U op : [U -> V])
+(impl [Op u8 u32] op = {fn |x : u8 -> u32| 1})
+(define pick = {fn [forall V with [Op u8 V]] |-> Unit| ()})
+(struct S |f : [-> Unit]|)
+(define s = (S f = d))
+(type Go2 = [-> Unit])
+(type Nil = Unit)
+";
+
+#[test]
+fn main_is_a_function_of_its_type() {
+    // #main_type
+    let one = |main: &str, want: &[&str]| {
+        let t = typed(&format!("{DEFINES}(define main {main})"));
+        let line = DEFINES.lines().count() + 1;
+        let want: Vec<String> = want
+            .iter()
+            .map(|w| format!("src/main.tsc:{line}: error {w}"))
+            .collect();
+        assert_eq!(t.reports, want, "{main}");
+    };
+    // a value of another type: one report, whatever form the value has
+    for (main, found) in [
+        ("= 1", "an i32"),
+        ("= \"hi\"", "a string"),
+        ("= ()", "a Unit"),
+        ("= (print \"hi\")", "a Unit"),
+        ("= (d)", "a Unit"),
+        ("= (Option.None [u8])", "an [Option u8]"),
+        ("= Option.None [u8]", "a [-> [Option u8]]"),
+        ("= S", "a [[-> Unit] -> S]"),
+        ("= S.f", "a [S -> [-> Unit]]"),
+        ("= to_string [u8]", "a [u8 -> string]"),
+        ("= {fn |x : u8 -> Unit| ()}", "a [u8 -> Unit]"),
+        ("= eat", "a [u8 -> Unit]"),
+        // #function_types_no_defaults
+        ("= {fn |x : u8 = 1 -> Unit| ()}", "a [u8 -> Unit]"),
+        ("= opt", "a [u8 -> Unit]"),
+        ("= {fn |-> u8| 1}", "a [-> u8]"),
+        ("= byte", "a [-> u8]"),
+        ("= {fn |-> Never| (panic \"no\")}", "a [-> Never]"),
+        ("= never", "a [-> Never]"),
+        // #generic_function_type: also if its bounds settle it
+        ("= {fn [forall T] |-> Unit| ()}", "a [[forall T] -> Unit]"),
+        (
+            "= {fn [forall V with [Op u8 V]] |-> Unit| ()}",
+            "a [[forall V with [Op u8 V]] -> Unit]",
+        ),
+        // a wrong annotation is the one mistake, whatever the value is
+        (": u8 = 1", "a u8"),
+        (": u8 = d", "a u8"),
+        (": u8 = {fn |-> Unit| ()}", "a u8"),
+        (": [-> u8] = d", "a [-> u8]"),
+        (
+            ": [[forall T] -> Unit] = {fn [forall T] |-> Unit| ()}",
+            "a [[forall T] -> Unit]",
+        ),
+    ] {
+        let want = format!("(type_mismatch): expected a [-> Unit] for main, found {found}");
+        one(main, &[&want]);
+    }
+    // what has a report of its own has no second one
+    let annotated = "(type_mismatch): expected a [-> Unit] for the define's annotation, found";
+    for (main, want) in [
+        ("= zork", "(name): zork is not bound"),
+        (": Zork = d", "(name): Zork is not bound"),
+        ("= {fn |-> Unit| zork}", "(name): zork is not bound"),
+        ("= {fn |-> Zork| ()}", "(name): Zork is not bound"),
+        ("= d.x", "(type): a [-> Unit] has no field x"),
+        ("= (list)", "(type): list has no arguments, so it needs [T]"),
+        ("= any", "(type): nothing settles T; write any [T]"),
+        (
+            "= {do {fn [forall T] |-> Unit| ()}}",
+            "(type): nothing settles T; type arguments follow a name, so bind the fn first",
+        ),
+        (
+            "= print",
+            "(name): print is a special form; it can only be called, not passed",
+        ),
+        (
+            "= (do d)",
+            "(bracket): the do gives a function, a [-> Unit]; write it in { }",
+        ),
+        (": [-> Unit] = main", "(cycle): cycle main -> main"),
+        (": [-> Unit] = 1", &format!("{annotated} an i32")),
+        (": Go2 = byte", &format!("{annotated} a [-> u8]")),
+    ] {
+        one(main, &[want]);
+    }
+    // any other value of the type, and a Never (#never_fits_anywhere)
+    for main in [
+        "= {fn |-> Unit| ()}",
+        "= {fn go |-> Nil| (if false (go) ())}",
+        "= d",
+        "= {do (print \"a\") d}",
+        "= {if true d {fn |-> Unit| ()}}",
+        "= {mk 1}",
+        "= {id d}",
+        "= s.f",
+        "= go [u8]",
+        "= any [u8]",
+        // #bounds_settle_outputs: a name is settled where it is used
+        "= pick",
+        "= {do {fn [forall V with [Op u8 V]] |-> Unit| ()}}",
+        ": [-> Unit] = d",
+        ": Go2 = d",
+        ": Go2 = {fn |-> Unit| ()}",
+        "= (panic \"no\")",
+        ": [-> Unit] = (panic \"no\")",
+    ] {
+        one(main, &[]);
+    }
+}
+
+#[test]
+fn only_the_programs_main_has_its_type_checked() {
+    // #entry_module: one in another module has its report already
+    let reports = |files: &[(&str, &str)]| {
+        let project = common::project(files);
+        let c = check::check(&project);
+        let reports = c.diagnostics.iter();
+        reports
+            .map(|d| d.render(&project.sources))
+            .collect::<Vec<_>>()
+    };
+    let main = "(mod lib::util)\n(define main = {fn |-> Unit| ()})";
+    assert_eq!(
+        reports(&[("main", main), ("lib::util", "(define main = 1)")]),
+        ["src/lib/util.tsc:1: error (name): only the entry module may define main"]
+    );
+    // so has a second main
+    assert_eq!(
+        typed("(define main = {fn |-> Unit| ()})\n(define main = 1)").reports,
+        ["src/main.tsc:2: error (name): main is already bound"]
+    );
+    // a define that uses main first finds its type, and main is still checked,
+    // once
+    assert_eq!(
+        typed("(define x = main)\n(define main = (do (print \"a\") 1))").reports,
+        ["src/main.tsc:2: error (type_mismatch): expected a [-> Unit] for main, found an i32"]
+    );
+    // the annotation is main's type for the rest of the program
+    assert_eq!(
+        typed("(define main : u8 = \"a\")\n(define x : u8 = main)").reports,
+        ["src/main.tsc:1: error (type_mismatch): expected a [-> Unit] for main, found a u8"]
+    );
+}

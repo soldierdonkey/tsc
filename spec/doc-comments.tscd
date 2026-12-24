@@ -543,7 +543,8 @@
 ;     and never together.
 ;   - prints: may go on any item of an example main:.
 ;   - In an example:, prints: and panics: go only on the define of main,
-;     which then comes last, and are about everything main does.
+;     which then comes last, and are about everything main does,
+;     evaluating its value included.
 ;     returns: is not used, since main returns ().
 ;   - type:, name : T, warning: and error: may go on any line.
 ;   - An example with an error: is never run, so it has no returns:,

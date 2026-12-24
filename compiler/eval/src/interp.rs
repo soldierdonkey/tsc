@@ -196,10 +196,24 @@ impl<'a> Interp<'a> {
         Ok(last)
     }
 
-    /// Calls an instance that takes no arguments, such as main.
-    pub fn call(&mut self, inst: InstId, span: Span) -> Result<Value, Failure> {
-        self.apply_ref(&FnRef::Instance(inst), Vec::new(), span)
-            .map_err(fail)
+    /// Runs main (`#main_type`): evaluates its define, unless that is done,
+    /// then calls the function that it gives.
+    pub fn run_main(&mut self, main: ItemId) -> Result<(), Failure> {
+        self.define(main)?;
+        let program = self.program;
+        let called = if let Some(e) = program.globals.get(&main) {
+            let Some(v) = self.globals.get(&main).cloned() else {
+                bug("main is called before it is evaluated")
+            };
+            self.apply(&v, Vec::new(), e.span)
+        } else {
+            let Some(inst) = program.define_fn(main) else {
+                bug("main has no value")
+            };
+            let span = program.instance(inst).def.span;
+            self.apply_ref(&FnRef::Instance(inst), Vec::new(), span)
+        };
+        called.map(|_| ()).map_err(fail)
     }
 
     /// The string a program's own Canonical impl returns for `v`, as it

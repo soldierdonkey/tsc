@@ -1,10 +1,13 @@
 ;;;; programs #programs
 
 ;;; main #main
-(define main = {fn |-> Unit| <Value Unit>})
+(define main = <Value [-> Unit]>)
 ; - #main_type Every program defines main, a function of type [-> Unit].
+;   Any value of that type will do, such as another function's name. A
+;   parameter with a default is part of the type
+;   (#function_types_no_defaults), so main has none.
 ;   Running the program evaluates its defines (#define_evaluation_order),
-;   then calls main.
+;   main's value among them, then calls main.
 ; - #exit_codes When main returns, the program exits with code 0. A panic
 ;   that ends the program writes one line to standard error,
 ;   <file>:<line>: panic (<kind>): <message>, and the program exits with
@@ -40,6 +43,13 @@
 (define main = {fn |-> Unit| ()})  ; the smallest program  [#main_type]
 ; a different program:
 (define main = {fn |-> Unit| (print "hello world!")})  ; prints: hello world!  [#main_type]
+; a different program:
+(define start = {fn |-> Unit| (print "hi")})
+(define main = start)  ; prints: hi; main's value need not be a fn literal  [#main_type]
+; three wrong ones:
+(define main = (print "hi"))  ; error: main is a Unit, not a [-> Unit]         [#main_type]
+(define main = {fn |x : u8 = 1 -> Unit| ()})  ; error: main is a [u8 -> Unit]  [#main_type]
+(define main = {fn |-> Never| (panic "no")})  ; error: main is a [-> Never]    [#main_type]
 ; a program in main.tsc, whose main ends on line 1 with a panic:
 (define main = {fn |-> Unit| (panic "out of fuel")})
     ; writes main.tsc:1: panic (explicit): out of fuel to standard error, then exits with 101  [#exit_codes]
