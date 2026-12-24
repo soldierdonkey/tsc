@@ -1183,6 +1183,67 @@ fn a_captured_value_is_written_by_its_own_impl() {
 }
 
 #[test]
+fn a_functions_bounds_are_written_as_its_literal_lists_them() {
+    // #text_describes_value, #forall_bounds: not as the place that it was
+    // reached through does. What it captured has its own impl's text all the
+    // same (#text_dependencies)
+    let items = format!(
+        "{IMPLS}
+        (trait [Aa T] aa : [T -> u8])
+        (trait [Bb T] bb : [T -> u8])
+        (impl [Aa u8] aa = {{fn |x : u8 -> u8| 1}})
+        (impl [Bb u8] bb = {{fn |x : u8 -> u8| 2}})
+        (type Ab = [[forall T with [Aa T] [Bb T]] T -> u8])
+        (type Ba = [[forall U with [Bb U] [Aa U] [Bb U]] U -> u8])
+        (struct S |f : [Ba -> u8]|)
+        (enum E A |f : [Ab -> u8]| B |f : [Ba -> u8]|)
+        (define held = {{fn [forall T] |x : T -> [-> T]| {{fn |-> T| x}}}})
+        (struct [W T] |x : T|)
+        (impl [forall T] [Canonical [W T]] canonical = {{fn |w : [W T] -> string| \"w!\"}})"
+    );
+    let of =
+        |bounds: &str, name: &str| format!("[[[forall {name} with {bounds}] {name} -> u8] -> u8]");
+    let one = of("[main::Aa T] [main::Bb T]", "T");
+    let two = of("[main::Bb U] [main::Aa U] [main::Bb U]", "U");
+    let written = format!("<fn main::main::fn.0 {one} |r = w!|>");
+    let make = "(let r = (W x = 1_u8)) (let k : [Ba -> u8] = {fn |g : Ab -> u8| (do r 1)})";
+    for (body, want) in [
+        (format!("(do {make} (debug k))"), written.clone()),
+        (
+            format!("(do {make} (debug (list k)))"),
+            format!("(list\n    {written})"),
+        ),
+        (
+            format!("(do {make} (debug (S f = k)))"),
+            format!("(main::S\n    f = {written})"),
+        ),
+        // a field, whose first variant declares it so
+        (
+            "(debug E.f)".into(),
+            format!("<fn main::E.f [main::E -> {one}]>"),
+        ),
+        // a captured generic fn, not as its annotation has it
+        (
+            "(do (let c : Ba = {fn [forall T with [Aa T] [Bb T]] |x : T -> u8| (aa x)})
+                (debug {fn |-> u8| (c 1_u8)}))"
+                .into(),
+            "<fn main::main::fn.1 [-> u8] |
+    c = <fn main::main::fn.0 [[forall T with [main::Aa T] [main::Bb T]] T -> u8]>|>"
+                .into(),
+        ),
+        // the value of a type argument, which was given as a Ba
+        (
+            format!("(do {make} (debug {{held [[W [Ba -> u8]]] (W [[Ab -> u8]] x = k)}}))"),
+            format!("<fn main::held::fn.0 [[main::W {two}]] [-> [main::W {two}]] |x = w!|>"),
+        ),
+    ] {
+        let r = run_main(&items, &body);
+        r.ok();
+        assert_eq!(r.err, format!("{want}\n"), "{body}");
+    }
+}
+
+#[test]
 fn a_captured_generic_fn_is_written() {
     // #generic_fn_text, #capture_text
     let items = format!(

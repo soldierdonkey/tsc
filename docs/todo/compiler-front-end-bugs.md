@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 16/25 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 17/25 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -39,7 +39,7 @@ only the spec has to say.
 | [Named arguments for a let-bound generic fn](#named-arguments-for-a-let-bound-generic-fn) | Fixed: a valid call was refused | `typeck/call.rs`, `callee_target` |
 | [A let-bound generic fn that its bounds settle](#a-let-bound-generic-fn-that-its-bounds-settle) | Fixed: a valid use was refused | `typeck/expr.rs`, `settled` |
 | [Literal offsets on the left of a subtraction](#literal-offsets-on-the-left-of-a-subtraction) | Fixed: a valid program was refused | `ty.rs`, `norm_op` |
-| [When two lists of bounds are the same](#when-two-lists-of-bounds-are-the-same) | A valid program is refused | `ty.rs`, `same` |
+| [When two lists of bounds are the same](#when-two-lists-of-bounds-are-the-same) | Fixed: a valid program was refused | `ty.rs`, `same` and `fill_errors` |
 | [An expression is at most itself](#an-expression-is-at-most-itself) | A valid program is refused, as the spec has it | `typeck/lookup.rs`, `Facts` |
 | [An alias that does not reach itself](#an-alias-that-does-not-reach-itself) | A valid program is refused | `typeck/items.rs`, `alias` |
 | [Advice that drops type arguments](#advice-that-drops-type-arguments) | The message gives advice that cannot work | `typeck/expr.rs`, `settled` |
@@ -654,8 +654,8 @@ It was an error, so padding to a fixed length was refused. With a pad of
 ### When two lists of bounds are the same
 
 The bounds of a generic function are part of its type (`#forall_bounds`), but no
-rule says when two lists of them are the same. The compiler compares them one by
-one, in order, so both of these are type mismatches:
+rule said when two lists of them are the same. The compiler compared them one by
+one, in order, so both of these were type mismatches:
 
 ```
 (trait [Aa T] aa : [T -> u8])
@@ -666,10 +666,31 @@ one, in order, so both of these are type mismatches:
     {fn [forall T with [Aa T]] |x : T -> u8| (aa x)})
 ```
 
-Both should be fine, as [decided](#decisions): the lists are compared as sets. A
-repeated bound "means the same" already (`#duplicate_bounds`). The spec says so
-at `#forall_bounds`. The order still says which bound settles an output
-(`#bounds_settle_outputs`), so what a fn's own bounds settle must not change.
+Fixed. Both are fine, as [decided](#decisions): the lists are compared as sets,
+and `#forall_bounds` says so. The order still says which bound settles an output
+(`#bounds_settle_outputs`), so what a fn's own bounds settle did not change.
+
+The lists stay as they are written, for messages and for text, and are sets only
+where two types are compared (`same_bounds` in `ty.rs`). So two types that are
+the same can still differ in `==` and in their hashes, as they did when only the
+names of their parameters differ. That can cost a second copy of a function, and
+it shows in the text of a type argument. It changes no answer of the compiler.
+
+An error in a bound was paired by position with a bound of the other type. Now
+it takes what all the bounds that it may be agree on (`fill_errors`). That fixes
+a second report too, for a wrong bound beside an error:
+
+```
+(trait [Cv T U] cv : [T U -> u8])
+(define f = {fn |a : [[[forall T U with [Cv T [Array u8]]] T U -> u8] -> u8]
+    b : [[[forall T U with [Nope T U]] T U -> u8] -> u8]
+    c : [[[forall T U with [Cv T u8]] T U -> u8] -> u8] -> Unit| (do
+  (let l = (list a b c))
+  ())})
+```
+
+`[Nope T U]` was taken for the `[Cv T U]` that a's bound was meant to be, so c
+"differed" from the items before it.
 
 ### An expression is at most itself
 
@@ -871,7 +892,9 @@ So two copies of one generic fn, made at `[R1 -> u8]` and at
 It stays open, as [decided](#decisions). It becomes an open question of the spec
 beside `#open_generic_function_values`, deferred past 1.0, with its row in the
 roadmap. It has to name all three: data, a function's groups, and a function's
-own type. The temporary choice in `compiler/README.md` then cites it.
+own type. It covers the order and the repeats of the bounds in such a type too,
+which do not count either (`#forall_bounds`) and go with the names. The
+temporary choice in `compiler/README.md` then cites it.
 
 ### An entry that needs an expression in a bound
 
@@ -971,7 +994,7 @@ One commit or a few for each, with a test that fails before the fix.
       [named arguments](#named-arguments-for-a-let-bound-generic-fn).
 - [x] [A let-bound generic fn that its bounds
       settle](#a-let-bound-generic-fn-that-its-bounds-settle).
-- [ ] [When two lists of bounds are the
+- [x] [When two lists of bounds are the
       same](#when-two-lists-of-bounds-are-the-same).
 - [ ] [An expression is at most itself](#an-expression-is-at-most-itself).
 - [ ] [An alias that does not reach
@@ -1633,7 +1656,8 @@ One commit or a few for each, with a test that fails before the fix.
   report, since the bound may have been meant to settle U (mirrors a define's
   fn, and `settle_outputs` in `typeck/lookup.rs`). That goes for a wrong type in
   a bound too, for a field, and for what a call gives. A wrong bound that says
-  nothing of what is open, as `[Lt (+ N 1) M]`, hides nothing.
+  nothing of what is open, as `[Lt (+ N 1) M]`, hides nothing, but only if no
+  other bound fails.
 - 2026-12-23, a let-bound generic fn used as a value: Inferred: it is settled by
   its bounds, and so is a generic fn's own name (mirrors `func_value` in
   `typeck/expr.rs`, `#unsettled_type_parameter`, `#fn_name_per_call`). A bound
@@ -1651,3 +1675,24 @@ One commit or a few for each, with a test that fails before the fix.
 - 2026-12-23, the spec on such a value: Inferred: no example and no rule is
   added, since `#unsettled_type_parameter` names a let already (mirrors the step
   on calls of a let-bound generic fn).
+- 2026-12-23, a bound that another one implies: Inferred: it counts, so
+  `[Sub T]` and `[Sub T] [Aa T]` make two types, where Sub implies Aa. The
+  decision names only the order and the repeats. If it did not count, a new
+  supertrait of a trait would change which types are the same. Letting it go
+  later only accepts more programs.
+- 2026-12-23, when two bounds are the same: Inferred: with the same trait and
+  the same arguments, compared as types are (mirrors `#normal_form` and
+  `#generic_function_type`). `[Lt 0 N]` and `[Le 1 N]` are two bounds.
+- 2026-12-23, the list of bounds in text and in messages: Inferred: it stays as
+  it is written, and a function's text has the one of its own literal, of its
+  declaration or of the first variant (mirrors `#text_describes_value` for the
+  names, and `#generic_fn_text`). In the text of a type argument, the order and
+  the repeats go with the names (mirrors the temporary choice in
+  `compiler/README.md`).
+- 2026-12-23, an error in a bound: Inferred: two lists fit when each bound of
+  either may be one of the other's. An error is filled in only where every bound
+  that it may be says the same, and not at all from a list with a wrong bound,
+  which may be any (mirrors `fits` and `merge` in `ty.rs`).
+- 2026-12-23, a supertrait that an impl lacks: Inferred: it is reported once
+  where the trait asks for it at two types that are the same (mirrors the same
+  goal written twice).

@@ -201,7 +201,8 @@ example entries are read: `#doc_summary`, `#entry_order`, `#doc_needs` and
   gives: an empty `(list [[[forall A] A -> A] -> u8])` that is passed as a list
   of `[[[forall B] B -> B] -> u8]` is written with B. The groups on a function's
   path keep the names in the type arguments that the function was made with,
-  wherever it is passed
+  wherever it is passed. The order and the repeats of the bounds in such a type,
+  which do not count either (`#forall_bounds`), go with the names
   ([compiler-front-end-bugs](../docs/todo/compiler-front-end-bugs.md#the-names-in-a-type-argument)).
 
 ### The prelude
