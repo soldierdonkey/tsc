@@ -1063,6 +1063,36 @@ fn a_generic_fn_has_no_fields() {
 }
 
 #[test]
+fn a_method_or_a_builtin_function_has_no_fields() {
+    // #dot_field_read: called or as a value, with type arguments or without
+    for (name, used) in [
+        ("to_string", "(to_string.foo 1)"),
+        ("to_string", "(let a = to_string.foo [u8])"),
+        ("to_string", "(to_string.foo.bar 1)"),
+        ("mk", "(mk.0 [u8] 1)"),
+        ("+", "(+.foo 1 2)"),
+        ("bineq", "(bineq.foo 1 2)"),
+        ("bineq", "(let a = bineq.foo [u8])"),
+        ("value_of", "(value_of.foo [3])"),
+        ("value_of", "(let a = value_of.foo [3])"),
+        ("list", "(list.foo 1)"),
+        ("array", "(array.0 1)"),
+        ("panic", "(panic.foo \"x\")"),
+        ("print", "(print.foo \"x\")"),
+    ] {
+        let t = typed(&format!(
+            "(trait [Mk T] mk : [T -> T]) (impl [Mk u8] mk = {{fn |x : u8 -> u8| x}})
+(define f = {{fn |-> Unit| (do {used} ())}})"
+        ));
+        let want = format!("src/main.tsc:2: error (type): {name} is a function, with no fields");
+        assert_eq!(t.reports, [want], "{used}");
+    }
+    // name resolution reports these, once
+    let t = typed("(define a = list.foo)\n(define b = print.foo)");
+    assert_errors(&t, &["1 name", "2 name"]);
+}
+
+#[test]
 fn a_generic_fn_can_be_bound_and_called() {
     // #unsettled_type_parameter: none of these uses one as a value.
     // #generic_function_type: a parameter or a field can have such a type

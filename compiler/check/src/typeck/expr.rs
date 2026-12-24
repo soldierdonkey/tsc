@@ -405,6 +405,9 @@ impl<'a> Checker<'a> {
                 ItemKind::Enum => {
                     return self.adt_name(Adt::Item(id), None, &what, rest, targs, span);
                 }
+                ItemKind::Method { .. } if !rest.is_empty() => {
+                    return self.no_fields(&what, span);
+                }
                 ItemKind::Method { .. } => {
                     let Some((_, m)) = self.method_info(id) else {
                         return ir::Expr::error(span);
@@ -438,6 +441,9 @@ impl<'a> Checker<'a> {
                 return self.adt_name(adt, Some(v), &what, rest, targs, span);
             }
             Res::Builtin(b) => match b.kind() {
+                BuiltinKind::Function if !rest.is_empty() => {
+                    return self.no_fields(&what, span);
+                }
                 BuiltinKind::Function if b.name() == "value_of" => {
                     return self.value_of(targs, span, false);
                 }
@@ -484,6 +490,16 @@ impl<'a> Checker<'a> {
             return ir::Expr::error(span);
         }
         v
+    }
+
+    /// Reports a field after the name of a method or of a built-in function.
+    pub(super) fn no_fields(&mut self, what: &str, span: Span) -> ir::Expr {
+        self.error(
+            category::TYPE,
+            span,
+            format!("{what} is a function, with no fields"),
+        );
+        ir::Expr::error(span)
     }
 
     /// Reads the fields and literal indices after a value

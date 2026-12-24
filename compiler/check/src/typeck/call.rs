@@ -312,7 +312,7 @@ impl<'a> Checker<'a> {
                     }
                 }
                 ItemKind::Struct if rest.is_empty() => self.ctor_target(Adt::Item(id), None),
-                ItemKind::Method { .. } => {
+                ItemKind::Method { .. } if rest.is_empty() => {
                     let Some((_, m)) = self.method_info(id) else {
                         return Err(());
                     };
@@ -325,6 +325,12 @@ impl<'a> Checker<'a> {
                 self.ctor_target(builtin_adt(b.name()), Some(v))
             }
             Res::Builtin(b) => match b.kind() {
+                // as a value, name resolution has reported these
+                BuiltinKind::Variadic | BuiltinKind::SpecialForm if !rest.is_empty() => {
+                    self.no_fields(b.name(), span);
+                    return Err(());
+                }
+                BuiltinKind::Function if !rest.is_empty() => return Ok(None),
                 BuiltinKind::Variadic => Target::List(b, b.name() == "array"),
                 BuiltinKind::Function if b.name() == "value_of" => Target::ValueOf,
                 BuiltinKind::Function | BuiltinKind::SpecialForm => {
