@@ -180,20 +180,28 @@ fn a_value_in_the_wrong_bracket_is_reported_once() {
             "expected a u8 for n, found a [-> Unit]",
         ),
         (
-            "(define a = {two d {print \"x\"}})",
-            "T is [-> Unit] from d but Unit from {print \"x\"}",
+            "(define a = {two [[-> Unit]] d {print \"x\"}})",
+            "expected a [-> Unit] for b, found a Unit",
         ),
         (
-            "(define a = (list 1 (mk 1)))",
-            "an i32 and a [-> Unit] in one list",
+            "(define a = (list [i32] 1 (mk 1)))",
+            "expected an i32 for an item, found a [-> Unit]",
         ),
         (
-            "(define a = {if true d {print \"x\"}})",
+            "(define a : [-> Unit] = {if true d {print \"x\"}})",
             "the branches are a [-> Unit] and a Unit",
         ),
         (
-            "(define a = (if true (mk 1) ()))",
-            "the branches are a [-> Unit] and a Unit",
+            "(define a : [-> Unit] = {if true {print \"x\"} d})",
+            "the branches are a Unit and a [-> Unit]",
+        ),
+        (
+            "(define a : u8 = (if true (mk 1) 1))",
+            "the branches are a [-> Unit] and a u8",
+        ),
+        (
+            "(define a : [-> Unit] = {match 1 1 => d _ => {print \"x\"}})",
+            "the arms are a [-> Unit] and a Unit",
         ),
         (
             "(define a = (if (mk 1) 1 2))",
@@ -231,14 +239,96 @@ fn a_value_in_the_wrong_bracket_is_reported_once() {
             &mismatch("expected a u8 for the define's annotation, found a Unit"),
         ],
     );
-    // both branches are in the wrong bracket: one report on that stays
+    // both branches are in the wrong bracket, and one has the wrong type
+    let branches = mismatch("the branches are a [-> Unit] and a Unit");
+    let both = "(if true (mk 1) {print \"x\"})";
     one(
-        "(define a = (if true (mk 1) {print \"x\"}))",
-        &[
-            function,
-            &mismatch("the branches are a [-> Unit] and a Unit"),
-        ],
+        &format!("(define a : [-> Unit] = {both})"),
+        &[function, &branches],
     );
+    one(&format!("(define a : Unit = {both})"), &[unit, &branches]);
+    // no type is written, so either value may be the wrong one
+    one(
+        &format!("(define a = {both})"),
+        &[function, unit, &branches],
+    );
+    for (form, bracket, found) in [
+        (
+            "(define a = {if true d {print \"x\"}})",
+            unit,
+            "the branches are a [-> Unit] and a Unit",
+        ),
+        (
+            "(define a = (if true (mk 1) ()))",
+            function,
+            "the branches are a [-> Unit] and a Unit",
+        ),
+        (
+            "(define a = {two d {print \"x\"}})",
+            unit,
+            "T is [-> Unit] from d but Unit from {print \"x\"}",
+        ),
+        (
+            "(define a = (list () (mk 1)))",
+            function,
+            "a Unit and a [-> Unit] in one list",
+        ),
+    ] {
+        one(form, &[bracket, &mismatch(found)]);
+    }
+}
+
+#[test]
+fn a_wrong_bracket_beside_another_mistake_is_reported() {
+    // #wrong_bracket: the type wanted is a function, so the () or the
+    // (print "none") is what is wrong. Once it is d, (mk 1) is still in ( )
+    let items = "(define d = {fn |-> Unit| (print \"d\")})
+(define mk = {fn |x : u8 -> [-> Unit]| {fn |-> Unit| (debug x)}})
+";
+    let bracket = |line: u32| {
+        format!(
+            "src/main.tsc:{line}: error (bracket): the call gives a function, a [-> Unit]; \
+             write it in {{ }}"
+        )
+    };
+    let mismatch =
+        |line: u32, found: &str| format!("src/main.tsc:{line}: error (type_mismatch): {found}");
+    for (form, want) in [
+        (
+            "(define pick : [-> Unit] =
+    {if true
+        (mk 1)
+        ()})",
+            [
+                bracket(5),
+                mismatch(6, "the branches are a [-> Unit] and a Unit"),
+            ],
+        ),
+        (
+            "(define pick = {fn |n : u8 -> [-> Unit]|
+    {match n
+        0 => (mk 1)
+        1 => d
+        _ => (print \"none\")}})",
+            [
+                bracket(5),
+                mismatch(7, "the arms are a [-> Unit] and a Unit"),
+            ],
+        ),
+        (
+            "(define pick : [-> Unit] =
+    {if true
+        ()
+        (mk 1)})",
+            [
+                bracket(6),
+                mismatch(6, "the branches are a Unit and a [-> Unit]"),
+            ],
+        ),
+    ] {
+        let t = typed(&format!("{items}{form}"));
+        assert_eq!(t.reports, want, "{form}");
+    }
 }
 
 #[test]

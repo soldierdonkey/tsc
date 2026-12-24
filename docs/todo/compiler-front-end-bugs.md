@@ -2150,6 +2150,9 @@ None blocks a step.
   `(define main = {print "hi"})`: it had two reports, and the advice of one, to
   write it in ( ), was no help. Inferred: if a function is wanted and the value
   is none, or the other way round, the type is the one report (mirrors one
-  report for one mistake, as elsewhere here). It is so wherever a value is
-  compared with what is wanted, or with another value. If the bracket is wrong
-  for what is wanted too, both reports stay.
+  report for one mistake, as elsewhere here). It is so wherever it is known what
+  is wanted, since a value corrected to that has the right bracket. If the
+  bracket is wrong for what is wanted too, both reports stay. They also stay if
+  two values just differ, such as two branches with no type written for them,
+  two items of a list, or two arguments for one T: the other value may be the
+  wrong one, and correcting that leaves the bracket wrong.

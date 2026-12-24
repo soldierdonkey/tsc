@@ -118,7 +118,7 @@ impl<'a> Checker<'a> {
                 let c = self.condition(cond);
                 let t = self.expr(then, want);
                 let f = self.expr(els, want);
-                let ty = self.join(&t, &f, "the branches");
+                let ty = self.join(&t, &f, want, "the branches");
                 ir::Expr {
                     kind: E::If {
                         cond: Box::new(c),
@@ -191,8 +191,9 @@ impl<'a> Checker<'a> {
 
     /// The type of two branches, which must be one type
     /// (`#if_branch_types`, `#arm_types`). A Never fits either
-    /// (`#never_fits_anywhere`).
-    fn join(&mut self, x: &ir::Expr, y: &ir::Expr, what: &str) -> Ty {
+    /// (`#never_fits_anywhere`). `want` is the type written where the if or
+    /// match stands, if there is one.
+    fn join(&mut self, x: &ir::Expr, y: &ir::Expr, want: Option<&Ty>, what: &str) -> Ty {
         if matches!(x.ty, Ty::Never) || ty::fits(&y.ty, &x.ty, &self.traits) {
             return ty::merge(&x.ty, &y.ty, &self.traits);
         }
@@ -212,9 +213,13 @@ impl<'a> Checker<'a> {
             );
             return y.ty.clone();
         }
-        // if both are in the wrong bracket, one of the reports stays
-        if !self.take_back_bracket(y, x.ty.is_fn()) {
-            self.take_back_bracket(x, y.ty.is_fn());
+        // If just one of them is a function, the type wanted tells which is
+        // wrong. With none, either may be, so a report on a bracket stays
+        if let Some(want) = want.filter(|w| !w.is_error())
+            && x.ty.is_fn() != y.ty.is_fn()
+        {
+            self.take_back_bracket(x, want.is_fn());
+            self.take_back_bracket(y, want.is_fn());
         }
         let (sx, sy) = (self.show(&x.ty), self.show(&y.ty));
         self.error(
@@ -1379,7 +1384,7 @@ impl<'a> Checker<'a> {
                         None => ty = Some(v.clone()),
                         Some(first) => {
                             let first = first.clone();
-                            let t = self.join(&first, &v, "the arms");
+                            let t = self.join(&first, &v, want, "the arms");
                             // the next arms are compared with all that the
                             // arms so far say
                             let vague = first.ty.has_error() && !t.is_error();
