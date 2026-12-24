@@ -16,7 +16,7 @@ use super::{A_BOUND, Checker, LocalTy, Values, Written, fn_segments, name_text};
 use crate::builtins::BuiltinKind;
 use crate::ir;
 use crate::resolve::{ItemId, ItemKind, LocalId, ModuleId, Res};
-use crate::ty::{self, Adt, FnTy, GArg, Goal, Kind, ParamId, TraitRef, Ty, ValError};
+use crate::ty::{self, Adt, FnTy, GArg, Goal, Kind, ParamId, TraitRef, Ty, Val, ValError};
 
 /// A struct or an enum: a struct has one variant, named as the struct.
 #[derive(Clone, Debug)]
@@ -660,17 +660,17 @@ impl<'a> Checker<'a> {
     /// so that the order of the traits decides nothing that an alias finds.
     fn read_supertraits(&mut self, traits: &[ItemId]) {
         let read: Vec<_> = traits.iter().map(|&t| self.supertraits(t)).collect();
-        for (&t, (supertraits, held)) in traits.iter().zip(read) {
+        for (&t, supertraits) in traits.iter().zip(read) {
             let info = self.traits.get_mut(&t).expect("its head has been read");
             info.supertraits = supertraits;
-            self.unread.insert(t, held);
+            self.unread.insert(t);
         }
     }
 
     /// A trait, with its methods, which are read once.
     pub(super) fn trait_info(&mut self, t: ItemId) -> &TraitInfo {
-        if let Some(held) = self.unread.remove(&t) {
-            let methods = self.methods(t, held);
+        if self.unread.remove(&t) {
+            let methods = self.methods(t);
             let info = self.traits.get_mut(&t).expect("its head has been read");
             info.methods = methods;
         }
@@ -736,33 +736,65 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// The supertraits of a trait, and what they write, which is checked once
-    /// the trait's own bound is in scope.
-    fn supertraits(&mut self, t: ItemId) -> (Vec<Goal>, Vec<(Written, Span)>) {
+    /// The supertraits of a trait. Each argument is one of its parameters, or a
+    /// literal of an Lt or Le (`#supertrait_bare_parameters`). A supertrait with
+    /// a report is a [`TraitRef::Error`], about the parameters that it names.
+    fn supertraits(&mut self, t: ItemId) -> Vec<Goal> {
         let AstItem::Trait { supertraits, .. } = &self.item_ast(t).kind else {
             unreachable!()
         };
         self.in_trait(t, |c, params| {
-            let mut sups = Vec::new();
-            let mut held = Vec::new();
-            for b in supertraits {
-                if let Some((g, values)) = c.lower_bound(b, false) {
-                    if !c.no_expression(&g.args, &b.args, A_BOUND) {
-                        held.extend(values);
-                    }
-                    sups.extend(super::refused_goal(params, &g));
-                    sups.push(g);
-                } else {
-                    sups.push(c.wrong_bound(params, b));
-                }
-            }
-            (sups, held)
+            let read = |b| match c.lower_bound(b, false) {
+                // a bare argument writes no value that is left to check
+                Some((g, _)) => c.bare_supertrait(params, g, b),
+                None => c.wrong_bound(params, b),
+            };
+            supertraits.iter().map(read).collect()
         })
     }
 
-    /// The methods of a trait whose supertraits have been read. `held` is what
-    /// those write.
-    fn methods(&mut self, t: ItemId, held: Vec<(Written, Span)>) -> Vec<MethodInfo> {
+    /// Gives a supertrait of the trait with the parameters `ps` back, if each
+    /// argument is bare. One that is not is reported, unless it has a report. An
+    /// alias counts as what it expands to (`#structure_checks_expand`), and a
+    /// value as its normal form.
+    fn bare_supertrait(&mut self, ps: &[ParamId], g: Goal, b: &ast::Bound) -> Goal {
+        self.no_expression(&g.args, &b.args, A_BOUND);
+        let takes_literals = matches!(g.tr, TraitRef::Lt | TraitRef::Le);
+        let mut refused = false;
+        // whether it may be about a parameter that it does not name
+        let mut any = false;
+        for (a, written) in g.args.iter().zip(&b.args) {
+            let bare = match a {
+                GArg::Ty(t) => matches!(t, Ty::Param(_)),
+                GArg::Val(Val::Param(_)) => true,
+                GArg::Val(v) => takes_literals && v.is_atom(),
+            };
+            if bare {
+                continue;
+            }
+            refused = true;
+            let mut named = HashSet::new();
+            a.free_params(&mut named);
+            any |= a.has_error() || named.is_empty();
+            if !a.has_error() && ty::expression(a).is_none() {
+                let shown = self.show_arg(a);
+                self.error(
+                    category::TYPE,
+                    written.span,
+                    format!(
+                        "a supertrait bound names the trait's parameters bare, and {shown} is not one"
+                    ),
+                );
+            }
+        }
+        match refused {
+            true => super::wrong_goal(ps, g.args, any),
+            false => g,
+        }
+    }
+
+    /// The methods of a trait whose supertraits have been read.
+    fn methods(&mut self, t: ItemId) -> Vec<MethodInfo> {
         let AstItem::Trait { entries, .. } = &self.item_ast(t).kind else {
             unreachable!()
         };
@@ -772,9 +804,6 @@ impl<'a> Checker<'a> {
                 args: ty::param_args(params),
             };
             c.push_bound(own.clone());
-            for (w, span) in held {
-                c.written(w, span);
-            }
             let mut methods = Vec::new();
             for (i, e) in entries.iter().enumerate() {
                 let item = ItemId(t.0 + 1 + i as u32);
@@ -1100,8 +1129,8 @@ impl<'a> Checker<'a> {
     }
 
     /// The direct supertraits of a goal, each once, without those that have a
-    /// report elsewhere: one that the trait writes with an error or an
-    /// expression, and an Lt or Le that gets an error from the goal.
+    /// report elsewhere: one that is wrong where the trait lists it, and an Lt or
+    /// Le that gets an error from the goal.
     pub(super) fn required(&self, g: &Goal) -> Vec<Goal> {
         let TraitRef::Item(t) = g.tr else {
             return Vec::new();
@@ -1109,10 +1138,8 @@ impl<'a> Checker<'a> {
         let mut goals = Vec::new();
         let filled = lookup::supertraits_of(&self.traits, g);
         for (written, goal) in self.traits[&t].supertraits.iter().zip(filled) {
-            let wrong = |a: &GArg| a.has_error() || ty::expression(a).is_some();
             let is_fact = !matches!(goal.tr, TraitRef::Item(_));
             if written.tr != TraitRef::Error
-                && !written.args.iter().any(wrong)
                 && !(is_fact && goal.args.iter().any(GArg::has_error))
                 && !goals.iter().any(|g| ty::same_goal(g, &goal, &self.traits))
             {

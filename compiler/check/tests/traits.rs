@@ -796,7 +796,7 @@ fn lookup_compares_bounds_as_sets() {
     // #supertraits_required: one supertrait is missing, not two
     let t = typed(&format!(
         "{TURNED}(trait [Who T] who : [T -> u8])
-(trait [Sub T U] with [Who [W T]] [Who [W U]])
+(trait [Sub T U] with [Who T] [Who U])
 (impl [Sub Ab Ba])"
     ));
     assert_errors(&t, &["10 impl"]);
@@ -814,18 +814,24 @@ fn an_impl_that_two_supertraits_need_is_missed_once() {
 (trait [P2 T] p2 : [T -> u8])
 (impl [forall T with [Who [W T]]] [P1 [V T]] p1 = {{fn |x : [V T] -> u8| 1}})
 (impl [forall T with [Who [W T]]] [P2 [V T]] p2 = {{fn |x : [V T] -> u8| 1}})
-(trait [Top T U] with [P1 [V T]] [P2 [V U]])
+(trait [Top T U] with [P1 T] [P2 U])
 (impl [Top {args}])"
         ))
         .reports
     };
     for (args, ty) in [
-        ("Ab Ba", "[[[forall T with [Aa T] [Bb T]] T -> u8] -> u8]"),
         (
-            "Ba Ab",
+            "[V Ab] [V Ba]",
+            "[[[forall T with [Aa T] [Bb T]] T -> u8] -> u8]",
+        ),
+        (
+            "[V Ba] [V Ab]",
             "[[[forall U with [Bb U] [Aa U] [Bb U]] U -> u8] -> u8]",
         ),
-        ("Ab Ab", "[[[forall T with [Aa T] [Bb T]] T -> u8] -> u8]"),
+        (
+            "[V Ab] [V Ab]",
+            "[[[forall T with [Aa T] [Bb T]] T -> u8] -> u8]",
+        ),
     ] {
         let want = format!(
             "src/main.tsc:15: error (impl): Top needs [P1 [V {ty}]], and [W {ty}] has no Who impl"
@@ -833,7 +839,7 @@ fn an_impl_that_two_supertraits_need_is_missed_once() {
         assert_eq!(top(args), [want], "{args}");
     }
     // two types that differ are two impls that are missing
-    assert_eq!(top("Ab u8").len(), 2);
+    assert_eq!(top("[V Ab] [V u8]").len(), 2);
 }
 
 #[test]
@@ -844,13 +850,13 @@ fn a_long_chain_of_supertraits_counts_a_type_once() {
     for k in 1..40 {
         chain += &format!("(trait [C{k} T] with [C{} T])\n", k - 1);
     }
-    for sups in ["[C39 [W Ab]] [C39 [W Ba]]", "[C39 [W Ba]] [C39 [W Ab]]"] {
+    for args in ["[W Ab] [W Ba]", "[W Ba] [W Ab]"] {
         let t = typed(&format!(
             "{TURNED}(trait [Z T] z : [T -> u8])
-{chain}(trait [Top T] with [Z T] {sups})
-(define f = {{fn [forall T with [Top T]] |x : T -> u8| (z x)}})"
+{chain}(trait [Top T A B] with [Z T] [C39 A] [C39 B])
+(define f = {{fn [forall T with [Top T {args}]] |x : T -> u8| (z x)}})"
         ));
-        assert_eq!(t.reports, [] as [&str; 0], "{sups}");
+        assert_eq!(t.reports, [] as [&str; 0], "{args}");
     }
 }
 
@@ -1657,19 +1663,6 @@ fn impls_that_hide_a_missing_supertrait_from_each_other_are_reported() {
             r,
         ],
     );
-}
-
-#[test]
-fn a_supertrait_that_grows_is_not_followed() {
-    // #supertrait_bare_parameters is not checked yet, but the check of an impl
-    // ends: [Aa [List T]] is proved by an impl with a bound, and so on
-    let t = typed(
-        "(trait [Zed T])
-(trait [Aa T] with [Aa [List T]])
-(impl [forall T with [Zed T]] [Aa T])
-(impl [forall T] [Zed T])",
-    );
-    assert_eq!(t.reports, [] as [&str; 0]);
 }
 
 #[test]
@@ -3197,13 +3190,8 @@ fn a_subtraction_in_an_impl_or_a_trait() {
             may(7, "(- N 1)", "[Lt 0 N]"),
             "[Lt 0 N]",
         ),
-        // a supertrait, a required method and an auto-implemented one, whose
-        // signature is read once
-        (
-            "(trait [S T (N : usize)] given T with [Leng T N]MORE [Show [Q N]])",
-            may(7, "(- N 1)", "[Lt 0 N]"),
-            "[Lt 0 N]",
-        ),
+        // a required method and an auto-implemented one, whose signature is read
+        // once
         (
             "(trait [Items T (N : usize)] given TBOUND others : [T -> [Array u8 (- N 1)]])",
             may(7, "(- N 1)", "[Lt 0 N]"),
@@ -3371,15 +3359,7 @@ fn an_alias_does_not_reach_itself_through_a_trait() {
             "(trait [Aa T (N : usize)] given T with [Lt 0 N] aa : [T -> [Ty T N]])",
             "(impl [Aa u8 3] aa = {fn |x : u8 -> [Ty u8 3]| (panic \"\")})",
         ],
-        // a supertrait at the alias. #supertrait_bare_parameters will refuse
-        // these once it is checked, but not as a cycle
-        &[ty, "(trait [Aa T] with [Bb [Ty T]])", "(trait [Bb T])"],
-        &[
-            "(type [Ty T] = [[forall V with [Cc V]] V T -> u8])",
-            "(trait [Aa T] with [Bb [Ty T]])",
-            "(trait [Cc T] with [Bb [Ty T]])",
-            "(trait [Bb T])",
-        ],
+        // an alias in a supertrait
         &[
             "(type [Id T] = T)",
             "(trait [Aa T (N : usize)] given T with [Bb [Id T] N] aa : [T -> [Array u8 (- N 1)]])",
@@ -3476,6 +3456,8 @@ fn what_is_wrong_in_a_trait_is_reported_once() {
             ],
             &[
                 "0 error (type): T is already a type parameter here",
+                "1 error (type): a supertrait bound names the trait's parameters bare, and [List T] is not one",
+                "1 error (type): a supertrait bound names the trait's parameters bare, and [St T T] is not one",
                 "3 error (type): T is already a type parameter here",
                 "3 error (type): T is not used in the expansion of Tw",
                 "4 error (type): T is already a type parameter here",
@@ -3546,7 +3528,9 @@ fn what_is_wrong_in_a_trait_is_reported_once() {
                 "(trait [Aa T (N : usize)] given T with [Cc T N])",
                 "(trait [Cc T (N : usize)] given T with [Aa [Ty N] N])",
             ],
-            &["3 error (type): (- N 1) may underflow; add [Lt 0 N]"],
+            &[
+                "3 error (type): a supertrait bound names the trait's parameters bare, and [[forall V with [Aa V N]] V -> [Array u8 N]] is not one",
+            ],
         ),
     ];
     for (items, want) in cases {
@@ -3572,15 +3556,24 @@ fn what_is_wrong_in_a_trait_is_reported_once() {
                 "(trait [Bb T])",
                 "(define f = {fn [forall (N : usize)] |x : [Ty N] -> Unit| ()})",
             ],
-            &[&format!("2 {report}")],
+            &[
+                "1 error (type): a supertrait bound names the trait's parameters bare, and [[forall V with [Qq V 3]] V -> [Array u8 2]] is not one",
+                &format!("2 {report}"),
+            ],
         );
     }
 }
 
 #[test]
-fn an_alias_in_a_supertrait_knows_every_fact() {
-    // #supertraits_implied, #subtraction_needs_bound: Pp reads Ty, which needs
-    // what Qq implies, whichever comes first
+fn an_alias_in_a_supertrait_that_is_not_bare_knows_every_fact() {
+    // #supertrait_bare_parameters, #supertraits_implied,
+    // #subtraction_needs_bound: Pp reads Ty, which needs what Qq implies,
+    // whichever comes first. So no - has a report beside that of Pp
+    let not_bare = |i: usize, ty: &str| {
+        format!(
+            "{i} error (type): a supertrait bound names the trait's parameters bare, and {ty} is not one"
+        )
+    };
     let qq = "(trait [Qq T (N : usize)] given T with [Lt 0 N])";
     let bb = "(trait [Bb T])";
     let f = "(define f = {fn [forall (N : usize)] |x : [Ty N] -> Unit| ()})";
@@ -3592,15 +3585,202 @@ fn an_alias_in_a_supertrait_knows_every_fact() {
             bb,
             f,
         ],
-        &[],
+        &[&not_bare(1, "[[forall V with [Qq V 3]] V -> [Array u8 2]]")],
     );
     let ty = "(type [Ty (N : usize)] = [[forall V with [Qq V N]] V -> [Up (- N 1) 1]])";
     let pp = "(trait [Pp T (N : usize)] given T with [Bb [Ty N]])";
     let up = "(type [Up (K : usize) (J : usize)] = [Array u8 (+ K J)])";
-    assert_in_every_order(&[up, ty, pp, qq, f, bb], &[]);
+    assert_in_every_order(
+        &[up, ty, pp, qq, f, bb],
+        &[&not_bare(2, "[[forall V with [Qq V N]] V -> [Array u8 N]]")],
+    );
     // the trait whose supertrait it is, where a method then uses Ty
     let qq = "(trait [Qq T (N : usize)] given T with [Bb [Ty 3]] [Lt 0 N] q : [T [Ty N] -> u8])";
-    assert_in_every_order(&[up, ty, qq, bb], &[]);
+    assert_in_every_order(
+        &[up, ty, qq, bb],
+        &[&not_bare(2, "[[forall V with [Qq V 3]] V -> [Array u8 3]]")],
+    );
+}
+
+#[test]
+fn a_supertrait_names_the_traits_parameters_bare() {
+    // #supertrait_bare_parameters, #structure_checks_expand,
+    // #lt_le_supertraits: one report for each argument that is not bare
+    let not_bare = |i: usize, shown: &str| {
+        format!(
+            "{i} error (type): a supertrait bound names the trait's parameters bare, and {shown} is not one"
+        )
+    };
+    let bb = "(trait [Bb T])";
+    let leng = "(trait [Leng T (N : usize)] given T)";
+    let flag = "(trait [Flag T (B : bool)] given T)";
+    let mix = "(trait [Mix2 L R Out] given L R)";
+    let refused: &[(&[&str], &[&str])] = &[
+        (&["(trait [Aa T] with [Bb [List T]])", bb], &["[List T]"]),
+        (&["(trait [Aa T] with [Bb u8])", bb], &["u8"]),
+        (&["(trait [Aa T] with [Bb [T -> u8]])", bb], &["[T -> u8]"]),
+        (
+            &[
+                "(trait [Aa T] with [Bb [[forall U with [Aa U]] U T -> u8]])",
+                bb,
+            ],
+            &["[[forall U with [Aa U]] U T -> u8]"],
+        ),
+        (
+            &[
+                "(trait [Aa T] with [Bb [Many T]])",
+                bb,
+                "(type [Many T] = [List T])",
+            ],
+            &["[List T]"],
+        ),
+        (&["(trait [Aa T] with [Leng T 3])", leng], &["3"]),
+        (&["(trait [Aa T] with [Flag T true])", flag], &["true"]),
+        // a - that no bound proves has no report of its own
+        (
+            &[
+                "(trait [Aa T (N : usize)] given T with [Bb [Less N]])",
+                bb,
+                "(type [Less (N : usize)] = [Up (- N 1) 1])",
+                "(type [Up (K : usize) (J : usize)] = [Array u8 (+ K J)])",
+            ],
+            &["[Array u8 N]"],
+        ),
+        (
+            &["(trait [Aa T] with [Mix2 [List T] T u8])", mix],
+            &["[List T]", "u8"],
+        ),
+        (
+            &["(trait [Aa T] with [Bb [List T]] [Leng T 4])", bb, leng],
+            &["4", "[List T]"],
+        ),
+    ];
+    for (items, shown) in refused {
+        let want: Vec<String> = shown.iter().map(|s| not_bare(0, s)).collect();
+        assert_in_every_order(items, &Vec::from_iter(want.iter().map(|w| &w[..])));
+    }
+    let fine: &[&[&str]] = &[
+        &["(trait [Aa T] with [Bb [Id T]])", bb, "(type [Id T] = T)"],
+        &[
+            "(trait [Aa T (N : usize)] given T with [Leng T (+ N 0)])",
+            leng,
+        ],
+        &["(trait [Aa T (N : usize)] given T with [Lt 0 N] [Le N 9] [Le (- N N) N])"],
+        &["(trait [Aa A B Out] with [Mix2 B A Out])", mix],
+        // whether these stay is open
+        &["(trait [Aa T] with [Mix2 T T T])", mix],
+        &["(trait [Aa T] with [Lt 0 3])"],
+    ];
+    for items in fine {
+        assert_in_every_order(items, &[]);
+    }
+    // what has a report already has no second one
+    for (item, report) in [
+        ("(trait [Aa T] with [Bb U])", "name): U is not bound"),
+        ("(trait [Aa T] with [Bb [List U]])", "name): U is not bound"),
+        (
+            "(trait [Aa T (N : usize)] given T with [Leng T (+ N 1)])",
+            "type): a bound holds no expression",
+        ),
+        (
+            "(trait [Aa T (N : usize)] given T with [Bb [Array T (+ N 1)]])",
+            "type): a bound holds no expression, and [Array T (+ 1 N)] holds (+ 1 N)",
+        ),
+    ] {
+        assert_in_every_order(&[item, bb, leng], &[&format!("0 error ({report}")]);
+    }
+}
+
+#[test]
+fn what_follows_from_a_supertrait_that_is_not_bare_is_not_reported() {
+    // #supertrait_bare_parameters, #supertraits_required,
+    // #bounds_prove_in_body, #bounds_settle_outputs, #forall_bounds
+    let shape = "(trait [Shape T] area : [T -> u8])";
+    let open = "(trait [Open T U] given T open : [T -> U])";
+    let not_bare = |shown: &str| {
+        format!(
+            "0 error (type): a supertrait bound names the trait's parameters bare, and {shown} is not one"
+        )
+    };
+    // an impl, a body, and two types that differ by the supertrait
+    assert_in_every_order(
+        &[
+            "(trait [Stack T] with [Shape [List T]])",
+            shape,
+            "(impl [Stack u8])",
+            "(define f = {fn [forall T with [Stack T]] |x : T -> u8| (area x)})",
+            "(define g : [[forall T with [Stack T]] T -> u8] = {fn [forall T with [Stack T] [Shape T]] |x : T -> u8| 1})",
+        ],
+        &[&not_bare("[List T]")],
+    );
+    // it names no parameter, so it may be about any
+    assert_in_every_order(
+        &[
+            "(trait [Stack T] with [Shape u8])",
+            shape,
+            "(impl [Stack string])",
+            "(define f = {fn [forall T with [Stack T]] |x : T -> u8| (area x)})",
+        ],
+        &[&not_bare("u8")],
+    );
+    // a call that would settle an output through it
+    assert_in_every_order(
+        &[
+            "(trait [Sub T] with [Open T u8])",
+            open,
+            "(impl [Sub bool])",
+            "(define f = {fn [forall T with [Sub T]] |x : T -> u8| (open x)})",
+        ],
+        &[&not_bare("u8")],
+    );
+    // what it can't be about is still reported
+    assert_in_every_order(
+        &[
+            "(trait [Stack T U] with [Shape [List T]])",
+            shape,
+            "(define f = {fn [forall T U with [Stack T U]] |x : U -> u8| (area x)})",
+        ],
+        &[&not_bare("[List T]"), "2 error (impl): no [Shape U] bound"],
+    );
+}
+
+#[test]
+fn a_supertrait_that_grows_ends() {
+    // #supertrait_bare_parameters: each program needs an end, and one report
+    let pair = "(struct [Pr A B] |a : A b : B|)";
+    let not_bare = |i: usize, shown: &str| {
+        format!(
+            "{i} error (type): a supertrait bound names the trait's parameters bare, and {shown} is not one"
+        )
+    };
+    let f = "(define f = {fn [forall T with [Aa T]] |x : T -> T| x})";
+    assert_in_every_order(
+        &["(trait [Aa T] with [Aa [Pr T T]])", pair, f],
+        &[&not_bare(0, "[Pr T T]")],
+    );
+    assert_in_every_order(
+        &[
+            "(trait [Aa T] with [Bb [Pr T T]])",
+            "(trait [Bb T] with [Aa T])",
+            pair,
+            f,
+        ],
+        &[&not_bare(0, "[Pr T T]")],
+    );
+    assert_in_every_order(
+        &["(trait [Aa T] with [Aa [Pr T [Pr T Nope]]])", pair, f],
+        &["0 error (name): Nope is not bound"],
+    );
+    // [Aa [List T]] is proved by an impl with a bound, and so on
+    assert_in_every_order(
+        &[
+            "(trait [Aa T] with [Aa [List T]])",
+            "(trait [Zed T])",
+            "(impl [forall T with [Zed T]] [Aa T])",
+            "(impl [forall T] [Zed T])",
+        ],
+        &[&not_bare(0, "[List T]")],
+    );
 }
 
 #[test]

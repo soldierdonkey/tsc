@@ -1244,7 +1244,34 @@ One commit or a few for each, with a test that fails before the fix.
 
 ## Open questions
 
-None.
+Neither blocks a step.
+
+- [ ] **a. A repeated parameter in a supertrait.** Is it bare, as in
+  `(trait [Arith T] with [Mix T T T])`? It fits the words of
+  `#supertrait_bare_parameters`. But the `why:` there says that a supertrait
+  goal is "never bigger than the goal that implied it", and `[Mix T T _]` has
+  size 2 where `[Arith T]` has size 1. Nothing goes wrong today: a lookup proves
+  the bounds of an impl and not what they imply, and a bound implies only so
+  many goals either way. It would go wrong if a lookup ever proved the
+  supertraits of a bound too. It is accepted until this is settled.
+  - (a) Allow it. The `why:` then says something that holds, such as: the
+    arguments of a supertrait goal are among those of the goal that implied it,
+    so no type in it is new or bigger.
+  - (b) Refuse it, and say so in the rule. Allowing it later breaks nothing.
+
+  Leaning: (a). It gives one name to bounds such as `[Mix T T T]`
+  (`#trait_aliases`), and programs that use it run now.
+- [ ] **b. A supertrait that names no parameter.** Is it an error, as in
+  `(trait [Aa T] with [Lt 0 3])`? `#bound_names` says that every bound names a
+  parameter, but it is written for forall lists, and only those are checked. An
+  Lt or Le with two literals is the only such supertrait that
+  `#supertrait_bare_parameters` does not refuse. It is accepted until this is
+  settled, and `compiler/README.md` names it.
+  - (a) An error with the words of a forall list, "the bound [Lt 0 3] names no
+    type parameter".
+  - (b) Leave it, and say at `#lt_le_supertraits` that two literals are fine.
+
+  Leaning: (a), since such a bound says nothing of the trait's types.
 
 ## Notes
 
@@ -2007,3 +2034,14 @@ None.
   checked at an impl until the step on `#supertrait_bare_parameters` refuses the
   trait. The walk goes only to what `ty::implied_by` gives, so it ends where
   supertraits grow.
+- 2026-12-24, what is bare in a supertrait: Inferred: the expanded argument in
+  its normal form counts, so `[Id T]` with `(type [Id T] = T)` and `(+ N 0)` are
+  bare (mirrors `#structure_checks_expand`, and the normal form in the step on
+  expressions in a bound).
+- 2026-12-24, reports on a supertrait that is not bare: Inferred: there is one
+  for each such argument (mirrors `no_expression` in `typeck/mod.rs`), and none
+  where the argument has a report already (mirrors `Checker::forall`).
+- 2026-12-24, what follows from a refused supertrait: Inferred: it is quiet, at
+  an impl, in a body and at a call (mirrors a bound with an error in a forall
+  list). The supertrait may be about the parameters that it names, or about any
+  of the trait's if it names none, as `[Shape u8]` does.

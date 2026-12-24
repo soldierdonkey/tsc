@@ -121,7 +121,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         alias_stack: Vec::new(),
         traits: HashMap::new(),
         facts_known: false,
-        unread: HashMap::new(),
+        unread: HashSet::new(),
         impls: Vec::new(),
         impl_of: HashMap::new(),
         trait_bodies: HashMap::new(),
@@ -306,9 +306,8 @@ pub(crate) struct Checker<'a> {
     /// and Le that a bound implies. No - is checked before
     /// ([`Checker::trait_heads`]).
     facts_known: bool,
-    /// The traits whose methods have not been read, each with what its
-    /// supertraits write, which is checked with them.
-    unread: HashMap<ItemId, Vec<(Written, Span)>>,
+    /// The traits whose methods have not been read.
+    unread: HashSet<ItemId>,
     impls: Vec<ImplInfo>,
     /// The index of each impl in `impls`, or None after an error.
     impl_of: HashMap<ItemId, Option<usize>>,

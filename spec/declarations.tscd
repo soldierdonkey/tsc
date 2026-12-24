@@ -696,6 +696,9 @@ t.first                             ; returns: 1                                
     Leaf
     Node |kid : [Box [Tree [Same T]]]|)
     ; ok: [Same T] is T, an edge that does not expand  [#structure_checks_expand, #recursive_groups]
+; with Shape (#trait_declarations):
+(trait [Racks T] with [Shape [Same T]])
+    ; ok: [Same T] is T, so it is bare  [#structure_checks_expand, #supertrait_bare_parameters]
 (define accept : Handler = {fn |code : u8 why : string -> bool| true})
 (canonical_of accept)               ; returns: "<fn accept [u8 string -> bool]>"     [#alias_canonical_text]
 5_Byte                              ; error: Byte is not a numerical type            [#alias_canonical_text]

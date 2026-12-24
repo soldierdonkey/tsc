@@ -327,6 +327,8 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
     items : [T -> [Array u8 N]])
 (impl [NonEmpty string 16] ...)  ; ok: [Lt 0 16] holds                 [#lt_le_supertraits]
 (impl [NonEmpty bool 0] ...)     ; error: [Lt 0 0] does not hold       [#lt_le_supertraits]
+(trait [Dozen T] with [NonEmpty T 12])
+    ; error: only Lt and Le take a literal as supertraits  [#supertrait_bare_parameters]
 {fn [forall T (N : usize) with [NonEmpty T N]] |t : T -> u8| (head (items t))}
     ; ok: [NonEmpty T N] implies [Lt 0 N]  [#lt_le_supertraits]
 {fn [forall (N : usize) with [Le 1 N]] |_ : [Dial N] -> usize| 0}
