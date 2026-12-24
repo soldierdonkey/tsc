@@ -685,8 +685,17 @@ impl<'a> Checker<'a> {
             } => (sig.clone(), params.clone(), *names_known, false, false),
             _ => unreachable!(),
         };
+        // a called accessor is a value too, which has its type arguments, given
+        // or open
+        let accessor = match &target {
+            Target::Value { value, .. } => match &value.kind {
+                E::Func(r) => Some(r.targs().to_vec()),
+                _ => None,
+            },
+            _ => None,
+        };
         let takes = match &target {
-            Target::Value { generic: false, .. } => TypeArgs::Never(text),
+            Target::Value { generic: false, .. } if accessor.is_none() => TypeArgs::Never(text),
             _ => TypeArgs::of(text),
         };
         let sig = self.apart(sig);
@@ -811,12 +820,11 @@ impl<'a> Checker<'a> {
             let message = if fieldless && sig.forall.len() == 1 {
                 format!("{text} needs its type argument")
             } else {
-                self.unsettled_message(
-                    takes,
-                    &ty::filled(&sig.forall, &s),
-                    &sig.bounds,
-                    &open.missing,
-                )
+                let args = match &accessor {
+                    Some(targs) => targs.iter().map(|a| a.subst(&s)).collect(),
+                    None => ty::filled(&sig.forall, &s),
+                };
+                self.unsettled_message(takes, &args, &sig.bounds, &open.missing)
             };
             self.error(category::TYPE, span, message);
         }

@@ -216,6 +216,7 @@ fn advice_can_be_followed() {
 (impl [Make u8] make = {fn [forall X] |x : X -> u8| 7})
 (struct [Trip A B C] |a : A b : B c : C|)
 (enum [Tw A B] X Y |a : A|)
+(enum [Sh A B] P |k : A| Q |k : A|)
 (struct [N (Size : usize) B] |xs : [Array B Size]|)";
     let pick = "pick = {fn [forall T X] |x : T -> T| x}";
     let e = "e = {fn [forall U T with [Open u8 U]] |x : T -> U| (open 1_u8)}";
@@ -258,6 +259,23 @@ fn advice_can_be_followed() {
             "B or C; write Trip.b [u8] [B] [C]",
             "Trip.b [u8] [i32] [bool]",
         ),
+        // an accessor that is called
+        (
+            "(Trip.b (panic))",
+            "A or B or C; write Trip.b [A] [B] [C]",
+            "(Trip.b [u8] [i32] [bool] (panic))",
+        ),
+        (
+            "(Trip.b [u8] (panic))",
+            "B or C; write Trip.b [u8] [B] [C]",
+            "(Trip.b [u8] [i32] [bool] (panic))",
+        ),
+        (
+            "(Sh.k [u8] (panic))",
+            "B; write Sh.k [u8] [B]",
+            "(Sh.k [u8] [i32] (panic))",
+        ),
+        ("Sh.k [u8]", "B; write Sh.k [u8] [B]", "Sh.k [u8] [i32]"),
         ("Tw.X", "A or B; write Tw.X [A] [B]", "Tw.X [u8] [i32]"),
         ("Tw.X [u8]", "B; write Tw.X [u8] [B]", "Tw.X [u8] [i32]"),
         ("(Tw.X)", "A or B; write Tw.X [A] [B]", "(Tw.X [u8] [i32])"),
