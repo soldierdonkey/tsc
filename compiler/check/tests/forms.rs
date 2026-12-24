@@ -1019,6 +1019,17 @@ fn what_has_a_generic_type_takes_no_type_arguments() {
         reports(ty, "(let a = g)"),
         [format!("nothing settles T; {only}")]
     );
+    // no argument settles what no parameter's type names
+    let ty = "[[forall T U] T -> [Pair T U]]";
+    let start = "takes no type arguments, and no argument can settle U";
+    assert_eq!(
+        reports(ty, "(g 1)"),
+        [format!("nothing settles U; g {start}")]
+    );
+    assert_eq!(
+        reports(ty, "({mk} (panic))"),
+        [format!("nothing settles T or U; the function {start}")]
+    );
     // a field that is not there is the only error, with type arguments or not
     assert_eq!(
         reports(id, "(let a = s.nope [u8])"),

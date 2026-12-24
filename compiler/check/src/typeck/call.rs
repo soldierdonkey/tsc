@@ -29,9 +29,10 @@ pub(super) enum TypeArgs<'t> {
     After(&'t str),
     /// Only once it is bound: a fn literal has no name (`#dot_left_side`).
     OnceBound,
-    /// Not at all: what a value with a generic type is called
+    /// Not at all: the name of a value with a generic type, and the types of
+    /// its parameters, whose arguments may settle the rest
     /// (`#open_generic_function_values`).
-    Never(&'t str),
+    Never(&'t str, &'t [Ty]),
 }
 
 impl<'t> TypeArgs<'t> {
@@ -476,10 +477,19 @@ impl<'a> Checker<'a> {
                     "nothing settles {names}; type arguments follow a name, so bind the fn first"
                 );
             }
-            TypeArgs::Never(what) => {
-                return format!(
-                    "nothing settles {names}; {what} takes no type arguments, so only its arguments can settle {names}"
-                );
+            TypeArgs::Never(what, params) => {
+                let mut free = HashSet::new();
+                params.iter().for_each(|t| t.free_params(&mut free));
+                let hidden: Vec<ParamId> = missing
+                    .iter()
+                    .copied()
+                    .filter(|p| !free.contains(p))
+                    .collect();
+                let then = match hidden.is_empty() {
+                    true => format!("so only its arguments can settle {names}"),
+                    false => format!("and no argument can settle {}", self.or_names(&hidden)),
+                };
+                return format!("nothing settles {names}; {what} takes no type arguments, {then}");
             }
         };
         let open = |a: &GArg| missing.iter().find(|p| p.arg() == *a);
@@ -685,6 +695,7 @@ impl<'a> Checker<'a> {
             } => (sig.clone(), params.clone(), *names_known, false, false),
             _ => unreachable!(),
         };
+        let sig = self.apart(sig);
         // a called accessor is a value too, which has its type arguments, given
         // or open
         let accessor = match &target {
@@ -695,10 +706,11 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         let takes = match &target {
-            Target::Value { generic: false, .. } if accessor.is_none() => TypeArgs::Never(text),
+            Target::Value { generic: false, .. } if accessor.is_none() => {
+                TypeArgs::Never(text, &sig.params)
+            }
             _ => TypeArgs::of(text),
         };
-        let sig = self.apart(sig);
         if sig.output.is_error() && params.is_empty() && !matches!(target, Target::Value { .. }) {
             self.error(
                 category::TYPE,
