@@ -936,6 +936,92 @@ pub fn lost_values(params: &[ParamId], args: &[GArg]) -> HashSet<ParamId> {
         .collect()
 }
 
+/// What a bound on each trait implies directly (`#supertraits_implied`), as the
+/// type pass knows it.
+pub trait Supertraits {
+    /// A trait's parameters, and its supertraits, which name them.
+    fn direct(&self, t: ItemId) -> Option<(&[ParamId], &[Goal])>;
+}
+
+/// An argument of a bound that another bound implies.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Slot {
+    /// The argument of the bound that implies it, counted from 0.
+    Arg(usize),
+    /// A literal, which only Lt and Le take (`#lt_le_supertraits`).
+    Literal(Val),
+}
+
+/// What a bound on a trait implies, whatever its arguments are.
+struct Implied {
+    /// Each bound once, the one that implies the rest first.
+    bounds: Vec<(TraitRef, Vec<Slot>)>,
+    /// Whether a supertrait has an error, so it may imply more. That can only be
+    /// about its own arguments.
+    unknown: bool,
+}
+
+/// The bounds that a bound with `args` arguments on `tr` implies, itself
+/// included. A supertrait that is not bare (`#supertrait_bare_parameters`, not
+/// checked yet) is left out, so this ends whatever the traits are: there are
+/// only so many ways to write the bound's own arguments and the literals of the
+/// traits.
+fn implied(tr: TraitRef, args: usize, traits: &dyn Supertraits) -> Implied {
+    let mut bounds = vec![(tr, (0..args).map(Slot::Arg).collect::<Vec<_>>())];
+    let mut seen: HashSet<_> = bounds.iter().cloned().collect();
+    let mut unknown = false;
+    let mut next = 0;
+    while let Some((tr, slots)) = bounds.get(next).cloned() {
+        next += 1;
+        let TraitRef::Item(t) = tr else {
+            continue;
+        };
+        let Some((params, supertraits)) = traits.direct(t) else {
+            continue;
+        };
+        let slot = |a: &GArg| match a {
+            GArg::Ty(Ty::Param(p)) | GArg::Val(Val::Param(p)) => {
+                slots.get(params.iter().position(|q| q == p)?).cloned()
+            }
+            GArg::Val(v) if v.is_atom() => Some(Slot::Literal(v.clone())),
+            _ => None,
+        };
+        for g in supertraits {
+            if g.has_error() {
+                unknown = true;
+            } else if let Some(slots) = g.args.iter().map(slot).collect() {
+                let bound = (g.tr, slots);
+                if seen.insert(bound.clone()) {
+                    bounds.push(bound);
+                }
+            }
+        }
+    }
+    Implied { bounds, unknown }
+}
+
+/// The bounds that a bound implies through supertraits, each once, without the
+/// bound itself. If one of them has an error, there is a [`TraitRef::Error`]
+/// too, about what the bound names.
+pub fn implied_by(g: &Goal, traits: &dyn Supertraits) -> Vec<Goal> {
+    let Implied { bounds, unknown } = implied(g.tr, g.args.len(), traits);
+    let filled = bounds.into_iter().skip(1).map(|(tr, slots)| {
+        let arg = |slot| match slot {
+            Slot::Arg(i) => g.args[i].clone(),
+            Slot::Literal(v) => GArg::Val(v),
+        };
+        Goal {
+            tr,
+            args: slots.into_iter().map(arg).collect(),
+        }
+    });
+    let wrong = unknown.then(|| Goal {
+        tr: TraitRef::Error,
+        args: g.args.clone(),
+    });
+    filled.chain(wrong).collect()
+}
+
 /// Whether two types are the same type. Two generic function types are the
 /// same when they differ only in the names of their parameters, which are
 /// compared by position: what each parameter takes is a part of the type
@@ -1757,6 +1843,125 @@ mod tests {
             tr: TraitRef::Item(ItemId(tr)),
             args: args.iter().cloned().map(GArg::Ty).collect(),
         }
+    }
+
+    /// Traits by index: how many parameters each has, all types, and its
+    /// supertraits, whose arguments [`own`] gives.
+    struct Table(Vec<(Vec<ParamId>, Vec<Goal>)>);
+
+    impl Table {
+        fn new(traits: &[(usize, &[Goal])]) -> Table {
+            let params = |n: usize| {
+                (0..n as u32).map(|i| match own(i) {
+                    Ty::Param(p) => p,
+                    _ => unreachable!(),
+                })
+            };
+            Table(
+                traits
+                    .iter()
+                    .map(|(n, sups)| (params(*n).collect(), sups.to_vec()))
+                    .collect(),
+            )
+        }
+    }
+
+    impl Supertraits for Table {
+        fn direct(&self, t: ItemId) -> Option<(&[ParamId], &[Goal])> {
+            let (params, sups) = self.0.get(t.0 as usize)?;
+            Some((params, sups))
+        }
+    }
+
+    /// Parameter `i` of any trait of a [`Table`].
+    fn own(i: u32) -> Ty {
+        let kind = Kind::Type;
+        Ty::Param(ParamId {
+            index: 100 + i,
+            kind,
+        })
+    }
+
+    #[test]
+    fn what_a_bound_implies_ends() {
+        // #supertraits_implied, and #supertrait_cycles and
+        // #supertrait_bare_parameters, which are not checked yet
+        let [a, b] = [0, 1].map(own);
+        let (u8, u16) = (Ty::Num(NumType::U8), Ty::Num(NumType::U16));
+        let pair = |t: &Ty| Ty::Adt(Adt::Pair, vec![GArg::Ty(t.clone()), GArg::Ty(t.clone())]);
+        let ab = [a.clone(), b.clone()];
+        let ba = [b.clone(), a.clone()];
+        let wrong = Goal {
+            tr: TraitRef::Error,
+            args: vec![GArg::Ty(a.clone())],
+        };
+        let traits = Table::new(&[
+            // a cycle, one that swaps its parameters, and one through itself
+            (1, &[bound(1, &ab[..1])]),
+            (1, &[bound(0, &ab[..1])]),
+            (2, &[bound(3, &ba)]),
+            (2, &[bound(2, &ab)]),
+            (2, &[bound(4, &ba), bound(4, &ab), bound(0, &ab[1..])]),
+            // one that grows, beside one that is fine
+            (1, &[bound(5, &[pair(&a)]), bound(0, &ab[..1])]),
+            // one with an error, one level up
+            (2, &[wrong]),
+            (2, &[bound(6, &ba)]),
+        ]);
+        let x = std::slice::from_ref(&u8);
+        let xy = [u8.clone(), u16.clone()];
+        let yx = [u16.clone(), u8.clone()];
+        let (y, unknown) = (&xy[1..], |args: &[Ty]| Goal {
+            tr: TraitRef::Error,
+            args: args.iter().cloned().map(GArg::Ty).collect(),
+        });
+        for (g, want) in [
+            (bound(0, x), vec![bound(1, x)]),
+            (
+                bound(2, &xy),
+                vec![bound(3, &yx), bound(2, &yx), bound(3, &xy)],
+            ),
+            (
+                bound(4, &xy),
+                vec![
+                    bound(4, &yx),
+                    bound(0, y),
+                    bound(0, x),
+                    bound(1, y),
+                    bound(1, x),
+                ],
+            ),
+            (bound(5, x), vec![bound(0, x), bound(1, x)]),
+            (bound(6, &xy), vec![unknown(&xy)]),
+            (bound(7, &xy), vec![bound(6, &yx), unknown(&xy)]),
+            (bound(99, x), vec![]),
+        ] {
+            assert_eq!(implied_by(&g, &traits), want, "{g:?}");
+        }
+    }
+
+    #[test]
+    fn a_bound_implies_literals_and_values() {
+        // #lt_le_supertraits
+        let n = ParamId {
+            index: 100,
+            kind: Kind::Usize,
+        };
+        let le = |a: &GArg, b: &GArg| Goal {
+            tr: TraitRef::Le,
+            args: vec![a.clone(), b.clone()],
+        };
+        let nat = |k| GArg::Val(Val::Nat(k));
+        let traits = Table(vec![(vec![n], vec![le(&nat(1), &n.arg())])]);
+        let of = |a: &GArg| Goal {
+            tr: TraitRef::Item(ItemId(0)),
+            args: vec![a.clone()],
+        };
+        // an error type may stand for a value
+        for a in [nat(7), GArg::Val(p(3)), GArg::Ty(Ty::Error)] {
+            assert_eq!(implied_by(&of(&a), &traits), [le(&nat(1), &a)]);
+        }
+        assert_eq!(implied_by(&le(&nat(1), &nat(2)), &traits), []);
     }
 
     #[test]

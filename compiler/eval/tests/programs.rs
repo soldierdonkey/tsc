@@ -1799,6 +1799,25 @@ fn a_generic_fn_literal_that_its_bounds_settle_is_a_value() {
 }
 
 #[test]
+fn what_an_implied_bound_settles_runs() {
+    // #bounds_settle_outputs, #supertraits_implied, #monomorphization
+    let r = run("(trait [Open T Out] given T open : [T -> Out])
+         (trait [Sub T U] with [Open T U] sub : [T -> u8])
+         (trait [Both T U V] with [Open U V] [Open T U])
+         (impl [Open u8 string] open = {fn |x : u8 -> string| \"o\"})
+         (impl [Open string u16] open = {fn |x : string -> u16| 7})
+         (impl [Sub u8 string] sub = {fn |x : u8 -> u8| x})
+         (impl [Both u8 string u16])
+         (define f = {fn [forall T U with [Sub T U]] |x : T -> U| (open x)})
+         (define g = {fn [forall T U V with [Both T U V]] |x : T -> V| (open (open x))})
+         (define main = {fn |-> Unit| (do
+             (print (f 3_u8))
+             (print (to_string (sub 3_u8)))
+             (print (to_string (g 3_u8))))})");
+    assert_eq!(r.ok(), "o\n3\n7\n");
+}
+
+#[test]
 fn a_let_bound_generic_fn_that_its_bounds_settle_is_a_value() {
     // #unsettled_type_parameter, #bounds_settle_outputs, #monomorphization: the
     // let's name needs no type argument, wherever it is used

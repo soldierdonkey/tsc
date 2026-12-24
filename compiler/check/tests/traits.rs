@@ -1864,6 +1864,180 @@ fn advice_reads_the_bounds_in_order() {
     );
 }
 
+/// Sub implies Open, whose output it takes as an input.
+const IMPLIED_OPEN: &str = "(trait [Open T Out] given T open : [T -> Out])
+(trait [Sub T U] with [Open T U] sub : [T -> u8])
+(impl [Open u8 string] open = {fn |x : u8 -> string| \"o\"})
+(impl [Sub u8 string] sub = {fn |x : u8 -> u8| x})
+";
+
+#[test]
+fn a_bound_settles_what_it_implies() {
+    // #bounds_settle_outputs, #supertraits_implied
+    for uses in [
+        "(define f = {fn [forall T U with [Sub T U]] |x : T -> U| (open x)})
+         (define a : string = (f 3_u8))
+         (define b : [u8 -> string] = f [u8])",
+        // by the bound itself too, before and after
+        "(define f = {fn [forall T U with [Sub T U] [Open T U]] |x : T -> U| (open x)})
+         (define a : string = (f 3_u8))",
+        "(define f = {fn [forall T U with [Open T U] [Sub T U]] |x : T -> U| (open x)})
+         (define a : string = (f 3_u8))",
+        // a method, in a body as well, where the bound in scope proves it
+        "(define a : u8 = (sub 3_u8))",
+        "(define f = {fn [forall T U with [Sub T U]] |x : T -> U| (do (sub x) (open x))})
+         (define g = {fn [forall A B with [Sub A B]] |x : A -> B| (f x)})
+         (define a : string = (g 3_u8))",
+        // a let-bound fn, and a parameter with a generic type
+        "(define a = {fn |-> string| (do
+             (let f = {fn [forall T U with [Sub T U]] |x : T -> U| (open x)})
+             (f 3_u8))})",
+        "(define a = {fn |k : [[forall T U with [Sub T U]] T -> U] -> string| (k 3_u8)})",
+        // a later bound may use it, and so may an input of the bound itself
+        "(impl [Open string bool] open = {fn |x : string -> bool| true})
+         (define f = {fn [forall T U V with [Sub T U] [Open U V]] |x : T -> V| (open (open x))})
+         (define a : bool = (f 3_u8))",
+        "(trait [Conv T U V] given T U with [Open T U] conv : [T U -> V])
+         (impl [Conv u8 string bool] conv = {fn |x : u8 y : string -> bool| true})
+         (define f = {fn [forall T U V with [Conv T U V]] |x : T -> V| (conv x (open x))})
+         (define a : bool = (f 3_u8))",
+        // two levels up
+        "(trait [Deep T U] with [Sub T U])
+         (impl [Deep u8 string])
+         (define f = {fn [forall T U with [Deep T U]] |x : T -> U| (open x)})
+         (define a : string = (f 3_u8))",
+    ] {
+        let t = typed(&format!("{IMPLIED_OPEN}{uses}"));
+        assert_eq!(t.reports, [] as [&str; 0], "{uses}");
+    }
+    // an earlier bound may not
+    let t = typed(&format!(
+        "{IMPLIED_OPEN}(impl [Open string bool] open = {{fn |x : string -> bool| true}})
+(define f = {{fn [forall T U V with [Open U V] [Sub T U]] |x : T -> V| (open (open x))}})
+(define a = (f 3_u8))"
+    ));
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:7: error (type): nothing settles V; write f [u8] [string] [V]"]
+    );
+}
+
+#[test]
+fn the_order_of_supertraits_settles_nothing() {
+    // #bounds_settle_outputs: [Open U V] uses what [Open T U] settles
+    for sups in ["[Open U V] [Open T U]", "[Open T U] [Open U V]"] {
+        for body in ["(open (open x))", "(open [U] (open x))"] {
+            let t = typed(&format!(
+                "(trait [Open T Out] given T open : [T -> Out])
+(trait [Both T U V] with {sups})
+(impl [Open u8 string] open = {{fn |x : u8 -> string| \"o\"}})
+(impl [Open string u16] open = {{fn |x : string -> u16| 7}})
+(impl [Both u8 string u16])
+(define f = {{fn [forall T U V with [Both T U V]] |x : T -> V| {body}}})
+(define a : u16 = (f 3_u8))"
+            ));
+            assert_eq!(t.reports, [] as [&str; 0], "{sups} {body}");
+        }
+    }
+}
+
+#[test]
+fn an_implied_bound_that_fails_is_reported_once() {
+    // #bounds_proved_at_call, #bounds_settle_outputs: as where the list has
+    // [Open T U] too. If Open holds, Sub is what is missing
+    let f = "f = {fn [forall T U with BOUNDS] |x : T -> U| (open x)}";
+    let open = "(trait [Open T Out] given T open : [T -> Out])
+(trait [Sub T U] with [Open T U])
+(impl [Open u8 string] open = {fn |x : u8 -> string| \"o\"})";
+    for bounds in ["[Sub T U]", "[Open T U] [Sub T U]"] {
+        let f = f.replace("BOUNDS", bounds);
+        let t = typed(&format!(
+            "{open}
+(define {f})
+(define a = (f 1_u16))
+(define b = f [u16])
+(define c = (f 1_u8))
+(define d = {{fn |-> Unit| (do (let {f}) (f 1_u16) ())}})"
+        ));
+        assert_eq!(
+            t.reports,
+            [
+                "src/main.tsc:5: error (impl): u16 has no Open impl",
+                "src/main.tsc:6: error (impl): u16 has no Open impl",
+                "src/main.tsc:7: error (impl): no Sub impl takes u8 and string",
+                "src/main.tsc:8: error (impl): u16 has no Open impl",
+            ],
+            "{bounds}"
+        );
+    }
+}
+
+#[test]
+fn advice_leaves_out_what_an_implied_bound_settles() {
+    // #unsettled_type_parameter, #bounds_settle_outputs
+    follows(
+        &format!(
+            "{IMPLIED_OPEN}(define f = {{fn [forall T U X with [Sub T U]] |x : T -> Unit| ()}})
+(define g = {{fn [forall U T with [Sub T U]] |x : u8 -> Unit| ()}})"
+        ),
+        |used| format!("(define a = {used})"),
+        &[
+            (
+                "(f 3_u8)",
+                "X; write f [u8] [string] [X]",
+                "(f [u8] [string] [bool] 3_u8)",
+            ),
+            (
+                "f [u8]",
+                "X; write f [u8] [string] [X]",
+                "f [u8] [string] [bool]",
+            ),
+            ("sub", "T; write sub [T]", "sub [u8]"),
+            ("g", "U or T; write g [U] [T]", "g [string] [u8]"),
+        ],
+    );
+}
+
+#[test]
+fn a_supertrait_with_an_error_may_settle_what_the_bound_names() {
+    // #unsettled_type_parameter: the report on the trait is the only one. X is
+    // no concern of the bound's
+    for (traits, line, says) in [
+        (
+            "(trait [Sub T U] with [Opn T U])",
+            1,
+            "error (name): Opn is not bound",
+        ),
+        (
+            "(trait [Open T U] given Q open : [T -> U]) (trait [Sub T U] with [Open T U])",
+            1,
+            "error (name): Q is not a parameter of Open",
+        ),
+        (
+            "(trait [Open T U] given T open : [T -> U]) (trait [Sub T U] with [Open T [Array U]])",
+            1,
+            "error (type): Array takes two type arguments",
+        ),
+    ] {
+        let t = typed(&format!(
+            "{traits}
+(define f = {{fn [forall T U with [Sub T U]] |x : T -> Unit| ()}})
+(define g = {{fn [forall T U X with [Sub T U]] |x : T -> Unit| ()}})
+(define a = (f 1_u8))
+(define b = f [u8])
+(define c = (g 1_u8))"
+        ));
+        assert_eq!(
+            t.reports,
+            [
+                format!("src/main.tsc:{line}: {says}"),
+                "src/main.tsc:6: error (type): nothing settles X; write g [u8] [U] [X]".into(),
+            ],
+            "{traits}"
+        );
+    }
+}
+
 #[test]
 fn a_refused_bound_is_reported_once_where_it_is() {
     // #bound_value_arguments: at the bound, not again where tag is used,

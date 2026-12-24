@@ -215,6 +215,13 @@ pub fn supertraits_of(traits: &HashMap<ItemId, TraitInfo>, g: &Goal) -> Vec<Goal
     info.supertraits.iter().map(supertrait).collect()
 }
 
+/// A bound, and after it what it implies ([`ty::implied_by`]).
+fn with_implied(traits: &HashMap<ItemId, TraitInfo>, b: &Goal) -> Vec<Goal> {
+    let mut group = ty::implied_by(b, traits);
+    group.insert(0, b.clone());
+    group
+}
+
 impl Solver<'_> {
     pub fn find(&self, g: &Goal) -> Result<Found, LookupErr> {
         self.find_in(g, &mut Vec::new()).or_else(|e| {
@@ -546,8 +553,9 @@ impl Solver<'_> {
     }
 
     /// Settles the outputs of bounds whose inputs are known, in order
-    /// (`#bounds_settle_outputs`, `#lookup_by_inputs`). Returns the outputs
-    /// that stay open because a bound fails: [`Open::failed`].
+    /// (`#bounds_settle_outputs`, `#lookup_by_inputs`). Each bound settles with
+    /// what it implies. Returns the outputs that stay open because a bound
+    /// fails: [`Open::failed`].
     pub fn settle_outputs(
         &self,
         bounds: &[Goal],
@@ -556,59 +564,94 @@ impl Solver<'_> {
     ) -> HashSet<ParamId> {
         let mut failed: HashSet<ParamId> = HashSet::new();
         for b in bounds {
-            let unsettled: HashSet<ParamId> = vars
-                .iter()
-                .copied()
-                .filter(|p| !s.contains_key(p))
-                .collect();
-            if unsettled.is_empty() {
+            let open = vars.iter().filter(|p| !s.contains_key(p));
+            let open: Vec<ParamId> = open.copied().collect();
+            if open.is_empty() {
                 break;
             }
             if b.tr == TraitRef::Error {
                 // it may have been meant to settle any of them, also one that
                 // it does not name
-                failed.extend(unsettled);
+                failed.extend(open);
                 continue;
             }
-            let g = b.subst(s);
-            let n = inputs_of(self.traits, g.tr).min(g.args.len());
-            let free = free_params(&g.args[..n]);
-            let known = free.is_disjoint(&unsettled);
-            if !known && free.is_disjoint(&failed) {
-                continue;
-            }
-            // An output written with an error may hide what it settles, so what
-            // no other output shows is not missing
-            if known && b.args[n..].iter().any(GArg::has_error) {
-                let shown: HashSet<ParamId> = bounds
-                    .iter()
-                    .flat_map(|b| {
-                        let n = inputs_of(self.traits, b.tr).min(b.args.len());
-                        free_params(&b.args[n..])
-                    })
-                    .collect();
-                failed.extend(unsettled.difference(&shown));
-            }
-            if known && let Ok(found) = self.find(&g) {
-                for (p, o) in g.args[n..].iter().zip(&found.outputs) {
-                    // an error settles nothing, and a later bound still may
-                    if !matches!(o, GArg::Ty(Ty::Error)) {
-                        let _ = match_arg(p, o, &unsettled, s);
-                    }
+            // Supertraits are listed in any order, so each is tried again as
+            // long as another one settles something
+            let mut group = with_implied(self.traits, b);
+            loop {
+                let before = (group.len(), failed.len());
+                group.retain(|g| !self.settle_outputs_of(g, bounds, s, vars, &mut failed));
+                if group.is_empty() || (group.len(), failed.len()) == before {
+                    break;
                 }
             }
-            // No type argument can make right what an output names and the
-            // bound did not settle. Matched with itself, an output binds just
-            // those: a value parameter in an expression is not one
-            let mut named = Subst::new();
-            for p in &g.args[n..] {
-                let _ = match_arg(p, p, &unsettled, &mut named);
-            }
-            failed.extend(named.into_keys().filter(|p| !s.contains_key(p)));
         }
         // a later bound may have settled one
         failed.retain(|p| !s.contains_key(p));
         failed
+    }
+
+    /// Settles the outputs of one bound. Gives false if an input is not known
+    /// yet, so that nothing is settled.
+    fn settle_outputs_of(
+        &self,
+        b: &Goal,
+        bounds: &[Goal],
+        s: &mut Subst,
+        vars: &[ParamId],
+        failed: &mut HashSet<ParamId>,
+    ) -> bool {
+        let unsettled: HashSet<ParamId> = vars
+            .iter()
+            .copied()
+            .filter(|p| !s.contains_key(p))
+            .collect();
+        let g = b.subst(s);
+        if g.tr == TraitRef::Error {
+            // a supertrait with an error may settle what the bound names
+            failed.extend(free_params(&g.args).intersection(&unsettled));
+            return true;
+        }
+        let n = inputs_of(self.traits, g.tr).min(g.args.len());
+        let free = free_params(&g.args[..n]);
+        let known = free.is_disjoint(&unsettled);
+        if !known && free.is_disjoint(failed) {
+            return false;
+        }
+        // An output written with an error may hide what it settles, so what
+        // no other output shows is not missing
+        if known && b.args[n..].iter().any(GArg::has_error) {
+            let shown: HashSet<ParamId> = bounds
+                .iter()
+                .flat_map(|b| with_implied(self.traits, b))
+                .flat_map(|b| {
+                    let n = inputs_of(self.traits, b.tr).min(b.args.len());
+                    free_params(&b.args[n..])
+                })
+                .collect();
+            failed.extend(unsettled.difference(&shown));
+        }
+        let names_open = !free_params(&g.args[n..]).is_disjoint(&unsettled);
+        if known
+            && names_open
+            && let Ok(found) = self.find(&g)
+        {
+            for (p, o) in g.args[n..].iter().zip(&found.outputs) {
+                // an error settles nothing, and a later bound still may
+                if !matches!(o, GArg::Ty(Ty::Error)) {
+                    let _ = match_arg(p, o, &unsettled, s);
+                }
+            }
+        }
+        // No type argument can make right what an output names and the
+        // bound did not settle. Matched with itself, an output binds just
+        // those: a value parameter in an expression is not one
+        let mut named = Subst::new();
+        for p in &g.args[n..] {
+            let _ = match_arg(p, p, &unsettled, &mut named);
+        }
+        failed.extend(named.into_keys().filter(|p| !s.contains_key(p)));
+        known
     }
 
     /// Whether `x < y` (`lt`) or `x <= y` follows from the facts in scope
@@ -924,6 +967,17 @@ impl<'a> Checker<'a> {
             }
         }
         if proved != Proved::No && !open.failed.is_empty() {
+            // One that a bound implies may be what failed, where the bound itself
+            // could not be proved or says less for an error
+            let implied = bounds.iter().flat_map(|b| ty::implied_by(b, &self.traits));
+            for g in implied.map(|g| g.subst(s)).collect::<Vec<_>>() {
+                let n = self.inputs_of(g.tr).min(g.args.len());
+                if free_params(&g.args[..n]).is_disjoint(&vars)
+                    && self.prove_open(&g, open, span) == Proved::No
+                {
+                    return Proved::No;
+                }
+            }
             let mut failed = forall.to_vec();
             failed.retain(|p| open.failed.contains(p));
             let args = ty::filled(forall, s);
@@ -953,10 +1007,11 @@ impl<'a> Checker<'a> {
         &missing[..k]
     }
 
-    /// The fewest of the `missing` type parameters with which the bounds settle
-    /// the rest, where any can be given and not only from the left. `open` is
-    /// what is open before the bounds are read. One that can't be `given` is
-    /// known only once a bound settles it.
+    /// Type parameters among the `missing` with which the bounds settle the rest,
+    /// where any can be given and not only from the left. None of them can be
+    /// left out, though fewer others may do. `open` is what is open before the
+    /// bounds are read. One that can't be `given` is known only once a bound
+    /// settles it.
     pub(super) fn fewest(
         &self,
         bounds: &[Goal],
@@ -1004,16 +1059,28 @@ impl<'a> Checker<'a> {
     /// (`#bounds_settle_outputs`), if each holds whose inputs are known.
     fn read_bounds(&self, bounds: &[Goal], open: &mut HashSet<ParamId>) {
         for b in bounds {
-            let n = self.inputs_of(b.tr).min(b.args.len());
-            if !free_params(&b.args[..n]).is_disjoint(open) {
-                continue;
+            if open.is_empty() {
+                break;
             }
             // as in Solver::settle_outputs
-            let mut named = Subst::new();
-            for p in &b.args[n..] {
-                let _ = match_arg(p, p, open, &mut named);
+            let group = with_implied(&self.traits, b);
+            loop {
+                let before = open.len();
+                for b in &group {
+                    let n = self.inputs_of(b.tr).min(b.args.len());
+                    if !free_params(&b.args[..n]).is_disjoint(open) {
+                        continue;
+                    }
+                    let mut named = Subst::new();
+                    for p in &b.args[n..] {
+                        let _ = match_arg(p, p, open, &mut named);
+                    }
+                    open.retain(|p| !named.contains_key(p));
+                }
+                if open.len() == before {
+                    break;
+                }
             }
-            open.retain(|p| !named.contains_key(p));
         }
     }
 

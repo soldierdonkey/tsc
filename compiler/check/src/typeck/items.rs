@@ -110,6 +110,16 @@ impl TraitInfo {
     }
 }
 
+/// While the supertraits are read for the first time, no trait has any yet
+/// ([`Checker::trait_heads`]). What is read then is read again, once they all
+/// have those that the first time found.
+impl ty::Supertraits for HashMap<ItemId, TraitInfo> {
+    fn direct(&self, t: ItemId) -> Option<(&[ParamId], &[Goal])> {
+        let info = self.get(&t)?;
+        Some((&info.params, &info.supertraits))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct MethodInfo {
     pub item: ItemId,

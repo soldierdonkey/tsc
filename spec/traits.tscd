@@ -432,9 +432,12 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ; - #bounds_settle_outputs A function's bounds settle outputs
 ;   (#trait_inputs) in the order they are written. A type parameter that
 ;   appears in none of the function's parameter types, and that a bound has
-;   in an output position, is settled by the first such bound. Only bounds
-;   after that one may use it in their input positions. The check is at the
-;   declaration. An impl's bounds do not chain (#impl_input_parameters).
+;   in an output position, is settled by the first such bound. A bound also
+;   settles what the bounds that it implies settle (#supertraits_implied),
+;   before its own inputs are read, and in whatever order the supertraits
+;   are listed. Only bounds after that one may use it in their input
+;   positions. The check is at the declaration. An impl's bounds do not
+;   chain (#impl_input_parameters).
 ;   why: the forall list reads top to bottom, as declaration order is use
 ;   order (#trait_parameter_order), and a bad chain is an error where it
 ;   is written.
@@ -514,8 +517,9 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ;   bound does: in generic bodies (#bounds_permit_calls), in
 ;   auto-implementations (#auto_body_checked_once), in a generic impl's
 ;   bounds when its own supertraits are proved (#supertraits_required), in
-;   bounds that pass through (#bounds_prove_in_body), and in the overlap
-;   check (#bound_overlap_judgment).
+;   bounds that pass through (#bounds_prove_in_body), in the bounds that
+;   settle outputs (#bounds_settle_outputs), and in the overlap check
+;   (#bound_overlap_judgment).
 ; - #supertrait_cycles A trait that reaches itself by following supertraits
 ;   is an error at its declaration. The error names every trait in the
 ;   cycle. So adding supertraits to a bound always finishes.
@@ -536,6 +540,10 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
     height = {fn |r : Rod -> f64| r.long})   ; error: Solid needs [Shape Rod], and Rod has no Shape impl  [#supertraits_required]
 (define bulk = {fn [forall T with [Solid T]] |x : T -> f64| (+ (area x) (volume x))})
     ; [Solid T] implies [Shape T], so area is covered  [#supertraits_implied]
+; with Mix (#trait_declarations)
+(trait [Mixes L R Out] with [Mix L R Out])
+{fn [forall T U with [Mixes T T U]] |a : T b : T -> U| (mix a b)}
+    ; [Mixes T T U] implies [Mix T T U], so T settles U  [#bounds_settle_outputs, #supertraits_implied]
 {fn [forall T with [Solid T] [Shape T]] |x : T -> f64| (area x)}
     ; fine: [Shape T] repeats what [Solid T] implies  [#duplicate_bounds]
 (trait [Drawable T] with [Shape T] [Show T])  ; no methods: one name for two bounds  [#trait_aliases]
