@@ -1156,11 +1156,11 @@ impl<'a> Checker<'a> {
     }
 
     /// The Lt and Le that a goal implies, however far up (`#supertraits_implied`,
-    /// `#lt_le_supertraits`).
+    /// `#lt_le_supertraits`), without those that get an error from it.
     fn implied_facts(&self, g: &Goal) -> Vec<Goal> {
         let mut all = Vec::new();
-        lookup::add_bound(&mut all, g.clone(), &self.traits, |g| self.required(g));
-        all.retain(|g| matches!(g.tr, TraitRef::Lt | TraitRef::Le));
+        lookup::add_bound(&mut all, g, &self.traits);
+        all.retain(|g| matches!(g.tr, TraitRef::Lt | TraitRef::Le) && !g.has_error());
         all
     }
 

@@ -952,48 +952,80 @@ enum Slot {
     Literal(Val),
 }
 
+/// A bound that another one implies, whatever the arguments of that one are.
+type FromSlots = (TraitRef, Vec<Slot>);
+
 /// What a bound on a trait implies, whatever its arguments are.
 struct Implied {
     /// Each bound once, the one that implies the rest first.
-    bounds: Vec<(TraitRef, Vec<Slot>)>,
+    bounds: Vec<FromSlots>,
     /// Whether a supertrait has an error, so it may imply more. That can only be
     /// about its own arguments.
     unknown: bool,
 }
 
+/// The direct supertraits of a bound on `tr`, whose arguments are `slots`. Each
+/// argument of a supertrait is bare (`#supertrait_bare_parameters`), so it is one
+/// of those or a literal. One with an error is a [`TraitRef::Error`], with the
+/// arguments that it may be about.
+fn direct(tr: TraitRef, slots: &[Slot], traits: &dyn Supertraits) -> Vec<FromSlots> {
+    let TraitRef::Item(t) = tr else {
+        return Vec::new();
+    };
+    let Some((params, supertraits)) = traits.direct(t) else {
+        return Vec::new();
+    };
+    let slot = |a: &GArg| match a {
+        GArg::Ty(Ty::Param(p)) | GArg::Val(Val::Param(p)) => {
+            let i = params.iter().position(|q| q == p);
+            slots[i.expect("a supertrait names the trait's parameters")].clone()
+        }
+        GArg::Val(v) => Slot::Literal(v.clone()),
+        GArg::Ty(_) => unreachable!("a supertrait that is not bare is an error"),
+    };
+    let supertrait = |g: &Goal| {
+        if g.tr != TraitRef::Error {
+            return (g.tr, g.args.iter().map(slot).collect());
+        }
+        let mut named = HashSet::new();
+        g.args.iter().for_each(|a| a.free_params(&mut named));
+        let about = params.iter().zip(slots).filter(|(p, _)| named.contains(p));
+        (g.tr, about.map(|(_, slot)| slot.clone()).collect())
+    };
+    supertraits.iter().map(supertrait).collect()
+}
+
+/// The arguments of a bound, as `slots` of it.
+fn slots_of(args: usize) -> Vec<Slot> {
+    (0..args).map(Slot::Arg).collect()
+}
+
+/// What `g` implies, at the arguments of `g`.
+fn at(g: &Goal, (tr, slots): FromSlots) -> Goal {
+    let arg = |slot| match slot {
+        Slot::Arg(i) => g.args[i].clone(),
+        Slot::Literal(v) => GArg::Val(v),
+    };
+    Goal {
+        tr,
+        args: slots.into_iter().map(arg).collect(),
+    }
+}
+
 /// The bounds that a bound with `args` arguments on `tr` implies, itself
-/// included. A supertrait that is not bare (`#supertrait_bare_parameters`, not
-/// checked yet) is left out, so this ends whatever the traits are: there are
-/// only so many ways to write the bound's own arguments and the literals of the
-/// traits.
+/// included. Two ways may lead to one bound, which counts once.
 fn implied(tr: TraitRef, args: usize, traits: &dyn Supertraits) -> Implied {
-    let mut bounds = vec![(tr, (0..args).map(Slot::Arg).collect::<Vec<_>>())];
+    let mut bounds = vec![(tr, slots_of(args))];
     let mut seen: HashSet<_> = bounds.iter().cloned().collect();
     let mut unknown = false;
     let mut next = 0;
     while let Some((tr, slots)) = bounds.get(next).cloned() {
         next += 1;
-        let TraitRef::Item(t) = tr else {
-            continue;
-        };
-        let Some((params, supertraits)) = traits.direct(t) else {
-            continue;
-        };
-        let slot = |a: &GArg| match a {
-            GArg::Ty(Ty::Param(p)) | GArg::Val(Val::Param(p)) => {
-                slots.get(params.iter().position(|q| q == p)?).cloned()
-            }
-            GArg::Val(v) if v.is_atom() => Some(Slot::Literal(v.clone())),
-            _ => None,
-        };
-        for g in supertraits {
-            if g.has_error() {
+        for bound in direct(tr, &slots, traits) {
+            if bound.0 == TraitRef::Error {
                 unknown = true;
-            } else if let Some(slots) = g.args.iter().map(slot).collect() {
-                let bound = (g.tr, slots);
-                if seen.insert(bound.clone()) {
-                    bounds.push(bound);
-                }
+            } else if seen.insert(bound.clone()) {
+                bounds.push(bound);
             }
         }
     }
@@ -1005,21 +1037,28 @@ fn implied(tr: TraitRef, args: usize, traits: &dyn Supertraits) -> Implied {
 /// too, about what the bound names.
 pub fn implied_by(g: &Goal, traits: &dyn Supertraits) -> Vec<Goal> {
     let Implied { bounds, unknown } = implied(g.tr, g.args.len(), traits);
-    let filled = bounds.into_iter().skip(1).map(|(tr, slots)| {
-        let arg = |slot| match slot {
-            Slot::Arg(i) => g.args[i].clone(),
-            Slot::Literal(v) => GArg::Val(v),
-        };
-        Goal {
-            tr,
-            args: slots.into_iter().map(arg).collect(),
-        }
-    });
+    let filled = bounds.into_iter().skip(1).map(|b| at(g, b));
     let wrong = unknown.then(|| Goal {
         tr: TraitRef::Error,
         args: g.args.clone(),
     });
     filled.chain(wrong).collect()
+}
+
+/// A bound and what it implies through supertraits, each once, but no more than
+/// `most`. Each supertrait with an error is there, about what it may be about.
+/// It goes up from the last supertrait of each trait first.
+pub fn with_supertraits(g: &Goal, traits: &dyn Supertraits, most: usize) -> Vec<Goal> {
+    let mut seen = HashSet::new();
+    let mut goals = Vec::new();
+    let mut todo = vec![(g.tr, slots_of(g.args.len()))];
+    while let Some(bound) = todo.pop() {
+        if goals.len() < most && seen.insert(bound.clone()) {
+            todo.extend(direct(bound.0, &bound.1, traits));
+            goals.push(at(g, bound));
+        }
+    }
+    goals
 }
 
 /// Whether two types are the same type. Two generic function types are the
@@ -2083,12 +2122,10 @@ mod tests {
     }
 
     #[test]
-    fn what_a_bound_implies_ends() {
-        // #supertraits_implied, and #supertrait_cycles and
-        // #supertrait_bare_parameters, which are not checked yet
+    fn what_a_bound_implies() {
+        // #supertraits_implied
         let [a, b] = [0, 1].map(own);
         let (u8, u16) = (Ty::Num(NumType::U8), Ty::Num(NumType::U16));
-        let pair = |t: &Ty| Ty::Adt(Adt::Pair, vec![GArg::Ty(t.clone()), GArg::Ty(t.clone())]);
         let ab = [a.clone(), b.clone()];
         let ba = [b.clone(), a.clone()];
         let wrong = Goal {
@@ -2096,14 +2133,15 @@ mod tests {
             args: vec![GArg::Ty(a.clone())],
         };
         let traits = Table::new(&[
-            // a cycle, one that swaps its parameters, and one through itself
-            (1, &[bound(1, &ab[..1])]),
+            // one below another
+            (1, &[]),
             (1, &[bound(0, &ab[..1])]),
-            (2, &[bound(3, &ba)]),
-            (2, &[bound(2, &ab)]),
-            (2, &[bound(4, &ba), bound(4, &ab), bound(0, &ab[1..])]),
-            // one that grows, beside one that is fine
-            (1, &[bound(5, &[pair(&a)]), bound(0, &ab[..1])]),
+            // two that swap their parameters
+            (2, &[bound(1, &ab[..1])]),
+            (2, &[bound(2, &ab), bound(2, &ba)]),
+            // two ways to one trait
+            (2, &[bound(3, &ba), bound(2, &ab), bound(0, &ab[1..])]),
+            (1, &[bound(4, &[a.clone(), a.clone()]), bound(1, &ab[..1])]),
             // one with an error, one level up
             (2, &[wrong]),
             (2, &[bound(6, &ba)]),
@@ -2116,28 +2154,83 @@ mod tests {
             args: args.iter().cloned().map(GArg::Ty).collect(),
         });
         for (g, want) in [
-            (bound(0, x), vec![bound(1, x)]),
+            (bound(0, x), vec![]),
+            (bound(1, x), vec![bound(0, x)]),
             (
-                bound(2, &xy),
-                vec![bound(3, &yx), bound(2, &yx), bound(3, &xy)],
+                bound(3, &xy),
+                vec![
+                    bound(2, &xy),
+                    bound(2, &yx),
+                    bound(1, x),
+                    bound(1, y),
+                    bound(0, x),
+                    bound(0, y),
+                ],
             ),
             (
                 bound(4, &xy),
                 vec![
-                    bound(4, &yx),
+                    bound(3, &yx),
+                    bound(2, &xy),
                     bound(0, y),
-                    bound(0, x),
-                    bound(1, y),
+                    bound(2, &yx),
                     bound(1, x),
+                    bound(1, y),
+                    bound(0, x),
                 ],
             ),
-            (bound(5, x), vec![bound(0, x), bound(1, x)]),
+            (
+                bound(5, x),
+                vec![
+                    bound(4, &[u8.clone(), u8.clone()]),
+                    bound(1, x),
+                    bound(3, &[u8.clone(), u8.clone()]),
+                    bound(2, &[u8.clone(), u8.clone()]),
+                    bound(0, x),
+                ],
+            ),
             (bound(6, &xy), vec![unknown(&xy)]),
             (bound(7, &xy), vec![bound(6, &yx), unknown(&xy)]),
             (bound(99, x), vec![]),
         ] {
             assert_eq!(implied_by(&g, &traits), want, "{g:?}");
+            // what it brings into scope is the same, itself first
+            let all = with_supertraits(&g, &traits, 99);
+            assert_eq!(all[0], g);
+            assert_eq!(all.len(), want.len() + 1, "{g:?}");
+            let about = |h: &Goal| h.tr == TraitRef::Error || all.contains(h);
+            assert!(want.iter().all(about), "{g:?}");
+            for most in 1..all.len() {
+                assert_eq!(with_supertraits(&g, &traits, most), all[..most]);
+            }
         }
+        // a wrong supertrait is only about what it names
+        let [_, _, about] = &with_supertraits(&bound(7, &xy), &traits, 99)[..] else {
+            panic!("two supertraits")
+        };
+        assert_eq!(*about, unknown(y));
+    }
+
+    #[test]
+    fn supertraits_that_permute_their_parameters_come_once() {
+        // #supertraits_implied: each trait swaps two of its five parameters, and
+        // turns them round. A list of what was met decides, so this takes no time
+        let args = [0, 1, 2, 3, 4].map(own);
+        let swapped = [1, 0, 2, 3, 4].map(own);
+        let turned = [1, 2, 3, 4, 0].map(own);
+        let traits: Vec<_> = (0..40)
+            .map(|k: u32| [bound(k, &swapped), bound(k, &turned)])
+            .collect();
+        let mut table = vec![(5, &[][..])];
+        table.extend(traits.iter().map(|sups| (5, &sups[..])));
+        let goals = with_supertraits(&bound(40, &args), &Table::new(&table), 4096);
+        assert!(goals.len() < 4096);
+        // from some level on each trait is there in all 120 orders
+        let count = |k| {
+            let of = |g: &&Goal| g.tr == TraitRef::Item(ItemId(k));
+            goals.iter().filter(of).count()
+        };
+        assert_eq!((count(40), count(39), count(1), count(0)), (1, 2, 120, 120));
     }
 
     #[test]

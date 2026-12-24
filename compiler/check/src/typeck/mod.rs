@@ -1239,9 +1239,7 @@ impl<'a> Checker<'a> {
     /// Puts a bound in scope, with its supertraits (`#supertraits_implied`).
     fn push_bound(&mut self, g: Goal) {
         let mut bounds = std::mem::take(&mut self.cx.bounds);
-        lookup::add_bound(&mut bounds, g, &self.traits, |g| {
-            lookup::supertraits_of(&self.traits, g)
-        });
+        lookup::add_bound(&mut bounds, &g, &self.traits);
         self.cx.bounds = bounds;
     }
 

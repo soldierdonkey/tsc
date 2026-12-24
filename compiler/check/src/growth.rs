@@ -23,7 +23,7 @@ use crate::builtins::{BUILTINS, BuiltinId, intrinsic};
 use crate::ir::{self, Callee, Expr, ExprKind as E, FnDef, FnRef, PatKind};
 use crate::resolve::{ItemId, ItemKind, LocalId, Owner, Resolution};
 use crate::ty::{self, Adt, GArg, Goal, ParamId, Subst, TraitRef, Ty, Val};
-use crate::typeck::lookup::{Proof, Solver, add_bound, supertraits_of};
+use crate::typeck::lookup::{Proof, Solver, add_bound};
 use crate::typeck::{Names, Typed};
 
 /// What tells the copies of generic code apart (`#monomorphization`): the
@@ -299,9 +299,7 @@ impl<'t> Builder<'t> {
     fn in_scope(&mut self, bounds: &[Goal]) {
         let traits = &self.typed.traits;
         for b in bounds {
-            add_bound(&mut self.bounds, b.clone(), traits, |g| {
-                supertraits_of(traits, g)
-            });
+            add_bound(&mut self.bounds, b, traits);
         }
     }
 

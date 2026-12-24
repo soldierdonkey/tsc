@@ -722,8 +722,8 @@ fn lookup_counts_no_implied_bound() {
 
 #[test]
 fn supertraits_are_known_wherever_bounds_are_compared() {
-    // #forall_bounds, #supertraits_implied: in any order of the items, and
-    // further up than the 64 goals that a bound brings into scope
+    // #forall_bounds, #supertraits_implied: in any order of the items, and far
+    // up
     assert_in_every_order(
         &[
             "(trait [Top T] with [Sub T])",
@@ -847,9 +847,30 @@ fn an_impl_that_two_supertraits_need_is_missed_once() {
 }
 
 #[test]
-fn a_long_chain_of_supertraits_counts_a_type_once() {
-    // #supertraits_implied, #forall_bounds: the chain at both types would pass
-    // the limit of add_bound, and Z comes last
+fn a_bound_brings_every_supertrait_into_scope() {
+    // #supertraits_implied, #bounds_permit_calls, #facts_in_scope: 70 traits
+    // up, in a fn, in an impl, in a let and in a method
+    let mut chain =
+        String::from("(trait [S0 T (N : usize)] given T with [Lt 0 N] s : [T -> [Array u8 N]])\n");
+    for k in 1..=70 {
+        chain += &format!(
+            "(trait [S{k} T (N : usize)] given T with [S{} T N])\n",
+            k - 1
+        );
+    }
+    let less = "[T -> [Array u8 (- N 1)]]";
+    let t = typed(&format!(
+        "{chain}(define f = {{fn [forall T (N : usize) with [S70 T N]] |x : T g : {less} -> [Array u8 N]| (s x)}})
+(trait [Run T] run : [T -> u8])
+(impl [forall T (N : usize) with [S70 T N]] [Run [Pair T [Array u8 N]]]
+    run = {{fn |p : [Pair T [Array u8 N]] -> u8| (do (let g : {less} = {{fn |x : T -> [Array u8 (- N 1)]| (panic \"\")}}) (let a = (s p.first)) 1)}})
+(define h = {{fn |-> u8| (do (let k = {{fn [forall T (N : usize) with [S70 T N]] |x : T g : {less} -> [Array u8 N]| (s x)}}) 1)}})
+(trait [Top T (N : usize)] given T with [S70 T N]
+    top = {{fn |x : T g : {less} -> [Array u8 N]| (s x)}})"
+    ));
+    assert_eq!(t.reports, [] as [&str; 0]);
+
+    // at two types that are the same, and Z after both
     let mut chain = String::from("(trait [C0 T])\n");
     for k in 1..40 {
         chain += &format!("(trait [C{k} T] with [C{} T])\n", k - 1);
@@ -862,6 +883,21 @@ fn a_long_chain_of_supertraits_counts_a_type_once() {
         ));
         assert_eq!(t.reports, [] as [&str; 0], "{args}");
     }
+
+    // four parameters in every order, at the last of 13 traits
+    let mut chain = String::from("(trait [L0 A B C D] low : [A B C D -> u8])\n");
+    for k in 1..=12 {
+        let below = k - 1;
+        chain += &format!(
+            "(trait [L{k} A B C D] with [L{below} A B C D] [L{below} B A C D] [L{below} B C D A])\n"
+        );
+    }
+    let calls = ["a b c d", "d c b a", "b a d c", "c a d b"].map(|args| format!("(low {args})"));
+    let t = typed(&format!(
+        "{chain}(define f = {{fn [forall A B C D with [L12 A B C D]] |a : A b : B c : C d : D -> [List u8]| (list {})}})",
+        calls.join(" ")
+    ));
+    assert_eq!(t.reports, [] as [&str; 0]);
 }
 
 #[test]

@@ -177,26 +177,18 @@ pub fn inputs_of(traits: &HashMap<ItemId, TraitInfo>, tr: TraitRef) -> usize {
     }
 }
 
+/// How many goals a bound brings into scope at most, itself and its supertraits.
+/// There are only so many (`#supertrait_cycles`, `#supertrait_bare_parameters`).
+/// But traits that hand on their parameters in another order may give one for
+/// each order: 40320 for eight parameters. A goal that is left out is not
+/// proved, so the limit refuses a program and accepts none. compiler/README.md
+/// names it.
+const MOST_GOALS: usize = 4096;
+
 /// Puts a bound in scope, with its supertraits (`#supertraits_implied`).
-/// `supertraits` gives the direct ones of a bound.
-pub fn add_bound(
-    bounds: &mut Vec<Goal>,
-    g: Goal,
-    traits: &dyn ty::Supertraits,
-    mut supertraits: impl FnMut(&Goal) -> Vec<Goal>,
-) {
-    let mut todo = vec![g];
-    let mut seen = 0;
-    while let Some(g) = todo.pop() {
-        seen += 1;
-        // the limit ends a chain of supertraits that grows, since
-        // #supertrait_cycles and #supertrait_bare_parameters are not checked
-        // yet. compiler/README.md names it
-        if seen > 64 || bounds.iter().any(|b| ty::same_goal(b, &g, traits)) {
-            continue;
-        }
-        todo.extend(supertraits(&g));
-        bounds.push(g);
+pub fn add_bound(bounds: &mut Vec<Goal>, g: &Goal, traits: &dyn ty::Supertraits) {
+    if !bounds.iter().any(|b| ty::same_goal(b, g, traits)) {
+        bounds.extend(ty::with_supertraits(g, traits, MOST_GOALS));
     }
 }
 

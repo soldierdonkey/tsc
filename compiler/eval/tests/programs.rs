@@ -2609,3 +2609,27 @@ fn copies_whose_bounds_trade_places_end() {
         assert_eq!(r.ok(), format!("{want}\n"), "{call}");
     }
 }
+
+#[test]
+fn a_method_far_up_runs() {
+    // #supertraits_implied, #supertraits_required: 70 traits up, called through
+    // the bound, with a - that a fact up there proves
+    let mut items = String::from(
+        "(trait [S0 T (N : usize)] given T with [Lt 0 N] s : [T -> [Array u8 N]])
+        (impl [S0 bool 3] s = {fn |x : bool -> [Array u8 3]| (array 7_u8 8_u8 9_u8)})\n",
+    );
+    for k in 1..=70 {
+        items += &format!(
+            "(trait [S{k} T (N : usize)] given T with [S{} T N]) (impl [S{k} bool 3])\n",
+            k - 1
+        );
+    }
+    items += "(define last = {fn [forall T (N : usize) with [S70 T N]] |x : T -> usize|
+        (value_of [(- N 1)])})
+        (define all = {fn [forall T (N : usize) with [S70 T N]] |x : T -> [Array u8 N]| (s x)})";
+    let r = run_main(
+        &items,
+        "(do (print (to_string (last true))) (print (to_string (len (all true)))))",
+    );
+    assert_eq!(r.ok(), "2\n3\n");
+}

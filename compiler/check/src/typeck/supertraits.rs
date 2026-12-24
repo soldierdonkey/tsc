@@ -143,22 +143,15 @@ impl Checker<'_> {
             lacks: Vec::new(),
             proved: true,
         };
-        let mut implied = None;
         let mut next = 0;
         while next < walk.steps.len() {
             let goal = walk.steps[next].goal.clone();
             match self.prove_supertrait(header.tr, &goal) {
                 Ok(Proof::Impl { index, .. }) if !self.impls[index].bounds.is_empty() => {
-                    // Only what the header implies, which ends where supertraits
-                    // grow: #supertrait_bare_parameters is not checked yet
-                    let implied =
-                        implied.get_or_insert_with(|| ty::implied_by(header, &self.traits));
+                    // no goal comes twice, so this ends (#supertrait_cycles)
                     for g in self.required(&goal) {
-                        let is_g = |h: &Goal| ty::same_goal(h, &g, &self.traits);
-                        if !implied.iter().any(is_g) {
-                            continue;
-                        }
-                        let step = walk.steps.iter().position(|s| is_g(&s.goal));
+                        let is_g = |s: &Step| ty::same_goal(&s.goal, &g, &self.traits);
+                        let step = walk.steps.iter().position(is_g);
                         let step = step.unwrap_or_else(|| {
                             walk.steps.push(Step::new(g));
                             walk.steps.len() - 1

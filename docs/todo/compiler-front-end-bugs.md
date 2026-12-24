@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 22/31 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 23/31 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -45,7 +45,7 @@ only the spec has to say.
 | [Advice that drops type arguments](#advice-that-drops-type-arguments) | Fixed: the message gave advice that could not work | `typeck/call.rs`, `unsettled_message`; `typeck/expr.rs`, `settled` |
 | [Bounds that another bound implies](#bounds-that-another-bound-implies) | Fixed: a valid program was refused | `ty.rs`, the comparison of bounds; `typeck/lookup.rs`, `settle_outputs` |
 | [Every supertrait of an impl](#every-supertrait-of-an-impl) | Fixed: it was accepted, and could crash the interpreter | `typeck/supertraits.rs`, `check_supertraits` |
-| [Supertraits that are not bare, or go in a cycle](#supertraits-that-are-not-bare-or-go-in-a-cycle) | Accepted, and may never finish compiling | `typeck/items.rs`, `read_supertraits` |
+| [Supertraits that are not bare, or go in a cycle](#supertraits-that-are-not-bare-or-go-in-a-cycle) | Fixed: it was accepted, and might never finish compiling | `typeck/items.rs`, `bare_supertrait`; `typeck/supertraits.rs`, `cut_cycles` |
 | [A main that is no fn literal](#a-main-that-is-no-fn-literal) | A valid program crashes the interpreter, and so does an invalid one | `compiler/eval/src/lib.rs` |
 | [Lt or Le outside a bound](#lt-or-le-outside-a-bound) | Accepted, and crashes the interpreter | not looked for yet |
 | [Brackets around a type that takes no arguments](#brackets-around-a-type-that-takes-no-arguments) | Accepted, and the spec does not say | not looked for yet |
@@ -883,10 +883,21 @@ missing impl from each other, each of them has a report, in any order.
 (define main = {fn |-> Unit| (print "hi")})
 ```
 
-The compiler had not finished after 15 seconds. The limit of 64 goals for a
-bound does not limit how big each goal is. The spec refuses this trait twice,
-by `#supertrait_bare_parameters` and `#supertrait_cycles`, and no code checks
-either rule. Two traits that name each other as supertraits are accepted too.
+Fixed. The compiler had not finished after 15 seconds. The limit of 64 goals for
+a bound did not limit how big each goal is. The spec refuses this trait twice,
+by `#supertrait_bare_parameters` and `#supertrait_cycles`, and no code checked
+either rule. Two traits that name each other as supertraits were accepted too.
+
+Now each argument of a supertrait that is no parameter of the trait has an
+error, "a supertrait bound names the trait's parameters bare, and [Pair T T] is
+not one". Traits that reach each other have one report for each group, such as
+"supertrait cycle Above -> Below -> Above". What counts on such a supertrait is
+quiet, and nothing follows it.
+
+So the supertraits of a bound always come to an end, and a bound brings all of
+them into scope. Before, a program with a chain of 70 traits was refused, since
+the last ones were left out. There is still a limit, of 4096 goals. Traits can
+hand on their parameters in another order, and eight parameters have 40320.
 
 ### A main that is no fn literal
 
@@ -1193,7 +1204,7 @@ One commit or a few for each, with a test that fails before the fix.
       it.
 - [x] [Every supertrait of an impl](#every-supertrait-of-an-impl). Take the
       sentence on it out of Checks left for later in `compiler/README.md`.
-- [ ] [Supertraits that are not bare, or go in a
+- [x] [Supertraits that are not bare, or go in a
       cycle](#supertraits-that-are-not-bare-or-go-in-a-cycle). Take
       `#supertrait_bare_parameters` and `#supertrait_cycles` out of the same
       list there.
@@ -2061,3 +2072,12 @@ Neither blocks a step.
 - 2026-12-24, a cycle of supertraits through modules that import each other:
   Inferred: it has its report beside the one on the imports (mirrors a cycle of
   aliases or defines there).
+- 2026-12-24, the limit on the goals of a bound: considered (a) none, since they
+  come to an end now, and (b) a higher one. Chose (b), as traits that trade many
+  parameters round have too many. Inferred: it is 4096 (mirrors the other limits
+  in `compiler/README.md`). A supertrait beyond it is not proved, so no wrong
+  program is accepted.
+- 2026-12-24, how the goals of a bound are found: by where each argument comes
+  from, and no longer by comparing each goal with all others. That took more
+  than a minute for seven parameters over 25 traits, even with the limit, and
+  takes less than a second now.
