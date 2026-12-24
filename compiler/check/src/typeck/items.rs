@@ -270,14 +270,6 @@ impl<'a> Checker<'a> {
         ps
     }
 
-    pub(super) fn trait_header_params(&mut self, t: ItemId) {
-        self.adt_params(t);
-    }
-
-    pub(super) fn traits_params(&mut self, t: ItemId) -> Vec<ParamId> {
-        self.adt_params(t)
-    }
-
     /// A struct's or enum's fields (`#struct_fields`, `#variant_fields`).
     pub(super) fn adt_info(&mut self, id: ItemId) -> &AdtInfo {
         if !self.adts.contains_key(&Adt::Item(id)) {
@@ -605,6 +597,7 @@ impl<'a> Checker<'a> {
 
     // ---- traits (#trait_declarations) ----
 
+    /// A trait, read once, or None while its supertraits are being read.
     pub(super) fn trait_info(&mut self, t: ItemId) -> Option<&TraitInfo> {
         if self.traits.contains_key(&t) {
             return self.traits.get(&t);
@@ -613,32 +606,56 @@ impl<'a> Checker<'a> {
             return None;
         }
         self.trait_state.insert(t, true);
-        let params = self.adt_params(t);
-        let module = self.res.item(t).module;
-        let AstItem::Trait {
-            given,
-            supertraits,
-            entries,
-            ..
-        } = &self.item_ast(t).kind
-        else {
-            unreachable!()
-        };
-        let mut path = self.module_path(module);
+        let mut path = self.module_path(self.res.item(t).module);
         if syntax::prelude::is_prelude(&path) {
             path.clear();
         }
         path.push(self.res.item(t).name.clone());
-        let path = path.join("::");
-        let info = self.in_fresh_ctx(module, |c| {
+        let inputs = self.trait_inputs(t);
+        let (supertraits, held) = self.supertraits(t);
+        // the supertraits are facts for the methods (#method_is_generic,
+        // #supertraits_implied), also for those of a trait that is read
+        // on the way and names this one
+        let info = TraitInfo {
+            item: t,
+            path: path.join("::"),
+            params: self.adt_params(t),
+            inputs,
+            supertraits,
+            methods: Vec::new(),
+        };
+        self.traits.insert(t, info);
+        let methods = self.methods(t, held);
+        let info = self.traits.get_mut(&t)?;
+        info.methods = methods;
+        Some(info)
+    }
+
+    /// Runs `f` with a fresh context for a trait, whose parameters it is given.
+    fn in_trait<T>(&mut self, t: ItemId, f: impl FnOnce(&mut Self, &[ParamId]) -> T) -> T {
+        let params = self.adt_params(t);
+        self.in_fresh_ctx(self.res.item(t).module, |c| {
             for p in &params {
                 let n = c.params.name(*p).to_string();
                 c.cx.param_names.push(n);
             }
+            f(c, &params)
+        })
+    }
+
+    /// How many parameters of a trait are inputs ([`TraitInfo::inputs`]).
+    fn trait_inputs(&mut self, t: ItemId) -> usize {
+        let AstItem::Trait { given, .. } = &self.item_ast(t).kind else {
+            unreachable!()
+        };
+        self.in_trait(t, |c, params| {
             // #given_list
             let mut inputs = params.len();
             if !given.is_empty() {
-                let names: Vec<String> = params.iter().map(|p| c.params.name(*p).to_string()).collect();
+                let names: Vec<String> = params
+                    .iter()
+                    .map(|p| c.params.name(*p).to_string())
+                    .collect();
                 // name resolution reports a name that is no parameter, and the
                 // header one that it has twice. Which parameters were meant is
                 // not known then
@@ -658,11 +675,7 @@ impl<'a> Checker<'a> {
                 let first = names.iter().take_while(is_named).count();
                 if distinct && !names.is_empty() && first == names.len() {
                     clear = false;
-                    c.error(
-                        category::TYPE,
-                        given[0].span,
-                        "given names every parameter",
-                    );
+                    c.error(category::TYPE, given[0].span, "given names every parameter");
                 } else if clear && first < named.len() {
                     clear = false;
                     c.error(
@@ -673,6 +686,17 @@ impl<'a> Checker<'a> {
                 }
                 inputs = if clear { first } else { 0 };
             }
+            inputs
+        })
+    }
+
+    /// The supertraits of a trait, and what they write, which is checked once
+    /// the trait's own bound is in scope.
+    fn supertraits(&mut self, t: ItemId) -> (Vec<Goal>, Vec<(Written, Span)>) {
+        let AstItem::Trait { supertraits, .. } = &self.item_ast(t).kind else {
+            unreachable!()
+        };
+        self.in_trait(t, |c, params| {
             let mut sups = Vec::new();
             let mut held = Vec::new();
             for b in supertraits {
@@ -680,28 +704,27 @@ impl<'a> Checker<'a> {
                     if !c.no_expression(&g.args, &b.args, A_BOUND) {
                         held.extend(values);
                     }
-                    sups.extend(super::refused_goal(&params, &g));
+                    sups.extend(super::refused_goal(params, &g));
                     sups.push(g);
                 } else {
-                    sups.push(c.wrong_bound(&params, b));
+                    sups.push(c.wrong_bound(params, b));
                 }
             }
+            (sups, held)
+        })
+    }
+
+    /// The methods of a trait whose supertraits have been read. `held` is what
+    /// those write.
+    fn methods(&mut self, t: ItemId, held: Vec<(Written, Span)>) -> Vec<MethodInfo> {
+        let AstItem::Trait { entries, .. } = &self.item_ast(t).kind else {
+            unreachable!()
+        };
+        self.in_trait(t, |c, params| {
             let own: Goal = Goal {
                 tr: TraitRef::Item(t),
-                args: ty::param_args(&params),
+                args: ty::param_args(params),
             };
-            // the supertraits are facts for the methods (#method_is_generic,
-            // #supertraits_implied), also for those of a trait that is read
-            // on the way and names this one
-            let mut info = TraitInfo {
-                item: t,
-                path,
-                params: params.clone(),
-                inputs,
-                supertraits: sups,
-                methods: Vec::new(),
-            };
-            c.traits.insert(t, info.clone());
             c.push_bound(own.clone());
             for (w, span) in held {
                 c.written(w, span);
@@ -760,7 +783,7 @@ impl<'a> Checker<'a> {
                     );
                     continue;
                 }
-                let mut forall = params.clone();
+                let mut forall = params.to_vec();
                 forall.extend(fty.forall.iter().copied());
                 let mut bounds = vec![own.clone()];
                 bounds.extend(fty.bounds.iter().cloned());
@@ -777,11 +800,8 @@ impl<'a> Checker<'a> {
                     auto,
                 });
             }
-            info.methods = methods;
-            info
-        });
-        self.traits.insert(t, info);
-        self.traits.get(&t)
+            methods
+        })
     }
 
     /// The method a trait's method item is, with its trait.

@@ -1336,8 +1336,7 @@ impl<'a> Checker<'a> {
         let what = name_text(&b.trait_name);
         match nr.res {
             Res::Item(t) if self.res.item(t).kind == ItemKind::Trait => {
-                self.trait_header_params(t);
-                let ps = self.traits_params(t);
+                let ps = self.adt_params(t);
                 let kinds = self.param_kinds(&ps);
                 let mut inputs = ps.len();
                 if header && let Some(info) = self.trait_info(t) {
