@@ -1039,6 +1039,89 @@ fn what_has_a_generic_type_takes_no_type_arguments() {
 }
 
 #[test]
+fn what_the_arguments_can_settle_counts_the_bounds() {
+    // #settled_by_arguments, #bounds_settle_outputs: a parameter with a generic
+    // type is told whether its arguments can settle what is open. They do so
+    // through a bound too, and not where a type has a value parameter only in
+    // an expression
+    let items = "(trait [Open T Out] given T open : [T -> Out])
+(impl [Open u8 string] open = {fn |x : u8 -> string| \"u\"})
+(trait [Conv L R Out] given L R conv : [L R -> Out])
+(impl [Conv string bool u8] conv = {fn |x : string y : bool -> u8| 1})";
+    let reports = |ty: &str, used: &str| {
+        let t = typed(&format!(
+            "{items}\n(define h = {{fn |g : {ty} xs : [Array u8 1] ys : [Array u8 0] -> Unit| (do {used} ())}})"
+        ));
+        t.reports
+    };
+    let only = |names: &str| {
+        format!(
+            "nothing settles {names}; g takes no type arguments, so only its arguments can settle {names}"
+        )
+    };
+    let never = |names: &str, hidden: &str| {
+        format!(
+            "nothing settles {names}; g takes no type arguments, and no argument can settle {hidden}"
+        )
+    };
+    let value = |names: &str| {
+        format!("nothing settles {names}; g takes no type arguments, so it can only be called")
+    };
+    let first = "[[forall U T with [Open T U]] T -> U]";
+    let late = "[[forall B D C A with [Conv C D A] [Open B C]] C B D -> A]";
+    let sum = "[[forall (N : usize)] [Array u8 (+ N 1)] -> u8]";
+    let both = "[[forall (N : usize)] [Array u8 (+ N 1)] [Array u8 N] -> u8]";
+    let table = [
+        // an output that stands before its input
+        (first, "(let a = g)", value("T")),
+        (first, "(g (panic))", only("T")),
+        // C is known in time from an argument, not from [Open B C]
+        (late, "(g (panic) 1_u8 (panic))", only("D or A")),
+        (late, "(g \"s\" 1_u8 (panic))", only("D")),
+        // a value parameter in an expression
+        (sum, "(g (panic))", never("N", "N")),
+        (
+            "[[forall (N : usize)] [Array u8 (max N 3)] -> u8]",
+            "(g (panic))",
+            never("N", "N"),
+        ),
+        (both, "(g (panic) (panic))", only("N")),
+        // an input that only a generic function type names, and its output
+        (
+            "[[forall U T with [Open T U]] [[forall X] X -> T] -> U]",
+            "(g (panic))",
+            never("T", "T"),
+        ),
+        // one of each
+        (
+            "[[forall U T V with [Open T U]] T -> [Pair U V]]",
+            "(g (panic))",
+            never("T or V", "V"),
+        ),
+    ];
+    for (ty, used, message) in table {
+        assert_eq!(
+            reports(ty, used),
+            [format!("src/main.tsc:5: error (type): {message}")],
+            "{ty} {used}"
+        );
+    }
+    // the arguments that settle them
+    for (ty, used) in [
+        (first, "(g 1_u8)"),
+        (late, "(g \"s\" 1_u8 true)"),
+        (both, "(g xs ys)"),
+    ] {
+        assert_eq!(reports(ty, used), [""; 0], "{ty} {used}");
+    }
+    // and one that can't
+    assert_eq!(
+        reports(sum, "(g xs)")[0],
+        format!("src/main.tsc:5: error (type): {}", never("N", "N"))
+    );
+}
+
+#[test]
 fn a_generic_fn_has_no_fields() {
     // #dot_field_read: a let-bound generic fn, a generic fn's own name and a
     // define have the same error, with type arguments after the field or

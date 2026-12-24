@@ -12,7 +12,7 @@ use syntax::ast::{self, Arg, ExprKind as AstExpr};
 use syntax::diag::category;
 
 use super::expr::{FnMaker, a, builtin_adt, ctor_ty, generic_closure};
-use super::lookup::{Open, Proved};
+use super::lookup::{self, Open, Proved};
 use super::{Checker, SigParam, name_text};
 use crate::builtins::{BuiltinId, BuiltinKind};
 use crate::ir::{self, Callee, ExprKind as E, FnRef};
@@ -29,10 +29,10 @@ pub(super) enum TypeArgs<'t> {
     After(&'t str),
     /// Only once it is bound: a fn literal has no name (`#dot_left_side`).
     OnceBound,
-    /// Not at all: the name of a value with a generic type, and the types of
-    /// its parameters, whose arguments may settle the rest
-    /// (`#open_generic_function_values`).
-    Never(&'t str, &'t [Ty]),
+    /// Not at all: the name of a value with a generic type
+    /// (`#open_generic_function_values`), and those of its type parameters that
+    /// an argument can settle by itself (`#settled_by_arguments`).
+    Never(&'t str, &'t HashSet<ParamId>),
 }
 
 impl<'t> TypeArgs<'t> {
@@ -464,11 +464,12 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The message for type parameters that a type argument must give
-    /// (`#unsettled_type_parameter`). `args` has what is known of the callee's
-    /// type arguments, and each missing parameter as itself. What to write ends at
-    /// the last of those that no bound settles once the others are given
-    /// ([`Checker::asked`], which also says what `bounds` are).
+    /// The message for the type parameters that are missing where a function is
+    /// used (`#unsettled_type_parameter`). `args` has what is known of its type
+    /// arguments, and each open parameter as itself. `bounds` are as they are
+    /// declared: the order in which they settle outputs matters. What a bound
+    /// settles once the rest is given is not named ([`Checker::asked`],
+    /// [`Checker::fewest`]).
     pub(super) fn unsettled_message(
         &self,
         targs: TypeArgs,
@@ -476,7 +477,34 @@ impl<'a> Checker<'a> {
         bounds: &[Goal],
         open: &Open,
     ) -> String {
-        let missing = self.asked(bounds, open);
+        let names = match targs {
+            TypeArgs::Never(_, by_args) => {
+                let never = self.beyond_arguments(by_args, bounds, open);
+                let (hidden, rest): (Vec<_>, Vec<_>) =
+                    open.missing.iter().partition(|p| never.contains(p));
+                let before: HashSet<ParamId> = open.before.iter().copied().collect();
+                let beyond = before.difference(by_args).copied().collect();
+                let hidden = self.fewest(bounds, &beyond, &hidden, |_| true);
+                let rest = self.fewest(bounds, &before, &rest, |p| by_args.contains(p));
+                let mut names = open.missing.clone();
+                names.retain(|p| hidden.contains(p) || rest.contains(p));
+                names
+            }
+            _ => self.asked(bounds, open).to_vec(),
+        };
+        self.advice(targs, args, bounds, open, &names)
+    }
+
+    /// The message that says that nothing settles `missing`, and what to do. The
+    /// rest is as in [`Checker::unsettled_message`].
+    pub(super) fn advice(
+        &self,
+        targs: TypeArgs,
+        args: &[GArg],
+        bounds: &[Goal],
+        open: &Open,
+        missing: &[ParamId],
+    ) -> String {
         let names = self.or_names(missing);
         let text = match targs {
             TypeArgs::After(text) => text,
@@ -485,14 +513,10 @@ impl<'a> Checker<'a> {
                     "nothing settles {names}; type arguments follow a name, so bind the fn first"
                 );
             }
-            TypeArgs::Never(what, params) => {
-                let mut free = HashSet::new();
-                params.iter().for_each(|t| t.free_params(&mut free));
-                let hidden: Vec<ParamId> = missing
-                    .iter()
-                    .copied()
-                    .filter(|p| !free.contains(p))
-                    .collect();
+            TypeArgs::Never(what, by_args) => {
+                let never = self.beyond_arguments(by_args, bounds, open);
+                let mut hidden = missing.to_vec();
+                hidden.retain(|p| never.contains(p));
                 let then = match hidden.is_empty() {
                     true => format!("so only its arguments can settle {names}"),
                     false => format!("and no argument can settle {}", self.or_names(&hidden)),
@@ -713,9 +737,11 @@ impl<'a> Checker<'a> {
             },
             _ => None,
         };
+        let by_args;
         let takes = match &target {
             Target::Value { generic: false, .. } if accessor.is_none() => {
-                TypeArgs::Never(text, &sig.params)
+                by_args = lookup::settles(&sig.params, &sig.forall);
+                TypeArgs::Never(text, &by_args)
             }
             _ => TypeArgs::of(text),
         };

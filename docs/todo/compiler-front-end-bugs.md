@@ -780,7 +780,8 @@ the error. These did not:
 - **A parameter, a field or a define with a generic type** was told to "write g
   [T]", but takes no type arguments ([decided](#decisions)). It can only be
   called, and the message says so. A call that leaves one open says that only
-  its arguments can settle it, or that no argument can.
+  its arguments can settle it, by themselves or through a bound, or that no
+  argument can.
 - **A call of a variant with no fields and several type parameters** said "needs
   its type argument", and not which.
 - **A called accessor** lost the type arguments that were written:
@@ -1898,8 +1899,13 @@ None.
   of it, or fail, nothing is named as open. The same goes for what a call gives.
 - 2026-12-23, a call of such a name that leaves a parameter open: Inferred: the
   message says that only its arguments can settle it (mirrors
-  `#settled_by_arguments`), or that no argument can, if no parameter's type
-  names it. Then no call of it works, whatever the caller writes.
+  `#settled_by_arguments`), or that no argument can, neither by itself nor
+  through a bound. Then no call of it works, whatever the caller writes. The
+  first version asked only whether a parameter's type names it. That was wrong
+  both ways: with `[forall U T with [Open T U]]`, an argument for T settles U
+  too, and one for `[Array u8 (+ N 1)]` never settles N. What a bound settles
+  is not named, in any order of the list, as there are no type arguments to
+  write from the left.
 - 2026-12-23, type arguments on such a name: Inferred: they have one report,
   with the whole name, and the arguments of the call are not compared (mirrors
   `args_only` after `given_targs`). A field that is not there is reported

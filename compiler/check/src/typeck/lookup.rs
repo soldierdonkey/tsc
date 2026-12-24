@@ -832,6 +832,18 @@ fn free_params(args: &[GArg]) -> HashSet<ParamId> {
     free
 }
 
+/// Which of `vars` the arguments for `params` settle (`#settled_by_arguments`):
+/// matched with itself, a type binds just those. A value parameter in an
+/// expression is not one, nor is what only a generic function type names.
+pub(super) fn settles(params: &[Ty], vars: &[ParamId]) -> HashSet<ParamId> {
+    let vars: HashSet<ParamId> = vars.iter().copied().collect();
+    let mut named = Subst::new();
+    for t in params {
+        let _ = ty::match_ty(t, t, &vars, &mut named);
+    }
+    named.into_keys().collect()
+}
+
 /// Matches an argument of a header or a bound against a goal's, or against
 /// what lookup found, binding `vars`. Never is a type like any other here
 /// (`#lookup_by_inputs`). An error is a parameter bound twice to different
@@ -912,16 +924,10 @@ impl<'a> Checker<'a> {
             }
         }
         if proved != Proved::No && !open.failed.is_empty() {
-            let failed = Open {
-                missing: forall
-                    .iter()
-                    .copied()
-                    .filter(|p| open.failed.contains(p))
-                    .collect(),
-                failed: HashSet::new(),
-                before: open.before.clone(),
-            };
-            let message = self.unsettled_message(targs, &ty::filled(forall, s), &[], &failed);
+            let mut failed = forall.to_vec();
+            failed.retain(|p| open.failed.contains(p));
+            let args = ty::filled(forall, s);
+            let message = self.advice(targs, &args, bounds, open, &failed);
             self.error(category::TYPE, span, message);
             return Proved::No;
         }
@@ -945,6 +951,53 @@ impl<'a> Checker<'a> {
         };
         let k = (1..missing.len()).find(enough).unwrap_or(missing.len());
         &missing[..k]
+    }
+
+    /// The fewest of the `missing` type parameters with which the bounds settle
+    /// the rest, where any can be given and not only from the left. `open` is
+    /// what is open before the bounds are read. One that can't be `given` is
+    /// known only once a bound settles it.
+    pub(super) fn fewest(
+        &self,
+        bounds: &[Goal],
+        open: &HashSet<ParamId>,
+        missing: &[ParamId],
+        given: impl Fn(&ParamId) -> bool,
+    ) -> Vec<ParamId> {
+        let mut out = missing.to_vec();
+        let last = missing.iter().rev();
+        // what can't be given is left out first: naming it helps less
+        for p in last
+            .clone()
+            .filter(|p| !given(p))
+            .chain(last.filter(|p| given(p)))
+        {
+            let rest: Vec<ParamId> = out.iter().copied().filter(|q| q != p).collect();
+            let mut left = open.clone();
+            left.retain(|q| !(rest.contains(q) && given(q)));
+            self.read_bounds(bounds, &mut left);
+            if missing
+                .iter()
+                .all(|q| rest.contains(q) || !left.contains(q))
+            {
+                out = rest;
+            }
+        }
+        out
+    }
+
+    /// The type parameters that no argument can settle, not even through a bound.
+    /// `by_args` are those that one can settle by itself ([`settles`]).
+    pub(super) fn beyond_arguments(
+        &self,
+        by_args: &HashSet<ParamId>,
+        bounds: &[Goal],
+        open: &Open,
+    ) -> HashSet<ParamId> {
+        let mut never: HashSet<ParamId> = open.before.iter().copied().collect();
+        never.retain(|p| !by_args.contains(p));
+        self.read_bounds(bounds, &mut never);
+        never
     }
 
     /// Takes from `open` what the bounds settle, read in order

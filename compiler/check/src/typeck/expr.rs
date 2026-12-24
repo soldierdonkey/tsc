@@ -933,7 +933,9 @@ impl<'a> Checker<'a> {
             // call, a loop or a recur gives. It is no value, also where its
             // bounds settle all of it (#open_generic_function_values)
             _ => {
-                let settles = match self.or_names(self.asked(&f.bounds, &open)) {
+                let before = f.forall.iter().copied().collect();
+                let named = self.fewest(&f.bounds, &before, &open.missing, |_| true);
+                let settles = match self.or_names(&named) {
                     names if names.is_empty() => String::new(),
                     names => format!("nothing settles {names}; "),
                 };
