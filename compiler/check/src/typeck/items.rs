@@ -12,7 +12,7 @@ use syntax::diag::category;
 
 use super::expr::join_path;
 use super::lookup;
-use super::{A_BOUND, Checker, LocalTy, Values, Written, fn_segments, name_text};
+use super::{A_BOUND, Checker, LocalTy, Values, Written, fn_segments};
 use crate::builtins::BuiltinKind;
 use crate::ir;
 use crate::resolve::{ItemId, ItemKind, LocalId, ModuleId, Res};
@@ -959,27 +959,29 @@ impl<'a> Checker<'a> {
                 Some(f) => c.forall(f),
                 None => (Vec::new(), Vec::new()),
             };
+            // #lt_le_built_in: its arguments are not what is wrong
+            if let Some(Res::Builtin(b)) = c.res.name(&header.trait_name).map(|n| n.res)
+                && b.kind() == BuiltinKind::Bound
+            {
+                c.error(
+                    category::IMPL,
+                    header.span,
+                    format!("{} is built in; a program writes no impl of it", b.name()),
+                );
+                return Err(None);
+            }
             let Some((goal, held)) = c.lower_bound(header, true) else {
-                return Err(c.wrong_header(header).map(|header| ImplInfo {
+                return Err(Some(ImplInfo {
                     item: id,
                     forall: fa,
                     bounds,
-                    header,
+                    header: c.wrong_header(header),
                     entries: HashMap::new(),
                     refused: true,
                 }));
             };
             let TraitRef::Item(t) = goal.tr else {
-                // #lt_le_built_in
-                c.error(
-                    category::IMPL,
-                    header.span,
-                    format!(
-                        "{} is built in; a program writes no impl of it",
-                        name_text(&header.trait_name)
-                    ),
-                );
-                return Err(None);
+                unreachable!("lower_bound gives a trait, and Lt and Le are out")
             };
             // #impl_parameters_in_header
             let mut free = HashSet::new();
@@ -1051,17 +1053,14 @@ impl<'a> Checker<'a> {
     /// nothing for, so that the goals it may have been meant to prove are quiet.
     /// If its name is no trait's, what it says of its types still counts. If
     /// their number is wrong, which one is for which parameter is not known.
-    /// None if it is Lt or Le, which no impl proves.
-    fn wrong_header(&mut self, header: &ast::Bound) -> Option<Goal> {
-        match self.res.name(&header.trait_name).map(|n| n.res) {
-            Some(Res::Item(t)) if self.res.item(t).kind == ItemKind::Trait => {
-                return Some(Goal {
-                    tr: TraitRef::Item(t),
-                    args: vec![GArg::Ty(Ty::Error); self.adt_params(t).len()],
-                });
-            }
-            Some(Res::Builtin(b)) if b.kind() == BuiltinKind::Bound => return None,
-            _ => {}
+    fn wrong_header(&mut self, header: &ast::Bound) -> Goal {
+        if let Some(Res::Item(t)) = self.res.name(&header.trait_name).map(|n| n.res)
+            && self.res.item(t).kind == ItemKind::Trait
+        {
+            return Goal {
+                tr: TraitRef::Item(t),
+                args: vec![GArg::Ty(Ty::Error); self.adt_params(t).len()],
+            };
         }
         // The right trait may prove a - in them, or have a value where a type is
         // written. Its own name may be among them, as in [Rod Shape]
@@ -1073,7 +1072,7 @@ impl<'a> Checker<'a> {
         }
         self.cx.values = outer;
         let tr = TraitRef::Error;
-        Some(Goal { tr, args })
+        Goal { tr, args }
     }
 
     fn names_trait(&self, a: &ast::Type) -> bool {

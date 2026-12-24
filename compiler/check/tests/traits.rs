@@ -64,22 +64,44 @@ fn an_impl_gives_every_required_method_at_its_type() {
 #[test]
 fn an_impl_whose_header_fails_is_reported_once() {
     // #lt_le_built_in, #generic_type_use, #no_reused_type_parameters: also
-    // where its forall list has an error of its own
+    // where its forall list has an error of its own. One of Lt or Le is wrong
+    // whatever its arguments are
     let t = typed(
         "(struct [V (N : usize)] |n : usize|)
 (trait [Leng T (N : usize)] given T)
 (impl [Lt 5 3])
 (impl [forall (N : usize)] [Leng [V N]])
 (impl [forall T T] [Leng [List T]])
-(impl [Leng u8 5])",
+(impl [Leng u8 5])
+(impl [Lt 1])
+(impl [Le 1 2 3])
+(impl [Lt true 3])
+(impl [forall T] [Le T 3])
+(impl [forall T T] [Lt 1 2])
+(impl [Lt nope 3])
+(impl [Lt (- 1 2) 3])",
     );
+    let built_in = |line: usize, name: &str| {
+        format!(
+            "src/main.tsc:{line}: error (impl): {name} is built in; a program writes no impl of it"
+        )
+    };
     assert_eq!(
         t.reports,
         [
-            "src/main.tsc:3: error (impl): Lt is built in; a program writes no impl of it",
+            "src/main.tsc:12: error (name): nope is not bound",
+            &built_in(3, "Lt"),
             "src/main.tsc:4: error (type): Leng takes two type arguments",
             "src/main.tsc:5: error (type): T is already a type parameter here",
             "src/main.tsc:5: error (type): Leng takes two type arguments",
+            &built_in(7, "Lt"),
+            &built_in(8, "Le"),
+            &built_in(9, "Lt"),
+            &built_in(10, "Le"),
+            "src/main.tsc:11: error (type): T is already a type parameter here",
+            &built_in(11, "Lt"),
+            &built_in(12, "Lt"),
+            &built_in(13, "Lt"),
         ]
     );
 }
