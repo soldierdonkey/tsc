@@ -1028,6 +1028,41 @@ fn what_has_a_generic_type_takes_no_type_arguments() {
 }
 
 #[test]
+fn a_generic_fn_has_no_fields() {
+    // #dot_field_read: a let-bound generic fn, a generic fn's own name and a
+    // define have the same error, with type arguments after the field or
+    // without
+    let literal = "{fn [forall T X] |x : T -> T| x}";
+    for used in [
+        "(let d = c.foo)",
+        "(let d = c.foo [u8])",
+        "(let d = c.foo [u8] [i32])",
+        "(let d = c.foo [u8] [i32] [i32])",
+        "(c.foo [u8] [i32] 1)",
+        "(c.foo 1)",
+        "(c.foo.0 [u8] 1)",
+        "(c.foo.bar [u8])",
+    ] {
+        let want = ["src/main.tsc:2: error (type): a [[forall T X] T -> T] has no field foo"];
+        let let_bound = typed(&format!(
+            "(define f = {{fn |-> Unit| (do (let c = {literal})\n{used} ())}})"
+        ));
+        assert_eq!(let_bound.reports, want, "{used}");
+        let define = typed(&format!(
+            "(define c = {literal})\n(define f = {{fn |-> Unit| (do {used} ())}})"
+        ));
+        assert_eq!(define.reports, want, "{used}");
+    }
+    let t = typed(
+        "(define a = {fn go [forall T] |x : T n : u8 -> T| (if (== n 0_u8) x (go.zz [T] x 0_u8))})",
+    );
+    assert_eq!(
+        t.reports,
+        ["src/main.tsc:1: error (type): a [[forall T] T u8 -> T] has no field zz"]
+    );
+}
+
+#[test]
 fn a_generic_fn_can_be_bound_and_called() {
     // #unsettled_type_parameter: none of these uses one as a value.
     // #generic_function_type: a parameter or a field can have such a type

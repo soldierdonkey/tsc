@@ -376,7 +376,8 @@ impl<'a> Checker<'a> {
                     ty: info.ty.clone(),
                     span: head_span,
                 };
-                if info.generic && !targs.is_empty() {
+                // with a field after it, the error is that a fn has none
+                if info.generic && !targs.is_empty() && rest.is_empty() {
                     let Ty::Fn(f) = &info.ty else { unreachable!() };
                     return self.instantiate(local, f, &what, targs, span);
                 }
@@ -385,13 +386,12 @@ impl<'a> Checker<'a> {
             Res::Item(id) => match self.res.item(id).kind {
                 ItemKind::Define { is_fn } => {
                     let t = self.define_type(id, span);
-                    if is_fn {
+                    if is_fn && rest.is_empty() {
                         let Ty::Fn(f) = &t else {
                             return ir::Expr::error(span);
                         };
                         let f = (**f).clone();
-                        let v = self.func_value(FnMaker::Define(id), &f, &what, targs, head_span);
-                        return self.with_fields(v, rest);
+                        return self.func_value(FnMaker::Define(id), &f, &what, targs, head_span);
                     }
                     ir::Expr {
                         kind: E::Global(id),
