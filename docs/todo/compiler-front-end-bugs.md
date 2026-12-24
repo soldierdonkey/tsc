@@ -2279,8 +2279,10 @@ None blocks a step.
 - 2026-12-24, brackets where a function type is wanted, as in
   `(trait [Q T] q : [u8])` and `(define main : [Unit] = ...)`: Inferred: that
   the type is no function type is the one report, since a function type is
-  written in brackets (mirrors the Note on a value in the wrong bracket). If an
-  annotation and its value differ, as in `(define x : [u8] = "s")`, both reports
-  stay: correcting one leaves the other.
+  written in brackets (mirrors the Note on a value in the wrong bracket). An
+  alias of another function type, as in `(define main : [M] = ...)` with
+  `(type M = [u8 -> u8])`, has both reports: with the alias corrected, its
+  brackets are still wrong. If an annotation and its value differ, as in
+  `(define x : [u8] = "s")`, both reports stay: correcting one leaves the other.
 - 2026-12-24, the category of the report: Inferred: `type` (mirrors "takes no
   type arguments"; `bracket` is for ( ) and { }, `#wrong_bracket`).

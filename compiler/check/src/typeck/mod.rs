@@ -503,7 +503,7 @@ impl<'a> Checker<'a> {
             && main
             && !self.main_fits(&t, a.span)
         {
-            self.take_back_type_brackets(a);
+            self.take_back_type_brackets(a, &t);
             t = Ty::Error;
         }
         if !self.define_values.contains_key(&id) {
@@ -1588,9 +1588,14 @@ impl<'a> Checker<'a> {
     }
 
     /// Takes back the report on the brackets around a type's name, where a
-    /// function type is wanted and that type is none. One is written in [ ], so
-    /// the brackets are right there, and the type is the one mistake.
-    fn take_back_type_brackets(&mut self, t: &ast::Type) {
+    /// function type is wanted and `ty`, the type that `t` names, is none. One is
+    /// written in [ ], so the brackets are right there, and the type is the one
+    /// mistake. Around an alias of another function type they are wrong still
+    /// (`#no_bracketed_names`), so the report stays.
+    fn take_back_type_brackets(&mut self, t: &ast::Type, ty: &Ty) {
+        if ty.is_fn() {
+            return;
+        }
         let about = |d: &Diagnostic| d.category == category::TYPE && Some(d.span) == t.brackets;
         if let Some(i) = self.diags.iter().rposition(about) {
             self.diags.remove(i);

@@ -817,7 +817,7 @@ impl<'a> Checker<'a> {
                             Ty::Error => continue,
                             other => {
                                 // #trait_body
-                                c.take_back_type_brackets(ty);
+                                c.take_back_type_brackets(ty, &other);
                                 let shown = c.show(&other);
                                 c.error(
                                     category::TYPE,

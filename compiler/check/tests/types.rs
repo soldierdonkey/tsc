@@ -281,6 +281,10 @@ fn a_type_that_takes_no_arguments_has_no_brackets() {
         ("(define f = {fn |x : [List [[E]]] -> Unit| ()})", "E"),
         ("(define x : [B] = 1)", "B"),
         ("(define f : [F] = {fn |x : u8 -> u8| x})", "F"),
+        (
+            "(type M = [-> Unit]) (define main : [M] = {fn |-> Unit| ()})",
+            "M",
+        ),
         ("(define f = {fn |-> [Unit]| ()})", "Unit"),
         ("(define f = {fn |-> [Never]| (panic)})", "Never"),
         ("(define x : [ParseError] = (panic))", "ParseError"),
@@ -322,6 +326,13 @@ fn a_type_that_takes_no_arguments_has_no_brackets() {
         ("(define f : [u8] = {fn |-> u8| 1})", "2 type_mismatch"),
         ("(type Q = [[u8] -> [u8]])", "2 type"),
         ("(trait [Q T] with [Show [u8]])", "2 type"),
+        // a function type is wanted, and the alias of another one needs no
+        // brackets either
+        ("(define main : [F] = {fn |-> Unit| ()})", "2 type_mismatch"),
+        (
+            "(type M = F) (define main : [[M]] = {fn |-> Unit| ()})",
+            "2 type_mismatch",
+        ),
     ] {
         let t = typed(&format!("{items}{text}"));
         assert_errors(&t, &["2 type", other]);
