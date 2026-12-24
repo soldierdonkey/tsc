@@ -126,11 +126,14 @@ pub fn check_example(project: &Project, module: usize, ex: &Example) -> ExampleP
             docs: Default::default(),
         });
     }
+    // what was wrong with the text of the example, and with the project's
+    let mut diagnostics = ex.code_errors.clone();
+    diagnostics.extend(project.diagnostics.iter().cloned());
     let program = Project {
         dir: project.dir.clone(),
         sources: project.sources.clone(),
         modules,
-        diagnostics: Vec::new(),
+        diagnostics,
         example: Some(module),
     };
     let mid = ModuleId(module as u32);
@@ -168,10 +171,9 @@ pub fn check_example(project: &Project, module: usize, ex: &Example) -> ExampleP
 
     // #errors_stated: every error on a line whose error: states it, and
     // every error: met by an error on its line
-    let errors: Vec<&Diagnostic> = ex
-        .code_errors
+    let errors: Vec<&Diagnostic> = checked
+        .diagnostics
         .iter()
-        .chain(&checked.diagnostics)
         .filter(|d| d.is_error())
         .collect();
     let stated_errors: Vec<(usize, &str, Span)> = ex

@@ -777,3 +777,61 @@ fn the_main_of_an_example_main_has_any_type() {
          0 passed, 1 failed\n"
     );
 }
+
+#[test]
+fn a_project_whose_text_is_wrong_fails_its_examples() {
+    // #example_checking: an example is compiled with its module, so it fails
+    // with an error in the module's text as it does with one in its types. It
+    // is not run: this one crashed the interpreter
+    let example = ";: example main:\n;:   (inc 1)  ; returns: 2\n";
+    let main = "(define main = {fn |-> Unit| ()})\n";
+    let wrong = "(define inc = {fn |x : u8 -> u8| (+ x ^two)})\n";
+    let want = "error (syntax): expected a value, found ^\n0 passed, 1 failed\n";
+    let r = report(&format!("{example}{wrong}{main}"));
+    assert_eq!(r, format!("src/main.tsc:3: {want}"));
+    // also in another module, as with any error there
+    let inc = "(define inc = {fn |x : u8 -> u8| (+ x 1_u8)})\n";
+    let project = common::project(&[
+        ("main", &format!("(mod lib::util)\n{example}{inc}{main}")),
+        ("lib::util", wrong),
+    ]);
+    assert_eq!(
+        test(&project).render(),
+        format!("src/lib/util.tsc:1: {want}")
+    );
+}
+
+#[test]
+fn an_error_in_an_examples_code_is_its_own() {
+    // #errors_stated: an error in its text or in its values has one report,
+    // which an error: may state
+    let main = "(define main = {fn |-> Unit| ()})\n";
+    let no_output = "(loop |i : u8 = 1| i)";
+    let passes = "1 passed, 0 failed\n";
+    for (code, want) in [
+        (
+            format!(";: example main:\n;:   {no_output}  ; error: syntax\n"),
+            passes,
+        ),
+        (
+            format!(";: example:\n;:   (define bad = {no_output})  ; error: syntax\n"),
+            passes,
+        ),
+        (
+            format!(";: example main:\n;:   {no_output}\n"),
+            "src/main.tsc:2: error (syntax): the output type is required: write |... -> T|\n\
+             0 passed, 1 failed\n",
+        ),
+        (
+            ";: example main:\n;:   (debug Lt)  ; error: type\n".to_string(),
+            passes,
+        ),
+        (
+            ";: example main:\n;:   (match 1 ^list => 2 _ => 1)  ; returns: 2\n".to_string(),
+            "src/main.tsc:2: error (name): list cannot be passed as a value; wrap it in a fn\n\
+             0 passed, 1 failed\n",
+        ),
+    ] {
+        assert_eq!(report(&format!("{code}{main}")), want, "{code}");
+    }
+}
