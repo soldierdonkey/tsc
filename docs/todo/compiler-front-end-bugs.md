@@ -2439,6 +2439,19 @@ None. The owner settled the last ones on 2026-12-24
 - 2026-12-25, a fn literal in ( ) where no function is wanted, as in `(define a
   : u8 = (fn |-> Unit| ()))`: Inferred: the type is the one report (mirrors a
   call in ( ) that gives a function, in the same note).
+- 2026-12-25, an argument in the wrong bracket beside "nothing settles T", as in
+  `(q (mk 1))` where q takes a `[Pair T T]` and mk gives a function: Inferred:
+  the report on the bracket goes (mirrors the note on a value in the wrong
+  bracket), but only if nothing is open once that argument is corrected. If
+  something is, both reports stay, since the one on the call may be about that
+  alone: with `|x : [List T] y : T -> [List U]|`, `(q (mk 1))` leaves U open
+  whatever x is. So `|x : [List T] -> [List U]|` keeps both, though "nothing
+  settles T or U" names T too: a report too many is better than a mistake with
+  none. For a parameter that is just T the report on the bracket always stays,
+  since a T may be a function. Two wrong arguments that could each settle T have
+  one report between them: `(q (mk 1) (mk 2))` with
+  `|x : [List T] y : [Pair T T]|` says only "nothing settles T", as with two
+  strings there. Correcting either one gives the other its own report.
 - 2026-12-25, a kind that is none: the uses of its parameter are still checked,
   so it has to stand for some kind. It was always usize, and `(N : Bool)` then
   had a second report at `(f [true])`. Inferred, with no pattern to follow:

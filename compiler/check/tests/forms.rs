@@ -282,6 +282,80 @@ fn a_value_in_the_wrong_bracket_is_reported_once() {
              (define r = {fn [forall T] |g : [T -> T] -> Unit| ()})";
         one(&format!("{fns} (define a = {form})"), &want);
     }
+    // The bracket's report goes only if nothing is open once that argument is
+    // corrected: what is open for another reason says nothing about it
+    let arity = "(arity): y has no default";
+    let nothing =
+        |names: &str, args: &str| format!("(type): nothing settles {names}; write q {args}");
+    for (sig, call, want) in [
+        (
+            "[forall T U] |x : [List T] y : T -> [List U]|",
+            "(q (mk 1))",
+            vec![arity, function, &nothing("U", "[T] [U]")],
+        ),
+        (
+            "[forall T U] |x : [List T] y : [Pair T T] -> [List U]|",
+            "(q (mk 1) (Pair 1 \"a\"))",
+            vec![
+                function,
+                &mismatch("T is both i32 and string from (Pair 1 \"a\")"),
+                &nothing("U", "[T] [U]"),
+            ],
+        ),
+        (
+            "[forall (N : usize) U with [Le 5 N]] |x : [Array u8 N] y : [Array u8 (- N 5)] -> [List U]|",
+            "(q (array 1_u8) (mk 1))",
+            vec![
+                function,
+                &nothing("U", "[1] [U]"),
+                "(impl): [Le 5 1] does not hold",
+            ],
+        ),
+        (
+            "[forall T U] |x : [List T] -> [List U]|",
+            "(q (mk 1))",
+            vec![function, &nothing("T or U", "[T] [U]")],
+        ),
+        // it is open for want of both
+        (
+            "[forall T U] |x : [List T] y : [List U] -> Unit|",
+            "(q (mk 1) (mk 2))",
+            vec![function, function, &nothing("T or U", "[T] [U]")],
+        ),
+        // either one settles T
+        (
+            "[forall T] |x : [List T] y : [Pair T T] -> Unit|",
+            "(q (mk 1) (mk 2))",
+            vec![&nothing("T", "[T]")],
+        ),
+        (
+            "[forall T U] |x : [List T] y : [Pair T U] -> Unit|",
+            "(q (list 1) (mk 2))",
+            vec![&nothing("U", "[i32] [U]")],
+        ),
+        // the N of (+ N 1) is not settled by x
+        (
+            "[forall T (N : usize)] |x : [Array T (+ N 1)] -> Unit|",
+            "(q (mk 1))",
+            vec![function, &nothing("T or N", "[T] [N]")],
+        ),
+        // x settles C, and the bound then T. y settles only T
+        (
+            "[forall C T with [Conv C T]] |x : [List C] y : [Pair T T] -> Unit|",
+            "(q (mk 1) (Pair true true))",
+            vec![&nothing("C", "[C]")],
+        ),
+        (
+            "[forall C T with [Conv C T]] |x : [List C] y : [Pair T T] -> Unit|",
+            "(q \"s\" (mk 1))",
+            vec![function, &nothing("C", "[C]")],
+        ),
+    ] {
+        let q = format!(
+            "(trait [Conv C T] given C) (impl [Conv u8 bool]) (define q = {{fn {sig} (panic \"\")}})"
+        );
+        one(&format!("{q} (define a = {call})"), &want);
+    }
     // each branch has another wrong type
     one(
         "(define a : [-> Unit] = {if true {do {print \"x\"}} 5})",
