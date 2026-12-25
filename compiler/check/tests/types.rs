@@ -620,6 +620,98 @@ fn advice_writes_one_pair_of_brackets() {
 }
 
 #[test]
+fn advice_repeats_a_type_argument_with_no_brackets_that_are_an_error() {
+    // #no_bracketed_names: what is written after a name is in the advice as code
+    // writes it, with no comment and no line break
+    let items = "(type P = [u8 -> u8]) (enum [Tw A B] X Y |a : A|) \
+                 (enum [En (N : usize)] A B |xs : [Array u8 N]|) \
+                 (define two = {fn [forall T] |a : T b : T -> T| a})\n";
+    for (place, written, call) in [
+        (
+            "(define x : [Option u8] = @)",
+            "Option.None [[u8]]",
+            "(Option.None [u8])",
+        ),
+        (
+            "(define x : [Option [List u8]] = @)",
+            "Option.None [[List u8]]",
+            "(Option.None [List u8])",
+        ),
+        (
+            "(define x : [Option [List u8]] = @)",
+            "Option.None [List [u8]]",
+            "(Option.None [List u8])",
+        ),
+        (
+            "(define x : [Option [List u8]] = @)",
+            "Option.None[[ List ; as in [i32]\n  u8 ]]",
+            "(Option.None [List u8])",
+        ),
+        (
+            "(define x : [Option [Array u8 16]] = @)",
+            "Option.None [[Array u8 0x10]]",
+            "(Option.None [Array u8 0x10])",
+        ),
+        (
+            "(define x : [Option P] = @)",
+            "Option.None [[[u8] -> u8]]",
+            "(Option.None [u8 -> u8])",
+        ),
+        (
+            "(define x : [Option [-> P]] = @)",
+            "Option.None [[-> [u8 -> u8]]]",
+            "(Option.None [-> [u8 -> u8]])",
+        ),
+        (
+            "(define x : [Option [[forall T (N : usize) with [PartialEq T] [Lt 0 N]] \
+             T [Array T (+ N 1)] -> T]] = @)",
+            "Option.None [[[forall T (N : [usize]) with [PartialEq [T]] [Lt 0 N]] \
+             T [Array T (+ N 1)] -> T]]",
+            "(Option.None [[forall T (N : usize) with [PartialEq T] [Lt 0 N]] \
+             T [Array T (+ N 1)] -> T])",
+        ),
+        ("(define x : [En 3] = @)", "En.A [3]", "(En.A [3])"),
+        (
+            "(define x : [Tw u8 i32] = @)",
+            "Tw.X [[u8]]",
+            "(Tw.X [u8] [i32])",
+        ),
+        (
+            "(define x : [Tw [List u8] i32] = @)",
+            "Tw.X [[List u8]]",
+            "(Tw.X [List u8] [i32])",
+        ),
+        (
+            "(define x = (two (Option.None [List u8]) @))",
+            "Option.None [[List u8]]",
+            "(Option.None [List u8])",
+        ),
+        (
+            "(define n = @) (define x : [Option [List u8]] = n)",
+            "Option.None [[List u8]]",
+            "(Option.None [List u8])",
+        ),
+        (
+            "(define f = {fn |-> [Option [List u8]]| (do (let n = @) n)})",
+            "Option.None [[List u8]]",
+            "(Option.None [List u8])",
+        ),
+    ] {
+        let t = typed(&format!("{items}{}", place.replace('@', written)));
+        let uncalled = |r: &&String| r.contains("error (uncalled_variant): ");
+        let said: Vec<&String> = t.reports.iter().filter(uncalled).collect();
+        assert_eq!(said.len(), 1, "{written}\n{}", t.reports.join("\n"));
+        let advice = match said[0].strip_suffix(" where n is bound") {
+            Some(said) => said.rsplit_once("; write (n), or "),
+            None => said[0].rsplit_once("; write "),
+        };
+        assert_eq!(advice.map(|a| a.1), Some(call), "{written}\n{}", said[0]);
+        let t = typed(&format!("{items}{}", place.replace('@', call)));
+        assert_eq!(t.reports, [""; 0], "{call}");
+    }
+}
+
+#[test]
 fn a_type_parameter_is_settled_by_the_arguments_only() {
     // #settled_by_arguments, #unsettled_type_parameter
     let t = typed(&format!(

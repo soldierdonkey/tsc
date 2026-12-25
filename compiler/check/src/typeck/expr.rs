@@ -14,7 +14,7 @@ use super::call::{TypeArgs, UNNAMED};
 use super::lookup::Proved;
 use super::{
     Bound, Checker, FnScope, KnownBy, LocalTy, OpenCall, RecurFrame, SigParam, fn_segments,
-    name_text, one_line,
+    name_text,
 };
 use crate::builtins::BuiltinKind;
 use crate::ir::{self, Access, ExprKind as E, FnRef};
@@ -33,26 +33,6 @@ pub(super) fn a(word: &str) -> String {
     } else {
         format!("a {word}")
     }
-}
-
-/// The text of a type argument that is no name, `[List u8]` or `[[List u8]]`, in
-/// one pair of brackets.
-fn in_brackets(arg: &str) -> String {
-    let strip = |t: &str| Some(t.strip_prefix('[')?.strip_suffix(']')?.trim().to_string());
-    // whether the first bracket is closed only by the last
-    let is_pair = |t: &str| {
-        let mut depth = 0;
-        let closed = t.char_indices().find(|(_, c)| {
-            depth += i32::from(*c == '[') - i32::from(*c == ']');
-            depth == 0
-        });
-        closed.is_some_and(|(i, c)| c == ']' && i + 1 == t.len())
-    };
-    let mut arg = arg.to_string();
-    while let Some(inner) = strip(&arg).filter(|t| is_pair(t)) {
-        arg = inner;
-    }
-    arg
 }
 
 /// Joins a path's segments with `::`. A default's segment ends in `::=`,
@@ -122,7 +102,8 @@ impl<'a> Checker<'a> {
     /// values, such as the last item of a do.
     pub(super) fn open_expr(&mut self, e: &'a ast::Expr, want: Option<&Ty>) -> ir::Expr {
         let span = e.span;
-        if e.bracket.is_some() {
+        let has_targs = matches!(&e.kind, AstExpr::Name { type_args, .. } if !type_args.is_empty());
+        if e.bracket.is_some() || has_targs {
             self.forms.insert(span, e);
         }
         let out = match &e.kind {
@@ -969,10 +950,7 @@ impl<'a> Checker<'a> {
             return ir::Expr::error(span);
         }
         let Some(kind) = self.value_kind(a0) else {
-            let found = match &a0.kind {
-                ast::TypeKind::Name(n) => name_text(n),
-                _ => in_brackets(&one_line(&self.src(a0.span))),
-            };
+            let found = self.type_text(a0);
             let noun = self.noun(a0);
             self.error(
                 category::TYPE,
@@ -1149,7 +1127,7 @@ impl<'a> Checker<'a> {
             };
             let bare = self.bare_variant(&v).filter(|_| v.ty.is_fn());
             let uncalled = bare.map(|bare| {
-                let value = one_line(&self.src(v.span));
+                let value = self.as_written(v.span);
                 let variant = bare.bound.map(|(_, bound)| bound.variant);
                 Bound {
                     variant: variant.unwrap_or_else(|| value.as_str().into()),

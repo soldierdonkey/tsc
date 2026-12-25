@@ -727,17 +727,55 @@ impl<'t> Parser<'t, '_> {
                 })
             }
             Some(TokenKind::Open(Delim::Bracket)) => self.bracket_type(),
-            Some(TokenKind::Open(_)) => {
-                // #brackets_wrap_types
-                let span = self.here();
-                self.skip_group();
-                self.error(span, "a type must be in [ ]");
-                Err(())
-            }
+            Some(TokenKind::Open(_)) => self.wrong_type_bracket(false),
             _ => {
                 let found = self.found();
                 self.fail(format!("expected a type, found {found}"))
             }
+        }
+    }
+
+    /// Reports a type in `( )` or `{ }` (`#brackets_wrap_types`). `argument`: a
+    /// value argument may stand here too.
+    fn wrong_type_bracket(&mut self, argument: bool) -> PResult<Type> {
+        let pair = match self.peek() {
+            Some(TokenKind::Open(Delim::Brace)) => "{ }",
+            _ => "( )",
+        };
+        let message = match self.whole_inside(self.pos, argument) {
+            Some(what) => format!("{pair} cannot wrap {what}; write it without them"),
+            None => "a type must be in [ ]".into(),
+        };
+        self.error(self.here(), message);
+        self.skip_group();
+        Err(())
+    }
+
+    /// What the group that opens at `open` holds, if it is a type, or where
+    /// `argument` is true a value argument, that needs no `[ ]` around it.
+    fn whole_inside(&self, open: usize, argument: bool) -> Option<&'static str> {
+        let (first, close) = (open + 1, self.matching[open]);
+        let holds_one = |last: usize| last + 1 == close;
+        match self.toks[first].kind {
+            TokenKind::Ident(_) => {
+                let rest = &self.toks[first + 1..close];
+                let is_path = rest.chunks(2).all(|two| {
+                    matches!(two, [colons, name] if colons.kind
+                        == TokenKind::Punct(Punct::ColonColon)
+                        && matches!(name.kind, TokenKind::Ident(_)))
+                });
+                is_path.then_some("a type")
+            }
+            TokenKind::Number(_) | TokenKind::Bool(_) if argument && holds_one(first) => {
+                Some("a value argument")
+            }
+            TokenKind::Open(delim) if holds_one(self.matching[first]) => match delim {
+                Delim::Bracket => Some("a type"),
+                // (+ N 1)
+                Delim::Paren if argument => Some("a value argument"),
+                _ => self.whole_inside(first, argument),
+            },
+            _ => None,
         }
     }
 
@@ -891,11 +929,7 @@ impl<'t> Parser<'t, '_> {
                     brackets: None,
                 })
             }
-            Some(TokenKind::Open(Delim::Brace)) => {
-                self.skip_group();
-                self.error(span, "a type must be in [ ]");
-                Err(())
-            }
+            Some(TokenKind::Open(Delim::Brace)) => self.wrong_type_bracket(true),
             _ => {
                 let found = self.found();
                 self.fail(format!("expected a type, found {found}"))

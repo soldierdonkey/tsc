@@ -126,6 +126,34 @@ fn brackets_wrap_types() {
         "(do (let xs : (List u32) = (list [u32] 1 2)))",
         "a type must be in [ ]",
     );
+    // one that is whole without brackets needs none
+    for (ty, what) in [
+        ("(u8)", Some("( ) cannot wrap a type")),
+        ("{u8}", Some("{ } cannot wrap a type")),
+        ("((u8))", Some("( ) cannot wrap a type")),
+        ("(geo::Dot)", Some("( ) cannot wrap a type")),
+        ("([List u8])", Some("( ) cannot wrap a type")),
+        ("[List {u8}]", Some("{ } cannot wrap a type")),
+        ("[Array u8 {4}]", Some("{ } cannot wrap a value argument")),
+        (
+            "[Array u8 {(+ 1 2)}]",
+            Some("{ } cannot wrap a value argument"),
+        ),
+        ("()", None),
+        ("(4)", None),
+        ("(u8 -> u8)", None),
+        ("{List u8}", None),
+        ("([List u8] u8)", None),
+        ("[List {List u8}]", None),
+    ] {
+        let want = match what {
+            Some(what) => format!("{what}; write it without them"),
+            None => "a type must be in [ ]".to_string(),
+        };
+        let (_, diags) = parse(&format!("(define x : {ty} = 1)"));
+        let said: Vec<&str> = diags.iter().map(|d| d.message.as_str()).collect();
+        assert_eq!(said, [want], "{ty}");
+    }
     error_with("[list 1 2]", "[ ] cannot wrap an expression");
     let e = expr("{fn [forall (N : usize)] |-> usize| (value_of [(+ N 1)])}");
     let ExprKind::Fn(f) = e.kind else { panic!() };

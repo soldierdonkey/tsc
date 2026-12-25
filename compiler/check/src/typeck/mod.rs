@@ -363,7 +363,8 @@ pub(crate) struct Checker<'a> {
     /// span, with the message for them. It is an error only where the function is
     /// a value (`#unsettled_type_parameter`): a call's arguments may settle them.
     unsettled: HashMap<Span, (String, Vec<ParamId>)>,
-    /// The syntax of each form in brackets that has been checked, by its span.
+    /// The syntax of each form in brackets, and of each name with type arguments,
+    /// that has been checked, by its span.
     forms: HashMap<Span, &'a ast::Expr>,
     /// The bare variants that have that error ([`Checker::name_calls`]).
     open_calls: HashMap<Span, OpenCall>,
@@ -1023,6 +1024,79 @@ impl<'a> Checker<'a> {
             },
             Some(Res::Builtin(b)) => builtin_noun(b.kind()),
             _ => "type",
+        }
+    }
+
+    /// A type or a value argument as code writes it, for a message: what is
+    /// written, on one line, with no comments and no brackets that add nothing.
+    fn type_text(&self, t: &ast::Type) -> String {
+        let all =
+            |ts: &[ast::Type]| -> Vec<String> { ts.iter().map(|t| self.type_text(t)).collect() };
+        match &t.kind {
+            ast::TypeKind::Name(name) => name_text(name),
+            ast::TypeKind::App { head, args } => {
+                format!("[{} {}]", name_text(head), all(args).join(" "))
+            }
+            ast::TypeKind::Fn {
+                forall,
+                params,
+                output,
+            } => {
+                let mut words = Vec::new();
+                words.extend(forall.as_ref().map(|f| self.forall_text(f)));
+                for p in params {
+                    words.push(self.type_text(&p.ty));
+                    words.extend(p.optional.map(|_| "= _".to_string()));
+                }
+                words.push(format!("-> {}", self.type_text(output)));
+                format!("[{}]", words.join(" "))
+            }
+            // as the program writes it: 0x10, 1_000
+            ast::TypeKind::Literal(_) => {
+                let text = one_line(&self.src(t.span));
+                text.trim_matches(['[', ']', ' ']).to_string()
+            }
+            ast::TypeKind::Op { op, operands } => {
+                let mut words = vec![op.name.clone()];
+                words.extend(all(operands));
+                format!("({})", words.join(" "))
+            }
+        }
+    }
+
+    fn forall_text(&self, f: &ast::Forall) -> String {
+        let mut words = vec!["forall".to_string()];
+        words.extend(f.params.iter().map(|p| match p {
+            ast::TypeParam::Type(name) => name.name.clone(),
+            ast::TypeParam::Value { name, kind, .. } => {
+                format!("({} : {})", name.name, self.type_text(kind))
+            }
+        }));
+        if !f.bounds.is_empty() {
+            words.push("with".to_string());
+        }
+        words.extend(f.bounds.iter().map(|b| {
+            let args = b.args.iter().map(|a| format!(" {}", self.type_text(a)));
+            format!("[{}{}]", name_text(&b.trait_name), args.collect::<String>())
+        }));
+        format!("[{}]", words.join(" "))
+    }
+
+    /// A use of a name as code writes it, with its type arguments.
+    fn name_use(&self, name: &ast::Name, type_args: &[ast::Type]) -> String {
+        let mut text = name_text(name);
+        for t in type_args {
+            text.push(' ');
+            text.push_str(&ty::bracketed(self.type_text(t)));
+        }
+        text
+    }
+
+    /// The name used at `span`, as code writes it.
+    fn as_written(&self, span: Span) -> String {
+        match self.forms.get(&span).map(|e| &e.kind) {
+            Some(AstExpr::Name { name, type_args }) => self.name_use(name, type_args),
+            _ => one_line(&self.src(span)),
         }
     }
 
@@ -2225,11 +2299,11 @@ impl<'a> Checker<'a> {
         let AstItem::Define { value, .. } = &self.item_ast(id).kind else {
             return None;
         };
-        let AstExpr::Name { name, .. } = &value.kind else {
+        let AstExpr::Name { name, type_args } = &value.kind else {
             return None;
         };
         let nr = self.res.name(name)?;
-        (nr.parts == name.parts.len()).then(|| (one_line(&self.src(value.span)), nr.res))
+        (nr.parts == name.parts.len()).then(|| (self.name_use(name, type_args), nr.res))
     }
 
     fn fieldless(&self, adt: Adt, variant: usize) -> bool {
@@ -2252,7 +2326,7 @@ impl<'a> Checker<'a> {
     /// the module has no name for, has the name of its parameter, for the reader to
     /// fill in, or _ where that name stands for something.
     fn call_text(&self, e: &ir::Expr, bare: &Bare, want: &Ty) -> String {
-        let written = one_line(&self.src(e.span));
+        let written = self.as_written(e.span);
         let (Ty::Adt(adt, own), Ty::Adt(_, wanted)) = (&bare.ty, want) else {
             return written;
         };
