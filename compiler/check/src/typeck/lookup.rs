@@ -946,7 +946,8 @@ impl<'a> Checker<'a> {
     /// (`#bounds_proved_at_call`). An output the goal already has must be
     /// the one the impl gives (`#type_argument_conflicts`).
     pub(super) fn prove(&mut self, g: &Goal, span: Span) -> bool {
-        self.prove_open(g, &Subst::new(), &Open::default(), span) != Proved::No
+        let mut reported = Vec::new();
+        self.prove_open(g, &Subst::new(), &Open::default(), &mut reported, span) != Proved::No
     }
 
     /// Proves a function's bounds where it is used, at the type arguments
@@ -968,9 +969,10 @@ impl<'a> Checker<'a> {
     ) -> Proved {
         let vars = open.all();
         let mut proved = Proved::Yes;
+        let mut reported = Vec::new();
         for b in bounds {
             if self.inputs_known(b, s, &vars) {
-                proved = proved.min(self.prove_open(b, s, open, span));
+                proved = proved.min(self.prove_open(b, s, open, &mut reported, span));
             }
         }
         if proved != Proved::No && !open.failed.is_empty() {
@@ -979,7 +981,7 @@ impl<'a> Checker<'a> {
             let implied = bounds.iter().flat_map(|b| ty::implied_by(b, &self.traits));
             for b in implied.collect::<Vec<_>>() {
                 if self.inputs_known(&b, s, &vars)
-                    && self.prove_open(&b, s, open, span) == Proved::No
+                    && self.prove_open(&b, s, open, &mut reported, span) == Proved::No
                 {
                     return Proved::No;
                 }
@@ -1121,7 +1123,17 @@ impl<'a> Checker<'a> {
     /// Proves a bound as [`Checker::prove`] does, at the type arguments `s`. An
     /// output may hold open parameters, which take what lookup finds. One that
     /// meets an error type is not proved, and has no report here.
-    fn prove_open(&mut self, b: &Goal, s: &Subst, open: &Open, span: Span) -> Proved {
+    ///
+    /// `reported` has the goals with no proof that are reported at this use, with
+    /// the words. One that another bound needs too is one mistake.
+    fn prove_open(
+        &mut self,
+        b: &Goal,
+        s: &Subst,
+        open: &Open,
+        reported: &mut Vec<(Goal, String)>,
+        span: Span,
+    ) -> Proved {
         let g = &b.subst(s);
         let n = self.inputs_of(g.tr).min(g.args.len());
         let vars = open.all();
@@ -1166,6 +1178,20 @@ impl<'a> Checker<'a> {
             }
             Err(e) => {
                 let (category, message) = self.failure(&e, &vars);
+                if let LookupErr::NoImpl(h) | LookupErr::Repeat(h) | LookupErr::NotProved(h) = e {
+                    // two types can have one name, so the words are not enough
+                    let n = self.inputs_of(h.tr).min(h.args.len());
+                    let same = |(f, words): &(Goal, String)| {
+                        let mut inputs = f.args.iter().zip(&h.args).take(n);
+                        f.tr == h.tr
+                            && *words == message
+                            && inputs.all(|(a, b)| ty::same_arg(a, b, &self.traits))
+                    };
+                    if reported.iter().any(same) {
+                        return Proved::No;
+                    }
+                    reported.push((h, message.clone()));
+                }
                 self.error(category, span, message);
                 Proved::No
             }

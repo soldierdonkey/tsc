@@ -2317,6 +2317,122 @@ fn an_implied_bound_that_fails_is_reported_once() {
 }
 
 #[test]
+fn an_impl_that_two_bounds_need_is_missing_once() {
+    // #bounds_proved_at_call: it is one mistake at a use, though not at two
+    let traits = "(trait [Who T]) (trait [Hey T]) (trait [Op T U] given T)
+(struct [W T] |x : T|) (impl [forall T with [Who T]] [Who [W T]])";
+    let cases = [
+        // (bounds of T, U and V, impls that make it right, the reports)
+        (
+            "[Who T] [Who U]",
+            "(impl [Who i32])",
+            &["i32 has no Who impl"][..],
+        ),
+        (
+            "[Who [W T]] [Who [W U]]",
+            "(impl [Who i32])",
+            &["i32 has no Who impl"],
+        ),
+        (
+            "[Who T] [Who [W T]]",
+            "(impl [Who i32])",
+            &["i32 has no Who impl"],
+        ),
+        // two outputs that are open
+        (
+            "[Op T V] [Op U V] [Op U V]",
+            "(impl [Op i32 u8])",
+            &["i32 has no Op impl"],
+        ),
+        // two traits, or two types
+        (
+            "[Who T] [Hey U]",
+            "(impl [Who i32]) (impl [Hey i32])",
+            &["i32 has no Who impl", "i32 has no Hey impl"],
+        ),
+        (
+            "[Who T] [Who (LIST U)]",
+            "(impl [Who i32]) (impl [Who [List i32]])",
+            &["i32 has no Who impl", "[List i32] has no Who impl"],
+        ),
+    ];
+    for (bounds, impls, says) in cases {
+        let bounds = bounds.replace("(LIST U)", "[List U]");
+        let settle = match bounds.contains('V') {
+            true => "",
+            false => " [Op bool V]",
+        };
+        let program = |impls: &str| {
+            typed(&format!(
+                "{traits} (impl [Op bool bool]) {impls}
+(define g = {{fn [forall T U V with {bounds}{settle}] |x : T y : U -> u8| 1}})
+(define a = (g 1 2))
+(define b = g [i32] [i32])
+(define c = {{fn |-> Unit| (do (let f = {{fn [forall T U V with {bounds}{settle}] |x : T y : U -> u8| 1}}) (f 1 2) ())}})"
+            ))
+        };
+        assert_eq!(program(impls).reports, [] as [&str; 0], "{bounds}");
+        let want: Vec<String> = [4, 5, 6]
+            .iter()
+            .flat_map(|line| {
+                says.iter()
+                    .map(move |s| format!("src/main.tsc:{line}: error (impl): {s}"))
+            })
+            .collect();
+        assert_eq!(program("").reports, want, "{bounds}");
+    }
+    // Lt and Le have no impl. A goal that repeats is no more proved the second
+    // time
+    let t = typed(
+        "(define g = {fn [forall (N : usize) (M : usize) with [Lt 3 N] [Lt 3 M]] |x : [Array u8 N] y : [Array u8 M] -> u8| 1})
+(define a = {fn |x : [Array u8 2] y : [Array u8 2] z : [Array u8 1] -> u8| (do (g x y) (g x z))})
+(define b = {fn [forall (K : usize)] |x : [Array u8 K] -> u8| (g x x)})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:2: error (impl): [Lt 3 2] does not hold",
+            "src/main.tsc:2: error (impl): [Lt 3 2] does not hold",
+            "src/main.tsc:2: error (impl): [Lt 3 1] does not hold",
+            "src/main.tsc:3: error (impl): [Lt 3 K] is not proved",
+        ]
+    );
+    // an output that is written shows in the words, and each needs its own bound
+    let t = typed(
+        "(trait [Op T U] given T)
+(define g = {fn [forall T U V with [Op T U] [Op T V]] |x : T -> u8| 1})
+(define f = {fn [forall T] |x : T -> u8| (g [T] [u8] [string] x)})
+(define h = {fn [forall T] |x : T -> u8| (g x)})",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:3: error (impl): no [Op T u8] bound",
+            "src/main.tsc:3: error (impl): no [Op T string] bound",
+            "src/main.tsc:4: error (impl): no [Op T _] bound",
+        ]
+    );
+}
+
+#[test]
+fn two_types_with_one_name_lack_an_impl_each() {
+    // #bounds_proved_at_call: messages show a type's name without its module
+    let t = typed_files(&[
+        (
+            "main",
+            "(mod geo::a) (mod geo::b) (trait [Who T])
+(define g = {fn [forall T U with [Who T] [Who U]] |x : T y : U -> u8| 1})
+(define c = (g (a::Rod n = 1) (b::Rod n = 1)))
+(define main = {fn |-> Unit| ()})",
+        ),
+        ("geo::a", "(struct Rod |n : i32|)\n(export Rod)\n"),
+        ("geo::b", "(struct Rod |n : i32|)\n(export Rod)\n"),
+    ]);
+    let want = "src/main.tsc:3: error (impl): Rod has no Who impl";
+    assert_eq!(t.reports, [want, want]);
+}
+
+#[test]
 fn advice_leaves_out_what_an_implied_bound_settles() {
     // #unsettled_type_parameter, #bounds_settle_outputs
     follows(
