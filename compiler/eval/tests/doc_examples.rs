@@ -807,15 +807,25 @@ fn an_outcomes_type_has_no_extra_brackets() {
     let text = |lines: &str| {
         format!(
             ";: Gives one.\n;: example main:\n{lines}(define uno = {{fn |-> u8| 1}})\n\
+             (define dos = {{fn |-> [Array u8 2]| (array [u8] 1 2)}})\n\
              (define main = {{fn |-> Unit| ()}})\n"
         )
     };
-    let wrong = "error (type): u8 takes no type arguments; write u8";
-    for line in [
-        ";:   (uno)  ; type: [u8]\n",
-        ";:   (uno)  ; type: [[u8]]\n",
-        ";:   (let a = (uno))  ; a : [u8]\n",
-        ";:   (let a : [u8] = (uno))  ; a : u8\n",
+    let name = "error (type): u8 takes no type arguments; write u8";
+    let value = "error (type): the brackets around 2 add nothing; write 2";
+    let array = "error (type): the brackets around [Array u8 2] add nothing; write [Array u8 2]";
+    for (line, wrong) in [
+        (";:   (uno)  ; type: [u8]\n", name),
+        (";:   (uno)  ; type: [[u8]]\n", name),
+        (";:   (let a = (uno))  ; a : [u8]\n", name),
+        (";:   (let a : [u8] = (uno))  ; a : u8\n", name),
+        (";:   (dos)  ; type: [Array u8 [2]]\n", value),
+        (";:   (dos)  ; type: [[Array u8 2]]\n", array),
+        (";:   (let a = (dos))  ; a : [[[Array u8 2]]]\n", array),
+        (
+            ";:   (let a : [[Array u8 2]] = (dos))  ; a : [Array u8 2]\n",
+            array,
+        ),
     ] {
         let report = test_text(&text(line)).render();
         assert_eq!(report.matches("error (").count(), 1, "{line}{report}");
@@ -825,6 +835,9 @@ fn an_outcomes_type_has_no_extra_brackets() {
     for line in [
         ";:   (uno)  ; type: u8\n",
         ";:   (let a : [u8] = (uno))  ; error: type\n",
+        ";:   (dos)  ; type: [Array u8 2]\n",
+        ";:   (let a : [[Array u8 2]] = (dos))  ; error: type\n",
+        ";:   (let a : [Array u8 [2]] = (dos))  ; error: type\n",
     ] {
         let report = test_text(&text(line));
         assert_eq!(

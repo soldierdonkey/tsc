@@ -45,8 +45,9 @@
 ;;; value arguments #value_arguments
 <Value Argument>  ; a literal, a value parameter, or (<Operator> <Operand> <Operand>...)
 ; - #value_argument_forms A value argument fills a value parameter. It is
-;   written in [ ], like a type argument (#type_arguments): [4], [true],
-;   [N], [(+ N 1)]. It is one of:
+;   written in [ ] after a name in an expression, like a type argument
+;   (#type_arguments): [4], [true], [N], [(+ N 1)]. Inside a type it has no
+;   [ ] of its own: [Array u8 4] (#no_bracketed_names). It is one of:
 ;   - a literal of the parameter's kind, with no suffix: the kind fixes
 ;     the literal's type, so [16_usize] is an error;
 ;   - a value parameter in scope, of the same kind;

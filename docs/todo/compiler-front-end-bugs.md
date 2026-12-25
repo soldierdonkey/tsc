@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 32/36 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 33/36 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -48,14 +48,14 @@ only the spec has to say.
 | [Supertraits that are not bare, or go in a cycle](#supertraits-that-are-not-bare-or-go-in-a-cycle) | Fixed: it was accepted, and might never finish compiling | `typeck/items.rs`, `bare_supertrait`; `typeck/supertraits.rs`, `cut_cycles` |
 | [A main that is no fn literal](#a-main-that-is-no-fn-literal) | Fixed: a valid program crashed the interpreter, and an invalid one was accepted, or crashed it too | `typeck/mod.rs`, `check_define`; `compiler/eval/src/interp.rs`, `run_main` |
 | [Lt or Le outside a bound](#lt-or-le-outside-a-bound) | Fixed: it was accepted, and could crash the interpreter. So was a special form, list or array that is copied or matched | `typeck/expr.rs`, `name_expr` |
-| [Brackets around a type that takes no arguments](#brackets-around-a-type-that-takes-no-arguments) | Fixed: it was accepted, and the spec allowed it | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs`, `lower_ty_in` |
+| [Brackets around a type that takes no arguments](#brackets-around-a-type-that-takes-no-arguments) | Fixed: it was accepted, and the spec allowed it | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs`, `lower_ty_opt` |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | Fixed: the message was wrong | `typeck/lookup.rs`, `output_source`; `typeck/call.rs`, `apply` and `list_call` |
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | Fixed: one mistake had two reports, also in other calls | `ty.rs`, `GArg::subst`; `typeck/call.rs`, `apply`; `typeck/lookup.rs`, `prove_open` |
 | [A second report for a branch, a bracket or a signature](#a-second-report-for-a-branch-a-bracket-or-a-signature) | Fixed: one mistake had two or three reports | `typeck/expr.rs`, `fitting`; `typeck/mod.rs`, `take_back_bracket`, `check_bracket`, `fn_sig` and `declare_param` |
 | [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | Fixed: the category and the message were wrong | `typeck/mod.rs`, `name_calls`, `settle_doubts` and `report_calls`; `typeck/call.rs`, `apply` and `list_call`; `typeck/pat.rs`, `compare_pat` |
 | [A supertrait that names no parameter](#a-supertrait-that-names-no-parameter) | Fixed: it was accepted, and no rule allowed it | `typeck/mod.rs`, `names_one`; `typeck/items.rs`, `bare_supertrait` |
 | [A local or a type parameter named Lt or Le](#a-local-or-a-type-parameter-named-lt-or-le) | Fixed: it was accepted, and hid the bound | `resolve.rs`, `bind` and `bound` |
-| [Other brackets that add nothing in a type](#other-brackets-that-add-nothing-in-a-type) | They are accepted, and no rule allows them | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs` |
+| [Other brackets that add nothing in a type](#other-brackets-that-add-nothing-in-a-type) | Fixed: they were accepted, and no rule allowed them | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs`, `no_brackets`, `lower_ty_opt` and `lower_val` |
 | [Errors in a project with no examples](#errors-in-a-project-with-no-examples) | `tsym test` says "0 passed, 0 failed", and not that there are errors | `compiler/tsym` |
 | [Parameters that a call gives nothing](#parameters-that-a-call-gives-nothing) | Right, and the spec says so now | none |
 | [Type arguments for a parameter of a generic type](#type-arguments-for-a-parameter-of-a-generic-type) | Right, but the spec does not say so | none |
@@ -1009,7 +1009,7 @@ error of the parser. Brackets that give a type argument in a call, as in
 `(list [u8] 1 2)`, stay as they are. `(list [[u8]] 1 2)` is an error.
 
 [Other brackets that add nothing in a
-type](#other-brackets-that-add-nothing-in-a-type) are still accepted.
+type](#other-brackets-that-add-nothing-in-a-type) are errors too since.
 
 ### As given, when nobody gave it
 
@@ -1174,10 +1174,21 @@ one report on the parameter.
 
 ### Other brackets that add nothing in a type
 
-`x : [[List u8]]`, `[[u8 -> u8]]` and `[Array u8 [4]]` are read as if the extra
-brackets were not there. They become errors under `#no_bracketed_names`: "write
-[List u8]", "write 4". `(list [[List u8]])` stays right, since a type argument
-is a type in [ ] or a bracketed type as it is.
+Fixed. `x : [[List u8]]`, `[[u8 -> u8]]` and `[Array u8 [4]]` were read as if
+the extra brackets were not there. Now they are errors under
+`#no_bracketed_names`: "the brackets around [List u8] add nothing; write [List
+u8]", and "write 4". So are `[Array u8 [N]]`, for which it is "N takes no type
+arguments; write N", an operand, as in `(+ N [1])`, and the call
+`(fill [[3]] 7)`, "the inner brackets around 3 add nothing; write [3]".
+
+What is in the brackets still counts, so nothing follows from the error. If
+something else is wrong in it, both are reported, and the one on the brackets
+does not say what to write. `(list [[List u8]])` stays right, since a type
+argument is a type in [ ] or a bracketed type as it is. So does every pair that
+makes a type: `[-> [u8 -> u8]]`.
+
+Some advice copied what the program has, and so said to write such a form:
+"write (Option.None [[u8]])". Now it leaves out the brackets that add nothing.
 
 ### Errors in a project with no examples
 
@@ -1427,7 +1438,7 @@ One commit or a few for each, with a test that fails before the fix.
       Take the sentence on it out of `compiler/README.md`.
 - [x] [A local or a type parameter named Lt or
       Le](#a-local-or-a-type-parameter-named-lt-or-le).
-- [ ] [Other brackets that add nothing in a
+- [x] [Other brackets that add nothing in a
       type](#other-brackets-that-add-nothing-in-a-type).
 - [ ] [Errors in a project with no
       examples](#errors-in-a-project-with-no-examples).
@@ -1458,8 +1469,8 @@ One commit or a few for each, with a test that fails before the fix.
 - Tests in `compiler/check/tests/` and `compiler/eval/tests/`
 - `compiler/README.md`
 - `spec/generics.tscd`, for what uses a generic function as a value, for a
-  header with no parameters, for brackets around a type's name and for a type
-  parameter named Lt or Le, `spec/lexical.tscd`, for one example that had such
+  header with no parameters, for brackets that add nothing in a type and for a
+  type parameter named Lt or Le, `spec/lexical.tscd`, for one example that had such
   brackets, and `spec/conventions.tscd`, for examples that are only one
 - `spec/types.tscd`, for the kinds in a forall list
 - `spec/declarations.tscd`, for a default that builds its own type, for an
@@ -1471,8 +1482,8 @@ One commit or a few for each, with a test that fails before the fix.
 - `spec/value-parameters.tscd`, for nested value arguments in a pattern, literal
   offsets, names that cancel, the parameters that a call counts, where an
   expression may appear, where a value that does not fit is an error, where a
-  subtraction is proved, that an expression is at most itself, and where Lt and
-  Le stand
+  subtraction is proved, that an expression is at most itself, where Lt and Le
+  stand, and where a value argument has [ ]
 - `spec/traits.tscd`, for an expression in a bound, for a name after given, and
   for a supertrait that names no parameter
 - `spec/programs.tscd` and `spec/doc-comments.tscd`, for what main may be
@@ -2612,3 +2623,34 @@ None. The owner settled the last ones on 2026-12-24
   `Resolver::pattern_name`, which sets a scope aside). A bound that is wrong
   with any parameter keeps its report: `[Lt Lt]`, `(impl [forall Lt] [Lt [List
   Lt]])`. So does the second Lt in `Lt @ ^Lt`, which reads the bound.
+- 2026-12-25, which other brackets add nothing: Inferred: those around an
+  operand, `(+ [N] 1)`, too (mirrors `#flat_operands`, by which an operand is a
+  literal or a value parameter). `(fill [[3]] 7)` is an error and
+  `(list [[List u8]])` is not (mirrors the grammar at `#type_arguments` and
+  `#value_arguments`: a value argument has no [ ] of its own). Several pairs are
+  one mistake, as for `[[u8]]`.
+- 2026-12-25, such brackets beside another mistake: Inferred: both have a report
+  if correcting the other one leaves the brackets wrong: `[[List NoSuch]]`,
+  `[Array u8 [16_usize]]`, `x : [[List u8]] = "s"`. If something is wrong inside
+  the brackets, their report has no "write ...", since that would not compile
+  either. Where a type stands for a value, or a value for a type, what is in the
+  brackets is replaced, so only that is reported: `[Array u8 [[List u8]]]`,
+  `[List [4]]`. So it is for an expression that is an operand (mirrors the row of
+  `[Array u8 [B]]` in the tests of `[u8]`).
+- 2026-12-25, `[[List u8]]` where a function type is wanted, for main or a
+  trait's method: Inferred: it is one mistake, and `[[u8 -> u8]]` for main is two
+  (mirrors `take_back_type_brackets` in `typeck/mod.rs`, for `[u8]`).
+- 2026-12-25, a bound or a supertrait that may not have what is in the brackets,
+  `[Lt 0 [(+ N 1)]]` or `with [Show [[List T]]]`: Inferred: two reports (mirrors
+  `with [Show [u8]]`).
+- 2026-12-25, what the report says in a call: Inferred: it shows the [ ] of the
+  call, "write [3]", since "write 3" could be read as `(fill 3 7)`. So it is for
+  `(list [[u8]] 1)`, which said "write u8" (mirrors "as a type argument, write
+  [u8]" in `typeck/expr.rs`).
+- 2026-12-25, a type in ( ) or { }, as in `x : (u8)`: Inferred: "( ) cannot wrap
+  a type; write it without them" where it needs no [ ] (mirrors "[ ] cannot wrap
+  an expression" in `parser.rs`). It said "a type must be in [ ]", and `[u8]` is
+  an error. `(List u8)` still says so.
+- 2026-12-25, the id `#no_bracketed_names`: Inferred: it stays, though the entry
+  covers more than names now (mirrors the [decision](#decisions), which names
+  it).

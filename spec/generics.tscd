@@ -260,9 +260,16 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ; - #no_bracketed_names Where a type is expected, one that takes no type
 ;   arguments is its name alone: x : u32, never x : [u32]. That holds for
 ;   built-in types, structs, enums, aliases and type parameters, and inside
-;   another type: [List u32], never [List [u32]]. The [ ] after a name are
-;   not part of the type argument in them, so (list [u32] 7) is fine, and
-;   (list [[u32]] 7) is an error.
+;   another type: [List u32], never [List [u32]].
+;   - A type with type arguments has one pair of [ ], and so has a function
+;     type: [List u32], never [[List u32]], and [u32 -> u32], never
+;     [[u32 -> u32]].
+;   - A value argument inside a type has none (#value_argument_forms), and
+;     neither has an operand in it: [Array u32 4], never [Array u32 [4]].
+;   - The [ ] after a name are not part of the type or value argument in
+;     them, so (list [u32] 7) is fine, and (list [[u32]] 7) and
+;     (fill [[4]] 7) are errors. A type that has [ ] of its own may stand in
+;     them as it is: (list [[List u32]]) is (list [List u32]).
 ;   why: [ ] in a type then always say that a name is given arguments, or
 ;   that the type is a function's
 ; - #omitted_type_arguments A call of a generic function may leave type
@@ -365,8 +372,17 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
     ; error: u32 takes no type arguments; write u32  [#no_bracketed_names]
 (let inner : [List [u32]] = (list [u32] 7))
     ; error: u32 takes no type arguments; write u32  [#no_bracketed_names]
+(let nested : [[List u32]] = (list [u32] 7))
+    ; error: the brackets around [List u32] add nothing; write [List u32]  [#no_bracketed_names]
+(let applied : [[u32 -> u32]] = {fn |x : u32 -> u32| x})
+    ; error: the brackets around [u32 -> u32] add nothing; write [u32 -> u32]  [#no_bracketed_names]
+(let four : [Array u32 [4]] = (fill [4] 7_u32))
+    ; error: the brackets around 4 add nothing; write 4  [#no_bracketed_names]
 (list [[u32]] 7)
     ; error: the outer [ ] hold the type argument, and u32 takes none  [#no_bracketed_names]
+(fill [[4]] 7)
+    ; error: the outer [ ] hold the value argument, and 4 takes none  [#no_bracketed_names]
+(list [[List u32]])                ; ok: a type with [ ] of its own, in those after the name  [#no_bracketed_names]
 {fn [forall T] |x : [T] -> T| x}
     ; error: T takes no type arguments; write T  [#no_bracketed_names]
 (identity [Employee] jane)         ; returns: jane; [Employee] is the type    [#type_arguments_in_calls]

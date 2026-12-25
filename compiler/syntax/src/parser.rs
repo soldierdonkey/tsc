@@ -790,20 +790,28 @@ impl<'t> Parser<'t, '_> {
     }
 
     /// `[...]` where a type is expected: a function type or an applied type. A
-    /// name that is alone in them keeps its brackets (`#no_bracketed_names`).
+    /// type or a value argument that is alone in them keeps its brackets
+    /// (`#no_bracketed_names`).
     fn bracket_type(&mut self) -> PResult<Type> {
-        let ty = self.type_argument()?;
-        let brackets = matches!(ty.kind, TypeKind::Name(_)).then_some(ty.span);
+        let (ty, alone) = self.in_brackets()?;
+        let brackets = alone.then_some(ty.span);
         Ok(Type { brackets, ..ty })
     }
 
     /// `[...]` after a name: a function type, an applied type, or one type or
-    /// value argument (`#function_type_syntax`, `#one_argument_per_bracket`).
+    /// value argument (`#one_argument_per_bracket`).
     fn type_argument(&mut self) -> PResult<Type> {
+        Ok(self.in_brackets()?.0)
+    }
+
+    /// What `[...]` holds: a function type, an applied type, or one type or value
+    /// argument (`#function_type_syntax`), and whether it is that one part, which
+    /// is whole without them.
+    fn in_brackets(&mut self) -> PResult<(Type, bool)> {
         let start = self.pos;
         let close = self.matching[start];
         let span = self.span_of(start, close);
-        let (kind, brackets) = self.group(|p, close| {
+        let (kind, brackets, alone) = self.group(|p, close| {
             let forall = if p.at_forall() {
                 Some(Box::new(p.forall()?))
             } else {
@@ -842,7 +850,7 @@ impl<'t> Parser<'t, '_> {
                     params,
                     output: Box::new(output),
                 };
-                return Ok((kind, None));
+                return Ok((kind, None, false));
             }
             if let Some(forall) = forall {
                 p.error(
@@ -862,11 +870,11 @@ impl<'t> Parser<'t, '_> {
                     p.error(span, "[ ] holds a type");
                     Err(())
                 }
-                (Some(one), 0) => Ok((one.kind, one.brackets)),
+                (Some(one), 0) => Ok((one.kind, one.brackets, true)),
                 (Some(head), _) => match (head.kind, head.brackets) {
                     (TypeKind::Name(head), None) => {
                         let args = types.collect();
-                        Ok((TypeKind::App { head, args }, None))
+                        Ok((TypeKind::App { head, args }, None, false))
                     }
                     _ => {
                         p.error(head.span, "a type with arguments starts with its name");
@@ -875,11 +883,12 @@ impl<'t> Parser<'t, '_> {
                 },
             }
         })?;
-        Ok(Type {
+        let ty = Type {
             kind,
             span,
             brackets,
-        })
+        };
+        Ok((ty, alone))
     }
 
     /// One part of a bracketed type: a type, or a value argument

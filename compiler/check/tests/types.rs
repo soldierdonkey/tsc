@@ -237,7 +237,7 @@ const TYPE_PLACES: &str = "\
 
 /// What the places use, on one line.
 const TYPE_PLACES_USE: &str = "(trait [A T] a : [T -> u8]) \
-    (trait [B T] b : [T -> u8]) (trait [C T] c : [T -> u8])\n";
+    (trait [B T] b : [T -> u8]) (trait [C T] c : [T -> u8]) (type [Id T] = T)\n";
 
 /// The same for a type argument, with `$` for u8 in the brackets of a call.
 const ARGUMENT_PLACES: &str = "\
@@ -250,27 +250,30 @@ const ARGUMENT_PLACES: &str = "\
 (define parsed = {fn |-> Unit| (debug (parse [$] \"1\"))})
 ";
 
+/// Checks that `right` for `$` in the places has no report, and each of `wrong`
+/// one report in each place, with one message.
+fn assert_in_each(places: &str, right: &str, wrong: &[&str], message: &str) {
+    let with = |ty: &str| {
+        let mut t = typed(&format!("{TYPE_PLACES_USE}{}", places.replace('$', ty)));
+        let line = |r: &String| r.split(':').nth(1).and_then(|n| n.parse::<usize>().ok());
+        t.reports.sort_by_key(line);
+        t.reports
+    };
+    assert_eq!(with(right), [""; 0], "{right}");
+    for ty in wrong {
+        let want: Vec<String> = (0..places.lines().count())
+            .map(|i| format!("src/main.tsc:{}: error (type): {message}", i + 2))
+            .collect();
+        assert_eq!(with(ty), want, "{ty}");
+    }
+}
+
 #[test]
 fn a_type_that_takes_no_arguments_has_no_brackets() {
     // #no_bracketed_names: one report for each, and nothing follows from it
-    let message = "error (type): u8 takes no type arguments; write u8";
-    for (places, wrong) in [
-        (TYPE_PLACES, ["[u8]", "[[u8]]"]),
-        (ARGUMENT_PLACES, ["[u8]", "[[u8]]"]),
-    ] {
-        let with = |ty: &str| {
-            let mut t = typed(&format!("{TYPE_PLACES_USE}{}", places.replace('$', ty)));
-            let line = |r: &String| r.split(':').nth(1).and_then(|n| n.parse::<usize>().ok());
-            t.reports.sort_by_key(line);
-            t.reports
-        };
-        assert_eq!(with("u8"), [""; 0]);
-        for ty in wrong {
-            let want: Vec<String> = (0..places.lines().count())
-                .map(|i| format!("src/main.tsc:{}: {message}", i + 2))
-                .collect();
-            assert_eq!(with(ty), want, "{ty}");
-        }
+    for (places, write) in [(TYPE_PLACES, "u8"), (ARGUMENT_PLACES, "[u8]")] {
+        let message = format!("u8 takes no type arguments; write {write}");
+        assert_in_each(places, "u8", &["[u8]", "[[u8]]"], &message);
     }
     // a struct, an enum, an alias, a type parameter and a value's kind too, and
     // the whole of two pairs of brackets is one mistake
@@ -351,6 +354,465 @@ fn a_type_that_takes_no_arguments_has_no_brackets() {
         t.reports,
         ["src/main.tsc:2: error (type): shapes::Dot takes no type arguments; write shapes::Dot"]
     );
+}
+
+#[test]
+fn a_type_with_brackets_of_its_own_has_no_more() {
+    // #no_bracketed_names: `[Id u8]` is u8, so that it fits in every place
+    let own = "the brackets around [Id u8] add nothing; write [Id u8]";
+    assert_in_each(TYPE_PLACES, "[Id u8]", &["[[Id u8]]", "[[[Id u8]]]"], own);
+    // in a call it may stand in the call's own [ ] as it is
+    let inner = "the inner brackets around [Id u8] add nothing; write [Id u8]";
+    let wrong = &["[[Id u8]]", "[[[Id u8]]]"];
+    assert_in_each(ARGUMENT_PLACES, "[Id u8]", wrong, inner);
+    let param = "(define f = {fn |x : @ -> Unit| ()})";
+    let main = "(define main : @ = {fn |-> Unit| ()})";
+    let method = "(trait [Q T] q : @)";
+    let value = "(define id = {fn [forall T] |x : T -> T| x}) (define f = id [@])";
+    let call = "(define f = (list [@]))";
+    for (program, right, wrong) in [
+        (param, "[List u8]", vec!["[[List u8]]", "[[[List u8]]]"]),
+        (param, "[u8 -> u8]", vec!["[[u8 -> u8]]", "[[[u8 -> u8]]]"]),
+        (param, "[-> u8]", vec!["[[-> u8]]"]),
+        (
+            param,
+            "[[u8 -> u8] -> [List u8]]",
+            vec![
+                "[[[u8 -> u8] -> [List u8]]]",
+                "[ [[ ; c [\n u8 -> u8] ->\n [List u8] ]]",
+            ],
+        ),
+        (
+            param,
+            "[[forall T (N : usize) with [PartialEq T] [Lt 0 N]] [Array T N] -> T]",
+            vec!["[[[forall T (N : usize) with [PartialEq T] [Lt 0 N]] [Array T N] -> T]]"],
+        ),
+        (main, "[-> Unit]", vec!["[[-> Unit]]", "[[[-> Unit]]]"]),
+        (method, "[T -> u8]", vec!["[[T -> u8]]"]),
+        (method, "[T u8 = _ -> u8]", vec!["[[T u8 = _ -> u8]]"]),
+        (value, "[u8 -> u8]", vec!["[[u8 -> u8]]"]),
+        (call, "[List u8]", vec!["[[List u8]]", "[[[List u8]]]"]),
+        (call, "[[forall T] T -> T]", vec!["[[[forall T] T -> T]]"]),
+    ] {
+        assert_reports(&[(program, right, &[])]);
+        let inner = if program.contains("[@]") {
+            "inner "
+        } else {
+            ""
+        };
+        let says = format!(
+            "1: error (type): the {inner}brackets around {right} add nothing; write {right}"
+        );
+        for word in wrong {
+            assert_reports(&[(program, word, &[&says])]);
+        }
+    }
+    // each place has its own, also inside another type
+    let around = |what: &str| {
+        format!("1: error (type): the brackets around {what} add nothing; write {what}")
+    };
+    let (list, function) = (around("[List u8]"), around("[u8 -> u8]"));
+    assert_reports(&[
+        (param, "[List [[List u8]]]", &[&list]),
+        (param, "[List [[u8 -> u8]]]", &[&function]),
+        (param, "[-> [[u8 -> u8]]]", &[&function]),
+        (param, "[[[u8 -> u8]] -> u8]", &[&function]),
+        (param, "[[[List u8]] [[List u8]] -> u8]", &[&list, &list]),
+        (param, "[-> [u8 -> u8]]", &[]),
+        (param, "[[u8 -> u8] -> u8]", &[]),
+        (param, "[List [u8 -> u8]]", &[]),
+        // in the [ ] of the call as it is
+        (call, "u8 -> u8", &[]),
+        (call, "List u8", &[]),
+        (call, "[forall T] T -> T", &[]),
+    ]);
+}
+
+/// Where a value argument may be written, one place on a line, with `$` for 2.
+const VALUE_PLACES: &str = "\
+(define a : [Array u8 $] = (array [u8] 1 2))
+(define b = {fn |-> Unit| (do (let x : [Array u8 $] = (array [u8] 1 2)) (debug x))})
+(define c = {fn |x : [Array u8 $] -> Unit| ()})
+(define d = {fn |-> [Array u8 $]| (array [u8] 1 2)})
+(define e = (loop |i : [Array u8 $] = (array [u8] 1 2) -> u8| 1))
+(struct F |a : [Array u8 $]|)
+(struct [G T] |a : [Array T $]|)
+(enum H One |a : [Array u8 $]| Two)
+(type I = [Array u8 $])
+(define j = {fn |g : [[Array u8 $] -> u8] -> Unit| ()})
+(define k = {fn |g : [-> [Array u8 $]] -> Unit| ()})
+(define l = {fn [forall T with [Sz T $]] |x : T -> Unit| ()})
+(define m = {fn [forall (N : usize) with [Lt $ N]] |x : [Array u8 N] -> Unit| ()})
+(type N1 = [[forall T with [Sz T $]] T -> T])
+(impl [Sz u8 $] sz = {fn |x : u8 -> [Array u8 2]| (array [u8] 1 2)})
+(impl [Sg u8 $] sg = {fn |x : u8 -> [Array u8 2]| (array [u8] 1 2)})
+(impl [Ln $] ln = {fn |x : [Array u8 2] -> usize| 2})
+(impl [Sz i8 2] sz = {fn |x : i8 -> [Array u8 $]| (array [u8] 1 2)})
+(trait [O T] o : [T -> [Array u8 $]])
+(trait [P T] p = {fn |x : T -> [Array u8 $]| (panic)})
+(trait [Q T (N : usize)] with [Lt $ N])
+(define r : [Al $] = (array [u8] 1 2))
+(define s = {fn |-> Unit| (debug (Option.None [[Array u8 $]]))})
+(define t = {fn |x : [Array u8 (+ $ 1)] -> Unit| ()})
+(define u = {fn |x : [Array u8 (max 1 $)] -> Unit| ()})
+(define v = {fn |-> usize| (value_of [(+ $ 1)])})
+";
+
+/// The same in the brackets of a call.
+const VALUE_ARGUMENT_PLACES: &str = "\
+(define a = {fn |-> Unit| (debug (fill [$] 1_u8))})
+(define b = fill [$] [u8])
+(define c = {fn |-> usize| (value_of [$])})
+(define d = value_of [$])
+(define e = (V [$] n = 1))
+";
+
+#[test]
+fn a_value_argument_has_no_brackets() {
+    // #no_bracketed_names, #value_argument_forms: one report for each
+    let items = "(trait [Sz T (N : usize)] sz : [T -> [Array u8 N]]) \
+                 (trait [Sg T (N : usize)] given T sg : [T -> [Array u8 N]]) \
+                 (trait [Ln (N : usize)] ln : [[Array u8 N] -> usize]) \
+                 (struct [V (N : usize)] |n : usize|) (type [Al (N : usize)] = [Array u8 N])\n";
+    for (places, message) in [
+        (VALUE_PLACES, "the brackets around 2 add nothing; write 2"),
+        (
+            VALUE_ARGUMENT_PLACES,
+            "the inner brackets around 2 add nothing; write [2]",
+        ),
+    ] {
+        let lines: Vec<String> = places.lines().map(str::to_string).collect();
+        for (value, want) in [
+            ("2", None),
+            ("[2]", Some(message)),
+            ("[[2]]", Some(message)),
+        ] {
+            let of_each: Vec<String> = lines.iter().map(|l| l.replace('$', value)).collect();
+            let want: Vec<String> = want.iter().map(|m| format!("(type): {m}")).collect();
+            for (line, got) in lines.iter().zip(common::reports_of_each(items, &of_each)) {
+                assert_eq!(got, want, "{line}\nwith {value}");
+            }
+        }
+    }
+    let nm = "(struct [Gate (Open : bool)] |n : u8|) \
+              (define f = {fn [forall (N : usize) (M : usize) (B : bool) with [Lt 1 N]] \
+              |n : [Array u8 N] m : [Array u8 M] b : [Gate B] x : @ -> Unit| ()})";
+    let around = |what: &str| {
+        format!("1: error (type): the brackets around {what} add nothing; write {what}")
+    };
+    let name = |n: &str| format!("1: error (type): {n} takes no type arguments; write {n}");
+    let inside = |what: &str| format!("1: error (type): the brackets around {what} add nothing");
+    for (written, right, reports) in [
+        ("[Gate [true]]", "[Gate true]", vec![around("true")]),
+        ("[Gate [B]]", "[Gate B]", vec![name("B")]),
+        (
+            "[Gate [(not B)]]",
+            "[Gate (not B)]",
+            vec![around("(not B)")],
+        ),
+        ("[Gate (not [B])]", "[Gate (not B)]", vec![name("B")]),
+        (
+            "[Gate (and [B] [true])]",
+            "[Gate (and B true)]",
+            vec![name("B"), around("true")],
+        ),
+        ("[Array u8 [N]]", "[Array u8 N]", vec![name("N")]),
+        ("[Array u8 [[N]]]", "[Array u8 N]", vec![name("N")]),
+        ("[Array u8 [0x10]]", "[Array u8 0x10]", vec![around("0x10")]),
+        (
+            "[Array u8 [(+ N 1)]]",
+            "[Array u8 (+ N 1)]",
+            vec![around("(+ N 1)")],
+        ),
+        (
+            "[Array u8 [[(min N M)]]]",
+            "[Array u8 (min N M)]",
+            vec![around("(min N M)")],
+        ),
+        (
+            "[Array u8 [(- N 1)]]",
+            "[Array u8 (- N 1)]",
+            vec![around("(- N 1)")],
+        ),
+        (
+            "[Array u8 (+ N [1])]",
+            "[Array u8 (+ N 1)]",
+            vec![around("1")],
+        ),
+        (
+            "[Array u8 (- [N] [1])]",
+            "[Array u8 (- N 1)]",
+            vec![name("N"), around("1")],
+        ),
+        (
+            "[Array u8 (max [N] [M])]",
+            "[Array u8 (max N M)]",
+            vec![name("N"), name("M")],
+        ),
+        // each is a mistake of its own
+        (
+            "[Array u8 [(+ [N] 1)]]",
+            "[Array u8 (+ N 1)]",
+            vec![name("N"), inside("(+ N 1)")],
+        ),
+        (
+            "[Array [[List u8]] [4]]",
+            "[Array [List u8] 4]",
+            vec![around("[List u8]"), around("4")],
+        ),
+        (
+            "[[Array u8 [4]]]",
+            "[Array u8 4]",
+            vec![around("4"), inside("[Array u8 4]")],
+        ),
+    ] {
+        let reports: Vec<&str> = reports.iter().map(String::as_str).collect();
+        assert_reports(&[(nm, written, &reports), (nm, right, &[])]);
+    }
+    // what stands in the [ ] of a call as it is
+    let used = "(define f = {fn [forall (N : usize)] |x : [Array u8 N] -> usize| @})";
+    assert_reports(&[
+        (used, "(value_of [(+ N 1)])", &[]),
+        (used, "(value_of [N])", &[]),
+        (
+            used,
+            "(value_of [[N]])",
+            &["1: error (type): N takes no type arguments; write [N]"],
+        ),
+        (
+            used,
+            "(value_of [[(+ N 1)]])",
+            &["1: error (type): the inner brackets around (+ N 1) add nothing; write [(+ N 1)]"],
+        ),
+    ]);
+}
+
+#[test]
+fn brackets_that_stay_wrong_have_a_report_beside_the_other_mistake() {
+    // #no_bracketed_names: with no advice if it would not compile
+    let items = "(struct [Gate (Open : bool)] |n : u8|) \
+                 (trait [Show T] show : [T -> u8]) \
+                 (define id = {fn [forall T] |x : T -> T| x})";
+    let program = |text: &str| format!("{items} {text}");
+    let field =
+        program("(define f = {fn [forall (N : usize)] |n : [Array u8 N] x : @ -> Unit| ()})");
+    let value = program("(define f = {fn [forall (N : usize)] |n : [Array u8 N] -> usize| @})");
+    let ann = program("(define x : @ = \"s\")");
+    let main = "(define main : @ = {fn |-> Unit| ()})".to_string();
+    let method = program("(trait [Q T] q : @)");
+    let bound =
+        program("(define f = {fn [forall (N : usize) T with @] |x : [Array T N] -> Unit| ()})");
+    let list = "error (type): the brackets around [List u8] add nothing; write [List u8]";
+    for (program, written, reports) in [
+        (
+            &field,
+            "[[List [u8]]]",
+            vec![
+                "error (type): u8 takes no type arguments; write u8",
+                "error (type): the brackets around [List u8] add nothing",
+            ],
+        ),
+        (
+            &field,
+            "[[List NoSuch]]",
+            vec![
+                "error (name): NoSuch is not bound",
+                "error (type): the brackets around [List NoSuch] add nothing",
+            ],
+        ),
+        (
+            &field,
+            "[[NoSuch u8]]",
+            vec![
+                "error (name): NoSuch is not bound",
+                "error (type): the brackets around [NoSuch u8] add nothing",
+            ],
+        ),
+        (
+            &field,
+            "[[[forall (M : NoSuch)] u8 -> u8]]",
+            vec![
+                "error (name): NoSuch is not bound",
+                "error (type): the brackets around [[forall (M : NoSuch)] u8 -> u8] add nothing",
+            ],
+        ),
+        (
+            &field,
+            "[[List u8 u8]]",
+            vec![
+                "error (type): List takes one type argument",
+                "error (type): the brackets around [List u8 u8] add nothing",
+            ],
+        ),
+        (
+            &field,
+            "[[Show u8]]",
+            vec![
+                "error (type): Show is a trait, not a type",
+                "error (type): the brackets around [Show u8] add nothing",
+            ],
+        ),
+        (
+            &field,
+            "[Array u8 [16_usize]]",
+            vec![
+                "error (type): a value argument's literal takes no suffix",
+                "error (type): the brackets around 16_usize add nothing",
+            ],
+        ),
+        (
+            &field,
+            "[Array u8 [(- N 1)]]",
+            vec![
+                "error (type): (- N 1) may underflow; add [Lt 0 N]",
+                "error (type): the brackets around (- N 1) add nothing",
+            ],
+        ),
+        (
+            &field,
+            "[Array u8 [true]]",
+            vec![
+                "error (type): N expects a usize value, found a bool",
+                "error (type): the brackets around true add nothing",
+            ],
+        ),
+        (
+            &ann,
+            "[[List u8]]",
+            vec![
+                list,
+                "error (type_mismatch): expected a [List u8] for the define's annotation, found a string",
+            ],
+        ),
+        (
+            &bound,
+            "[Show [[List T]]]",
+            vec!["error (type): the brackets around [List T] add nothing; write [List T]"],
+        ),
+        (
+            &bound,
+            "[Lt 0 [(+ N 1)]]",
+            vec![
+                "error (type): the brackets around (+ N 1) add nothing; write (+ N 1)",
+                "error (type): a bound holds no expression",
+            ],
+        ),
+        (
+            &value,
+            "(value_of [[16_usize]])",
+            vec![
+                "error (type): a value argument's literal takes no suffix",
+                "error (type): the inner brackets around 16_usize add nothing",
+            ],
+        ),
+        // a function type is wanted: another one has a pair too many, and a type
+        // that is none is the one mistake
+        (
+            &main,
+            "[[u8 -> u8]]",
+            vec![
+                "error (type): the brackets around [u8 -> u8] add nothing; write [u8 -> u8]",
+                "error (type_mismatch): expected a [-> Unit] for main, found a [u8 -> u8]",
+            ],
+        ),
+        (
+            &main,
+            "[[List u8]]",
+            vec!["error (type_mismatch): expected a [-> Unit] for main, found a [List u8]"],
+        ),
+        (
+            &main,
+            "[[List [u8]]]",
+            vec![
+                "error (type): u8 takes no type arguments; write u8",
+                "error (type_mismatch): expected a [-> Unit] for main, found a [List u8]",
+            ],
+        ),
+        (
+            &main,
+            "[[List NoSuch]]",
+            vec![
+                "error (name): NoSuch is not bound",
+                "error (type_mismatch): expected a [-> Unit] for main, found a [List ?]",
+            ],
+        ),
+        (
+            &method,
+            "[[List T]]",
+            vec!["error (type): a trait holds only methods, and [List T] is not a function type"],
+        ),
+        (
+            &method,
+            "[[u8 T]]",
+            vec![
+                "error (type): u8 takes no type arguments",
+                "error (type): a trait holds only methods, and u8 is not a function type",
+            ],
+        ),
+        // the report that says why it is an error is not taken for the other one
+        (
+            &method,
+            "[Show]",
+            vec!["error (type): Show is a trait, not a type"],
+        ),
+        (
+            &method,
+            "[[Show]]",
+            vec!["error (type): Show is a trait, not a type"],
+        ),
+        (
+            &method,
+            "[[Show T]]",
+            vec![
+                "error (type): Show is a trait, not a type",
+                "error (type): the brackets around [Show T] add nothing",
+            ],
+        ),
+    ] {
+        let want: Vec<String> = reports.iter().map(|r| format!("1: {r}")).collect();
+        let want: Vec<&str> = want.iter().map(String::as_str).collect();
+        assert_reports(&[(program, written, &want)]);
+    }
+    // what is wanted there replaces what is in the brackets, so they go with it
+    for (program, written, report) in [
+        (
+            &field,
+            "[Array u8 [[List u8]]]",
+            "N expects a usize value, found a type",
+        ),
+        (
+            &field,
+            "[Array u8 (+ [[List u8]] 1)]",
+            "N expects a usize value, found a type",
+        ),
+        (
+            &field,
+            "[Array u8 (+ [(+ N 1)] 2)]",
+            "an operand cannot be an expression; write one operator over its operands",
+        ),
+        (&field, "[Array u8 [N 1]]", "N takes no type arguments"),
+        (
+            &field,
+            "[List [4]]",
+            "T expects a type, found a usize value",
+        ),
+        (&field, "[[4]]", "a value argument is not a type here"),
+        (&field, "[(+ 1 2)]", "a value argument is not a type here"),
+        (
+            &value,
+            "(value_of [[[List u8]]])",
+            "[List u8] is a type, not a value argument",
+        ),
+        // these are not read
+        (
+            &value,
+            "(id [usize] [[[List u8]]] 1)",
+            "id takes one type argument",
+        ),
+    ] {
+        let want = format!("1: error (type): {report}");
+        assert_reports(&[(program, written, &[&want])]);
+    }
 }
 
 #[test]

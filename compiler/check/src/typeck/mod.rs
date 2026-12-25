@@ -650,25 +650,25 @@ impl<'a> Checker<'a> {
     /// method, which may mark trailing parameters `= _`
     /// (`#optional_parameters`).
     fn lower_ty_opt(&mut self, t: &ast::Type, allow_optional: bool) -> (Ty, usize) {
-        let written = self.values_written();
+        let (written, before) = (self.values_written(), self.diags.len());
         let out = self.lower_ty_in(t, allow_optional);
         self.note_error(&out.0, t.span);
         if out.0.is_error() {
             self.forget_values(written);
+        }
+        match &t.kind {
+            // a name that is wrong by itself has the report that says why
+            ast::TypeKind::Name(_) if out.0.is_error() => {}
+            // and a value that stands for a type is replaced, with its brackets
+            ast::TypeKind::Literal(_) | ast::TypeKind::Op { .. } => {}
+            _ => self.no_brackets(t, !out.0.has_error(), before),
         }
         out
     }
 
     fn lower_ty_in(&mut self, t: &ast::Type, allow_optional: bool) -> (Ty, usize) {
         match &t.kind {
-            ast::TypeKind::Name(name) => {
-                let ty = self.named_type(name, &[], t.span);
-                // a name that is wrong by itself has the report that says why
-                if !ty.is_error() {
-                    self.no_brackets(t);
-                }
-                (ty, 0)
-            }
+            ast::TypeKind::Name(name) => (self.named_type(name, &[], t.span), 0),
             ast::TypeKind::App { head, args } => (self.named_type(head, args, t.span), 0),
             ast::TypeKind::Fn {
                 forall,
@@ -802,18 +802,31 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Reports the brackets around a name that is right without them
-    /// (`#no_bracketed_names`). The type is still what the name says, so
-    /// nothing follows from the error.
-    fn no_brackets(&mut self, t: &ast::Type) {
-        if let (ast::TypeKind::Name(name), Some(span)) = (&t.kind, t.brackets) {
-            let what = name_text(name);
-            self.error(
-                category::TYPE,
-                span,
-                format!("{what} takes no type arguments; write {what}"),
-            );
-        }
+    /// Reports the brackets around a type or a value argument that is whole
+    /// without them (`#no_bracketed_names`). It still stands for what is in them,
+    /// so nothing follows from the error. What to write is left out if something
+    /// else is wrong in it: if it is not `right`, or has a report since `before`.
+    fn no_brackets(&mut self, t: &ast::Type, right: bool, before: usize) {
+        let Some(span) = t.brackets else {
+            return;
+        };
+        let inside = |d: &Diagnostic| {
+            d.span.file == t.span.file && t.span.start <= d.span.start && d.span.end <= t.span.end
+        };
+        let names = self.res.diagnostics.iter();
+        let right = right && !names.chain(self.diags.iter().skip(before)).any(inside);
+        let what = self.type_text(t);
+        // in a type argument after a name, whose own [ ] stay
+        let (inner, write) = match span == t.span {
+            true => ("", what.clone()),
+            false => ("inner ", ty::bracketed(what.clone())),
+        };
+        let message = match &t.kind {
+            ast::TypeKind::Name(_) => format!("{what} takes no type arguments; write {write}"),
+            _ if right => format!("the {inner}brackets around {what} add nothing; write {write}"),
+            _ => format!("the {inner}brackets around {what} add nothing"),
+        };
+        self.error(category::TYPE, span, message);
     }
 
     fn builtin_type(&mut self, b: BuiltinId, what: &str, args: &[ast::Type], span: Span) -> Ty {
@@ -1232,6 +1245,22 @@ impl<'a> Checker<'a> {
 
     /// A value argument (`#value_argument_forms`), in normal form.
     fn lower_val(&mut self, a: &ast::Type, kind: Kind, pname: &str) -> Option<Val> {
+        let before = self.diags.len();
+        let v = self.lower_val_in(a, kind, pname);
+        self.no_value_brackets(a, v.is_some(), before);
+        v
+    }
+
+    /// Reports the brackets around a value argument or an operand, as
+    /// [`Checker::no_brackets`] does. A name that is wrong by itself, and a type,
+    /// are replaced with them.
+    fn no_value_brackets(&mut self, a: &ast::Type, right: bool, before: usize) {
+        if right || matches!(a.kind, ast::TypeKind::Literal(_) | ast::TypeKind::Op { .. }) {
+            self.no_brackets(a, right, before);
+        }
+    }
+
+    fn lower_val_in(&mut self, a: &ast::Type, kind: Kind, pname: &str) -> Option<Val> {
         let v = self.val_atom_or_op(a, kind, pname, true)?;
         match v.normalize() {
             Ok(v) => {
@@ -1364,7 +1393,13 @@ impl<'a> Checker<'a> {
                 }
                 let mut xs = Vec::new();
                 for o in operands {
-                    xs.push(self.val_atom_or_op(o, kind, pname, false)?);
+                    let before = self.diags.len();
+                    let x = self.val_atom_or_op(o, kind, pname, false);
+                    // an expression is no operand, so it is replaced too
+                    if !matches!(o.kind, ast::TypeKind::Op { .. }) {
+                        self.no_value_brackets(o, x.is_some(), before);
+                    }
+                    xs.push(x?);
                 }
                 Some(Val::Op(vop, xs))
             }
@@ -1439,7 +1474,7 @@ impl<'a> Checker<'a> {
                     _ => None,
                 };
                 if k.is_some() {
-                    self.no_brackets(kind);
+                    self.no_brackets(kind, true, self.diags.len());
                 } else if !self.is_unresolved(kind) {
                     // #value_parameter_kinds
                     self.error(category::TYPE, kind.span, "the kinds are usize and bool");
@@ -1780,11 +1815,13 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Takes back the report on the brackets around a type's name, where a
-    /// function type is wanted and `ty`, the type that `t` names, is none. One is
-    /// written in [ ], so the brackets are right there, and the type is the one
-    /// mistake. Around an alias of another function type they are wrong still
-    /// (`#no_bracketed_names`), so the report stays.
+    /// Takes back the report on the brackets around a type, where a function type
+    /// is wanted and `ty`, the type that `t` stands for, is none. One is written in
+    /// [ ], so the brackets are right there, and the type is the one mistake.
+    /// Around another function type they are wrong still (`#no_bracketed_names`),
+    /// so the report stays. It is the last one on them, since
+    /// [`Checker::lower_ty_opt`] makes it last. Not for an error type:
+    /// the last one there may be what says why it is one.
     fn take_back_type_brackets(&mut self, t: &ast::Type, ty: &Ty) {
         if ty.is_fn() {
             return;

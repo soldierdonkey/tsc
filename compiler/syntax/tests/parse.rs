@@ -278,7 +278,7 @@ fn function_type_syntax() {
 }
 
 #[test]
-fn a_name_alone_in_brackets_is_kept() {
+fn brackets_around_one_part_are_kept() {
     // #no_bracketed_names: the type pass needs the brackets for its report
     let at = |text: &str, s: Span| text[s.start as usize..s.end as usize].to_string();
     let written = |text: &str, ty: &Type| ty.brackets.map(|s| at(text, s));
@@ -289,6 +289,12 @@ fn a_name_alone_in_brackets_is_kept() {
         ("[List u32]", None),
         ("[u32 -> u32]", None),
         ("[-> u32]", None),
+        ("[[List u32]]", Some("[[List u32]]")),
+        ("[[[List u32]]]", Some("[[[List u32]]]")),
+        ("[[u32 -> u32]]", Some("[[u32 -> u32]]")),
+        ("[[u32 -> u32] -> u32]", None),
+        ("[[forall T] T -> T]", None),
+        ("[[[forall T] T -> T]]", Some("[[[forall T] T -> T]]")),
     ] {
         let text = format!("(define x : {ty} = 1)");
         let got = define_type(&text);
@@ -301,12 +307,34 @@ fn a_name_alone_in_brackets_is_kept() {
     };
     assert_eq!(written(text, &args[0]).as_deref(), Some("[u32]"));
     assert_eq!(written(text, &args[1]), None);
+    // a value argument and an operand
+    let text = "(define x : [Grid [4] [N] [[(+ [N] 1)]] 4 (+ N 1)] = 1)";
+    let TypeKind::App { args, .. } = define_type(text).kind else {
+        panic!()
+    };
+    let of_each: Vec<_> = args.iter().map(|a| written(text, a)).collect();
+    let of_each: Vec<_> = of_each.iter().map(Option::as_deref).collect();
+    assert_eq!(
+        of_each,
+        [Some("[4]"), Some("[N]"), Some("[[(+ [N] 1)]]"), None, None]
+    );
+    let TypeKind::Op { operands, .. } = &args[2].kind else {
+        panic!()
+    };
+    assert_eq!(written(text, &operands[0]).as_deref(), Some("[N]"));
+    assert_eq!(written(text, &operands[1]), None);
     // #one_argument_per_bracket: the [ ] after a name are not the type's
     for (text, want) in [
         ("(list [u32] 1)", None),
         ("(list [[u32]] 1)", Some("[u32]")),
         ("(list [[[u32]]] 1)", Some("[[u32]]")),
         ("(list [[List u32]])", None),
+        ("(list [List u32])", None),
+        ("(list [[[List u32]]])", Some("[[List u32]]")),
+        ("(list [[u32 -> u32]])", None),
+        ("(fill [3] 1)", None),
+        ("(fill [[3]] 1)", Some("[3]")),
+        ("(fill [[[(+ N 1)]]] 1)", Some("[[(+ N 1)]]")),
     ] {
         let ExprKind::Call { callee, .. } = expr(text).kind else {
             panic!()
