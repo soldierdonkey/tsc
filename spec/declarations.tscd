@@ -514,7 +514,8 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 ;     is written;
 ;   - when the constructor reached that place through a binding, as in
 ;     (let f = Weapon.Fist), also points at the binding, and suggests the
-;     call there too if every use of the name needs it.
+;     call there too if every use of the name needs it. It does not where the
+;     binding has an annotation, which the call would not fit.
 ;   In a pattern, a variant with no fields written bare or pinned is the
 ;   same error (#fieldless_variant_pattern).
 ;   why: a variant with no fields is a plain value in many languages, so
@@ -546,6 +547,8 @@ Weapon.Fist                                   ; type: [-> Weapon]               
 (let w : Weapon = f)
     ; error: uncalled_variant; f is Weapon.Fist, bound without a call;
     ; write (f), or (Weapon.Fist) where f is bound  [#uncalled_variant]
+(let g : [-> Weapon] = Weapon.Fist)
+(let v : Weapon = g)                          ; error: uncalled_variant; write (g)  [#uncalled_variant]
 (let person_1 : Person = (Person.Employee person = john))
 (let person_2 : Person = (Person.Hacker person = (Hacker
     skill = "backdoors"
