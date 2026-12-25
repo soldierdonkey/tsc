@@ -968,6 +968,8 @@ const VARIANTS: &str = "(enum W Fist Sword Bow |d : f64|)
 (define mk = {fn [forall T] |f : [-> T] -> T| (f)})
 (define xs = (list 1 2))
 (define half = {fn [forall T] |x : [Tw u8 T] -> Unit| ()})
+(define three = {fn [forall T] |x : T y : T z : T -> Unit| ()})
+(define tl = {fn [forall T] |x : T y : [List T] z : T -> Unit| ()})
 (define whole = {fn [forall T] |x : [Tw T u8] -> Unit| ()})
 ";
 
@@ -1356,6 +1358,107 @@ fn a_bare_variant_in_a_pattern() {
         let item = format!("(define a = (match {value} {pattern} => 1 _ => 2))");
         let got = reports_of_each(std::slice::from_ref(&item));
         assert_eq!(got[0], [format!("(type_mismatch): {found}")], "{item}");
+    }
+}
+
+#[test]
+fn each_bare_variant_that_gives_a_form_its_value_is_uncalled() {
+    // #uncalled_variant, #if_branch_types, #arm_types: each needs its own call.
+    // Once they are written, the form gives no function, so its bracket is right
+    let w = ", a [-> W], where a W is expected";
+    let settled = "; T is W from w";
+    let some = ", where an Option is expected";
+    let none = "Option.None [i32]";
+    let fist = |place, says| (place, "W.Fist", says, "(W.Fist)", "");
+    assert_uncalled(&[
+        // where a type is written
+        fist("(define a : W = (if c @ @))", w),
+        fist("(define a : W = (do @))", w),
+        fist("(define a : W = (match 1 0 => @ 1 => @ _ => @))", w),
+        fist(
+            "(define a : W = (match 1 0 => ditto _ => (do (print \"x\") @)))",
+            w,
+        ),
+        fist("(define a : W = (if c (do @) (if c @ @)))", w),
+        fist("(define a = {fn |-> W| (do (print \"x\") @)})", w),
+        fist("(define a = (list [W] (do @)))", w),
+        fist("(define a = (loop |x : W = (do @) -> W| (if c @ x)))", w),
+        fist("(define a = (two [W] (do @) (if c @ @)))", w),
+        // and where another value says the type
+        fist("(define a = (if c (do @) w))", ""),
+        fist("(define a = (if c w (do @)))", ""),
+        fist("(define a = (if c (if c @ @) w))", ""),
+        fist("(define a = (match 1 0 => w 1 => @ _ => (do @)))", ""),
+        fist("(define a = (two w (do @)))", settled),
+        fist("(define a = (list w (if c @ @)))", settled),
+        // the arms after the first ones say it
+        fist("(define a = (match 1 0 => @ _ => w))", ""),
+        fist("(define a = (match 1 0 => @ 1 => w _ => w))", ""),
+        fist("(define a = (match 1 0 => @ 1 => @ _ => w))", ""),
+        fist("(define a = (match 1 0 => @ 1 => w _ => @))", ""),
+        fist("(define a = (match 1 0 => ditto 1 => @ _ => w))", ""),
+        fist("(define a = (match 1 0 => (panic \"\") 1 => @ _ => w))", ""),
+        // a parameter that nothing else settles
+        (
+            "(define a = (isn @))",
+            none,
+            some,
+            "(Option.None [i32])",
+            "",
+        ),
+        (
+            "(define a = (isn (do @)))",
+            none,
+            some,
+            "(Option.None [i32])",
+            "",
+        ),
+    ]);
+    let check = |item: &str, want: &[&str]| {
+        let got = reports_of_each(&[item.to_string()]);
+        assert_eq!(got[0], want, "{item}");
+    };
+    let uncalled = "(uncalled_variant): W.Fist is a constructor, a [-> W], where a W is expected; write (W.Fist)";
+    let beside = "(uncalled_variant): W.Fist is a constructor; write (W.Fist)";
+    // a function that is none of them needs another change, so the form is the one
+    // mistake
+    let form = "(type_mismatch): expected a W for the define's annotation, found a [-> W]";
+    check("(define a : W = (if c W.Fist {fn |-> W| w}))", &[form]);
+    check(
+        "(define a : W = (if c W.Fist W.Fist))",
+        &[uncalled, uncalled],
+    );
+    // and a value of a third type is a mistake of its own
+    let branch = "(type_mismatch): expected a W for the branch, found an i32";
+    check("(define a : W = (if c 5 W.Fist))", &[branch, uncalled]);
+    let arms = "(type_mismatch): the arms are a [-> W] and an i32";
+    check(
+        "(define a = (match 1 0 => W.Fist 1 => 5 _ => w))",
+        &[arms, beside],
+    );
+    let branches = "(type_mismatch): the branches are a [-> W] and an i32";
+    check("(define a = {if c W.Fist 5})", &[branches]);
+    // a { } is wrong around what the calls give
+    let bracket =
+        |what: &str| format!("(bracket): the {what} gives a W, not a function; write it in ( )");
+    check("(define a : W = {do W.Fist})", &[&bracket("do"), uncalled]);
+    let settled = "(uncalled_variant): W.Fist is a constructor; T is W from w; write (W.Fist)";
+    check(
+        "(define a = (list w {do W.Fist}))",
+        &[&bracket("do"), settled],
+    );
+    check(
+        "(define a : W = {if c W.Fist {do W.Fist}})",
+        &[&bracket("if"), &bracket("do"), uncalled, uncalled],
+    );
+    // where a function is wanted, and where nothing is, there is no mistake
+    for item in [
+        "(define a : [-> W] = {if c W.Fist W.Sword})",
+        "(define a = {if c W.Fist {do W.Sword}})",
+        "(define a = ({if c W.Fist W.Sword}))",
+        "(define a = (mk {if c W.Fist W.Sword}))",
+    ] {
+        check(item, &[]);
     }
 }
 

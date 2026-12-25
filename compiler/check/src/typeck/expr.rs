@@ -136,7 +136,10 @@ impl<'a> Checker<'a> {
                 let t = self.expr(then, want);
                 let f = self.expr(els, want);
                 let ty = match self.fitting(vec![&t, &f], want, "the branch")[..] {
-                    [t, f] => self.join(t, &t.ty, f, "the branches"),
+                    [t, f] => {
+                        let ty = self.join(&[t], &t.ty, f, "the branches");
+                        ty.unwrap_or(Ty::Error)
+                    }
                     [one] => one.ty.clone(),
                     _ => Ty::Error,
                 };
@@ -249,32 +252,28 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// The type of two branches, which must be one type
-    /// (`#if_branch_types`, `#arm_types`). A Never fits either
-    /// (`#never_fits_anywhere`). `xt` is x's type, with what the arms before it
-    /// say. No type is written that tells which of two is wrong, so a report on
-    /// the bracket of either stays.
-    fn join(&mut self, x: &ir::Expr, xt: &Ty, y: &ir::Expr, what: &str) -> Ty {
-        if matches!(xt, Ty::Never) || ty::fits(&y.ty, xt, &self.traits) {
-            return ty::merge(xt, &y.ty, &self.traits);
+    /// The type of a branch or an arm, `y`, and of those `before` it, which must be
+    /// one type (`#if_branch_types`, `#arm_types`), or None after a report that
+    /// they are not. A Never fits any (`#never_fits_anywhere`). `ty` is what those
+    /// before say it is. No type is written that tells which is wrong, so a report
+    /// on the bracket of one stays, unless a bare variant is.
+    fn join(&mut self, before: &[&ir::Expr], ty: &Ty, y: &ir::Expr, what: &str) -> Option<Ty> {
+        if matches!(ty, Ty::Never) || ty::fits(&y.ty, ty, &self.traits) {
+            return Some(ty::merge(ty, &y.ty, &self.traits));
         }
-        if let Some(bare) = self.uncalled_variant(y, xt) {
-            let message = self.call_wanted(y, &bare, xt, KnownBy::Beside);
-            self.error(category::UNCALLED_VARIANT, y.span, message);
-            return xt.clone();
+        if self.report_calls(&[y], ty, &KnownBy::Beside) {
+            return Some(ty.clone());
         }
-        if let Some(bare) = self.uncalled_variant(x, &y.ty) {
-            let message = self.call_wanted(x, &bare, &y.ty, KnownBy::Beside);
-            self.error(category::UNCALLED_VARIANT, x.span, message);
-            return y.ty.clone();
+        if self.report_calls(before, &y.ty, &KnownBy::Beside) {
+            return Some(y.ty.clone());
         }
-        let (sx, sy) = (self.show(xt), self.show(&y.ty));
+        let (x, y_ty) = (self.show(ty), self.show(&y.ty));
         self.error(
             category::TYPE_MISMATCH,
             y.span,
-            format!("{what} are {} and {}", a(&sx), a(&sy)),
+            format!("{what} are {} and {}", a(&x), a(&y_ty)),
         );
-        Ty::Error
+        None
     }
 
     /// The type of a match's arms, each compared with all that the arms before
@@ -288,13 +287,11 @@ impl<'a> Checker<'a> {
         let Some((&first, rest)) = fit.split_first() else {
             return Ty::Error;
         };
-        let (mut x, mut ty) = (first, first.ty.clone());
+        // an arm that is reported says nothing of those after it
+        let (mut before, mut ty) = (vec![first], first.ty.clone());
         for v in rest {
-            let t = self.join(x, &ty, v, "the arms");
-            if (ty.has_error() && !t.is_error()) || matches!(ty, Ty::Never) {
-                if !matches!(v.ty, Ty::Never | Ty::Error) {
-                    x = v;
-                }
+            if let Some(t) = self.join(&before, &ty, v, "the arms") {
+                before.push(v);
                 ty = t;
             }
         }

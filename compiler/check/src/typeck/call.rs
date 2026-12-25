@@ -937,27 +937,22 @@ impl<'a> Checker<'a> {
                     // the whole parameter: where it wants a function, such as a
                     // [-> [V N 2]], the call would not fit
                     let want = pty.subst(&s);
-                    let bare = self.uncalled_variant(&v, &want);
                     let (o, n) = (self.show_arg(&old), self.show_arg(&new));
                     let here = self.src(v.span);
                     // either argument may be the wrong one, so a report on the
-                    // bracket of this one stays
-                    let (category, message) = match (from, bare) {
-                        (Some(from), Some(bare)) => {
+                    // bracket of this one stays, unless it lacks a call
+                    let message = match from {
+                        Some(from) => {
                             let why = KnownBy::Settled(format!("{pname} is {o} from {from}"));
-                            let message = self.call_wanted(&v, &bare, &want, why);
-                            (category::UNCALLED_VARIANT, message)
+                            let reported = self.report_calls(&[&v], &want, &why);
+                            let differ = format!("{pname} is {o} from {from} but {n} from {here}");
+                            (!reported).then_some(differ)
                         }
-                        (Some(from), None) => (
-                            category::TYPE_MISMATCH,
-                            format!("{pname} is {o} from {from} but {n} from {here}"),
-                        ),
-                        (None, _) => (
-                            category::TYPE_MISMATCH,
-                            format!("{pname} is both {o} and {n} from {here}"),
-                        ),
+                        None => Some(format!("{pname} is both {o} and {n} from {here}")),
                     };
-                    self.error(category, v.span, message);
+                    if let Some(message) = message {
+                        self.error(category::TYPE_MISMATCH, v.span, message);
+                    }
                     hidden.extend(lookup::settles(&[pty], &vars, &self.traits));
                     irs.push((pi, v, true));
                 }
@@ -1035,7 +1030,9 @@ impl<'a> Checker<'a> {
             self.name_calls(v, &want);
             let bad = ty::fault(&want);
             let open_type = pty.subst(&open_types).has_error();
-            let compared = bad.is_none() && !done && !open_type;
+            // a bare variant whose call would fit is wrong whatever is open
+            let lacks_call = open_type && !self.lacking_calls(&[v], &want).is_empty();
+            let compared = bad.is_none() && !done && (!open_type || lacks_call);
             if compared && !ty::fits(&v.ty, &want, &self.traits) {
                 hidden.extend(lookup::settles(
                     std::slice::from_ref(pty),
@@ -1221,14 +1218,11 @@ impl<'a> Checker<'a> {
                 }
                 Some((t, from)) if !ty::fits(&v.ty, t, &self.traits) => {
                     let t = t.clone();
+                    let from = self.src(*from);
+                    let why = KnownBy::Settled(format!("T is {} from {from}", self.show(&t)));
                     if given.is_some() {
                         self.coerce(&v, &t, "an item");
-                    } else if let Some(bare) = self.uncalled_variant(&v, &t) {
-                        let from = self.src(*from);
-                        let why = KnownBy::Settled(format!("T is {} from {from}", self.show(&t)));
-                        let message = self.call_wanted(&v, &bare, &t, why);
-                        self.error(category::UNCALLED_VARIANT, v.span, message);
-                    } else {
+                    } else if !self.report_calls(&[&v], &t, &why) {
                         // either item may be the wrong one, so a report on the
                         // bracket of this one stays
                         let (x, y) = (self.show(&t), self.show(&v.ty));
