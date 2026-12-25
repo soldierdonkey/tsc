@@ -1015,7 +1015,7 @@ fn a_name_in_the_wrong_place_is_called_what_it_is() {
         ("two u8", "define"),
     ] {
         let found = format!("3: error (type): N expects a usize value, found a {noun}");
-        let no_value = format!("3: error (type): {form} is a {noun}, not a value argument");
+        let no_value = format!("3: error (type): [{form}] is a {noun}, not a value argument");
         assert_reports(&[
             (value, &format!("(value_of [[{form}]])"), &[&no_value]),
             (
@@ -1057,12 +1057,78 @@ fn a_name_in_the_wrong_place_is_called_what_it_is() {
         t.reports,
         [
             "src/main.tsc:2: error (type): geo::Sh is a trait, not a value argument",
-            "src/main.tsc:3: error (type): geo::Sh u8 is a trait, not a value argument",
+            "src/main.tsc:3: error (type): [geo::Sh u8] is a trait, not a value argument",
             "src/main.tsc:4: error (type): N expects a usize value, found the trait geo::Sh",
             "src/main.tsc:5: error (type): N expects a usize value, found a trait",
             "src/main.tsc:6: error (type): N expects a usize value, found a define",
         ]
     );
+}
+
+#[test]
+fn a_type_where_a_value_is_wanted_is_shown_whole() {
+    // #value_of, #one_argument_per_bracket: in one pair of brackets, however many
+    // are written
+    let program = "(define a = (value_of @))";
+    for (written, shown) in [
+        ("[u8]", "u8"),
+        ("[ u8 ]", "u8"),
+        ("[List u8]", "[List u8]"),
+        ("[[List u8]]", "[List u8]"),
+        ("[ [List u8] ]", "[List u8]"),
+        ("[[List [List u8]]]", "[List [List u8]]"),
+        ("[u8 -> u8]", "[u8 -> u8]"),
+        ("[[u8 -> u8] -> [List u8]]", "[[u8 -> u8] -> [List u8]]"),
+        ("[[[u8 -> u8] -> [List u8]]]", "[[u8 -> u8] -> [List u8]]"),
+        ("[[forall T] T -> T]", "[[forall T] T -> T]"),
+        ("[[[forall T] T -> T]]", "[[forall T] T -> T]"),
+    ] {
+        let says = format!("1: error (type): {shown} is a type, not a value argument");
+        assert_reports(&[(program, written, &[&says])]);
+    }
+    assert_reports(&[(
+        program,
+        "[(foo 1)]",
+        &["1: error (type): foo is not a value operator"],
+    )]);
+}
+
+#[test]
+fn a_head_that_is_no_type_is_the_only_mistake_in_a_value_argument() {
+    // #value_argument_forms: a name that is not bound, or a value parameter, which
+    // takes no arguments
+    let program = "(define f = {fn [forall (N : usize) T] |x : [Array T N] -> usize| @})";
+    let field = "(define f = {fn [forall (N : usize) T] |x : [Array T @] -> usize| 1})";
+    let unbound: &[&str] = &["1: error (name): NoSuch is not bound"];
+    let takes_none: &[&str] = &["1: error (type): N takes no type arguments"];
+    assert_reports(&[
+        (program, "(value_of [N])", &[]),
+        (program, "(value_of [[NoSuch u8]])", unbound),
+        (program, "(value_of [(+ [NoSuch u8] 1)])", unbound),
+        (program, "(value_of [[N 1]])", takes_none),
+        (program, "(value_of [N 1])", takes_none),
+        (program, "(value_of [(+ [N 1] 1)])", takes_none),
+        (field, "(+ N 1)", &[]),
+        (field, "[NoSuch u8]", unbound),
+        (field, "(+ [NoSuch u8] 1)", unbound),
+        (field, "[N 1]", takes_none),
+        (field, "(+ [N 1] 1)", takes_none),
+        // a type is one still, whatever is wrong in it
+        (
+            field,
+            "[T 1]",
+            &["1: error (type): N expects a usize value, found a type"],
+        ),
+        // each name that is not bound is a mistake
+        (
+            field,
+            "[NoSuch NoTwo]",
+            &[
+                "1: error (name): NoSuch is not bound",
+                "1: error (name): NoTwo is not bound",
+            ],
+        ),
+    ]);
 }
 
 #[test]

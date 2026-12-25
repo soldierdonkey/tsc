@@ -32,6 +32,23 @@ pub(super) fn a(word: &str) -> String {
     }
 }
 
+/// The text of a type argument that is no name, `[List u8]` or `[[List u8]]`, in
+/// one pair of brackets.
+fn in_brackets(arg: &str) -> String {
+    let strip = |t: &str| Some(t.strip_prefix('[')?.strip_suffix(']')?.trim().to_string());
+    // whether the first bracket is closed only by the last
+    let is_pair = |t: &str| {
+        let mut depth = 0;
+        let closed = t.char_indices().find(|(_, c)| {
+            depth += i32::from(*c == '[') - i32::from(*c == ']');
+            depth == 0
+        });
+        closed.is_some_and(|(i, c)| c == ']' && i + 1 == t.len())
+    };
+    let inner = strip(arg).filter(|t| is_pair(t));
+    inner.unwrap_or_else(|| arg.to_string())
+}
+
 /// Joins a path's segments with `::`. A default's segment ends in `::=`,
 /// and the fn after it follows with no `::` (`#default_fn_path`).
 pub(super) fn join_path(path: &[String]) -> String {
@@ -938,19 +955,19 @@ impl<'a> Checker<'a> {
             return ir::Expr::error(span);
         }
         let a0 = &targs[0];
-        if self.is_unresolved(a0) {
+        if self.is_unresolved(a0) || self.applied_value(a0) {
             return ir::Expr::error(span);
         }
         let Some(kind) = self.value_kind(a0) else {
-            let found = self.src(a0.span);
+            let found = match &a0.kind {
+                ast::TypeKind::Name(n) => name_text(n),
+                _ => in_brackets(&self.src(a0.span)),
+            };
             let noun = self.noun(a0);
             self.error(
                 category::TYPE,
                 a0.span,
-                format!(
-                    "{} is a {noun}, not a value argument",
-                    found.trim_matches(['[', ']'])
-                ),
+                format!("{found} is a {noun}, not a value argument"),
             );
             return ir::Expr::error(span);
         };
@@ -982,7 +999,10 @@ impl<'a> Checker<'a> {
         match &a.kind {
             ast::TypeKind::Literal(ast::Literal::Bool(_)) => Some(Kind::Bool),
             ast::TypeKind::Literal(_) => Some(Kind::Usize),
-            ast::TypeKind::Op { op, .. } => ty::ValOp::from_name(&op.name).map(|o| o.kind()),
+            // one that is no operator is reported with its operands
+            ast::TypeKind::Op { op, .. } => {
+                Some(ty::ValOp::from_name(&op.name).map_or(Kind::Usize, |o| o.kind()))
+            }
             ast::TypeKind::Name(n) => match self.res.name(n)?.res {
                 Res::Local(l) => {
                     let p = self.local_params.get(&l)?;

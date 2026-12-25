@@ -365,7 +365,7 @@ fn a_value_in_the_wrong_bracket_is_reported_once() {
         ],
     );
     // these brackets are wrong whatever the form gives
-    let number = "(bracket): the call gives a i32, not a function; write it in ( )";
+    let number = "(bracket): the call gives an i32, not a function; write it in ( )";
     let wants_fn = mismatch("expected a [-> Unit] for the define's annotation, found a Unit");
     let wants_u8 = mismatch("expected a u8 for the define's annotation, found a Unit");
     for (form, want) in [
@@ -982,6 +982,26 @@ fn what_has_a_value_is_found_at_once() {
     };
     assert_errors(&chain("i32"), &["1 match"]);
     assert_errors(&chain("Never"), &[]);
+}
+
+#[test]
+fn a_bracket_report_has_the_right_article() {
+    // #braces_for_functions
+    for (form, says) in [
+        ("{+ 1 2}", "the call gives an i32"),
+        ("{+ 1.0 2.0}", "the call gives an f64"),
+        ("{do 1_i8}", "the do gives an i8"),
+        ("{do 1_u8}", "the do gives a u8"),
+        (
+            "{if true (Option.None [i32]) (Option.Some 1)}",
+            "the if gives an [Option i32]",
+        ),
+    ] {
+        let t = typed(&format!("(define a = {form})"));
+        let want =
+            format!("src/main.tsc:1: error (bracket): {says}, not a function; write it in ( )");
+        assert_eq!(t.reports, [want], "{form}");
+    }
 }
 
 #[test]

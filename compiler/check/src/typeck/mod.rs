@@ -902,7 +902,7 @@ impl<'a> Checker<'a> {
                 Some(GArg::Ty(self.lower_ty(a)))
             }
             Kind::Usize | Kind::Bool => {
-                if self.is_unresolved(a) {
+                if self.is_unresolved(a) || self.applied_value(a) {
                     return None;
                 }
                 if self.value_arg_shape(a).is_none() {
@@ -922,10 +922,32 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Whether a written argument is a name that is not bound, which name
-    /// resolution reports. It may have been meant as a type or as a value.
+    /// Whether a written argument is a name that is not bound, or has one as its
+    /// head, which name resolution reports. It may have been meant as a type or as
+    /// a value.
     fn is_unresolved(&self, a: &ast::Type) -> bool {
-        matches!(&a.kind, ast::TypeKind::Name(n) if self.res.name(n).is_none())
+        match &a.kind {
+            ast::TypeKind::Name(n) | ast::TypeKind::App { head: n, .. } => {
+                self.res.name(n).is_none()
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether what stands where a value is wanted is a value parameter with
+    /// arguments, `[N 1]`, which is reported here.
+    fn applied_value(&mut self, a: &ast::Type) -> bool {
+        let ast::TypeKind::App { head, args } = &a.kind else {
+            return false;
+        };
+        let Some(Res::Local(l)) = self.res.name(head).map(|r| r.res) else {
+            return false;
+        };
+        let value = self
+            .local_params
+            .get(&l)
+            .is_some_and(|p| p.kind != Kind::Type);
+        value && !self.as_many_args(&name_text(head), 0, args.len(), a.span)
     }
 
     /// What a message calls what stands in a type argument: what its name names,
@@ -1215,6 +1237,9 @@ impl<'a> Checker<'a> {
                 Some(Val::Op(vop, xs))
             }
             _ => {
+                if self.is_unresolved(a) || self.applied_value(a) {
+                    return None;
+                }
                 let found = format!("a {}", self.noun(a));
                 wrong(self, &found)
             }
@@ -1586,16 +1611,11 @@ impl<'a> Checker<'a> {
         let braced = b == ast::Bracket::Brace;
         if braced != t.is_fn() {
             let what = form_word(e);
+            let shown = expr::a(&self.show(t));
             let message = if t.is_fn() {
-                format!(
-                    "the {what} gives a function, a {}; write it in {{ }}",
-                    self.show(t)
-                )
+                format!("the {what} gives a function, {shown}; write it in {{ }}")
             } else {
-                format!(
-                    "the {what} gives a {}, not a function; write it in ( )",
-                    self.show(t)
-                )
+                format!("the {what} gives {shown}, not a function; write it in ( )")
             };
             self.error(category::BRACKET, e.span, message);
         }
