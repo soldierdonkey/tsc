@@ -785,15 +785,11 @@ impl<'a> Checker<'a> {
             "Result" => Adt::Result,
             "Pair" => Adt::Pair,
             _ => {
-                let kind = match b.kind() {
-                    BuiltinKind::Bound => "a built-in bound",
-                    BuiltinKind::SpecialForm => "a special form",
-                    _ => "a built-in function",
-                };
+                let noun = builtin_noun(b.kind());
                 self.error(
                     category::TYPE,
                     span,
-                    format!("{what} is {kind}, not a type"),
+                    format!("{what} is a {noun}, not a type"),
                 );
                 return Ty::Error;
             }
@@ -911,7 +907,7 @@ impl<'a> Checker<'a> {
                 }
                 if self.value_arg_shape(a).is_none() {
                     let found = match &a.kind {
-                        ast::TypeKind::Name(n) => format!("the type {}", name_text(n)),
+                        ast::TypeKind::Name(n) => format!("the {} {}", self.noun(n), name_text(n)),
                         _ => "a type".into(),
                     };
                     self.error(
@@ -930,6 +926,20 @@ impl<'a> Checker<'a> {
     /// resolution reports. It may have been meant as a type or as a value.
     fn is_unresolved(&self, a: &ast::Type) -> bool {
         matches!(&a.kind, ast::TypeKind::Name(n) if self.res.name(n).is_none())
+    }
+
+    /// What a message calls the thing that a name in a type argument names.
+    fn noun(&self, name: &ast::Name) -> &'static str {
+        match self.res.name(name).map(|r| r.res) {
+            Some(Res::Item(id)) => match self.res.item(id).kind {
+                ItemKind::Define { .. } => "define",
+                ItemKind::Trait => "trait",
+                ItemKind::Method { .. } => "method",
+                _ => "type",
+            },
+            Some(Res::Builtin(b)) => builtin_noun(b.kind()),
+            _ => "type",
+        }
     }
 
     /// What a written argument is when it is a value argument: a literal,
@@ -1144,7 +1154,10 @@ impl<'a> Checker<'a> {
                         }
                         None => None,
                     },
-                    _ => wrong(self, &format!("the type {}", name_text(n))),
+                    _ => {
+                        let found = format!("the {} {}", self.noun(n), name_text(n));
+                        wrong(self, &found)
+                    }
                 }
             }
             ast::TypeKind::Op { op, operands } => {
@@ -1715,6 +1728,18 @@ fn gives(e: &ir::Expr) -> Vec<&ir::Expr> {
         }
         ir::ExprKind::Match { arms, .. } => arms.iter().filter_map(ir::Arm::value).collect(),
         _ => Vec::new(),
+    }
+}
+
+/// What a message calls a built-in name.
+fn builtin_noun(kind: BuiltinKind) -> &'static str {
+    match kind {
+        BuiltinKind::Type | BuiltinKind::Enum(_) | BuiltinKind::Struct(_) => "type",
+        BuiltinKind::Bound => "built-in bound",
+        BuiltinKind::SpecialForm => "special form",
+        BuiltinKind::Function | BuiltinKind::Variadic | BuiltinKind::Intrinsic => {
+            "built-in function"
+        }
     }
 }
 

@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 28/32 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 29/32 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -51,7 +51,7 @@ only the spec has to say.
 | [Brackets around a type that takes no arguments](#brackets-around-a-type-that-takes-no-arguments) | Fixed: it was accepted, and the spec allowed it | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs`, `lower_ty_in` |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | Fixed: the message was wrong | `typeck/lookup.rs`, `output_source`; `typeck/call.rs`, `apply` and `list_call` |
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | Fixed: one mistake had two reports, also in other calls | `ty.rs`, `GArg::subst`; `typeck/call.rs`, `apply`; `typeck/lookup.rs`, `prove_open` |
-| [A second report for a branch, a bracket or a signature](#a-second-report-for-a-branch-a-bracket-or-a-signature) | One mistake has two or three reports | `typeck/expr.rs`, `join` and `check_bracket`; `typeck/mod.rs`, `fn_sig` and `declare_param` |
+| [A second report for a branch, a bracket or a signature](#a-second-report-for-a-branch-a-bracket-or-a-signature) | Fixed: one mistake had two or three reports | `typeck/expr.rs`, `fitting`; `typeck/mod.rs`, `take_back_bracket`, `check_bracket`, `fn_sig` and `declare_param` |
 | [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | The category and the message are wrong | `typeck/expr.rs`, `settled` |
 | [Parameters that a call gives nothing](#parameters-that-a-call-gives-nothing) | Right, and the spec says so now | none |
 | [Type arguments for a parameter of a generic type](#type-arguments-for-a-parameter-of-a-generic-type) | Right, but the spec does not say so | none |
@@ -1094,24 +1094,25 @@ Other calls that reported one mistake twice are fixed with it:
 (define main = {fn |-> Unit| (print "hi")})
 ```
 
-Each define has one mistake, and more than one report:
+Fixed. Each define has one mistake, and had more than one report:
 
 - f: "the arms are an i32 and a string" twice, and "expected a string for the
-  fn's output, found an i32". None is on the line of the wrong arm. A branch or
-  an arm should be compared with the type that is written, not with the first
-  one.
+  fn's output, found an i32". None was on the line of the wrong arm. A branch or
+  an arm is now compared with the type that is written, not with the first one:
+  "expected a string for the arm, found an i32".
 - g: the bracket of `{print "x"}`, and "expected a [-> Unit] ..., found a Unit".
-  The second is right (see the note on a value in the wrong bracket).
+  The second stays (see the note on a value in the wrong bracket).
 - h: "fn makes a function; write {fn ...}", and "the fn gives a function, a [->
-  Unit]; write it in { }". The first is right.
+  Unit]; write it in { }". The first stays.
 - i: the parser's report on the missing output type, and "the output type is
-  required". The first is right.
-- j: "nope is not bound", and "the kinds are usize and bool". The first is
-  right.
+  required". The first stays. The output type of a for had two as well.
+- j: "nope is not bound", and "the kinds are usize and bool". The first stays.
 
-The step also corrects words found with it: the advice to write `[u8]` for a
-type where a value goes, and "the type Lt" for a bound or a trait where a value
-argument goes.
+Words found with it are corrected too. For `(define x = u8)` the advice was
+"write [u8]", which is an error there: it is "as a type argument, write [u8]"
+now, and none for List, Array, Map and Box, which need arguments of their own.
+`[Array u8 Lt]` said "found the type Lt": a bound, a trait, a special form, a
+function, a method and a define are called what they are.
 
 ### A bare variant whose type argument is missing
 
@@ -1354,7 +1355,7 @@ One commit or a few for each, with a test that fails before the fix.
 - [x] [A second report for an open value
       parameter](#a-second-report-for-an-open-value-parameter), and other second
       reports of a call.
-- [ ] [A second report for a branch, a bracket or a
+- [x] [A second report for a branch, a bracket or a
       signature](#a-second-report-for-a-branch-a-bracket-or-a-signature).
 - [ ] [A bare variant whose type argument is
       missing](#a-bare-variant-whose-type-argument-is-missing).
@@ -2447,7 +2448,36 @@ None blocks a step.
   the struct or enum it stands for", "build one of its variants". So corrected,
   there is one too many still.
 - 2026-12-24, a number that is too large for an i64, as in `(two u64
-  10000000000000000000 3_u64)`: it has a second report, "the literal is too large
-  for an i64; write a suffix", which goes away with `[u64]`. So has a float too
-  large for an f64, as in `(two f256 1e5000 1_f256)`. Both are older than the
-  step on second reports, and rare, so they are left alone.
+  10000000000000000000 3_u64)`: it has a second report, "the literal is too
+  large for an i64; write a suffix", which goes away with `[u64]`. So has a
+  float too large for an f64, as in `(two f256 1e5000 1_f256)`. Both are older
+  than the step on second reports, and rare, so they are left alone.
+- 2026-12-25, a branch where a type is written: Inferred: it is compared with
+  that type, as an item of a list with a written type is (mirrors `list_call` in
+  `typeck/call.rs`). Several wrong branches of different types have a report
+  each. If all are of one type, the form has the one report, as before. A
+  condition's bool, and the type of main with no annotation, count as written.
+  Beside a type that holds an error, such as `[Pair nope i32]`, the branches
+  that fit the rest are still compared with each other.
+- 2026-12-25, brackets inside a form whose type is wrong: Inferred: the reports
+  on the forms that give its value go with the form's own (mirrors the note on a
+  value in the wrong bracket). A do's last item, an if's branches and a match's
+  arms give it. The body of a when does not: it is a Unit whatever it holds.
+- 2026-12-25, a fn literal in ( ) where no function is wanted, as in `(define a
+  : u8 = (fn |-> Unit| ()))`: Inferred: the type is the one report (mirrors a
+  call in ( ) that gives a function, in the same note).
+- 2026-12-25, a kind that is none: the uses of its parameter are still checked,
+  so it has to stand for some kind. It was always usize, and `(N : Bool)` then
+  had a second report at `(f [true])`. Inferred, with no pattern to follow:
+  `Bool` and `Boolean` stand for bool, `Type` for a type, and any other name for
+  usize. `(N : nope)` keeps the report on a use as a bool or as a type, since it
+  may have been meant for usize.
+- 2026-12-25, second reports of branches and brackets that are left alone, as
+  each is rare:
+  - A match that is called, with an arm that is no function, `({match n 0 =>
+    {print "x"} _ => d})`: "the arms are a Unit and a [-> Unit]", and "... is a
+    Unit, not a function". An if there keeps the report on the bracket. That a
+    function is wanted is known, but not which, so there is no type to compare
+    the branches with.
+  - A match with no type written whose first arm is the wrong one: each arm of
+    another type has a report, since any of them may be the wrong one.

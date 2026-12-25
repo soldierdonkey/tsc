@@ -113,9 +113,7 @@ names.
 - What a call or another form makes of a mistake that has a report gets none of
   its own, where the compiler can tell that it only follows. Two values that
   differ, with no type written for either, keep all their reports, since either
-  may be the wrong one. Some mistakes in a branch, a bracket or a signature
-  still have a second report
-  ([compiler-front-end-bugs](../docs/todo/compiler-front-end-bugs.md#a-second-report-for-a-branch-a-bracket-or-a-signature)).
+  may be the wrong one.
 - The wording of a failed example's report (`#failed_example_report`) and
   of a `tsym test` path error is chosen here.
 

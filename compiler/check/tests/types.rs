@@ -938,12 +938,82 @@ fn a_bare_variant_that_disagrees_with_itself() {
 }
 
 #[test]
+fn a_name_in_the_wrong_place_is_called_what_it_is() {
+    // #casts_are_methods, #parameter_kind_errors, #value_of
+    let bare = |t: &str| {
+        format!("3: error (type): {t} is a type, not a value; as a type argument, write [{t}]")
+    };
+    let value = "(trait [Sh T] sh : [T -> u8]) (struct Rod |x : u8|) (define two = 2)
+(define g = {fn [forall T (N : usize)] |x : T y : [Array u8 N] -> Unit| ()})
+(define a = @)";
+    assert_reports(&[
+        (value, "u8", &[&bare("u8")]),
+        (value, "u8.max", &[&bare("u8")]),
+        (value, "(bool 1)", &[&bare("bool")]),
+        (value, "(as Unit 1)", &[&bare("Unit")]),
+        // [List] is no type argument
+        (
+            value,
+            "List",
+            &["3: error (type): List is a type, not a value"],
+        ),
+        (
+            value,
+            "(len Box)",
+            &["3: error (type): Box is a type, not a value"],
+        ),
+    ]);
+    for (name, noun) in [
+        ("u8", "type"),
+        ("Option", "type"),
+        ("Rod", "type"),
+        ("Lt", "built-in bound"),
+        ("Sh", "trait"),
+        ("print", "special form"),
+        ("list", "built-in function"),
+        ("sh", "method"),
+        ("two", "define"),
+    ] {
+        let found = format!("3: error (type): N expects a usize value, found the {noun} {name}");
+        assert_reports(&[
+            (
+                value,
+                &format!("(value_of [{name}])"),
+                &[&format!(
+                    "3: error (type): {name} is a {noun}, not a value argument"
+                )],
+            ),
+            (
+                value,
+                &format!("(g [u8] [{name}] 1 (array 1_u8))"),
+                &[&found],
+            ),
+            (
+                value,
+                &format!("{{fn |x : [Array u8 {name}] -> Unit| ()}}"),
+                &[&found],
+            ),
+            (
+                value,
+                &format!("{{fn |x : [Array u8 (+ 1 {name})] -> Unit| ()}}"),
+                &[&found],
+            ),
+        ]);
+    }
+    assert_reports(&[(
+        value,
+        "(value_of [[List u8]])",
+        &["3: error (type): List u8 is a type, not a value argument"],
+    )]);
+}
+
+#[test]
 fn a_type_with_no_brackets_is_no_argument_too_many() {
     // #casts_are_methods: the type argument lacks its [ ]
     let program = "(define n : u32 = 7)
 (define plus = {fn |x : u8 -> u8| (+ x 1_u8)})
 (define a = @)";
-    let bare = "3: error (type): u64 is a type, not a value; write [u64]";
+    let bare = "3: error (type): u64 is a type, not a value; as a type argument, write [u64]";
     let many = |f: &str| format!("3: error (arity): {f} takes one argument");
     assert_reports(&[
         (program, "(as [u64] n)", &[]),
@@ -1002,9 +1072,9 @@ fn a_type_with_no_brackets_shifts_no_argument() {
 (trait [Op T U] given T) (impl [Op u8 bool]) (impl [Op bool u8]) (define i : i32 = 7)
 (define op = {fn [forall T U with [Op T U]] |x : T y : U -> U| y})
 (define a = {fn |-> Unit| (do";
-    let bare = "error (type): u8 is a type, not a value; write [u8]";
-    let string = "error (type): string is a type, not a value; write [string]";
-    let list = "error (type): List is a type, not a value; write [List]";
+    let bare = "error (type): u8 is a type, not a value; as a type argument, write [u8]";
+    let string = "error (type): string is a type, not a value; as a type argument, write [string]";
+    let list = "error (type): List is a type, not a value";
     let differs = |s: &str| format!("error (type_mismatch): expected {s}");
     let says = |s: &str| format!("error (type_mismatch): {s}");
     let many = |f: &str| format!("error (arity): {f} takes two arguments");

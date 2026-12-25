@@ -535,11 +535,16 @@ impl<'a> Checker<'a> {
                     return ir::Expr::error(span);
                 }
                 BuiltinKind::Type => {
-                    // #casts_are_methods
+                    // #casts_are_methods. The [ ] are an error outside a call, and
+                    // around a type that needs arguments of its own
+                    let advice = match b.name() {
+                        "List" | "Array" | "Map" | "Box" => String::new(),
+                        _ => format!("; as a type argument, write [{what}]"),
+                    };
                     self.error(
                         category::TYPE,
                         span,
-                        format!("{what} is a type, not a value; write [{what}]"),
+                        format!("{what} is a type, not a value{advice}"),
                     );
                     return ir::Expr::error(span);
                 }
@@ -938,11 +943,15 @@ impl<'a> Checker<'a> {
         }
         let Some(kind) = self.value_kind(a0) else {
             let found = self.src(a0.span);
+            let noun = match &a0.kind {
+                ast::TypeKind::Name(n) => self.noun(n),
+                _ => "type",
+            };
             self.error(
                 category::TYPE,
                 a0.span,
                 format!(
-                    "{} is a type, not a value argument",
+                    "{} is a {noun}, not a value argument",
                     found.trim_matches(['[', ']'])
                 ),
             );
