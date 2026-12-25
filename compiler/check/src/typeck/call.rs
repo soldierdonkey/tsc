@@ -975,10 +975,22 @@ impl<'a> Checker<'a> {
             }
         }
         // ..source settles every type argument (#copy_source)
+        let mut by_source = Subst::new();
         let copy = bound.copy.map(|(name, dots)| {
             let v = self.name_expr(name, &[], name.span);
             self.note_error(&v.ty, name.span);
             let whole = sig.output.clone();
+            // a bare variant does not say what p is, since the source does
+            let _ = ty::match_ty(&whole, &v.ty, &varset, &mut by_source, &self.traits);
+            for p in &vars {
+                let new = by_source.get(p).filter(|new| s.get(p) != Some(new));
+                if let Some(new) = new
+                    && self.lack_calls(&irs, &sig, &s, *p, new)
+                {
+                    settled_by.remove(p);
+                    s.insert(*p, new.clone());
+                }
+            }
             let mut trial = s.clone();
             let _ = ty::match_ty(&whole, &v.ty, &varset, &mut trial, &self.traits);
             s = trial;
@@ -1058,7 +1070,6 @@ impl<'a> Checker<'a> {
         for (pi, v, done) in &irs {
             let pty = &sig.params[*pi];
             let want = pty.subst(&s);
-            self.name_calls(v, &want);
             let bad = ty::fault(&want);
             let open_type = pty.subst(&open_types).has_error();
             // a bare variant whose call would fit is wrong whatever is open
@@ -1100,6 +1111,10 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        // a field that disagrees with the source does not say what a bare variant
+        // beside it lacks
+        let mut said = s.clone();
+        said.extend(by_source.into_iter().filter(|(_, a)| !a.has_error()));
         let mut out_args = Vec::new();
         for ((pi, v, _), want) in irs.into_iter().zip(wants) {
             if let Some(want) = want {
@@ -1109,6 +1124,7 @@ impl<'a> Checker<'a> {
                 };
                 self.coerce(&v, &want, &place);
             }
+            self.name_calls(&v, &sig.params[pi].subst(&said));
             out_args.push((pi, v));
         }
         // the bounds, at the settled types (#bounds_proved_at_call). Only an

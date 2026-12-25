@@ -977,6 +977,13 @@ const VARIANTS: &str = "(enum W Fist Sword Bow |d : f64|)
 (define tl = {fn [forall T] |x : T y : [List T] z : T -> Unit| ()})
 (define whole = {fn [forall T] |x : [Tw T u8] -> Unit| ()})
 (enum [Tr T] Leaf Node |l : [Tr T] v : T r : [Tr T]|)
+(struct [G T] |a : T b : i32|)
+(struct [G2 A B] |a : A b : B p : [Pair A B]|)
+(define gw = (G a = w b = 1))
+(define gi = (G a = 1 b = 1))
+(define gf = (G a = W.Fist b = 1))
+(define gg = (G2 a = w b = w p = (Pair w w)))
+(define sw = (St o = (Option.Some w) n = w))
 ";
 
 /// The reports of each of some items, which follow [`VARIANTS`] in one program,
@@ -1929,6 +1936,77 @@ fn an_open_variant_beside_a_bare_one_has_the_type_from_outside() {
     let says = "Option.None is a constructor, a [-> [Option i32]], where an [Option i32] is expected; write (Option.None [i32])";
     let uncalled = format!("(uncalled_variant): {says}");
     assert_eq!(got[0], ["(name): nope is not bound", &uncalled], "{part}");
+}
+
+#[test]
+fn a_bare_variant_in_a_copy_is_uncalled() {
+    // #uncalled_variant, #copy_source: the source says every type argument, so a
+    // bare variant given for a field lacks its call
+    let w = ", a [-> W], where a W is expected";
+    assert_uncalled(&[("(define a = (G ..gw a = @))", "W.Fist", w, "(W.Fist)", "")]);
+    assert_all_uncalled(&[
+        "(define a : [G W] = (G ..gw a = «W.Fist»))",
+        "(define a = (G ..gw a = (if c «W.Fist» (do «W.Sword»))))",
+        "(define a = (G ..gw a = (if c «W.Fist» w)))",
+        "(define a = (G ..gw b = 2 a = «W.Fist»))",
+        "(define a = (Option.Some (G ..gw a = «W.Fist»)))",
+        "(define a = (St ..sw n = «W.Fist»))",
+        "(define a = (St ..sw o = (Option.Some «W.Fist»)))",
+        "(define a = (St ..sw o = «Option.None [W]» n = «W.Fist»))",
+        "(define a = (St ..sw n = «W.Fist» o = «Option.None [W]»))",
+        "(define a : [Option [St W]] = (Option.Some (St ..sw o = «Option.None [W]» n = «W.Fist»)))",
+        "(define a = (G2 ..gg a = «W.Fist» b = «W.Sword»))",
+        "(define a = (G2 ..gg p = (Pair «W.Fist» «W.Sword»)))",
+        "(define a = (G2 ..gg p = (Pair «W.Fist» w) b = w))",
+    ]);
+    let check = |item: &str, want: &[&str]| {
+        let got = reports_of_each(&[item.to_string()]);
+        assert_eq!(got[0], want, "{item}");
+    };
+    // beside another mistake
+    let uncalled = "(uncalled_variant): W.Fist is a constructor, a [-> W], where a W is expected; write (W.Fist)";
+    check(
+        "(define a = (G2 ..gg a = W.Fist b = 5))",
+        &[
+            "(type_mismatch): gg is a [G2 W W], not a [G2 W i32]",
+            uncalled,
+        ],
+    );
+    check(
+        "(define a = (St ..sw n = W.Fist o = (Option.Some 5)))",
+        &[
+            "(type_mismatch): T is [-> W] from W.Fist but i32 from (Option.Some 5)",
+            uncalled,
+        ],
+    );
+    check(
+        "(define a : [G i32] = (G ..gw a = W.Fist))",
+        &[
+            uncalled,
+            "(type_mismatch): expected a [G i32] for the define's annotation, found a [G W]",
+        ],
+    );
+    let none = "(uncalled_variant): Option.None is a constructor, a [-> [Option W]], where an [Option W] is expected; write (Option.None [W])";
+    check(
+        "(define a = (St ..sw o = Option.None n = 5))",
+        &[none, "(type_mismatch): sw is a [St W], not a [St i32]"],
+    );
+    // the call is not what is missing
+    check(
+        "(define a = (G ..gw a = 5))",
+        &["(type_mismatch): gw is a [G W], not a [G i32]"],
+    );
+    let is_fn = "(type_mismatch): gw is a [G W], not a [G [-> W]]";
+    check("(define a = (G ..gw a = {fn |-> W| w}))", &[is_fn]);
+    let open = "(type_mismatch): gi is a [G i32], not a [G [-> W]]";
+    check("(define a = (G ..gi a = W.Fist))", &[open]);
+    for item in [
+        "(define a = (G ..gf a = W.Fist))",
+        "(define a = (G ..gw b = 2))",
+        "(define a = (G ..gw a = (W.Fist)))",
+    ] {
+        check(item, &[]);
+    }
 }
 
 #[test]

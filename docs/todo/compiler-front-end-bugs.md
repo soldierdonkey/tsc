@@ -2542,7 +2542,22 @@ None. The owner settled the last ones on 2026-12-24
   for something in the file (mirrors the note on a type known in part). The
   types in the rest of the message have their name alone still, which is
   [compiler-module-names-in-messages](compiler-module-names-in-messages.md).
-- 2026-12-25, places of a bare variant that are left alone, since no type is
-  expected there: the subject of a match, `(match W.Fist (W.Fist) => 1 _ => 2)`,
-  "the value is a [-> W], not a W", and a bound that functions have no impl for,
-  `(== W.Fist W.Fist)`, "functions cannot be compared".
+- 2026-12-25, a bare variant for a field of a copy, `(G ..v a = W.Fist)` where v
+  is a `[G W]`: Inferred: it is `uncalled_variant`, since the source says every
+  type argument (`#copy_source`) and the call is what is missing. For a variant
+  that also lacks its type argument, the source says that one, whatever the
+  other fields are. Where the call would not fit, the report on the source
+  stays.
+- 2026-12-25, places of a bare variant that are left alone. No type is expected
+  in the first three:
+  - The subject of a match, `(match W.Fist (W.Fist) => 1 _ => 2)`: "the value is
+    a [-> W], not a W".
+  - A bound that functions have no impl for, `(== W.Fist W.Fist)`: "functions
+    cannot be compared".
+  - An item of a list that is an argument, where a bound compares it with
+    another, `(push (list W.Fist) w)`: "T is W from w, but the impl [Push [List
+    T] T] gives [-> W]".
+  - A variant with its type argument beside one that lacks its call, `(St o =
+    Option.None [W] n = W.Fist)` for an `[St W]`: each has its report, with the
+    right call, but o has a second one, "expected an [Option [-> W]] for o". It
+    goes once either call is written.
