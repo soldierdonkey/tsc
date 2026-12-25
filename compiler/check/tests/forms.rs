@@ -340,6 +340,85 @@ fn a_value_in_the_wrong_bracket_is_reported_once() {
 }
 
 #[test]
+fn a_fn_literal_in_parens_is_reported_once() {
+    // #fn_in_braces, wherever it stands
+    let items = "(define call = {fn |g : [-> Unit] -> Unit| (g)})
+(define any = {fn [forall T] |x : T -> T| x})
+";
+    let brackets = "(bracket): fn makes a function; write {fn ...}";
+    let mismatch = |found: &str| format!("(type_mismatch): {found}");
+    let one = |form: &str, want: &[&str]| {
+        let t = typed(&format!("{items}{form}"));
+        let got: Vec<&str> = (t.reports.iter())
+            .map(|r| r.split_once("error ").unwrap().1)
+            .collect();
+        assert_eq!(got, want, "{form}");
+    };
+    for form in [
+        "(define a = @)",
+        "(define a : [-> Unit] = @)",
+        "(define main = @)",
+        "(define a = (do (let g = @) (g)))",
+        "(define a = (do (let g : [-> Unit] = @) (g)))",
+        "(define a = (call @))",
+        "(define a = {any @})",
+        "(define a = (@))",
+        "(define a = (list @))",
+        "(define a = {do @})",
+        "(define a = {if true @ {fn |-> Unit| ()}})",
+        "(define a = {fn |g : [-> Unit] = @ -> Unit| (g)})",
+        "(define a = {fn |-> [-> Unit]| @})",
+        "(define a = (do @ 1))",
+    ] {
+        one(&form.replace('@', "(fn |-> Unit| ())"), &[brackets]);
+        one(&form.replace('@', "{fn |-> Unit| ()}"), &[]);
+    }
+    one("(define a = (fn [forall T] |x : T -> T| x))", &[brackets]);
+    one(
+        "(define a = ((fn [forall T] |x : T -> T| x) 1))",
+        &[brackets],
+    );
+    // two in ( ), and the do around one
+    one(
+        "(define a = (fn |-> [-> Unit]| (fn |-> Unit| ())))",
+        &[brackets, brackets],
+    );
+    one(
+        "(define a = (do (fn |-> Unit| ())))",
+        &[
+            brackets,
+            "(bracket): the do gives a function, a [-> Unit]; write it in { }",
+        ],
+    );
+    // another mistake of a function
+    one(
+        "(define a = (fn |x : u8 -> u8| \"s\"))",
+        &[
+            brackets,
+            &mismatch("expected a u8 for the fn's output, found a string"),
+        ],
+    );
+    one(
+        "(define a = (call (fn |x : u8 -> Unit| ())))",
+        &[
+            brackets,
+            &mismatch("expected a [-> Unit] for g, found a [u8 -> Unit]"),
+        ],
+    );
+    one(
+        "(define a = (list () (fn |-> Unit| ())))",
+        &[brackets, &mismatch("a Unit and a [-> Unit] in one list")],
+    );
+    // no function is wanted, so the type is what is wrong, as with (mk 1) above
+    one(
+        "(define a : u8 = (do (fn |-> Unit| ())))",
+        &[&mismatch(
+            "expected a u8 for the define's annotation, found a [-> Unit]",
+        )],
+    );
+}
+
+#[test]
 fn a_wrong_bracket_beside_another_mistake_is_reported() {
     // #wrong_bracket: the type wanted is a function, so the () or the
     // (print "none") is what is wrong. Once it is d, (mk 1) is still in ( )

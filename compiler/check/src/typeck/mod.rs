@@ -557,7 +557,6 @@ impl<'a> Checker<'a> {
             let def = self.fn_literal(f, value, true);
             self.cx.segments.pop();
             let ty = Ty::Fn(Box::new(self.fn_sigs[&value.span].ty.clone()));
-            self.check_bracket(value, &ty);
             ir::Expr {
                 kind: ir::ExprKind::Closure(Rc::new(def)),
                 ty,
@@ -1551,7 +1550,8 @@ impl<'a> Checker<'a> {
     // ---- brackets (#parens_vs_braces) ----
 
     /// A form is in `{ }` exactly when its value is a function, by the type
-    /// known here (`#braces_for_functions`, `#bracket_by_known_type`).
+    /// known here (`#braces_for_functions`, `#bracket_by_known_type`). A fn
+    /// literal's is checked with the literal (`#fn_in_braces`).
     fn check_bracket(&mut self, e: &ast::Expr, t: &Ty) {
         let Some(b) = e.bracket else {
             return;
@@ -1714,7 +1714,6 @@ fn form_word(e: &ast::Expr) -> &'static str {
     match &e.kind {
         AstExpr::Call { .. } => "call",
         AstExpr::Do(_) => "do",
-        AstExpr::Fn(_) => "fn",
         AstExpr::If { .. } => "if",
         AstExpr::When { .. } => "when",
         AstExpr::Unless { .. } => "unless",

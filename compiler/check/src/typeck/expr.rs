@@ -173,7 +173,7 @@ impl<'a> Checker<'a> {
             AstExpr::Error | AstExpr::Intrinsic => ir::Expr::error(span),
         };
         self.note_error(&out.ty, span);
-        if !matches!(e.kind, AstExpr::Literal(_)) {
+        if !matches!(e.kind, AstExpr::Literal(_) | AstExpr::Fn(_)) {
             self.check_bracket(e, &out.ty);
         }
         out
