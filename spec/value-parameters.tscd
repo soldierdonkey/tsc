@@ -305,9 +305,10 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;   why: one meaning gets one spelling. A bound that N = M says nothing
 ;   that one name does not say better, as with outputs (#duplicate_bounds)
 ; - #lt_le_supertraits A trait may list Lt and Le as supertraits
-;   (#supertraits), over literals and its own value parameters. An impl must
-;   prove them (#supertraits_required), and a bound on the trait implies
-;   them (#supertraits_implied).
+;   (#supertraits), over its own value parameters and literals, but not over
+;   literals alone (#supertrait_bare_parameters). An impl must prove them
+;   (#supertraits_required), and a bound on the trait implies them
+;   (#supertraits_implied).
 ;   why: bare supertrait parameters (#supertrait_bare_parameters) keep
 ;   lookup goals small, and Lt and Le are never looked up. With given, a
 ;   trait that settles a number can promise something about it, so its
