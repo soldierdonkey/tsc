@@ -983,6 +983,122 @@ fn a_type_with_no_brackets_is_no_argument_too_many() {
 }
 
 #[test]
+fn what_a_left_out_argument_would_settle_is_not_asked_for() {
+    // #omitted_arguments, #unsettled_type_parameter: the argument settles it
+    // once it is there. What no argument settles is asked for still
+    let program = "(trait [Open T U] given T) (impl [Open i32 u8]) (trait [Sh T] sh : [T -> u8])
+(struct [Bx T] |x : T b : u8|) (struct [Sz (N : usize)] |xs : [Array u8 (+ N 1)]|)
+(define same = {fn [forall T] |x : T -> T| x})
+(define two = {fn [forall T U] |x : T y : U -> U| y})
+(define dd = {fn [forall T U] |x : T -> [Option U]| (Option.None [U])})
+(define all = {fn [forall T U X] |x : T y : [List U] z : u8 -> [Option X]| (Option.None [X])})
+(define out = {fn [forall T U with [Open T U]] |x : T -> Unit| ()})
+(define back = {fn [forall T U with [Open T U]] |x : U -> Unit| ()})
+(define need = {fn [forall T U with [Sh T]] |x : T y : U -> Unit| ()})
+(define items = {fn [forall (N : usize)] |x : [Array u8 N] -> Unit| ()})
+(define more = {fn [forall (N : usize)] |x : [Array u8 (+ N 1)] -> Unit| ()})
+(define dflt = {fn [forall T U] |x : T y : [List U] = (list [U]) -> Unit| ()})
+(define a = {fn |g : [[forall T U] T -> [Option U]] -> Unit| (do
+(let id = {fn [forall T U] |x : T -> [Option U]| (Option.None [U])})
+(let me = {fn [forall T] |x : T -> T| x})";
+    let lacks = |name: &str| format!("error (arity): {name} has no default");
+    let takes = |f: &str, n: &str| format!("error (arity): {f} takes {n}");
+    let open = |s: &str| format!("error (type): nothing settles {s}");
+    let (x, y) = (&lacks("x"), &lacks("y"));
+    let cases: &[(&str, &[&str])] = &[
+        ("(same 1)", &[]),
+        ("(same)", &[x]),
+        ("(same [u8])", &[x]),
+        ("(two)", &[x]),
+        ("(two 1)", &[y]),
+        ("(two y = 1)", &[x]),
+        // what no argument settles
+        ("(dd)", &[x, &open("U; write dd [T] [U]")]),
+        ("(dd 1)", &[&open("U; write dd [i32] [U]")]),
+        ("(dd [u8] [u8])", &[x]),
+        // every argument that is left out counts, not only the one reported
+        ("(all)", &[x, &open("X; write all [T] [U] [X]")]),
+        ("(all [u8] [u8] [u8])", &[x]),
+        ("(all 1 z = 1)", &[y, &open("X; write all [i32] [U] [X]")]),
+        // one with a default is not left out
+        ("(dflt)", &[x, &open("U; write dflt [T] [U]")]),
+        ("(dflt y = (list 1))", &[x]),
+        // the bound settles U from T, and nothing settles T from U
+        ("(out)", &[x]),
+        ("(back)", &[x, &open("T; write back [T]")]),
+        // an argument settles N, but not where N is in an expression
+        ("(items)", &[x]),
+        ("(more)", &[x, &open("N; write more [N]")]),
+        ("(Sz)", &[&lacks("xs"), &open("N; write Sz [N]")]),
+        // constructors, built-ins and methods
+        ("(Bx b = 1)", &[x]),
+        (
+            "(Bx b = \"b\")",
+            &[
+                x,
+                "error (type_mismatch): expected a u8 for b, found a string",
+            ],
+        ),
+        ("(Pair 1)", &[&lacks("second")]),
+        ("(Option.Some)", &[&lacks("value")]),
+        ("(Bx.x)", &[&takes("Bx.x", "one argument")]),
+        ("(sh)", &[&takes("sh", "one argument")]),
+        ("(get)", &[&takes("get", "two arguments")]),
+        ("(map (list 1))", &[&takes("map", "two arguments")]),
+        ("(append (array 1))", &[&takes("append", "two arguments")]),
+        ("(as [u8])", &[&takes("as", "one argument")]),
+        (
+            "(as)",
+            &[&takes("as", "one argument"), &open("To; write as [To]")],
+        ),
+        // a let's fn, a literal and a parameter
+        ("(me)", &[x]),
+        ("(id)", &[x, &open("U; write id [T] [U]")]),
+        (
+            "(g)",
+            &[
+                &takes("g", "one argument"),
+                &open("U; g takes no type arguments, and no argument can settle U"),
+            ],
+        ),
+        (
+            "({fn [forall T] |x : T -> T| x})",
+            &[&takes("the function", "one argument")],
+        ),
+        (
+            "({fn [forall T] |x : u8 y : [List T] = (list [T]) -> Unit| ()} 1)",
+            &[&takes("the function", "two arguments")],
+        ),
+        // the names or the number of the arguments are wrong
+        ("(same 1 2)", &[&takes("same", "one argument")]),
+        ("(two 1 2 3)", &[&takes("two", "two arguments")]),
+        ("(two z = 2)", &["error (arity): two has no parameter z"]),
+        ("(two 1 z = 2)", &["error (arity): two has no parameter z"]),
+        // another argument that is wrong
+        ("(two nope)", &["error (name): nope is not bound", y]),
+        ("(need 1)", &[y, "error (impl): i32 has no Sh impl"]),
+    ];
+    assert_calls(program, cases);
+}
+
+/// Checks the reports of calls, each on a line of its own at the end of one
+/// program. They are given without the file and the line.
+fn assert_calls(program: &str, cases: &[(&str, &[&str])]) {
+    let calls: Vec<&str> = cases.iter().map(|(call, _)| *call).collect();
+    let t = typed(&format!("{program}\n{}\n())}})", calls.join("\n")));
+    let first = program.lines().count() + 1;
+    let mut count = 0;
+    for (i, (call, want)) in cases.iter().enumerate() {
+        let place = format!("src/main.tsc:{}: ", first + i);
+        let reports = t.reports.iter().filter_map(|r| r.strip_prefix(&place));
+        let reports: Vec<&str> = reports.collect();
+        assert_eq!(&reports, want, "{call}");
+        count += want.len();
+    }
+    assert_eq!(t.reports.len(), count, "{:?}", t.reports);
+}
+
+#[test]
 fn a_generic_fns_own_name_is_checked_like_its_define() {
     // #fn_name_per_call, #type_argument_conflicts,
     // #unsettled_type_parameter, #bounds_proved_at_call

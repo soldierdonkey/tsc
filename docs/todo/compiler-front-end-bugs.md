@@ -1074,6 +1074,8 @@ Other calls that reported one mistake twice are fixed with it:
   and then "nothing settles T".
 - `(Bx ..nope b = 1)` with a `(struct [Bx T] ...)`: "nope is not bound", and
   then "nothing settles T".
+- `(same)`, where same takes an x of type T: "x has no default", and then
+  "nothing settles T".
 - A call whose bounds need one missing impl twice said so twice.
 - `(f)`, where the output type of f is not bound: "f is a type, not a
   constructor".
@@ -2417,3 +2419,10 @@ None blocks a step.
 - 2026-12-24, a built-in type with no brackets among the arguments, as in
   `(as u8 1)`: Inferred: it does not count as one too many (mirrors the one
   error that `spec/builtins.tscd` gives for `(as u64 n)`, `#casts_are_methods`).
+- 2026-12-24, arguments that are left out, as in `(same)`: Inferred: what any of
+  them would settle is not asked for, though only the first one is reported
+  (mirrors an argument that disagrees with itself). What no argument settles
+  still is: "nothing settles U; write dd [T] [U]".
+- 2026-12-24, a type with a `?` length or an open parameter: some separate
+  mistakes, such as a missing arm of a match on it or an item type with no impl,
+  show only once the first one is corrected.

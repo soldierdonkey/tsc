@@ -769,14 +769,19 @@ impl<'a> Checker<'a> {
         let bind_failed = self.diags[before..]
             .iter()
             .any(|d| d.category == category::ARITY);
-        // left-out parameters (#omitted_arguments)
+        // what an argument with a report would settle. That it is open follows
+        // from the same mistake
+        let mut hidden: HashSet<ParamId> = HashSet::new();
+        // left-out parameters (#omitted_arguments). One report is for them all
         if bound.copy.is_none() && !bind_failed {
             let n = params.len();
-            for (i, p) in params.iter().enumerate() {
-                if bound.given[i] || (p.has_default && names_known) || i + sig.optional >= n {
-                    continue;
-                }
-                let message = match &p.name {
+            let left_out = |i: &usize| {
+                let default = params[*i].has_default && names_known;
+                !bound.given[*i] && !default && i + sig.optional < n
+            };
+            let left_out: Vec<usize> = (0..n).filter(left_out).collect();
+            if let Some(&i) = left_out.first() {
+                let message = match &params[i].name {
                     Some(name) if names_known => format!("{name} has no default"),
                     _ => match n {
                         1 => format!("{text} takes one argument"),
@@ -785,15 +790,13 @@ impl<'a> Checker<'a> {
                     },
                 };
                 self.error(category::ARITY, span, message);
-                break;
             }
+            let types: Vec<Ty> = left_out.iter().map(|i| sig.params[*i].clone()).collect();
+            hidden.extend(lookup::settles(&types, &vars, &self.traits));
         }
         // the arguments, each checked on its own (#literal_argument_types)
         let mut irs: Vec<(usize, ir::Expr, bool)> = Vec::new();
         let mut settled_by: HashMap<ParamId, Span> = HashMap::new();
-        // what an argument with a report would settle. That it is open follows
-        // from the same mistake
-        let mut hidden: HashSet<ParamId> = HashSet::new();
         for &(pi, arg) in &bound.args {
             let pty = sig.params[pi].clone();
             let written = pty.subst(&given_s);
