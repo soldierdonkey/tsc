@@ -132,6 +132,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         impl_entries: HashMap::new(),
         fn_sigs: HashMap::new(),
         unsettled: HashMap::new(),
+        forms: HashMap::new(),
         open_calls: HashMap::new(),
         bound_to: RefCell::new(HashMap::new()),
         disagree: HashSet::new(),
@@ -350,6 +351,8 @@ pub(crate) struct Checker<'a> {
     /// span, with the message for them. It is an error only where the function is
     /// a value (`#unsettled_type_parameter`): a call's arguments may settle them.
     unsettled: HashMap<Span, (String, Vec<ParamId>)>,
+    /// The syntax of each form in brackets that has been checked, by its span.
+    forms: HashMap<Span, &'a ast::Expr>,
     /// The bare variants that have that error ([`Checker::name_calls`]).
     open_calls: HashMap<Span, OpenCall>,
     /// The bare variant that each define is bound to, by itself or through others,
@@ -1802,7 +1805,8 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         if let Some(what) = what.filter(|_| e.ty.is_fn()) {
-            if self.src(e.span).starts_with('{') {
+            let form = self.forms.get(&e.span);
+            if form.is_some_and(|f| f.bracket == Some(ast::Bracket::Brace)) {
                 let given = expr::a(&self.show_known(want));
                 let message = format!("the {what} gives {given}, not a function; write it in ( )");
                 self.error(category::BRACKET, e.span, message);
@@ -1831,12 +1835,7 @@ impl<'a> Checker<'a> {
             return Vec::new();
         };
         // a type argument that is written in the call says what its values are
-        let before = |v: &ir::Expr| Span {
-            end: v.span.start,
-            ..e.span
-        };
-        let written = |(_, v): &(usize, ir::Expr)| self.src(before(v)).contains('[');
-        if adt != of || call.args.first().is_none_or(written) {
+        if adt != of || self.has_type_args(e) {
             return Vec::new();
         }
         let fit = |k: usize| ty::fits_arg(&built[k], &wanted[k], &self.traits);
@@ -1864,6 +1863,14 @@ impl<'a> Checker<'a> {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// Whether a call has a type argument written after its callee's name.
+    fn has_type_args(&self, call: &ir::Expr) -> bool {
+        let Some(AstExpr::Call { callee, .. }) = self.forms.get(&call.span).map(|f| &f.kind) else {
+            return false;
+        };
+        matches!(&callee.kind, AstExpr::Name { type_args, .. } if !type_args.is_empty())
     }
 
     /// A type that a place wants as a message for a bare variant shows it: only its

@@ -122,6 +122,9 @@ impl<'a> Checker<'a> {
     /// values, such as the last item of a do.
     pub(super) fn open_expr(&mut self, e: &'a ast::Expr, want: Option<&Ty>) -> ir::Expr {
         let span = e.span;
+        if e.bracket.is_some() {
+            self.forms.insert(span, e);
+        }
         let out = match &e.kind {
             AstExpr::Literal(l) => self.literal(l, want, span),
             AstExpr::Fancy(parts) => self.fancy(parts, span),
@@ -968,7 +971,7 @@ impl<'a> Checker<'a> {
         let Some(kind) = self.value_kind(a0) else {
             let found = match &a0.kind {
                 ast::TypeKind::Name(n) => name_text(n),
-                _ => in_brackets(&self.src(a0.span)),
+                _ => in_brackets(&one_line(&self.src(a0.span))),
             };
             let noun = self.noun(a0);
             self.error(

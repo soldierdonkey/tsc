@@ -1939,6 +1939,51 @@ fn an_open_variant_beside_a_bare_one_has_the_type_from_outside() {
 }
 
 #[test]
+fn a_bracket_in_a_comment_is_no_type_argument() {
+    // #uncalled_variant, #comments: only a type argument that is written says what
+    // the values in a call are
+    let fist = "(uncalled_variant): W.Fist is a constructor, a [-> W], where a W is expected; write (W.Fist)";
+    let none = |t: &str| {
+        let ty = format!("[Option {t}]");
+        format!(
+            "(uncalled_variant): Option.None is a constructor, a [-> {ty}], where an {ty} is expected; write (Option.None [{t}])"
+        )
+    };
+    let whole = |want: &str, found: &str| {
+        format!("(type_mismatch): expected a {want} for the define's annotation, found a {found}")
+    };
+    for (item, want) in [
+        (
+            "(define a : [List W] = (list ; as in [Fist]\nW.Fist))",
+            vec![fist.to_string()],
+        ),
+        (
+            "(define a : [St W] = (St ; as in [Fist]\no = Option.None n = W.Fist))",
+            vec![none("W"), fist.to_string()],
+        ),
+        (
+            "(define a : [Option W] = (Option.Some ; [\nW.Fist))",
+            vec![fist.to_string()],
+        ),
+        // a type argument that is written does
+        (
+            "(define a : [List W] = (list ; no\n[[-> W]] W.Fist))",
+            vec![whole("[List W]", "[List [-> W]]")],
+        ),
+        (
+            "(define a : [St W] = (St [[-> W]] o = (Option.Some W.Fist) n = W.Fist))",
+            vec![whole("[St W]", "[St [-> W]]")],
+        ),
+    ] {
+        // on the lines of one item
+        let t = typed(&format!("{VARIANTS}{item}"));
+        let says = |r: &String| r.split_once(": error ").unwrap().1.to_string();
+        let got: Vec<String> = t.reports.iter().map(says).collect();
+        assert_eq!(got, want, "{item}");
+    }
+}
+
+#[test]
 fn a_bare_variant_in_a_copy_is_uncalled() {
     // #uncalled_variant, #copy_source: the source says every type argument, so a
     // bare variant given for a field lacks its call
@@ -2354,6 +2399,9 @@ fn a_type_where_a_value_is_wanted_is_shown_whole() {
         ("[[[u8 -> u8] -> [List u8]]]", "[[u8 -> u8] -> [List u8]]"),
         ("[[forall T] T -> T]", "[[forall T] T -> T]"),
         ("[[[forall T] T -> T]]", "[[forall T] T -> T]"),
+        // a bracket in a comment is none of the type's
+        ("[[List ; ]\nu8]]", "[List u8]"),
+        ("[[[u8 ; [\n-> u8]]]", "[u8 -> u8]"),
     ] {
         let says = format!("1: error (type): {shown} is a type, not a value argument");
         assert_reports(&[(program, written, &[&says])]);
