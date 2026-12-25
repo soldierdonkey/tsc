@@ -756,9 +756,9 @@ impl<'a> Checker<'a> {
     }
 
     /// Gives a supertrait of the trait with the parameters `ps` back, if each
-    /// argument is bare. One that is not is reported, unless it has a report. An
-    /// alias counts as what it expands to (`#structure_checks_expand`), and a
-    /// value as its normal form.
+    /// argument is bare and one of them names a parameter. An argument that is
+    /// not bare is reported, unless it has a report. An alias counts as what it
+    /// expands to (`#structure_checks_expand`), and a value as its normal form.
     fn bare_supertrait(&mut self, ps: &[ParamId], g: Goal, b: &ast::Bound) -> Goal {
         self.no_expression(&g.args, &b.args, A_BOUND);
         let takes_literals = matches!(g.tr, TraitRef::Lt | TraitRef::Le);
@@ -791,7 +791,8 @@ impl<'a> Checker<'a> {
         }
         match refused {
             true => super::wrong_goal(ps, g.args, any),
-            false => g,
+            // Lt and Le take literals, but not only literals
+            false => self.names_one(ps, g, b.span),
         }
     }
 

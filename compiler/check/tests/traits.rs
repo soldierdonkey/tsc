@@ -4059,9 +4059,8 @@ fn a_supertrait_names_the_traits_parameters_bare() {
         ],
         &["(trait [Aa T (N : usize)] given T with [Lt 0 N] [Le N 9] [Le (- N N) N])"],
         &["(trait [Aa A B Out] with [Mix2 B A Out])", mix],
-        // whether these stay is open
+        // a parameter may come twice
         &["(trait [Aa T] with [Mix2 T T T])", mix],
-        &["(trait [Aa T] with [Lt 0 3])"],
     ];
     for items in fine {
         assert_in_every_order(items, &[]);
@@ -4080,6 +4079,155 @@ fn a_supertrait_names_the_traits_parameters_bare() {
         ),
     ] {
         assert_in_every_order(&[item, bb, leng], &[&format!("0 error ({report}")]);
+    }
+}
+
+/// The report on a supertrait of item `i` that names no parameter.
+fn names_none(i: usize, bound: &str) -> String {
+    format!("{i} error (impl): the bound {bound} names no type parameter")
+}
+
+#[test]
+fn a_supertrait_names_a_parameter() {
+    // #supertrait_bare_parameters, #bound_names
+    for (bounds, shown) in [
+        ("[Lt 0 3]", &["[Lt 0 3]"][..]),
+        ("[Le 3 3]", &["[Le 3 3]"]),
+        ("[Lt 3 0]", &["[Lt 3 0]"]),
+        // each is a mistake of its own
+        ("[Le 1 2] [Lt 0 3]", &["[Le 1 2]", "[Lt 0 3]"]),
+        ("[Lt 0 3] [Lt 0 3]", &["[Lt 0 3]", "[Lt 0 3]"]),
+        // the normal form counts
+        ("[Lt (+ 0 1) (- 4 1)]", &["[Lt 1 3]"]),
+        ("[Lt 0 (- N N)]", &["[Lt 0 0]"]),
+        ("[Le (- N N) 3]", &["[Le 0 3]"]),
+        ("[Lt 0 N] [Lt 0 3] [Le N 9]", &["[Lt 0 3]"]),
+    ] {
+        let item = format!("(trait [Aa T (N : usize)] given T with {bounds})");
+        let want: Vec<String> = shown.iter().map(|b| names_none(0, b)).collect();
+        assert_in_every_order(&[&item], &Vec::from_iter(want.iter().map(|w| &w[..])));
+    }
+    // what has a report already has no second one
+    for (bound, report) in [
+        ("[Lt 0 (- 1 2)]", "type): (- 1 2) underflows"),
+        ("[Lt 0 M]", "name): M is not bound"),
+        ("[Nope 0 3]", "name): Nope is not bound"),
+        ("[Lt 0 (+ N 1)]", "type): a bound holds no expression"),
+        ("[Lt 3]", "type): Lt takes two type arguments"),
+        (
+            "[Lt 3 T]",
+            "type): B expects a usize value, found the type T",
+        ),
+    ] {
+        let item = format!("(trait [Aa T (N : usize)] given T with {bound})");
+        assert_in_every_order(&[&item], &[&format!("0 error ({report}")]);
+        // and another supertrait that names none keeps its own
+        let both = item.replace(" with ", " with [Lt 0 3] ");
+        let mut want = [names_none(0, "[Lt 0 3]"), format!("0 error ({report}")];
+        want.sort();
+        assert_in_every_order(&[&both], &[&want[0], &want[1]]);
+    }
+    let bb = "(trait [Bb T])";
+    assert_in_every_order(
+        &["(trait [Aa T] with [Bb u8] [Lt 0 3])", bb],
+        &[
+            &names_none(0, "[Lt 0 3]"),
+            "0 error (type): a supertrait bound names the trait's parameters bare, and u8 is not one",
+        ],
+    );
+    assert_in_every_order(
+        &["(trait Aa with [Lt 0 3])"],
+        &[
+            &names_none(0, "[Lt 0 3]"),
+            "0 error (syntax): a trait's header is written [Name T...]",
+        ],
+    );
+    assert_cycles(
+        &[
+            "(trait [Aa T] with [Bb T] [Lt 0 3])",
+            "(trait [Bb T] with [Aa T])",
+        ],
+        &[&[(0, "Aa -> Bb -> Aa"), (1, "Bb -> Aa -> Bb")]],
+        &[&names_none(0, "[Lt 0 3]")],
+    );
+}
+
+#[test]
+fn what_follows_from_a_supertrait_that_names_no_parameter_is_not_reported() {
+    // #supertrait_bare_parameters, #supertraits_required,
+    // #bounds_prove_in_body, #subtraction_needs_bound, #forall_bounds: it may
+    // be about any parameter of the trait
+    let bb = "(trait [Bb T] bb : [T -> u8])";
+    for bound in ["[Lt 0 3]", "[Lt 3 0]"] {
+        let none = names_none(0, bound);
+        let aa = format!("(trait [Aa T (N : usize)] given T with {bound})");
+        // impls, also of a trait further down
+        assert_in_every_order(
+            &[
+                &aa,
+                "(trait [Cc T (N : usize)] given T with [Aa T N])",
+                "(impl [Aa u8 1])",
+                "(impl [Cc u8 1])",
+                "(impl [Aa string 0])",
+            ],
+            &[&none],
+        );
+        // a method's body, a body, and a -, also in an alias
+        let own = aa.replace(bound, &format!("{bound} aa = {{fn |x : T -> u8| (bb x)}}"));
+        assert_in_every_order(
+            &[
+                &own,
+                bb,
+                "(define f = {fn [forall T (N : usize) with [Aa T N]] |x : T -> u8| (bb x)})",
+                "(define g = {fn [forall T (N : usize) with [Aa T N]] |x : T y : [Array u8 N] -> [Array u8 (- N 1)]| (panic \"\")})",
+                "(type [Ty (N : usize)] = [[forall V with [Aa V N]] V -> [Array u8 (- N 1)]])",
+            ],
+            &[&none],
+        );
+        // a call, and two types that differ by the supertrait
+        assert_in_every_order(
+            &[
+                &aa,
+                bb,
+                "(impl [Aa u8 1])",
+                "(define f = {fn [forall T with [Aa T 1]] |x : T -> T| x})",
+                "(define g = (f 1_u8))",
+                "(define h : [[forall T with [Aa T 1]] T -> u8] = {fn [forall T with [Aa T 1] [Bb T]] |x : T -> u8| 1})",
+            ],
+            &[&none],
+        );
+        // what it can't be about is still reported: another supertrait that an
+        // impl lacks or that does not hold, a missing impl, and a parameter that
+        // the trait does not take
+        let aa = format!("(trait [Aa T (N : usize)] given T with {bound} [Bb T] [Lt 0 N])");
+        assert_in_every_order(
+            &[
+                &aa,
+                bb,
+                "(impl [Aa u8 1])",
+                "(impl [Aa u16 0])",
+                "(impl [Bb u16] bb = {fn |x : u16 -> u8| 1})",
+            ],
+            &[
+                &none,
+                "2 error (impl): Aa needs [Bb u8], and u8 has no Bb impl",
+                "3 error (impl): [Lt 0 0] does not hold",
+            ],
+        );
+        let aa = format!("(trait [Aa T] with {bound})");
+        assert_in_every_order(
+            &[
+                &aa,
+                "(define f = {fn [forall T with [Aa T]] |x : T -> T| x})",
+                "(define g = (f 1_u8))",
+                "(define h = {fn [forall T (N : usize) with [Aa T]] |x : T y : [Array u8 N] -> [Array u8 (- N 1)]| (panic \"\")})",
+            ],
+            &[
+                &none,
+                "2 error (impl): u8 has no Aa impl",
+                "3 error (type): (- N 1) may underflow; add [Lt 0 N]",
+            ],
+        );
     }
 }
 

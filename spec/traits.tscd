@@ -502,7 +502,9 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ; - #supertrait_bare_parameters A supertrait bound names only the trait's
 ;   own parameters, bare: [Shape T] is allowed. [Shape [List T]], [Shape u8]
 ;   and parameters that are not the trait's are errors. The built-in bounds
-;   Lt and Le may also take literals (#lt_le_supertraits).
+;   Lt and Le may also take literals (#lt_le_supertraits), but not only
+;   literals: like every bound, a supertrait names at least one parameter
+;   (#bound_names).
 ;   why: a supertrait goal is then never bigger than the goal that implied
 ;   it, so the size rule (#bounds_must_not_grow) needs no extra case.
 ;   Relaxing this later breaks nothing
@@ -562,6 +564,8 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 (trait [Drawable T] with [Shape T] [Show T])  ; no methods: one name for two bounds  [#trait_aliases]
 (trait [Stack T] with [Shape [List T]])
     ; error: a supertrait bound names the trait's parameters bare  [#supertrait_bare_parameters]
+(trait [Few T] with [Lt 0 3])
+    ; error: the bound [Lt 0 3] names no type parameter  [#supertrait_bare_parameters, #bound_names]
 (trait [Above T] with [Below T])
 (trait [Below T] with [Above T])   ; error: supertrait cycle Above -> Below -> Above  [#supertrait_cycles]
 (trait [Turns A B] with [Turns B A])

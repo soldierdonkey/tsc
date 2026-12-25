@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 30/36 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 31/36 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -53,7 +53,7 @@ only the spec has to say.
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | Fixed: one mistake had two reports, also in other calls | `ty.rs`, `GArg::subst`; `typeck/call.rs`, `apply`; `typeck/lookup.rs`, `prove_open` |
 | [A second report for a branch, a bracket or a signature](#a-second-report-for-a-branch-a-bracket-or-a-signature) | Fixed: one mistake had two or three reports | `typeck/expr.rs`, `fitting`; `typeck/mod.rs`, `take_back_bracket`, `check_bracket`, `fn_sig` and `declare_param` |
 | [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | Fixed: the category and the message were wrong | `typeck/mod.rs`, `name_calls`, `settle_doubts` and `report_calls`; `typeck/call.rs`, `apply` and `list_call`; `typeck/pat.rs`, `compare_pat` |
-| [A supertrait that names no parameter](#a-supertrait-that-names-no-parameter) | It is accepted, and no rule allows it | `typeck/items.rs` |
+| [A supertrait that names no parameter](#a-supertrait-that-names-no-parameter) | Fixed: it was accepted, and no rule allowed it | `typeck/mod.rs`, `names_one`; `typeck/items.rs`, `bare_supertrait` |
 | [A local or a type parameter named Lt or Le](#a-local-or-a-type-parameter-named-lt-or-le) | It is accepted, and hides the bound | `resolve.rs`, `bind` |
 | [Other brackets that add nothing in a type](#other-brackets-that-add-nothing-in-a-type) | They are accepted, and no rule allows them | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs` |
 | [Errors in a project with no examples](#errors-in-a-project-with-no-examples) | `tsym test` says "0 passed, 0 failed", and not that there are errors | `compiler/tsym` |
@@ -1151,12 +1151,13 @@ bound".
 
 ### A supertrait that names no parameter
 
-`(trait [Aa T] with [Lt 0 3])` is accepted. `#bound_names` says that every bound
-names a parameter, but it is written for forall lists, and only those are
-checked. An Lt or Le with two literals is the only such supertrait that
-`#supertrait_bare_parameters` does not refuse. It becomes an error with the
-words of a forall list, "the bound [Lt 0 3] names no type parameter", and the
-spec says so. `compiler/README.md` names the case, and no longer has to.
+Fixed. `(trait [Aa T] with [Lt 0 3])` was accepted. `#bound_names` says that
+every bound names a parameter, but it is written for forall lists, and only
+those were checked. An Lt or Le with two literals was the only such supertrait
+that `#supertrait_bare_parameters` did not refuse. With `[Lt 3 0]` each impl of
+the trait had a report, "[Lt 3 0] does not hold", and the trait had none. It is
+an error at the trait now, with the words of a forall list, "the bound [Lt 0 3]
+names no type parameter", and the spec says so.
 
 ### A local or a type parameter named Lt or Le
 
@@ -1415,7 +1416,7 @@ One commit or a few for each, with a test that fails before the fix.
       signature](#a-second-report-for-a-branch-a-bracket-or-a-signature).
 - [x] [A bare variant whose type argument is
       missing](#a-bare-variant-whose-type-argument-is-missing).
-- [ ] [A supertrait that names no
+- [x] [A supertrait that names no
       parameter](#a-supertrait-that-names-no-parameter).
       Take the sentence on it out of `compiler/README.md`.
 - [ ] [A local or a type parameter named Lt or
@@ -1465,7 +1466,8 @@ One commit or a few for each, with a test that fails before the fix.
   expression may appear, where a value that does not fit is an error, where a
   subtraction is proved, that an expression is at most itself, and where Lt and
   Le stand
-- `spec/traits.tscd`, for an expression in a bound, and for a name after given
+- `spec/traits.tscd`, for an expression in a bound, for a name after given, and
+  for a supertrait that names no parameter
 - `spec/programs.tscd` and `spec/doc-comments.tscd`, for what main may be
 
 ## Open questions
@@ -2576,3 +2578,16 @@ None. The owner settled the last ones on 2026-12-24
     Option.None [W] n = W.Fist)` for an `[St W]`: each has its report, with the
     right call, but o has a second one, "expected an [Option [-> W]] for o". It
     goes once either call is written.
+- 2026-12-25, the report on a supertrait that names no parameter: Inferred: it
+  has the words and the category of one on a bound of a forall list (mirrors
+  `Checker::forall`). An argument counts in its normal form, so `[Lt 0 (- N N)]`
+  names none (mirrors the note on what is bare in a supertrait). There is none
+  where an argument has a report already, but each such supertrait of a trait
+  has its own, also beside a cycle or a header with no parameters.
+- 2026-12-25, what follows from such a supertrait: Inferred: it may be about any
+  parameter of its trait, so what may count on it is quiet: a false `[Lt 3 0]`
+  at an impl, a method of another trait on the T of `[Aa T]`, and a `-` on the N
+  of `[Aa T N]` (mirrors the note on a bound that is refused though its parts
+  are known). What it can't be about still has its report: a missing impl of the
+  trait, another supertrait that an impl lacks, and a parameter that the trait
+  does not take.

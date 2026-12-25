@@ -1311,26 +1311,12 @@ impl<'a> Checker<'a> {
         let mut bounds = Vec::new();
         let mut held = Vec::new();
         for b in &f.bounds {
-            if let Some((mut g, values)) = self.lower_bound(b, false) {
+            if let Some((g, values)) = self.lower_bound(b, false) {
                 // what is reported here has no second report
                 if !self.no_expression(&g.args, &b.args, A_BOUND) {
                     held.extend(values);
                 }
-                // #bound_names: a bound names a parameter
-                let mut free = HashSet::new();
-                for a in &g.args {
-                    a.free_params(&mut free);
-                }
-                // an error may hide one, and is reported where it is
-                if free.is_empty() && !g.args.iter().any(GArg::has_error) {
-                    self.error(
-                        category::IMPL,
-                        b.span,
-                        format!("the bound {} names no type parameter", self.show_goal(&g)),
-                    );
-                    // it was meant to name one of them
-                    g = wrong_goal(&ps, g.args, true);
-                }
+                let g = self.names_one(&ps, g, b.span);
                 self.push_listed(&ps, g.clone());
                 bounds.push(g);
             } else {
@@ -1344,6 +1330,27 @@ impl<'a> Checker<'a> {
             self.written(w, span);
         }
         (ps, bounds)
+    }
+
+    /// Gives a bound of the list that declares `ps` back, if it names a
+    /// parameter (`#bound_names`). One that names none is reported, and becomes
+    /// a wrong bound that may be about any of the list.
+    fn names_one(&mut self, ps: &[ParamId], g: Goal, span: Span) -> Goal {
+        let mut free = HashSet::new();
+        for a in &g.args {
+            a.free_params(&mut free);
+        }
+        // an error may hide one, and is reported where it is
+        if !free.is_empty() || g.args.iter().any(GArg::has_error) {
+            return g;
+        }
+        self.error(
+            category::IMPL,
+            span,
+            format!("the bound {} names no type parameter", self.show_goal(&g)),
+        );
+        // it was meant to name one of them
+        wrong_goal(ps, g.args, true)
     }
 
     /// Declares a type or value parameter (`#type_parameters`,
