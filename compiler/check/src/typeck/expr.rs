@@ -133,7 +133,10 @@ impl<'a> Checker<'a> {
                     [one] => one.ty.clone(),
                     _ => Ty::Error,
                 };
-                if want.is_none_or(Ty::is_error) && !ty.is_error() {
+                // going through long chains of branches each time is slow, so only
+                // if a variant is open
+                let named = want.is_none_or(Ty::is_error) && !ty.is_error();
+                if named && !self.open_calls.is_empty() {
                     let said = self.said_by([&t, &f]);
                     self.name_calls(&t, &said);
                     self.name_calls(&f, &said);
@@ -287,7 +290,7 @@ impl<'a> Checker<'a> {
                 ty = t;
             }
         }
-        if want.is_none_or(Ty::is_error) {
+        if want.is_none_or(Ty::is_error) && !self.open_calls.is_empty() {
             let said = self.said_by(values.iter().copied());
             for v in values {
                 self.name_calls(v, &said);
