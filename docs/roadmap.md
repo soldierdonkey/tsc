@@ -489,7 +489,7 @@ could break programs is settled by the freeze at the latest.
 | [3](#3-compiler) | `#open_float_from_integer` | Whether an integer literal can take a float type |
 | [3](#3-compiler) | `#open_number_literals` | How far a written type reaches, and literals too large for an i64 |
 | [3](#3-compiler) | `#open_size_type_widths` | Size type literals and the target's width, 16-bit targets, the width in code |
-| [3](#3-compiler) | [compiler-front-end-bugs](todo/compiler-front-end-bugs.md) | More bugs in the front end, and an impl's entry that needs an expression in a bound |
+| [3](#3-compiler) | [compiler-front-end-bugs](todo/compiler-front-end-bugs.md) | More bugs in the front end |
 | [3](#3-compiler) | [compiler-module-names-in-messages](todo/compiler-module-names-in-messages.md) | How a message names a type of another module that the file has imported |
 | [3](#3-compiler) | [compiler-slow-lookups](todo/compiler-slow-lookups.md) | How far slow impl lookups are made fast |
 | [3](#3-compiler) | [lints-memory-lints](todo/lints-memory-lints.md) | When a value is used again, writing in place, and the memory lints |
@@ -526,6 +526,7 @@ could break programs is settled by the freeze at the latest.
 | Past 1.0 | `#open_bound_branches` | Branches chosen by whether a bound holds |
 | Past 1.0 | `#open_proved_bounds` | Whether function types stay apart that differ only in a Lt or Le bound that the others prove |
 | Past 1.0 | `#open_generic_function_values`, [generics-loosen-generic-functions](todo/generics-loosen-generic-functions.md) | Using or passing a generic function without its type arguments |
+| Past 1.0 | `#open_bound_expressions` | An impl's entry whose bound needs an expression that the header gives |
 | Past 1.0 | `#open_generic_type_text` | The names and bounds of a generic function's type inside another type, in canonical text |
 
 ## Notes

@@ -1045,6 +1045,18 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ;   parameters (#function_types_in_impls), so a trait meant for every
 ;   function needs an impl for each. Variadic generics
 ;   (#open_variadic_functions) would be the general fix.
+; - #open_bound_expressions (later) May an impl's entry have a bound with an
+;   expression, where the header gives one for an output
+;   (#impl_value_arguments)? An entry's type is the trait's, with the
+;   header's arguments filled in (#impl_method_types). So if the method has a
+;   bound on that output, the entry needs the expression in its bound, which
+;   is an error (#bound_value_arguments). With
+;     (trait [Room T (N : usize)] given T
+;         fits : [[forall (K : usize) with [Le K N]] T [Dial K] -> bool])
+;   an impl for [Room [Shelf M] (+ M 1)] cannot be written, since fits needs
+;   the bound [Le K (+ M 1)]. It can if the trait gives fits a body and the
+;   impl leaves the entry out (#auto_implemented_methods). Allowing the bound
+;   later only accepts more programs.
 ; - #open_structural_cycles (later) Should a repeated goal succeed when the
 ;   cycle follows the structure of a type (#goal_stack)? That would let
 ;   hand-written bounds name types that refer to each other. It only turns
