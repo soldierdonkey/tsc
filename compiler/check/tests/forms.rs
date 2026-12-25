@@ -213,6 +213,55 @@ fn a_value_in_the_wrong_bracket_is_reported_once() {
         ),
     ] {
         one(form, &[&mismatch(found)]);
+        // so is one that a form inside gives, whatever its bracket
+        for form_of in [
+            "do @",
+            "do (let y = 1) @",
+            "do {do @}",
+            "do (do @)",
+            "if true @ @",
+            "match 1 0 => ditto 1 => @ _ => @",
+            "if true {match 1 _ => @} {do @}",
+        ] {
+            let wrapped = |text: &str| {
+                let (unit, function) = ("{print \"x\"}", "(mk 1)");
+                text.replace(unit, &format!("{{{}}}", form_of.replace('@', unit)))
+                    .replace(function, &format!("({})", form_of.replace('@', function)))
+            };
+            one(&wrapped(form), &[&mismatch(&wrapped(found))]);
+        }
+    }
+    // each branch has another wrong type
+    one(
+        "(define a : [-> Unit] = {if true {do {print \"x\"}} 5})",
+        &[
+            &mismatch("expected a [-> Unit] for the branch, found a Unit"),
+            &mismatch("expected a [-> Unit] for the branch, found an i32"),
+        ],
+    );
+    // these brackets are wrong whatever the form gives
+    let number = "(bracket): the call gives a i32, not a function; write it in ( )";
+    let wants_fn = mismatch("expected a [-> Unit] for the define's annotation, found a Unit");
+    let wants_u8 = mismatch("expected a u8 for the define's annotation, found a Unit");
+    for (form, want) in [
+        ("{do {+ 1 2} {print \"x\"}}", [number, &wants_fn]),
+        (
+            "{do (let y = {print \"y\"}) {print \"x\"}}",
+            [unit, &wants_fn],
+        ),
+        ("{when true {print \"x\"}}", [unit, &wants_fn]),
+        (
+            "{loop |i : i32 = 0 -> Unit| {print \"x\"}}",
+            [unit, &wants_fn],
+        ),
+        ("(do {print \"x\"})", [unit, &wants_u8]),
+    ] {
+        let ty = if want[1] == wants_u8 {
+            "u8"
+        } else {
+            "[-> Unit]"
+        };
+        one(&format!("(define a : {ty} = {form})"), &want);
     }
     // the bracket is the one mistake
     for (form, want) in [

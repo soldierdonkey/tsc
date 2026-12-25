@@ -501,17 +501,28 @@ impl<'a> Checker<'a> {
         // so the value is not compared with it
         if let Some(a) = ty
             && main
-            && !self.main_fits(&t, a.span)
         {
-            self.take_back_type_brackets(a, &t);
-            t = Ty::Error;
+            let written = ir::Expr {
+                kind: ir::ExprKind::Error,
+                ty: t.clone(),
+                span: a.span,
+            };
+            if !self.main_fits(&written) {
+                self.take_back_type_brackets(a, &t);
+                t = Ty::Error;
+            }
         }
         if !self.define_values.contains_key(&id) {
             let ir = self.in_fresh_ctx(module, |c| c.define_value(id, value, Some(&t)));
             self.define_values.insert(id, ir);
         }
-        if main && ty.is_none() {
-            self.main_fits(&t, value.span);
+        if main
+            && ty.is_none()
+            && !t.is_error()
+            && let Some(ir) = self.define_values.remove(&id)
+        {
+            self.main_fits(&ir);
+            self.define_values.insert(id, ir);
         }
     }
 
@@ -529,14 +540,10 @@ impl<'a> Checker<'a> {
         self.res.define(m, "main") == Some(id) && (m == ModuleId(0) || defined_by_example())
     }
 
-    /// Checks main's type, which is written or found at `span` (`#main_type`).
-    fn main_fits(&mut self, ty: &Ty, span: Span) -> bool {
-        let main = ir::Expr {
-            kind: ir::ExprKind::Error,
-            ty: ty.clone(),
-            span,
-        };
-        self.coerce(&main, &Ty::func(Vec::new(), Ty::Unit), "main")
+    /// Checks main's type, which is that of its value, or of an expression that
+    /// stands for its annotation (`#main_type`).
+    fn main_fits(&mut self, main: &ir::Expr) -> bool {
+        self.coerce(main, &Ty::func(Vec::new(), Ty::Unit), "main")
     }
 
     /// Checks a define's value against its type, if it has one yet.
@@ -1575,14 +1582,18 @@ impl<'a> Checker<'a> {
     /// or a value that is none. The value is then the one mistake, and has its
     /// error still (`#wrong_bracket`). Only for a place where the type wanted is
     /// known: where two values just differ, correcting the other one leaves this
-    /// bracket wrong.
+    /// bracket wrong. The forms inside that give the value, such as the last item
+    /// of a do, have their bracket for the same reason, so theirs goes too.
     fn take_back_bracket(&mut self, e: &ir::Expr, wants_fn: bool) {
-        if e.ty.is_fn() == wants_fn {
+        if e.ty.is_fn() == wants_fn || matches!(e.ty, Ty::Error | Ty::Never) {
             return;
         }
         let about = |d: &Diagnostic| d.category == category::BRACKET && d.span == e.span;
         if let Some(i) = self.diags.iter().rposition(about) {
             self.diags.remove(i);
+        }
+        for value in gives(e) {
+            self.take_back_bracket(value, wants_fn);
         }
     }
 
@@ -1681,6 +1692,21 @@ fn refused_goal(ps: &[ParamId], g: &Goal) -> Option<Goal> {
     let hidden = g.args.iter().any(GArg::has_error);
     let refused = hidden || g.args.iter().any(|a| ty::expression(a).is_some());
     refused.then(|| wrong_goal(ps, g.args.clone(), hidden))
+}
+
+/// The expressions inside a form whose value is the form's: the last item of a
+/// do, the branches of an if and the arms of a match. A when's or unless's body
+/// is none, since such a form is a Unit whatever stands in it.
+fn gives(e: &ir::Expr) -> Vec<&ir::Expr> {
+    match &e.kind {
+        ir::ExprKind::Do(items) => items.last().into_iter().collect(),
+        // the branch that a when or unless leaves out stands where the form does
+        ir::ExprKind::If { then, els, .. } if then.span != e.span && els.span != e.span => {
+            vec![then, els]
+        }
+        ir::ExprKind::Match { arms, .. } => arms.iter().filter_map(ir::Arm::value).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// How a message names a form.
