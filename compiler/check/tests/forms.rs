@@ -231,6 +231,32 @@ fn a_value_in_the_wrong_bracket_is_reported_once() {
             one(&wrapped(form), &[&mismatch(&wrapped(found))]);
         }
     }
+    // main's type is known with no annotation
+    for form in [
+        "{if true d {print \"x\"}}",
+        "{if true {print \"x\"} d}",
+        "{match 1 1 => d _ => {do {print \"x\"}}}",
+        "{do {match 1 1 => {print \"x\"} 2 => d _ => {fn |-> Unit| ()}}}",
+    ] {
+        let place = if form.contains("match") {
+            "arm"
+        } else {
+            "branch"
+        };
+        let found = format!("expected a [-> Unit] for the {place}, found a Unit");
+        one(&format!("(define main = {form})"), &[&mismatch(&found)]);
+        one(
+            &format!("(define main : [-> Unit] = {form})"),
+            &[&mismatch(&found)],
+        );
+    }
+    one(
+        "(define main = {if true (mk 1) {match 1 1 => 5 _ => d}})",
+        &[
+            function,
+            &mismatch("expected a [-> Unit] for the arm, found an i32"),
+        ],
+    );
     // each branch has another wrong type
     one(
         "(define a : [-> Unit] = {if true {do {print \"x\"}} 5})",

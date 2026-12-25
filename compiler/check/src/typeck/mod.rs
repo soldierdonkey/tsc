@@ -543,7 +543,7 @@ impl<'a> Checker<'a> {
     /// Checks main's type, which is that of its value, or of an expression that
     /// stands for its annotation (`#main_type`).
     fn main_fits(&mut self, main: &ir::Expr) -> bool {
-        self.coerce(main, &Ty::func(Vec::new(), Ty::Unit), "main")
+        self.coerce(main, &main_type(), "main")
     }
 
     /// Checks a define's value against its type, if it has one yet.
@@ -566,7 +566,9 @@ impl<'a> Checker<'a> {
             self.cx
                 .segments
                 .push(fn_segments(std::slice::from_ref(value)));
-            let ir = self.expr(value, want);
+            // main's is known without an annotation, for its branches
+            let main = (want.is_none() && self.is_main(id)).then(main_type);
+            let ir = self.expr(value, want.or(main.as_ref()));
             self.cx.segments.pop();
             ir
         };
@@ -1694,6 +1696,11 @@ fn refused_goal(ps: &[ParamId], g: &Goal) -> Option<Goal> {
     let hidden = g.args.iter().any(GArg::has_error);
     let refused = hidden || g.args.iter().any(|a| ty::expression(a).is_some());
     refused.then(|| wrong_goal(ps, g.args.clone(), hidden))
+}
+
+/// The type that main has (`#main_type`).
+fn main_type() -> Ty {
+    Ty::func(Vec::new(), Ty::Unit)
 }
 
 /// The expressions inside a form whose value is the form's: the last item of a
