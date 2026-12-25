@@ -1059,7 +1059,11 @@ impl<'a> Checker<'a> {
         if has_fn {
             said = given_s;
             for (pi, v, _) in &irs {
-                let (pty, says) = (&sig.params[*pi], self.surely(v));
+                let (pty, mut says) = (&sig.params[*pi], self.surely(v));
+                if pty.is_fn() && says.is_error() {
+                    // a function is wanted, so the variant is right without a call
+                    says = v.ty.clone();
+                }
                 let _ = ty::match_ty(pty, &says, &varset, &mut said, &self.traits);
             }
             // for the bounds that is a type of which nothing is known, so an impl

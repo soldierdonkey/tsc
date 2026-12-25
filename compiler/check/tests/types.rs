@@ -2665,6 +2665,19 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
             "(define a = (b2 (list W.Fist) Option.None))",
             &["(Option.None [T])"],
         ),
+        // where a function is wanted, the variant is right and says its type
+        (
+            "(define a = {fof W.Fist Option.None mkw})",
+            &["(Option.None [W])"],
+        ),
+        (
+            "(define a = {fof {if c W.Fist W.Sword} Option.None mkw})",
+            &["(Option.None [W])"],
+        ),
+        (
+            "(define a = {fof Option.None [i32] Option.None mkw})",
+            &["(Option.None [Option i32])"],
+        ),
         // where a bound carries the variant's type, only what comes from it is open
         (
             "(define a = (push (list (Option.Some W.Fist)) Option.None))",
@@ -2788,6 +2801,7 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
 (define b2 = {fn [forall C T with [Push C T]] |c : C o : [Option T] -> C| c})
 (trait [Runs F O] given F runs : [F -> O])
 (impl [Runs [-> W] [Option W]] runs = {fn |f : [-> W] -> [Option W]| (Option.None [W])})
+(define fof = {fn [forall T U] |f : [-> T] o : [Option T] u : U -> U| u})
 (define rn = {fn [forall F O with [Runs F O]] |f : F o : O -> Unit| ()})";
     for (item, want) in cases {
         let t = typed(&format!("{VARIANTS}{more}\n{item}"));
