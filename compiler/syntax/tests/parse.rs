@@ -119,6 +119,32 @@ fn dot_left_side() {
 // ---- delimiters (#delimiters) ----
 
 #[test]
+fn many_pairs_around_a_type_are_one_error() {
+    // #brackets_wrap_types: however deep they are
+    let deep = |pairs: &[(&str, &str)], inner: &str| {
+        let n = 100_000 / pairs.len();
+        let open: String = pairs.iter().map(|p| p.0).collect();
+        let close: String = pairs.iter().rev().map(|p| p.1).collect();
+        format!("{}{inner}{}", open.repeat(n), close.repeat(n))
+    };
+    let (paren, brace) = (("(", ")"), ("{", "}"));
+    for pairs in [&[paren][..], &[brace], &[paren, brace], &[brace, paren]] {
+        for (ty, what) in [
+            (deep(pairs, "u8"), "a type"),
+            (
+                format!("[Array u8 {{{}}}]", deep(pairs, "4")),
+                "a value argument",
+            ),
+        ] {
+            let (_, diags) = parse(&format!("(define x : {ty} = 1)"));
+            assert_eq!(diags.len(), 1, "{pairs:?}");
+            let want = format!(" cannot wrap {what}; write it without them");
+            assert!(diags[0].message.ends_with(&want), "{}", diags[0].message);
+        }
+    }
+}
+
+#[test]
 fn brackets_wrap_types() {
     // #brackets_wrap_types
     in_do("(let xs : [List u32] = (list [u32] 1 2))");
@@ -145,6 +171,15 @@ fn brackets_wrap_types() {
         ("{List u8}", None),
         ("([List u8] u8)", None),
         ("[List {List u8}]", None),
+        // what several pairs hold in the end
+        ("[List {(u8)}]", Some("{ } cannot wrap a type")),
+        ("[List {([List u8])}]", Some("{ } cannot wrap a type")),
+        ("[Array u8 {(4)}]", Some("{ } cannot wrap a value argument")),
+        (
+            "[Array u8 {({(+ 1 2)})}]",
+            Some("{ } cannot wrap a value argument"),
+        ),
+        ("[List {()}]", None),
     ] {
         let want = match what {
             Some(what) => format!("{what}; write it without them"),

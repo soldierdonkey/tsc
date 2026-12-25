@@ -751,31 +751,40 @@ impl<'t> Parser<'t, '_> {
         Err(())
     }
 
-    /// What the group that opens at `open` holds, if it is a type, or where
-    /// `argument` is true a value argument, that needs no `[ ]` around it.
+    /// What the group that opens at `open` holds, maybe inside more pairs, if it
+    /// is a type, or where `argument` is true a value argument, that needs no `[ ]`
+    /// around it.
     fn whole_inside(&self, open: usize, argument: bool) -> Option<&'static str> {
-        let (first, close) = (open + 1, self.matching[open]);
-        let holds_one = |last: usize| last + 1 == close;
-        match self.toks[first].kind {
-            TokenKind::Ident(_) => {
-                let rest = &self.toks[first + 1..close];
-                let is_path = rest.chunks(2).all(|two| {
-                    matches!(two, [colons, name] if colons.kind
-                        == TokenKind::Punct(Punct::ColonColon)
-                        && matches!(name.kind, TokenKind::Ident(_)))
-                });
-                is_path.then_some("a type")
+        let mut group = open;
+        loop {
+            let (first, close) = (group + 1, self.matching[group]);
+            let holds_one = |last: usize| last + 1 == close;
+            match self.toks[first].kind {
+                TokenKind::Ident(_) => {
+                    let rest = &self.toks[first + 1..close];
+                    let is_path = rest.chunks(2).all(|two| {
+                        matches!(two, [colons, name] if colons.kind
+                            == TokenKind::Punct(Punct::ColonColon)
+                            && matches!(name.kind, TokenKind::Ident(_)))
+                    });
+                    // (+ N 1), in a pair that is not its own
+                    let is_op = argument
+                        && group != open
+                        && self.toks[group].kind == TokenKind::Open(Delim::Paren);
+                    return match is_path {
+                        true => Some("a type"),
+                        false => is_op.then_some("a value argument"),
+                    };
+                }
+                TokenKind::Number(_) | TokenKind::Bool(_) if argument && holds_one(first) => {
+                    return Some("a value argument");
+                }
+                TokenKind::Open(delim) if holds_one(self.matching[first]) => match delim {
+                    Delim::Bracket => return Some("a type"),
+                    _ => group = first,
+                },
+                _ => return None,
             }
-            TokenKind::Number(_) | TokenKind::Bool(_) if argument && holds_one(first) => {
-                Some("a value argument")
-            }
-            TokenKind::Open(delim) if holds_one(self.matching[first]) => match delim {
-                Delim::Bracket => Some("a type"),
-                // (+ N 1)
-                Delim::Paren if argument => Some("a value argument"),
-                _ => self.whole_inside(first, argument),
-            },
-            _ => None,
         }
     }
 

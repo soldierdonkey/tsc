@@ -2650,7 +2650,8 @@ None. The owner settled the last ones on 2026-12-24
 - 2026-12-25, a type in ( ) or { }, as in `x : (u8)`: Inferred: "( ) cannot wrap
   a type; write it without them" where it needs no [ ] (mirrors "[ ] cannot wrap
   an expression" in `parser.rs`). It said "a type must be in [ ]", and `[u8]` is
-  an error. `(List u8)` still says so.
+  an error. `(List u8)` still says so. Of several pairs, what the innermost one
+  holds counts, so `[List {(u8)}]` wraps a type.
 - 2026-12-25, the id `#no_bracketed_names`: Inferred: it stays, though the entry
   covers more than names now (mirrors the [decision](#decisions), which names
   it).
