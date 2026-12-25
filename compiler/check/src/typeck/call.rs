@@ -347,26 +347,11 @@ impl<'a> Checker<'a> {
         Ok(Some(t))
     }
 
+    /// The constructor of a struct or a variant. An enum's own name is none:
+    /// `name_expr` reports it.
     fn ctor_target(&mut self, adt: Adt, variant: Option<usize>) -> Target {
         let info = self.adt_of(adt).clone();
         let v = variant.unwrap_or(0);
-        if info.is_enum && variant.is_none() {
-            // an enum's own name is not a constructor
-            return Target::Fn {
-                maker: FnMaker::Ctor(adt, None),
-                sig: FnTy {
-                    forall: vec![],
-                    bounds: vec![],
-                    params: vec![],
-                    optional: 0,
-                    output: Ty::Error,
-                },
-                params: vec![],
-                names_known: false,
-                struct_ctor: false,
-                fieldless: false,
-            };
-        }
         let params = info.variants[v]
             .fields
             .iter()
@@ -747,14 +732,6 @@ impl<'a> Checker<'a> {
             }
             _ => TypeArgs::of(text),
         };
-        if sig.output.is_error() && params.is_empty() && !matches!(target, Target::Value { .. }) {
-            self.error(
-                category::TYPE,
-                span,
-                format!("{text} is a type, not a constructor; build one of its variants"),
-            );
-            return self.args_only(args, span);
-        }
         let Some(given) = self.given_targs(&sig.forall, targs, text, span) else {
             return self.args_only(args, span);
         };

@@ -883,6 +883,61 @@ fn what_a_wrong_argument_leaves_open_is_not_asked_for() {
 }
 
 #[test]
+fn a_call_of_a_fn_with_a_wrong_output_type_has_no_report() {
+    // #calls: the fn is no enum's name, which is not to be called
+    let program = "(enum Weapon Fist Sword)
+(define f = {fn |-> Nope| (panic \"\")})
+(define a = @)";
+    let nope = "2: error (name): Nope is not bound";
+    assert_reports(&[
+        (&program.replace("Nope", "Weapon"), "(f)", &[]),
+        (program, "(f)", &[nope]),
+        (program, "{f}", &[nope]),
+        (
+            program,
+            "(f 5)",
+            &[nope, "3: error (arity): f takes no arguments"],
+        ),
+        (
+            program,
+            "(f nope)",
+            &[
+                nope,
+                "3: error (name): nope is not bound",
+                "3: error (arity): f takes no arguments",
+            ],
+        ),
+        (
+            &program.replace("Nope", "u8"),
+            "(Weapon)",
+            &["3: error (type): Weapon is a type, not a value; build one of its variants"],
+        ),
+        (
+            &program.replace("Nope", "u8"),
+            "(Option)",
+            &["3: error (type): Option is a type, not a value; build one of its variants"],
+        ),
+    ]);
+}
+
+#[test]
+fn a_bare_variant_that_disagrees_with_itself() {
+    // #uncalled_variant, #type_argument_conflicts: a function is wanted, so
+    // the variant is right to be bare
+    let program = "(enum [V (N : usize) (M : usize)] A)
+(define q = {fn [forall (N : usize)] |x : [-> [V N N]] -> Unit| ()})
+(define a = (q V.A @))";
+    assert_reports(&[
+        (program, "[1] [1]", &[]),
+        (
+            program,
+            "[1] [2]",
+            &["3: error (type_mismatch): N is both 1 and 2 from V.A [1] [2]"],
+        ),
+    ]);
+}
+
+#[test]
 fn a_generic_fns_own_name_is_checked_like_its_define() {
     // #fn_name_per_call, #type_argument_conflicts,
     // #unsettled_type_parameter, #bounds_proved_at_call
