@@ -153,8 +153,8 @@ a copy shows is left out. A sum that the types at a call show is checked
 (`#value_argument_fits_kind`). One inside the callee is not, nor one that
 flattening takes out of its signature, and such a program may crash the
 interpreter. A supertrait that names no parameter, such as `[Lt 0 3]`, is
-accepted; whether it is an error is open
-([compiler-front-end-bugs](../docs/todo/compiler-front-end-bugs.md#open-questions)).
+accepted, though it is to be an error
+([compiler-front-end-bugs](../docs/todo/compiler-front-end-bugs.md#a-supertrait-that-names-no-parameter)).
 Where two impls overlap, lookup takes the first whose bounds hold. In a copy it
 is the first that also gives the outputs that the type pass found, so a generic
 body and its copy may use different ones, but only of the same type. If an

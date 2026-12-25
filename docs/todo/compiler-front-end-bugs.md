@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 29/32 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 29/36 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -53,6 +53,10 @@ only the spec has to say.
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | Fixed: one mistake had two reports, also in other calls | `ty.rs`, `GArg::subst`; `typeck/call.rs`, `apply`; `typeck/lookup.rs`, `prove_open` |
 | [A second report for a branch, a bracket or a signature](#a-second-report-for-a-branch-a-bracket-or-a-signature) | Fixed: one mistake had two or three reports | `typeck/expr.rs`, `fitting`; `typeck/mod.rs`, `take_back_bracket`, `check_bracket`, `fn_sig` and `declare_param` |
 | [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | The category and the message are wrong | `typeck/expr.rs`, `settled` |
+| [A supertrait that names no parameter](#a-supertrait-that-names-no-parameter) | It is accepted, and no rule allows it | `typeck/items.rs` |
+| [A local or a type parameter named Lt or Le](#a-local-or-a-type-parameter-named-lt-or-le) | It is accepted, and hides the bound | `resolve.rs`, `bind` |
+| [Other brackets that add nothing in a type](#other-brackets-that-add-nothing-in-a-type) | They are accepted, and no rule allows them | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs` |
+| [Errors in a project with no examples](#errors-in-a-project-with-no-examples) | `tsym test` says "0 passed, 0 failed", and not that there are errors | `compiler/tsym` |
 | [Parameters that a call gives nothing](#parameters-that-a-call-gives-nothing) | Right, and the spec says so now | none |
 | [Type arguments for a parameter of a generic type](#type-arguments-for-a-parameter-of-a-generic-type) | Right, but the spec does not say so | none |
 | [The names in a type argument](#the-names-in-a-type-argument) | A temporary choice, with no question in the spec | none |
@@ -1004,7 +1008,8 @@ it, since the type is still u8. `[[List] u8]` was read as `[List u8]`, and is an
 error of the parser. Brackets that give a type argument in a call, as in
 `(list [u8] 1 2)`, stay as they are. `(list [[u8]] 1 2)` is an error.
 
-Other brackets that add nothing in a type are still accepted: open question e.
+[Other brackets that add nothing in a
+type](#other-brackets-that-add-nothing-in-a-type) are still accepted.
 
 ### As given, when nobody gave it
 
@@ -1127,6 +1132,34 @@ category matters, since a doc example states it (`#outcome_category`).
 In `expr`, an annotation, an output and a parameter are one check, since the
 type written there is known. A branch, an arm and a list item need the type of
 the other one.
+
+### A supertrait that names no parameter
+
+`(trait [Aa T] with [Lt 0 3])` is accepted. `#bound_names` says that every bound
+names a parameter, but it is written for forall lists, and only those are
+checked. An Lt or Le with two literals is the only such supertrait that
+`#supertrait_bare_parameters` does not refuse. It becomes an error with the
+words of a forall list, "the bound [Lt 0 3] names no type parameter", and the
+spec says so. `compiler/README.md` names the case, and no longer has to.
+
+### A local or a type parameter named Lt or Le
+
+`{fn |Lt : u8 -> u8| Lt}` is accepted, and in
+`[forall Lt (N : usize) with [Lt 0 N]]` the message is "Lt is not a trait". Lt
+and Le stand where a trait does, so such a name is an error, as a trait's name
+is. `#shadowing` and `#type_parameter_not_a_trait` say so.
+
+### Other brackets that add nothing in a type
+
+`x : [[List u8]]`, `[[u8 -> u8]]` and `[Array u8 [4]]` are read as if the extra
+brackets were not there. They become errors under `#no_bracketed_names`: "write
+[List u8]", "write 4". `(list [[List u8]])` stays right, since a type argument
+is a type in [ ] or a bracketed type as it is.
+
+### Errors in a project with no examples
+
+For a project that has an error and no doc example, `tsym test` says "0 passed,
+0 failed", as for one with nothing wrong. It has to report the errors.
 
 ### Parameters that a call gives nothing
 
@@ -1282,6 +1315,13 @@ Settled on 2026-12-22. Change them here if the plan changes.
 | An entry that needs an expression in a bound | It stays an error: a bound holds no expression, with no exception. It becomes an open question of the spec that is deferred past 1.0. |
 | An expression is at most itself | `#facts_in_scope` gets the rule. |
 | A header with brackets and no parameters | `[S]` is an error in a struct, enum, alias or trait, as `[forall]` is (`#type_header`, `#trait_header`). |
+| A repeated parameter in a supertrait | It is bare, so `(trait [Arith T] with [Mix T T T])` is allowed (2026-12-24). The `why:` at `#supertrait_bare_parameters` changes to one that holds: the arguments of a supertrait goal are among those of the goal that implied it, so no type in it is new or bigger. |
+| A supertrait that names no parameter | An error, as for a bound of a forall list (2026-12-24). |
+| A cycle through a function that is no fn literal | An error, as the compiler has it (2026-12-24). `#define_dependencies` says "not a fn literal". To let through the name of a function can come later and breaks nothing. |
+| A local or a type parameter named Lt or Le | An error, as for a trait (2026-12-24). |
+| Other brackets that add nothing in a type | Errors under the rule of `[u8]`, `#no_bracketed_names` (2026-12-24). The owner confirmed the reason there. |
+| A name before @ that a top-level or built-in name has | It binds and hides the other one (2026-12-24). `#shadowing` makes an exception for it, with the warning of that rule. |
+| `tsym test` on a project with errors and no examples | It is fixed here, in a step of its own (2026-12-24). |
 | Bugs found on the way | Those in [the bugs](#the-bugs-in-order) are fixed here, each in a step of its own, but an expression in an impl's input is refused with the bounds. |
 
 ## Steps
@@ -1359,11 +1399,23 @@ One commit or a few for each, with a test that fails before the fix.
       signature](#a-second-report-for-a-branch-a-bracket-or-a-signature).
 - [ ] [A bare variant whose type argument is
       missing](#a-bare-variant-whose-type-argument-is-missing).
+- [ ] [A supertrait that names no
+      parameter](#a-supertrait-that-names-no-parameter).
+      Take the sentence on it out of `compiler/README.md`.
+- [ ] [A local or a type parameter named Lt or
+      Le](#a-local-or-a-type-parameter-named-lt-or-le).
+- [ ] [Other brackets that add nothing in a
+      type](#other-brackets-that-add-nothing-in-a-type).
+- [ ] [Errors in a project with no
+      examples](#errors-in-a-project-with-no-examples).
 - [ ] What only the spec has to say: [type arguments for a parameter of a
       generic type](#type-arguments-for-a-parameter-of-a-generic-type), and as
       open questions with their rows in the roadmap, [the names in a type
       argument](#the-names-in-a-type-argument) and [an entry that needs an
       expression in a bound](#an-entry-that-needs-an-expression-in-a-bound).
+      And three decisions of 2026-12-24: the `why:` at
+      `#supertrait_bare_parameters`, "not a fn literal" at
+      `#define_dependencies`, and the exception at `#shadowing`.
 - [ ] Delete this todo with its `docs/TODO.md` row and its row in the roadmap.
 
 ## Files
@@ -1402,87 +1454,8 @@ One commit or a few for each, with a test that fails before the fix.
 
 ## Open questions
 
-None blocks a step.
-
-- [ ] **a. A repeated parameter in a supertrait.** Is it bare, as in
-  `(trait [Arith T] with [Mix T T T])`? It fits the words of
-  `#supertrait_bare_parameters`. But the `why:` there says that a supertrait
-  goal is "never bigger than the goal that implied it", and `[Mix T T _]` has
-  size 2 where `[Arith T]` has size 1. Nothing goes wrong today: a lookup proves
-  the bounds of an impl and not what they imply, and a bound implies only so
-  many goals either way. It would go wrong if a lookup ever proved the
-  supertraits of a bound too. It is accepted until this is settled.
-  - (a) Allow it. The `why:` then says something that holds, such as: the
-    arguments of a supertrait goal are among those of the goal that implied it,
-    so no type in it is new or bigger.
-  - (b) Refuse it, and say so in the rule. Allowing it later breaks nothing.
-
-  Leaning: (a). It gives one name to bounds such as `[Mix T T T]`
-  (`#trait_aliases`), and programs that use it run now.
-- [ ] **b. A supertrait that names no parameter.** Is it an error, as in
-  `(trait [Aa T] with [Lt 0 3])`? `#bound_names` says that every bound names a
-  parameter, but it is written for forall lists, and only those are checked. An
-  Lt or Le with two literals is the only such supertrait that
-  `#supertrait_bare_parameters` does not refuse. It is accepted until this is
-  settled, and `compiler/README.md` names it.
-  - (a) An error with the words of a forall list, "the bound [Lt 0 3] names no
-    type parameter".
-  - (b) Leave it, and say at `#lt_le_supertraits` that two literals are fine.
-
-  Leaning: (a), since such a bound says nothing of the trait's types.
-- [ ] **c. A cycle through a function that is no fn literal.** Is it an error,
-  as in `(define main = d)` where the body of d calls main?
-  `#define_dependencies` says that a cycle is one if it reaches "a define whose
-  value is not a function". The value of main is a function here. But the
-  compiler asks whether the value is a fn literal (`Dependencies::check` in
-  `deps.rs`), so it refuses this program, "cycle main -> d -> main". It stays so
-  until this is settled.
-  - (a) The spec says "a define whose value is not a fn literal".
-  - (b) The compiler also lets through a value that is only the name of a
-    function, since reading a name runs nothing.
-
-  Leaning: (a). The reason given there, "defining a function runs nothing",
-  holds only for a literal: `{mk 1}` gives a function too, and runs mk. (b) can
-  come later and breaks nothing.
-
-  Two defines with no annotation that need each other's types have two reports,
-  "need each other's types; annotate one" and "cycle bb -> aa -> bb". They stay
-  until this is settled: only (b) can make the first one's advice enough.
-- [ ] **d. A local or a type parameter named Lt or Le.** May one have the name?
-  `#shadowing` makes hiding a built-in name a warning, and hiding a trait's name
-  an error (`#type_parameter_not_a_trait`). Lt and Le are both: built in, and
-  written where a trait is. The compiler accepts `{fn |Lt : u8 -> u8| Lt}`, with
-  no warning, since no lint is built yet. In
-  `[forall Lt (N : usize) with [Lt 0 N]]` it says "Lt is not a trait". It stays
-  so until this is settled.
-  - (a) An error, as for a trait. `#shadowing` and `#type_parameter_not_a_trait`
-    say so, and `Resolver::bind` in `resolve.rs` checks it.
-  - (b) The warning of `#shadowing`, once lints are built.
-
-  Leaning: (a). Under a type parameter named Lt, the bound can't be written.
-- [ ] **e. Other brackets that add nothing in a type.** Are they errors too, as
-  in `x : [[List u8]]`, `[[u8 -> u8]]` and `[Array u8 [4]]`? The forms at
-  `#types_parameters_fields` have none of them, but no rule says that they are
-  errors, and `#no_bracketed_names` speaks only of types that take no type
-  arguments. The compiler reads them as if the extra brackets were not there,
-  and does so until this is settled. `(list [[List u8]])` is not in question:
-  a type argument is a type in [ ] or a bracketed type as it is.
-  - (a) Errors under the same rule: "write [List u8]", "write 4".
-  - (b) Leave them, and say so at `#no_bracketed_names`.
-
-  Leaning: (a), since they say as little as those of `[u8]`. No program in the
-  repo writes one.
-- [ ] **f. A name before @ that a top-level or built-in name has.** `#shadowing`
-  says that a pattern never hides such a name, since there it compares
-  (`#unpinned_name`). But the name before @ always binds
-  (`#no_pin_before_at`). So with `(define z = 5)`, `(match 1 z @ _ => z)` gives
-  1: the z of the pattern hides the define. It stays so until this is settled.
-  - (a) `#shadowing` makes an exception for the name before @, which hides the
-    other one with the warning of that rule.
-  - (b) Such a name before @ is an error.
-
-  Leaning: (a). The name before @ then binds always, as `#no_pin_before_at`
-  says, and a new top-level name breaks no pattern.
+None. The owner settled the last ones on 2026-12-24
+(see [Decisions](#decisions)).
 
 ## Notes
 

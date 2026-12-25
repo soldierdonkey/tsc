@@ -260,7 +260,7 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;   another type: [List u32], never [List [u32]]. The [ ] after a name are
 ;   not part of the type argument in them, so (list [u32] 7) is fine, and
 ;   (list [[u32]] 7) is an error.
-;   why?: [ ] in a type then always say that a name is given arguments, or
+;   why: [ ] in a type then always say that a name is given arguments, or
 ;   that the type is a function's
 ; - #omitted_type_arguments A call of a generic function may leave type
 ;   arguments out. The ones it writes fill the forall list from the

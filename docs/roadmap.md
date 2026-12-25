@@ -488,7 +488,7 @@ the freeze at the latest.
 | [3](#3-compiler) | `#open_float_from_integer` | Whether an integer literal can take a float type |
 | [3](#3-compiler) | `#open_number_literals` | How far a written type reaches, and literals too large for an i64 |
 | [3](#3-compiler) | `#open_size_type_widths` | Size type literals and the target's width, 16-bit targets, the width in code |
-| [3](#3-compiler) | [compiler-front-end-bugs](todo/compiler-front-end-bugs.md) | More bugs in the front end, whose names of type parameters a type argument has in canonical text, an impl's entry that needs an expression in a bound, whether a supertrait may repeat a parameter or name none, which functions may be in a cycle of defines, whether a local or a type parameter may be named Lt or Le, whether other brackets that add nothing in a type are errors, and whether the name before @ in a pattern may hide a top-level or built-in name |
+| [3](#3-compiler) | [compiler-front-end-bugs](todo/compiler-front-end-bugs.md) | More bugs in the front end, whose names of type parameters a type argument has in canonical text, and an impl's entry that needs an expression in a bound |
 | [3](#3-compiler) | [compiler-module-names-in-messages](todo/compiler-module-names-in-messages.md) | How a message names a type of another module that the file has imported |
 | [3](#3-compiler) | [compiler-slow-lookups](todo/compiler-slow-lookups.md) | How far slow impl lookups are made fast |
 | [3](#3-compiler) | [lints-memory-lints](todo/lints-memory-lints.md) | When a value is used again, writing in place, and the memory lints |
