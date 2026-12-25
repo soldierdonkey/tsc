@@ -1183,9 +1183,11 @@ arguments; write N", an operand, as in `(+ N [1])`, and the call
 
 What is in the brackets still counts, so nothing follows from the error. If
 something else is wrong in it, both are reported, and the one on the brackets
-does not say what to write. `(list [[List u8]])` stays right, since a type
-argument is a type in [ ] or a bracketed type as it is. So does every pair that
-makes a type: `[-> [u8 -> u8]]`.
+does not say what to write. If only other such brackets are in it, it does, and
+leaves them out: "write [Array u8 4]" for `[[Array u8 [4]]]`.
+`(list [[List u8]])` stays right, since a type argument is a type in [ ] or a
+bracketed type as it is. So does every pair that makes a type:
+`[-> [u8 -> u8]]`.
 
 Some advice copied what the program has, and so said to write such a form:
 "write (Option.None [[u8]])". Now it leaves out the brackets that add nothing.
@@ -1470,8 +1472,8 @@ One commit or a few for each, with a test that fails before the fix.
 - `compiler/README.md`
 - `spec/generics.tscd`, for what uses a generic function as a value, for a
   header with no parameters, for brackets that add nothing in a type and for a
-  type parameter named Lt or Le, `spec/lexical.tscd`, for one example that had such
-  brackets, and `spec/conventions.tscd`, for examples that are only one
+  type parameter named Lt or Le, `spec/lexical.tscd`, for one example that had
+  such brackets, and `spec/conventions.tscd`, for examples that are only one
 - `spec/types.tscd`, for the kinds in a forall list
 - `spec/declarations.tscd`, for a default that builds its own type, for an
   alias in an impl's input, for an alias's forall list, for a value that an
@@ -2631,15 +2633,23 @@ None. The owner settled the last ones on 2026-12-24
   one mistake, as for `[[u8]]`.
 - 2026-12-25, such brackets beside another mistake: Inferred: both have a report
   if correcting the other one leaves the brackets wrong: `[[List NoSuch]]`,
-  `[Array u8 [16_usize]]`, `x : [[List u8]] = "s"`. If something is wrong inside
-  the brackets, their report has no "write ...", since that would not compile
-  either. Where a type stands for a value, or a value for a type, what is in the
-  brackets is replaced, so only that is reported: `[Array u8 [[List u8]]]`,
-  `[List [4]]`. So it is for an expression that is an operand (mirrors the row of
-  `[Array u8 [B]]` in the tests of `[u8]`).
+  `[Array u8 [16_usize]]`, `x : [[List u8]] = "s"`. If something else is wrong
+  inside the brackets, their report has no "write ...", since that would not
+  compile either. Other brackets that add nothing are not something else: what
+  to write leaves them out, so for `[[Array u8 [4]]]` it is "write 4" and "write
+  [Array u8 4]", and to follow the second corrects both. Where a type stands for
+  a value, or a value for a type, what is in the brackets is replaced, so only
+  that is reported: `[Array u8 [[List u8]]]`, `[List [4]]`. So it is for an
+  expression that is an operand (mirrors the row of `[Array u8 [B]]` in the
+  tests of `[u8]`).
+- 2026-12-25, a limit, older than these brackets: the arguments of a type, and
+  the operands of an expression, are read up to the first one that has no value.
+  A separate mistake after it shows only once that one is corrected, as the
+  brackets around 4 in `[T2 (- N M) [4]]`, where no bound proves the
+  subtraction, or those around 1 in `(+ 4_usize [1])`.
 - 2026-12-25, `[[List u8]]` where a function type is wanted, for main or a
-  trait's method: Inferred: it is one mistake, and `[[u8 -> u8]]` for main is two
-  (mirrors `take_back_type_brackets` in `typeck/mod.rs`, for `[u8]`).
+  trait's method: Inferred: it is one mistake, and `[[u8 -> u8]]` for main is
+  two (mirrors `take_back_type_brackets` in `typeck/mod.rs`, for `[u8]`).
 - 2026-12-25, a bound or a supertrait that may not have what is in the brackets,
   `[Lt 0 [(+ N 1)]]` or `with [Show [[List T]]]`: Inferred: two reports (mirrors
   `with [Show [u8]]`).

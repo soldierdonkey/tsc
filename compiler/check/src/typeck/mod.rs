@@ -133,6 +133,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         fn_sigs: HashMap::new(),
         unsettled: HashMap::new(),
         forms: HashMap::new(),
+        spare_brackets: HashMap::new(),
         open_calls: HashMap::new(),
         doubts: HashMap::new(),
         bound_to: RefCell::new(HashMap::new()),
@@ -366,6 +367,9 @@ pub(crate) struct Checker<'a> {
     /// The syntax of each form in brackets, and of each name with type arguments,
     /// that has been checked, by its span.
     forms: HashMap<Span, &'a ast::Expr>,
+    /// The message of each report on brackets that add nothing, by its span
+    /// ([`Checker::no_brackets`]).
+    spare_brackets: HashMap<Span, String>,
     /// The bare variants that have that error ([`Checker::name_calls`]).
     open_calls: HashMap<Span, OpenCall>,
     /// The reports with a suggestion that another mistake makes doubtful, by their
@@ -806,6 +810,7 @@ impl<'a> Checker<'a> {
     /// without them (`#no_bracketed_names`). It still stands for what is in them,
     /// so nothing follows from the error. What to write is left out if something
     /// else is wrong in it: if it is not `right`, or has a report since `before`.
+    /// Other such brackets in it don't count, since what to write is without them.
     fn no_brackets(&mut self, t: &ast::Type, right: bool, before: usize) {
         let Some(span) = t.brackets else {
             return;
@@ -813,8 +818,10 @@ impl<'a> Checker<'a> {
         let inside = |d: &Diagnostic| {
             d.span.file == t.span.file && t.span.start <= d.span.start && d.span.end <= t.span.end
         };
+        let is_spare = |d: &Diagnostic| self.spare_brackets.get(&d.span) == Some(&d.message);
         let names = self.res.diagnostics.iter();
-        let right = right && !names.chain(self.diags.iter().skip(before)).any(inside);
+        let mut reports = names.chain(self.diags.iter().skip(before));
+        let right = right && !reports.any(|d| inside(d) && !is_spare(d));
         let what = self.type_text(t);
         // in a type argument after a name, whose own [ ] stay
         let (inner, write) = match span == t.span {
@@ -826,6 +833,7 @@ impl<'a> Checker<'a> {
             _ if right => format!("the {inner}brackets around {what} add nothing; write {write}"),
             _ => format!("the {inner}brackets around {what} add nothing"),
         };
+        self.spare_brackets.insert(span, message.clone());
         self.error(category::TYPE, span, message);
     }
 

@@ -501,7 +501,6 @@ fn a_value_argument_has_no_brackets() {
         format!("1: error (type): the brackets around {what} add nothing; write {what}")
     };
     let name = |n: &str| format!("1: error (type): {n} takes no type arguments; write {n}");
-    let inside = |what: &str| format!("1: error (type): the brackets around {what} add nothing");
     for (written, right, reports) in [
         ("[Gate [true]]", "[Gate true]", vec![around("true")]),
         ("[Gate [B]]", "[Gate B]", vec![name("B")]),
@@ -549,11 +548,12 @@ fn a_value_argument_has_no_brackets() {
             "[Array u8 (max N M)]",
             vec![name("N"), name("M")],
         ),
-        // each is a mistake of its own
+        // each is a mistake of its own, and to follow the advice on the outer ones
+        // corrects them all
         (
             "[Array u8 [(+ [N] 1)]]",
             "[Array u8 (+ N 1)]",
-            vec![name("N"), inside("(+ N 1)")],
+            vec![name("N"), around("(+ N 1)")],
         ),
         (
             "[Array [[List u8]] [4]]",
@@ -563,7 +563,7 @@ fn a_value_argument_has_no_brackets() {
         (
             "[[Array u8 [4]]]",
             "[Array u8 4]",
-            vec![around("4"), inside("[Array u8 4]")],
+            vec![around("4"), around("[Array u8 4]")],
         ),
     ] {
         let reports: Vec<&str> = reports.iter().map(String::as_str).collect();
@@ -607,9 +607,38 @@ fn brackets_that_stay_wrong_have_a_report_beside_the_other_mistake() {
         (
             &field,
             "[[List [u8]]]",
+            vec!["error (type): u8 takes no type arguments; write u8", list],
+        ),
+        // not where one of several mistakes in them is another one
+        (
+            &field,
+            "[[Array [u8] [16_usize]]]",
             vec![
                 "error (type): u8 takes no type arguments; write u8",
-                "error (type): the brackets around [List u8] add nothing",
+                "error (type): a value argument's literal takes no suffix",
+                "error (type): the brackets around 16_usize add nothing",
+                "error (type): the brackets around [Array u8 16_usize] add nothing",
+            ],
+        ),
+        (
+            &field,
+            "[[Array [u8] [(- [N] 1)]]]",
+            vec![
+                "error (type): u8 takes no type arguments; write u8",
+                "error (type): N takes no type arguments; write N",
+                "error (type): (- N 1) may underflow; add [Lt 0 N]",
+                "error (type): the brackets around (- N 1) add nothing",
+                "error (type): the brackets around [Array u8 (- N 1)] add nothing",
+            ],
+        ),
+        // a bound's own report comes at the end, on the same brackets
+        (
+            &field,
+            "[[[forall (M : usize) with [Lt 0 [(+ M 1)]]] [Array u8 M] -> u8]]",
+            vec![
+                "error (type): the brackets around (+ M 1) add nothing; write (+ M 1)",
+                "error (type): a bound holds no expression",
+                "error (type): the brackets around [[forall (M : usize) with [Lt 0 (+ M 1)]] [Array u8 M] -> u8] add nothing",
             ],
         ),
         (
@@ -695,6 +724,15 @@ fn brackets_that_stay_wrong_have_a_report_beside_the_other_mistake() {
             vec![
                 "error (type): the brackets around (+ N 1) add nothing; write (+ N 1)",
                 "error (type): a bound holds no expression",
+            ],
+        ),
+        (
+            &value,
+            "(value_of [[(+ [N] [1])]])",
+            vec![
+                "error (type): N takes no type arguments; write N",
+                "error (type): the brackets around 1 add nothing; write 1",
+                "error (type): the inner brackets around (+ N 1) add nothing; write [(+ N 1)]",
             ],
         ),
         (
