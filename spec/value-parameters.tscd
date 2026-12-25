@@ -358,8 +358,9 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;   - A goal over an expression is broken down by its operator. (+ N c)
 ;     and (- N c) are N with an offset, and (+ N M... c) is (+ N M...)
 ;     with one. (- c N) has none. (+ N M...) is at least each operand.
-;     (min N M...) is at most each operand, and at least c when every
-;     operand is. max is the reverse. (- N M) is at most N.
+;     (min N M...) is at most each operand, and at least anything that
+;     every operand is at least. (max N M...) is at least each operand, and
+;     at most anything that every operand is at most. (- N M) is at most N.
 ;   - Each expression has an interval. + adds the lower ends and the
 ;     upper ends. min takes the lowest of each, and max the highest.
 ;     (- N M) runs from lo N - hi M, at least 0, to hi N - lo M. A
@@ -409,6 +410,10 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 {fn [forall (N : usize) (M : usize)] |a : [Array u8 N] b : [Array u8 M] -> [Array u8 (+ N M)]|
     (cut [(+ N M)] (append a b))}
     ; ok: [Le (+ N M) (+ N M)] holds, an expression is at most itself  [#facts_in_scope, #goals_at_call]
+{fn [forall (N : usize) (M : usize) (K : usize) with [Le K N] [Le K M]]
+    |xs : [Array u8 (min N M)] -> [Array u8 K]|
+    (cut [K] xs)}
+    ; ok: N and M are both at least K, so (min N M) is too  [#facts_in_scope]
 {fn [forall (N : usize) with [Le N 8]] |xs : [Array u8 (- 9 N)] -> [Array u8 (- 8 N)]|
     (cut [(- 8 N)] xs)}
     ; error: [Le (- 8 N) (- 9 N)] is true, but no rule proves it  [#facts_in_scope]
