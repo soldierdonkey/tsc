@@ -194,7 +194,7 @@ fn testing_a_project_with_errors_exits_with_1() {
 #[test]
 fn a_failing_example_is_reported_and_exits_with_1() {
     // #failed_example_report, as with double's doc under #example_checking.
-    // A panic stops only its own example, and the run goes on (#tsc_test).
+    // A panic stops only its own example, and the run goes on (#tests).
     let t = test(&project("failing_example"), &[]);
     assert_eq!(t.code, 1);
     assert_eq!(
@@ -211,7 +211,7 @@ fn a_failing_example_is_reported_and_exits_with_1() {
 
 #[test]
 fn paths_choose_the_examples() {
-    // #tsc_test, with the layout of its examples
+    // #tsym_test, with the layout of its examples
     let dir = project("geometry");
     for (paths, passed) in [
         (&[][..], 7),

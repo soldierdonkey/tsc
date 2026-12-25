@@ -89,7 +89,7 @@ fn run(dir: &Path) -> u8 {
 }
 
 /// `tsym test <project> [<path>...]`: runs every doc example the paths name,
-/// or every one in the project (`#tsc_test`). A panic stops only its own
+/// or every one in the project (`#tsym_test`). A panic stops only its own
 /// example. The project itself is checked too, whatever the paths name
 /// (`#project_errors_tested`). The report goes to standard output, and debug
 /// to standard error.

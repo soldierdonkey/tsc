@@ -2353,7 +2353,7 @@ fn a_forall_list_is_copied_without_an_alias() {
 
 #[test]
 fn an_error_beside_a_copied_forall_list_has_one_report() {
-    // #type_mismatch: but for the error, the types of a and b are the same, so
+    // type_mismatch: but for the error, the types of a and b are the same, so
     // nothing is said of the list or the branches
     let t = typed(
         "(type [P X] = [[forall T] T X -> u8])

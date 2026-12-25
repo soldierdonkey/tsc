@@ -5097,7 +5097,7 @@ fn an_error_inside_a_type_is_not_compared() {
 
 #[test]
 fn a_type_with_an_error_inside_still_differs_elsewhere() {
-    // #type_mismatch: what is no part of the error is compared, so a second
+    // type_mismatch: what is no part of the error is compared, so a second
     // mistake is reported too
     let cases = [
         (
@@ -5153,7 +5153,7 @@ fn a_type_with_an_error_inside_still_differs_elsewhere() {
 
 #[test]
 fn two_types_that_fit_say_together_what_each_says() {
-    // #type_mismatch, #never_fits_anywhere: branches, arms, items and arguments
+    // type_mismatch, #never_fits_anywhere: branches, arms, items and arguments
     // take from each type the part that is no error. So a later mistake is
     // reported, and nothing that only follows from an error
     let list = "|a : [List P] b : [List u8] -> Unit|";

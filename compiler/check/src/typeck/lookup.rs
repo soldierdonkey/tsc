@@ -792,8 +792,9 @@ impl Facts {
     /// Whether `x + d <= y` follows. The rules are those of `#facts_in_scope`,
     /// and no others: a true goal that they do not reach is not proved.
     fn hold(&self, x: &Val, y: &Val, d: i128) -> bool {
-        // an expression is at most itself. One with an offset gets here too: of
-        // (+ N M) and (+ N M 1), it is (+ N M) once the literal is taken off
+        // an expression is at most itself. The step below that takes literals
+        // off comes back here: (+ N M) and (+ N M 1) are then the same x and y,
+        // with the 1 in d
         if x == y && d <= 0 {
             return true;
         }

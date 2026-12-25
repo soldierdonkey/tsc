@@ -108,7 +108,7 @@ impl Failure {
     ///
     /// Provisional: the line's layout is a placeholder until the wording of
     /// reports is settled (`#open_error_categories`). `<file>` is the path
-    /// from the project folder, as in the report of `#tsc_test`. A feature
+    /// from the project folder, as in `#failed_example_report`. A feature
     /// the interpreter does not run yet uses the same layout, with the
     /// interpreter's own words. Text that fails its check is an error, laid
     /// out as a compile error is.

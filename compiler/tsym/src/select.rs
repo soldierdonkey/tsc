@@ -1,4 +1,4 @@
-//! Which doc examples `tsym test` runs (`#tsc_test`): every example of the
+//! Which doc examples `tsym test` runs (`#tsym_test`): every example of the
 //! project, or those the paths name. A path names a directory, a module,
 //! or a module then a top-level name in it.
 //!
@@ -96,7 +96,7 @@ fn target(project: &Project, path: &str) -> Result<Target, String> {
         return Err("not a path: a path is written as in a mod form, as a::b::c".into());
     }
     if let Some(part) = segs.iter().find(|s| s.contains('.')) {
-        // #tsc_test: only top-level names have paths
+        // #tsym_test: only top-level names have paths
         let owner = part.split('.').next().unwrap_or(part);
         return Err(format!(
             "{part} has no path: a field or variant is tested with the doc of {owner}"
@@ -137,7 +137,7 @@ fn target(project: &Project, path: &str) -> Result<Target, String> {
 }
 
 /// The ranges of `module`'s file holding the doc of its top-level name
-/// `name` and the in-place docs inside it (`#tsc_test`). A trait's method
+/// `name` and the in-place docs inside it (`#tsym_test`). A trait's method
 /// is a top-level name too, and names only its own doc.
 fn item(module: &Module, name: &str) -> Option<Vec<std::ops::Range<u32>>> {
     let range = |docs: &Docs, span: syntax::Span| {
@@ -200,14 +200,14 @@ mod tests {
 
     #[test]
     fn every_example_with_no_path() {
-        // #tsc_test: tsym test
+        // #tsym_test: tsym test
         let p = geometry();
         assert_eq!(chosen(&p, &[]).unwrap().len(), 7);
     }
 
     #[test]
     fn a_directory_names_every_module_under_it() {
-        // #tsc_test: tsym test geometry
+        // #tsym_test: tsym test geometry
         let p = geometry();
         assert_eq!(chosen(&p, &["geometry"]).unwrap().len(), 6);
         assert_eq!(chosen(&p, &["geometry::solids"]).unwrap().len(), 2);
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn a_module_names_every_doc_in_it() {
-        // #tsc_test: tsym test geometry::shapes, its module doc included
+        // #tsym_test: tsym test geometry::shapes, its module doc included
         let p = geometry();
         let exs = chosen(&p, &["geometry::shapes"]).unwrap();
         assert_eq!(exs.len(), 4);
@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn an_item_names_its_doc_and_the_in_place_docs_inside_it() {
-        // #tsc_test: tsym test geometry::shapes::area
+        // #tsym_test: tsym test geometry::shapes::area
         let p = geometry();
         assert_eq!(
             chosen(&p, &["geometry::shapes::area"]).unwrap(),
@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn paths_run_in_the_order_given() {
-        // #tsc_test: area's doc, then all of cube
+        // #tsym_test: area's doc, then all of cube
         let p = geometry();
         let exs = chosen(&p, &["geometry::shapes::area", "geometry::solids"]).unwrap();
         assert_eq!(exs.len(), 3);
@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn a_path_that_names_nothing_is_an_error() {
-        // #tsc_test
+        // #tsym_test
         let p = geometry();
         assert!(err(&p, "geometry::shapes::volume").ends_with("shapes has no volume"));
         assert!(err(&p, "geometry::shapes::Square.side").contains("Square.side has no path"));

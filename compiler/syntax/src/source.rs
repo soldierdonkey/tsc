@@ -46,7 +46,7 @@ impl Span {
 #[derive(Clone, Debug)]
 pub struct SourceFile {
     /// The path shown in reports: from the project folder, as in the report
-    /// of `#tsc_test`.
+    /// of `#failed_example_report`.
     pub name: String,
     pub text: String,
     line_starts: Vec<usize>,

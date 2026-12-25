@@ -1,4 +1,4 @@
-//! Running doc examples (`#doc_examples`, `#tsc_test`): each example is
+//! Running doc examples (`#doc_examples`, `#tests`): each example is
 //! checked as a program of its own (`check::examples`), then run, and its
 //! `returns:`, `prints:` and `panics:` outcomes are checked
 //! (`#example_checking`). A failure is reported at its line, with what
