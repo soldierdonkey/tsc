@@ -1709,6 +1709,17 @@ fn rename_pat_values(p: &mut ir::Pat, map: &HashMap<LocalId, LocalId>) {
     }
 }
 
+/// Whether a number with no suffix can have a type that is written where it
+/// stands. As in [`Checker::number`], an integer takes no float type
+/// (`#open_float_from_integer`), nor a float an integer type
+/// (`#float_literals_stay_float`).
+pub(super) fn number_can_be(n: &NumberLit, t: NumType) -> bool {
+    match &n.value {
+        NumberValue::Int(v) => !t.is_float() && int_fits(v, n.negative, t),
+        NumberValue::Float(text) => t.is_float() && float_fits(text, t),
+    }
+}
+
 /// Whether an integer fits a numerical type (`#literal_fits_type`). A
 /// size type is checked at 32 bits (`#size_types_checked_at_32`).
 fn int_fits(v: &syntax::token::BigUint, negative: bool, t: NumType) -> bool {

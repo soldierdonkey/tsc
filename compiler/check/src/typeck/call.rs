@@ -10,8 +10,9 @@ use std::collections::{HashMap, HashSet};
 use syntax::Span;
 use syntax::ast::{self, Arg, ExprKind as AstExpr};
 use syntax::diag::category;
+use syntax::token::NumType;
 
-use super::expr::{FnMaker, a, builtin_adt, ctor_ty, generic_closure};
+use super::expr::{FnMaker, a, builtin_adt, ctor_ty, generic_closure, number_can_be};
 use super::lookup::{self, Open, Proved};
 use super::{Checker, SigParam, name_text};
 use crate::builtins::{BuiltinId, BuiltinKind};
@@ -95,21 +96,60 @@ fn anonymous(f: &FnTy) -> Vec<SigParam> {
         .collect()
 }
 
-/// Whether an expression gives a number with no suffix, which takes the type
-/// that is written where it stands (`#literal_takes_written_type`).
-fn takes_written_type(e: &ast::Expr) -> bool {
-    match &e.kind {
-        AstExpr::Literal(ast::Literal::Number(n)) => n.suffix.is_none(),
-        AstExpr::Do(items) => items.last().is_some_and(takes_written_type),
-        AstExpr::If { then, els, .. } => takes_written_type(then) || takes_written_type(els),
-        AstExpr::Match { arms, .. } => {
-            let written = |a: &ast::Arm| match &a.body {
-                ast::ArmBody::Value(v) => takes_written_type(v),
-                ast::ArmBody::Ditto(_) => false,
-            };
-            arms.iter().any(written)
+/// Whether an expression, checked as `v` with no type written where it stands,
+/// can be a `t` once that is written there (`#literal_takes_written_type`).
+fn can_be(e: &ast::Expr, v: &ir::Expr, t: NumType) -> bool {
+    if matches!(v.ty, Ty::Never | Ty::Error) {
+        return true;
+    }
+    match (&e.kind, &v.kind) {
+        (AstExpr::Literal(ast::Literal::Number(n)), _) if n.suffix.is_none() => number_can_be(n, t),
+        (AstExpr::Do(xs), E::Do(vs)) => {
+            let last = xs.last().zip(vs.last());
+            last.is_some_and(|(x, v)| can_be(x, v, t))
         }
-        _ => false,
+        (
+            AstExpr::If { then, els, .. },
+            E::If {
+                then: a, els: b, ..
+            },
+        ) => can_be(then, a, t) && can_be(els, b, t),
+        (AstExpr::Match { arms, .. }, E::Match { arms: vs, .. }) => {
+            arms.iter().zip(vs).all(|(x, v)| match (&x.body, &v.body) {
+                (ast::ArmBody::Value(x), ir::ArmBody::Value(v)) => can_be(x, v, t),
+                _ => true,
+            })
+        }
+        _ => v.ty == Ty::Num(t),
+    }
+}
+
+/// An argument that may be a number of another type than its own, once a type
+/// is written where it stands.
+struct Number {
+    own: NumType,
+    /// All that it can be.
+    types: Vec<NumType>,
+    span: Span,
+}
+
+impl Number {
+    fn of(e: &ast::Expr, v: &ir::Expr) -> Option<Number> {
+        let Ty::Num(own) = v.ty else {
+            return None;
+        };
+        let mut types = NumType::ALL.to_vec();
+        types.retain(|t| can_be(e, v, *t));
+        let other = types.iter().any(|t| *t != own);
+        other.then_some(Number {
+            own,
+            types,
+            span: v.span,
+        })
+    }
+
+    fn can_be(&self, t: &GArg) -> bool {
+        matches!(t, GArg::Ty(Ty::Num(t)) if self.types.contains(t))
     }
 }
 
@@ -819,9 +859,14 @@ impl<'a> Checker<'a> {
             let types: Vec<Ty> = left_out.iter().map(|i| sig.params[*i].clone()).collect();
             hidden.extend(lookup::settles(&types, &vars, &self.traits));
         }
-        // the arguments, each checked on its own (#literal_argument_types)
+        // the arguments, each checked on its own (#literal_argument_types), and
+        // whether it is already compared with its parameter
         let mut irs: Vec<(usize, ir::Expr, bool)> = Vec::new();
         let mut settled_by: HashMap<ParamId, Span> = HashMap::new();
+        // Beside a type with no [ ], a number with no suffix may have another type
+        // once the [ ] is there. These are the parameters that only such numbers
+        // settle, with those numbers
+        let mut numbers: HashMap<ParamId, Vec<Number>> = HashMap::new();
         for &(pi, arg) in &bound.args {
             let pty = sig.params[pi].clone();
             let written = pty.subst(&given_s);
@@ -832,29 +877,57 @@ impl<'a> Checker<'a> {
             } else {
                 Some(written)
             };
-            let mut v = self.expr(arg, want.as_ref());
-            // with [ ] around the type that has none, a number may have another type
-            if bound.types > 0 && want.is_none() && takes_written_type(arg) {
-                v.ty = Ty::Error;
+            let v = self.expr(arg, want.as_ref());
+            if bound.types > 0
+                && let Ty::Param(p) = &pty
+                && varset.contains(p)
+                && let Some(number) = Number::of(arg, &v)
+            {
+                let fits = match (numbers.get(p), s.get(p)) {
+                    (Some(others), _) => number.types.iter().any(|t| {
+                        let t = GArg::Ty(Ty::Num(*t));
+                        others.iter().all(|n| n.can_be(&t))
+                    }),
+                    (None, Some(old)) => number.can_be(old),
+                    (None, None) => true,
+                };
+                if fits {
+                    if !s.contains_key(p) {
+                        numbers.entry(*p).or_default().push(number);
+                    }
+                    irs.push((pi, v, true));
+                    continue;
+                }
             }
             let mut trial = s.clone();
-            match ty::match_ty(&pty, &v.ty, &varset, &mut trial, &self.traits) {
+            let matched = ty::match_ty(&pty, &v.ty, &varset, &mut trial, &self.traits);
+            // the argument before this one that settled p, if `old` is what it
+            // gave. If not, this one gives both
+            let matched = matched.map_err(|(p, old, new)| {
+                let from = settled_by.get(&p).filter(|_| s.get(&p) == Some(&old));
+                (p, old, new, from.copied())
+            });
+            let clash = vars.iter().find_map(|p| {
+                let new = trial.get(p)?;
+                let n = numbers.get(p)?.iter().find(|n| !n.can_be(new))?;
+                let old = GArg::Ty(Ty::Num(n.own));
+                Some((*p, old, new.clone(), Some(n.span)))
+            });
+            match matched.and(clash.map_or(Ok(()), Err)) {
                 Ok(()) => {
                     for (k, t) in &trial {
                         if s.get(k) != Some(t) {
                             settled_by.insert(*k, v.span);
                         }
                     }
+                    numbers.retain(|p, _| !trial.contains_key(p));
                     s = trial;
                     irs.push((pi, v, false));
                 }
-                Err((p, old, new)) => {
+                Err((p, old, new, from)) => {
                     // #type_argument_conflicts
                     let pname = self.params.name(p).to_string();
-                    // the argument before this one that settled p, if `old` is
-                    // what it gave. If not, this one gives both
-                    let from = settled_by.get(&p).filter(|_| s.get(&p) == Some(&old));
-                    let from = from.map(|sp| self.src(*sp));
+                    let from = from.map(|sp| self.src(sp));
                     let call = self.uncalled_variant(&v, old.as_ty().unwrap_or(&Ty::Error));
                     let (o, n) = (self.show_arg(&old), self.show_arg(&new));
                     let here = self.src(v.span);
@@ -901,22 +974,42 @@ impl<'a> Checker<'a> {
             }
             v
         });
+        // such numbers do not say what the parameter is, unless a bound gives it a
+        // type that one of them can't have
+        if !numbers.is_empty() {
+            let mut by_bounds = s.clone();
+            self.settle_by_bounds(&sig.bounds, &mut by_bounds, &vars);
+            numbers.retain(|p, numbers| {
+                let given = by_bounds.get(p).filter(|t| !t.has_error());
+                let Some(n) = given.and_then(|t| numbers.iter().find(|n| !n.can_be(t))) else {
+                    return true;
+                };
+                settled_by.insert(*p, n.span);
+                s.insert(*p, GArg::Ty(Ty::Num(n.own)));
+                false
+            });
+        }
         // outputs settled by lookup (#lookup_by_inputs)
         let mut open = self.settle_by_bounds(&sig.bounds, &mut s, &vars);
         open.settled_by = settled_by;
         let mut given = irs.iter().map(|(_, v, _)| v).chain(&copy);
-        let arg_error =
-            given.any(|v| v.ty.has_error()) || args.iter().any(|a| self.is_bare_type(a));
-        let explained = !open.is_empty() && (arg_error || bind_failed);
+        let arg_error = bind_failed || given.any(|v| v.ty.has_error());
+        let bare_type = args.iter().any(|a| self.is_bare_type(a));
+        let explained = !open.is_empty() && (arg_error || bare_type);
         if !open.is_empty() {
             // what the call gives may be known in part, and is then no error type
             self.note_error(&Ty::Error, span);
         }
         // the bounds are proved at what is known, without the error types
         let known = s.clone();
-        let mut open_types = Subst::new();
         for p in open.missing.iter().chain(&open.failed) {
             s.insert(*p, GArg::Ty(Ty::Error));
+        }
+        // what would still be open if such numbers settled their parameters
+        let numbers = numbers.into_keys().collect();
+        let still = self.open_without(&numbers, &sig.bounds, &open);
+        let mut open_types = Subst::new();
+        for p in still.missing.iter().chain(&still.failed) {
             if p.kind == Kind::Type {
                 open_types.insert(*p, GArg::Ty(Ty::Error));
             }
@@ -928,12 +1021,12 @@ impl<'a> Checker<'a> {
         // it is open. Of a type with an open value, the rest is compared
         let mut wants = Vec::new();
         let mut fault = None;
-        for (pi, v, conflicted) in &irs {
+        for (pi, v, done) in &irs {
             let pty = &sig.params[*pi];
             let want = pty.subst(&s);
             let bad = ty::fault(&want);
             let open_type = pty.subst(&open_types).has_error();
-            let compared = bad.is_none() && !conflicted && !open_type;
+            let compared = bad.is_none() && !done && !open_type;
             if compared && !ty::fits(&v.ty, &want, &self.traits) {
                 hidden.extend(lookup::settles(
                     std::slice::from_ref(pty),
@@ -970,7 +1063,8 @@ impl<'a> Checker<'a> {
         }
         // the bounds, at the settled types (#bounds_proved_at_call). Only an
         // error type, which has a report, lets a failed output go without one
-        let prove = !explained && !known.values().any(GArg::has_error);
+        let mut prove = !known.values().any(GArg::has_error);
+        prove &= open.is_empty() || !arg_error;
         let proved = match prove {
             true => self.prove_at_use(takes, &sig.forall, &sig.bounds, &known, &open, span),
             false => Proved::Yes,

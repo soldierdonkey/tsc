@@ -996,6 +996,11 @@ fn a_type_with_no_brackets_shifts_no_argument() {
 (define need = {fn [forall T with [Sh T]] |x : T -> T| x})
 (define size = {fn [forall (N : usize)] |x : [Array u8 N] y : u8 -> Unit| ()})
 (define opt = {fn [forall T U] |x : T -> [Option U]| (Option.None [U])})
+(define three = {fn [forall T] |x : T y : T z : T -> T| x})
+(define items = {fn [forall T] |x : T y : T z : [List T] -> T| x})
+(define sh_x = {fn [forall T U with [Sh T]] |x : T y : U -> U| y})
+(trait [Op T U] given T) (impl [Op u8 bool]) (impl [Op bool u8]) (define i : i32 = 7)
+(define op = {fn [forall T U with [Op T U]] |x : T y : U -> U| y})
 (define a = {fn |-> Unit| (do";
     let bare = "error (type): u8 is a type, not a value; write [u8]";
     let string = "error (type): string is a type, not a value; write [string]";
@@ -1078,6 +1083,73 @@ fn a_type_with_no_brackets_shifts_no_argument() {
             ],
         ),
         ("(two List 1 2)", &[list]),
+        ("(== n 1 u8)", &[bare]),
+        ("(two u8 1 3000000000)", &[bare]),
+        ("(two u8 -128 2_i8)", &[bare]),
+        ("(two u8 1.5 2.5_f32)", &[bare]),
+        ("(three u8 -1 300 (if true 1 (panic \"\")))", &[bare]),
+        ("(op u8 true 5)", &[bare]),
+        // it is still a number, whatever is done with the type
+        (
+            "(== 1 true u8)",
+            &[bare, &says("T is i32 from 1 but bool from true")],
+        ),
+        (
+            "(== u8 1 true)",
+            &[bare, &says("T is i32 from 1 but bool from true")],
+        ),
+        (
+            "(+ 1 \"a\" u8)",
+            &[bare, &says("T is i32 from 1 but string from \"a\"")],
+        ),
+        (
+            "(two u8 true 1)",
+            &[bare, &says("T is bool from true but i32 from 1")],
+        ),
+        (
+            "(append 1 (array 1_u8) u8)",
+            &[
+                bare,
+                &differs("an [Array u8 ?] for argument 1 of append, found an i32"),
+            ],
+        ),
+        (
+            "(items u8 1 2 3)",
+            &[bare, &differs("a [List ?] for z, found an i32")],
+        ),
+        // #float_literals_stay_float, #literal_fits_type
+        (
+            "(two 1_u8 2.5 u8)",
+            &[bare, &says("T is u8 from 1_u8 but f64 from 2.5")],
+        ),
+        (
+            "(two u8 1 2.5)",
+            &[bare, &says("T is i32 from 1 but f64 from 2.5")],
+        ),
+        (
+            "(two u8 -1 2_u8)",
+            &[bare, &says("T is i32 from -1 but u8 from 2_u8")],
+        ),
+        (
+            "(three u8 1 300 2_u8)",
+            &[bare, &says("T is i32 from 300 but u8 from 2_u8")],
+        ),
+        (
+            "(two u8 (if true i 1) 2_u8)",
+            &[bare, &says("T is i32 from (if true i 1) but u8 from 2_u8")],
+        ),
+        // nor does it hide what a bound says of another argument
+        (
+            "(sh_x true 2 u8)",
+            &[bare, "error (impl): bool has no Sh impl"],
+        ),
+        (
+            "(op u8 1_u8 5)",
+            &[
+                bare,
+                &says("U is i32 from 5, but the impl [Op u8 bool] gives bool"),
+            ],
+        ),
         // two of them, one more than the arguments that are too many
         ("(two u8 string 1 2)", &[bare, string]),
         ("(two u8 string 1)", &[bare, string]),

@@ -2433,9 +2433,12 @@ None blocks a step.
   bind as they do without it (mirrors the Note on `(as u8 1)`). It may stand for
   the next type argument or be one word too many, as here, where `[u8]` is wrong
   too. So the arguments alone say what the type arguments are, and a report on
-  them is a mistake either way. Only a number with no suffix has no type there,
-  since a type argument would give it one: `(need u8 1)` does not say that i32
-  has no such impl.
+  them is a mistake either way. Only a number with no suffix is not taken for an
+  i32 or an f64 there, since a type argument may make it another number type:
+  `(need u8 1)` does not say that i32 has no such impl. What it can't be is
+  still reported, as in `(== 1 true u8)` and `(two u8 300 2_u8)`. A bare type
+  still shifts the arguments after it where a default or optional parameter is
+  left out, as in `(assert_eq u8 1_u8 1_u8)`: they are not too many then.
 - 2026-12-24, an alias or an enum of the program among too many arguments, as in
   `(as Al n)`: Inferred: it keeps the report on their number, and takes a
   parameter (mirrors `#positional_arguments`). It may be meant for a value: "name
