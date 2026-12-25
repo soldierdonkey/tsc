@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 27/32 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 28/32 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -50,7 +50,7 @@ only the spec has to say.
 | [Lt or Le outside a bound](#lt-or-le-outside-a-bound) | Fixed: it was accepted, and could crash the interpreter. So was a special form, list or array that is copied or matched | `typeck/expr.rs`, `name_expr` |
 | [Brackets around a type that takes no arguments](#brackets-around-a-type-that-takes-no-arguments) | Fixed: it was accepted, and the spec allowed it | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs`, `lower_ty_in` |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | Fixed: the message was wrong | `typeck/lookup.rs`, `output_source`; `typeck/call.rs`, `apply` and `list_call` |
-| [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | The message is wrong | `typeck/call.rs`, `apply` |
+| [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | Fixed: one mistake had two reports, also in other calls | `ty.rs`, `GArg::subst`; `typeck/call.rs`, `apply`; `typeck/lookup.rs`, `prove_open` |
 | [A second report for a branch, a bracket or a signature](#a-second-report-for-a-branch-a-bracket-or-a-signature) | One mistake has two or three reports | `typeck/expr.rs`, `join` and `check_bracket`; `typeck/mod.rs`, `fn_sig` and `declare_param` |
 | [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | The category and the message are wrong | `typeck/expr.rs`, `settled` |
 | [Parameters that a call gives nothing](#parameters-that-a-call-gives-nothing) | Right, and the spec says so now | none |
@@ -1057,22 +1057,24 @@ Two other messages named a source that was none:
 (define main = {fn |-> Unit| (print "hi")})
 ```
 
-The first report is right, "nothing settles Size; write N [Size]". A second one
-follows from it, "expected an [Array u8 (+ 1 Size)] for xs, found an [Array u8
-M]", and should not be there.
+Fixed. The first report is right, "nothing settles Size; write N [Size]". A
+second one followed from it, "expected an [Array u8 (+ 1 Size)] for xs, found an
+[Array u8 M]".
 
-An open type parameter becomes an error type in `apply`, which fits anything. An
-open value parameter has nothing like that, so a type that holds it is compared.
-`(rest (append big one))` against a written type gives a second report for the
-same reason, where `(append big one)` has more items than an array can have.
+An open type parameter became an error type in `apply`, which fits anything. An
+open value parameter had nothing like that, so a type that holds it was
+compared. Now a value that holds it becomes an error type too (`GArg::subst` in
+`ty.rs`). A message shows it as `?`, and the rest of the type is still compared.
 
-Other calls that report one mistake twice are fixed with it:
+Other calls that reported one mistake twice are fixed with it:
 
+- `(rest (append big one))` against a written type, where `(append big one)` has
+  more items than an array can have.
 - `(q (Pair 1 "a"))`, where q takes a `[Pair T T]`: "T is both i32 and string",
   and then "nothing settles T".
 - `(Bx ..nope b = 1)` with a `(struct [Bx T] ...)`: "nope is not bound", and
   then "nothing settles T".
-- A call whose bounds need one missing impl twice says so twice.
+- A call whose bounds need one missing impl twice said so twice.
 - `(f)`, where the output type of f is not bound: "f is a type, not a
   constructor".
 - `(as u8 1)`: "as takes one argument", beside "u8 is a type, not a value".
@@ -1345,7 +1347,7 @@ One commit or a few for each, with a test that fails before the fix.
 - [x] [Brackets around a type that takes no
       arguments](#brackets-around-a-type-that-takes-no-arguments).
 - [x] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
-- [ ] [A second report for an open value
+- [x] [A second report for an open value
       parameter](#a-second-report-for-an-open-value-parameter), and other second
       reports of a call.
 - [ ] [A second report for a branch, a bracket or a
@@ -1703,7 +1705,8 @@ None blocks a step.
   settles nothing, wherever it is). (a) loses a second mistake, such as a u8
   where that list is expected. A type parameter that a call leaves open is an
   error in its result too, so that has one report now as well. What a call says
-  of an open value parameter is another matter, noted above, and stays.
+  of an open value parameter is another matter, noted above. It has a step of
+  its own.
 - 2026-12-22, what stands for two types that fit, one with an error inside: of
   two branches, arms, items or arguments, the second type took the place of the
   first. That lost what only the first said, so `(list a nope 5_u8)` with a
@@ -2401,3 +2404,16 @@ None blocks a step.
   no second report. Two are left: a bound with an open input that also implies a
   bound sure to fail says only "nothing settles", and `print` as a value has no
   report in some entries of an impl with another error.
+- 2026-12-24, an argument that does not fit an `[Array u8 N]` at all, as in
+  `(g (list "a"))`: found with the step on second reports. Inferred: "nothing
+  settles N" goes, since the argument settles N once it is corrected (mirrors an
+  argument that disagrees with itself). Where a type parameter is open, as in
+  `[Pair T T]` for `(q 5)`, "nothing settles T" is still the one report.
+- 2026-12-24, one missing impl that two bounds of a call need: Inferred: it is
+  one mistake if the goals have the same trait and inputs, and the reports the
+  same words (mirrors `a_mistake_at_a_supertrait_is_reported_once` in
+  `check/tests/traits.rs`). With two outputs written, as in "no [Op T u8]
+  bound" and "no [Op T string] bound", each needs a bound of its own.
+- 2026-12-24, a built-in type with no brackets among the arguments, as in
+  `(as u8 1)`: Inferred: it does not count as one too many (mirrors the one
+  error that `spec/builtins.tscd` gives for `(as u64 n)`, `#casts_are_methods`).

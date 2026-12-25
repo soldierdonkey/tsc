@@ -938,6 +938,51 @@ fn a_bare_variant_that_disagrees_with_itself() {
 }
 
 #[test]
+fn a_type_with_no_brackets_is_no_argument_too_many() {
+    // #casts_are_methods: the type argument lacks its [ ]
+    let program = "(define n : u32 = 7)
+(define plus = {fn |x : u8 -> u8| (+ x 1_u8)})
+(define a = @)";
+    let bare = "3: error (type): u64 is a type, not a value; write [u64]";
+    let many = |f: &str| format!("3: error (arity): {f} takes one argument");
+    assert_reports(&[
+        (program, "(as [u64] n)", &[]),
+        (program, "(as u64 n)", &[bare]),
+        (program, "(as n u64)", &[bare]),
+        (program, "(plus u64 1)", &[bare]),
+        // with the type corrected or gone, there is one too many still
+        (program, "(as [u64] n 2)", &[&many("as")]),
+        (program, "(as u64 n 2)", &[&many("as"), bare]),
+        (program, "(plus u64 1 2)", &[&many("plus"), bare]),
+        (program, "(plus 1 2)", &[&many("plus")]),
+        // an argument of its own that is wrong
+        (
+            program,
+            "(as u64 nope)",
+            &["3: error (name): nope is not bound", bare],
+        ),
+        (
+            program,
+            "(loop |i : u8 = 0 -> u8| (if (== i 3_u8) i (recur u64 1)))",
+            &[bare],
+        ),
+        (
+            program,
+            "(loop |i : u8 = 0 -> u8| (if (== i 3_u8) i (recur u64 1 2)))",
+            &[&many("recur"), bare],
+        ),
+        // a name of the program is a value, so it is one too many
+        (
+            "(struct Rod |x : u8|)
+(define plus = {fn |x : u8 -> u8| (+ x 1_u8)})
+(define a = @)",
+            "(plus 1 Rod)",
+            &[&many("plus")],
+        ),
+    ]);
+}
+
+#[test]
 fn a_generic_fns_own_name_is_checked_like_its_define() {
     // #fn_name_per_call, #type_argument_conflicts,
     // #unsettled_type_parameter, #bounds_proved_at_call

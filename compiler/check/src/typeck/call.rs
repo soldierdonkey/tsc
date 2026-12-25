@@ -543,6 +543,20 @@ impl<'a> Checker<'a> {
         names.join(" or ")
     }
 
+    /// Whether an argument is just the name of a built-in type. It is meant for a
+    /// type argument, and `name_expr` always reports it (`#casts_are_methods`).
+    fn is_bare_type(&self, arg: &Arg) -> bool {
+        let Arg::Positional(x) = arg else {
+            return false;
+        };
+        let AstExpr::Name { name, .. } = &x.kind else {
+            return false;
+        };
+        self.res
+            .name(name)
+            .is_some_and(|r| matches!(r.res, Res::Builtin(b) if b.kind() == BuiltinKind::Type))
+    }
+
     /// Binds a call's or a recur's arguments to parameters, by position
     /// and by name (`#positional_arguments`, `#named_arguments`,
     /// `#parameter_separator`, `#recur_arguments`). `names_known`: the
@@ -562,6 +576,10 @@ impl<'a> Checker<'a> {
             copy: None,
             given: vec![false; params.len()],
         };
+        // a type with no [ ] has a report, and does not count as one too many
+        let positional = args.iter().filter(|a| matches!(a, Arg::Positional(_)));
+        let positional = positional.filter(|a| !self.is_bare_type(a));
+        let too_many = positional.count() > params.len();
         let mut pos = 0;
         let mut named_seen = false;
         // one binding error per call: the ones after it follow from it
@@ -589,7 +607,9 @@ impl<'a> Checker<'a> {
                             2 => format!("{text} takes two arguments"),
                             _ => format!("{text} takes {n} arguments"),
                         };
-                        self.error(category::ARITY, x.span, message);
+                        if too_many {
+                            self.error(category::ARITY, x.span, message);
+                        }
                         self.expr(x, None);
                         pos += 1;
                         continue;
@@ -853,7 +873,8 @@ impl<'a> Checker<'a> {
         let mut open = self.settle_by_bounds(&sig.bounds, &mut s, &vars);
         open.settled_by = settled_by;
         let mut given = irs.iter().map(|(_, v, _)| v).chain(&copy);
-        let arg_error = given.any(|v| v.ty.has_error());
+        let arg_error =
+            given.any(|v| v.ty.has_error()) || args.iter().any(|a| self.is_bare_type(a));
         let explained = !open.is_empty() && (arg_error || bind_failed);
         if !open.is_empty() {
             // what the call gives may be known in part, and is then no error type
