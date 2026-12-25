@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 27/31 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 27/32 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -51,6 +51,7 @@ only the spec has to say.
 | [Brackets around a type that takes no arguments](#brackets-around-a-type-that-takes-no-arguments) | Fixed: it was accepted, and the spec allowed it | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs`, `lower_ty_in` |
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | Fixed: the message was wrong | `typeck/lookup.rs`, `output_source`; `typeck/call.rs`, `apply` and `list_call` |
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | The message is wrong | `typeck/call.rs`, `apply` |
+| [A second report for a branch, a bracket or a signature](#a-second-report-for-a-branch-a-bracket-or-a-signature) | One mistake has two or three reports | `typeck/expr.rs`, `join` and `check_bracket`; `typeck/mod.rs`, `fn_sig` and `declare_param` |
 | [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | The category and the message are wrong | `typeck/expr.rs`, `settled` |
 | [Parameters that a call gives nothing](#parameters-that-a-call-gives-nothing) | Right, and the spec says so now | none |
 | [Type arguments for a parameter of a generic type](#type-arguments-for-a-parameter-of-a-generic-type) | Right, but the spec does not say so | none |
@@ -1062,7 +1063,49 @@ M]", and should not be there.
 
 An open type parameter becomes an error type in `apply`, which fits anything. An
 open value parameter has nothing like that, so a type that holds it is compared.
-`(rest b.xs)` against a written type gives a second report for the same reason.
+`(rest (append big one))` against a written type gives a second report for the
+same reason, where `(append big one)` has more items than an array can have.
+
+Other calls that report one mistake twice are fixed with it:
+
+- `(q (Pair 1 "a"))`, where q takes a `[Pair T T]`: "T is both i32 and string",
+  and then "nothing settles T".
+- `(Bx ..nope b = 1)` with a `(struct [Bx T] ...)`: "nope is not bound", and
+  then "nothing settles T".
+- A call whose bounds need one missing impl twice says so twice.
+- `(f)`, where the output type of f is not bound: "f is a type, not a
+  constructor".
+- `(as u8 1)`: "as takes one argument", beside "u8 is a type, not a value".
+
+### A second report for a branch, a bracket or a signature
+
+```
+(define f = {fn |n : i32 -> string| (match n 0 => 5 1 => "a" _ => "b")})
+(define g : [-> Unit] = {do {print "x"}})
+(define h = (fn |-> Unit| ()))
+(define i = {fn |x : u8| x})
+(define j = {fn [forall (N : nope)] |x : u8 -> u8| x})
+(define main = {fn |-> Unit| (print "hi")})
+```
+
+Each define has one mistake, and more than one report:
+
+- f: "the arms are an i32 and a string" twice, and "expected a string for the
+  fn's output, found an i32". None is on the line of the wrong arm. A branch or
+  an arm should be compared with the type that is written, not with the first
+  one.
+- g: the bracket of `{print "x"}`, and "expected a [-> Unit] ..., found a Unit".
+  The second is right (see the note on a value in the wrong bracket).
+- h: "fn makes a function; write {fn ...}", and "the fn gives a function, a [->
+  Unit]; write it in { }". The first is right.
+- i: the parser's report on the missing output type, and "the output type is
+  required". The first is right.
+- j: "nope is not bound", and "the kinds are usize and bool". The first is
+  right.
+
+The step also corrects words found with it: the advice to write `[u8]` for a
+type where a value goes, and "the type Lt" for a bound or a trait where a value
+argument goes.
 
 ### A bare variant whose type argument is missing
 
@@ -1303,7 +1346,10 @@ One commit or a few for each, with a test that fails before the fix.
       arguments](#brackets-around-a-type-that-takes-no-arguments).
 - [x] [As given, when nobody gave it](#as-given-when-nobody-gave-it).
 - [ ] [A second report for an open value
-      parameter](#a-second-report-for-an-open-value-parameter).
+      parameter](#a-second-report-for-an-open-value-parameter), and other second
+      reports of a call.
+- [ ] [A second report for a branch, a bracket or a
+      signature](#a-second-report-for-a-branch-a-bracket-or-a-signature).
 - [ ] [A bare variant whose type argument is
       missing](#a-bare-variant-whose-type-argument-is-missing).
 - [ ] What only the spec has to say: [type arguments for a parameter of a
@@ -1391,6 +1437,10 @@ None blocks a step.
   Leaning: (a). The reason given there, "defining a function runs nothing",
   holds only for a literal: `{mk 1}` gives a function too, and runs mk. (b) can
   come later and breaks nothing.
+
+  Two defines with no annotation that need each other's types have two reports,
+  "need each other's types; annotate one" and "cycle bb -> aa -> bb". They stay
+  until this is settled: only (b) can make the first one's advice enough.
 - [ ] **d. A local or a type parameter named Lt or Le.** May one have the name?
   `#shadowing` makes hiding a built-in name a warning, and hiding a trait's name
   an error (`#type_parameter_not_a_trait`). Lt and Le are both: built in, and
@@ -1908,7 +1958,9 @@ None blocks a step.
   not have, in `resolve_name` in `compiler/check/src/resolve.rs`). One report is
   left, which any operand with an error gives, whatever the error, and which is
   older: in `(+ s.a 1)` the literal alone settles the type, so "found an i32"
-  follows where a u8 is expected.
+  stands beside it where a u8 is expected. That is no second report: the 1 is an
+  i32 whatever `s.a` is (`#literal_argument_types`), so it is a mistake of its
+  own.
 - 2026-12-23, a bound with an error, such as one on a trait that is not bound: a
   call then said "nothing settles M" of a parameter that the bound might settle.
   Found where the trait's header has no parameters, and older than this todo.
@@ -2322,3 +2374,30 @@ None blocks a step.
 - 2026-12-24, a bare variant in a list whose item type is written: Inferred: it
   has the words that it has in a call with a type argument (mirrors `coerce` in
   `typeck/mod.rs`).
+- 2026-12-24, what a second report is: Inferred: one that goes away with each
+  sensible correction of the mistake that another report names (mirrors the note
+  on a value in the wrong bracket). Where two values differ and no type is
+  written, either may be the wrong one, so all reports stay: a list, or two
+  arguments for one T, with a bound that then fails too. A report goes only
+  where another one is certain.
+- 2026-12-24, one missing impl at several places: Inferred: it is reported at
+  each impl and at each call that needs it, but once in a call (mirrors
+  `#bounds_proved_at_call`, and the note on a supertrait further up).
+- 2026-12-24, the step on second reports is split: the plan found more cases
+  than the open value parameter, in calls and in branches, brackets and
+  signatures. The second group is a step of its own.
+- 2026-12-24, second reports that are left alone, as each is rare and has a
+  right report beside it:
+  - Two impls that facts keep apart, `[Lt 5 N]` and `[Le N 5]`, beside a wrong
+    bound: "[Lt 5 N] is not proved" too. To follow the facts both ways would
+    hide goals that the wrong bound has nothing to do with.
+  - A bound that leaves out its output, `[Un [Bx u8]]`: "Un takes two type
+    arguments", and at a use "[Bx u8] has no Un impl". The bound names no
+    parameter, and one with an error does not keep its trait.
+  - A list or a call whose first value is the wrong one, where a type is
+    written: that type does not reach a call, and may not reach its literals
+    (`#literal_argument_types`).
+- 2026-12-24, a report that is hidden or weak until another mistake is fixed is
+  no second report. Two are left: a bound with an open input that also implies a
+  bound sure to fail says only "nothing settles", and `print` as a value has no
+  report in some entries of an impl with another error.
