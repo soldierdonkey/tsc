@@ -132,6 +132,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         fn_sigs: HashMap::new(),
         unsettled: HashMap::new(),
         unnamed_calls: HashSet::new(),
+        disagree: HashSet::new(),
         calls_of_bound: Vec::new(),
         next_recur: 0,
         first_error: None,
@@ -342,6 +343,9 @@ pub(crate) struct Checker<'a> {
     /// The bare variants that have that error, as long as no place wants the value
     /// that their call would build ([`Checker::name_calls`]).
     unnamed_calls: HashSet<Span>,
+    /// The arms, items and arguments that are reported since they disagree with
+    /// one before them. What they are part of takes its type from that one.
+    disagree: HashSet<Span>,
     /// The uses of a let or a define bound to a bare variant that need its call
     /// ([`Checker::blame_bindings`]): what the name stands for, the span of the
     /// name, that of the report, and the value to call where it is bound.
@@ -1772,7 +1776,7 @@ impl<'a> Checker<'a> {
     /// gives a `want`, which is no function, so ( ) is right around it and { } is
     /// wrong.
     fn turn_brackets(&mut self, e: &ir::Expr, want: &Ty) {
-        if ty::fits(&e.ty, want, &self.traits) {
+        if ty::fits(&e.ty, want, &self.traits) || self.disagree.contains(&e.span) {
             return;
         }
         let what = match &e.kind {
@@ -1870,14 +1874,15 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether a value fits `want` once each bare variant that it is from is
-    /// called. Those are put in `bare`.
+    /// called. Those are put in `bare`. A part of it that has a report of its own
+    /// is left out.
     fn fits_called<'e>(
         &self,
         e: &'e ir::Expr,
         want: &Ty,
         bare: &mut Vec<(&'e ir::Expr, Bare, Ty)>,
     ) -> bool {
-        if ty::fits(&e.ty, want, &self.traits) {
+        if ty::fits(&e.ty, want, &self.traits) || self.disagree.contains(&e.span) {
             return true;
         }
         if let Some(variant) = self.bare_variant(e) {
@@ -1924,7 +1929,7 @@ impl<'a> Checker<'a> {
         let wanted = expr::a(&self.show_known(want));
         let why = match known_by {
             KnownBy::Beside => String::new(),
-            KnownBy::Settled(why) if !want.has_error() => format!("; {why}"),
+            KnownBy::Settled(why) => format!("; {why}"),
             _ => format!(", where {wanted} is expected"),
         };
         let at_place = why.starts_with(',');
@@ -2096,6 +2101,17 @@ enum KnownBy {
     Beside,
     /// The words say what settles it.
     Settled(String),
+}
+
+impl KnownBy {
+    /// `why` shows what settles `want`, unless that has an error in it, which is
+    /// not known.
+    fn settled(want: &Ty, why: String) -> KnownBy {
+        match want.has_error() {
+            true => KnownBy::Place,
+            false => KnownBy::Settled(why),
+        }
+    }
 }
 
 /// A variant with no fields, written without its call (`#uncalled_variant`).

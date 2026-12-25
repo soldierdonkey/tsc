@@ -919,7 +919,21 @@ impl<'a> Checker<'a> {
                 let old = GArg::Ty(Ty::Num(n.own));
                 Some((*p, old, new.clone(), Some(n.span)))
             });
-            match matched.and(clash.map_or(Ok(()), Err)) {
+            let mut matched = matched.and(clash.map_or(Ok(()), Err));
+            // A bare variant does not say what p is if this argument does, and its
+            // call would fit that. The comparison below reports it
+            if let Err((p, _, new, _)) = &matched
+                && bound.types == 0
+                && self.lack_calls(&irs, &sig, &s, *p, new)
+            {
+                let mut without = s.clone();
+                without.remove(p);
+                if ty::match_ty(&pty, &v.ty, &varset, &mut without, &self.traits).is_ok() {
+                    trial = without;
+                    matched = Ok(());
+                }
+            }
+            match matched {
                 Ok(()) => {
                     for (k, t) in &trial {
                         if s.get(k) != Some(t) {
@@ -936,14 +950,15 @@ impl<'a> Checker<'a> {
                     let from = from.map(|sp| self.src(sp));
                     // the whole parameter: where it wants a function, such as a
                     // [-> [V N 2]], the call would not fit
-                    let want = pty.subst(&s);
+                    let want = pty.subst(&with_open(&s, &vars));
                     let (o, n) = (self.show_arg(&old), self.show_arg(&new));
                     let here = self.src(v.span);
                     // either argument may be the wrong one, so a report on the
                     // bracket of this one stays, unless it lacks a call
                     let message = match from {
                         Some(from) => {
-                            let why = KnownBy::Settled(format!("{pname} is {o} from {from}"));
+                            let why =
+                                KnownBy::settled(&want, format!("{pname} is {o} from {from}"));
                             let reported = self.report_calls(&[&v], &want, &why);
                             let differ = format!("{pname} is {o} from {from} but {n} from {here}");
                             (!reported).then_some(differ)
@@ -952,6 +967,7 @@ impl<'a> Checker<'a> {
                     };
                     if let Some(message) = message {
                         self.error(category::TYPE_MISMATCH, v.span, message);
+                        self.disagree.insert(v.span);
                     }
                     hidden.extend(lookup::settles(&[pty], &vars, &self.traits));
                     irs.push((pi, v, true));
@@ -991,6 +1007,21 @@ impl<'a> Checker<'a> {
                 s.insert(*p, GArg::Ty(Ty::Num(n.own)));
                 false
             });
+        }
+        // nor do such arguments where a bound says it, as the T of a [Push C T]
+        for p in &vars {
+            let of_fn = |t: &GArg| t.as_ty().is_some_and(holds_fn);
+            if bound.types > 0 || !s.get(p).is_some_and(of_fn) {
+                continue;
+            }
+            let mut without = s.clone();
+            without.remove(p);
+            self.settle_by_bounds(&sig.bounds, &mut without, &vars);
+            let new = without.get(p).filter(|new| s.get(p) != Some(new));
+            if new.is_some_and(|new| self.lack_calls(&irs, &sig, &s, *p, new)) {
+                settled_by.remove(p);
+                s = without;
+            }
         }
         // outputs settled by lookup (#lookup_by_inputs)
         let mut open = self.settle_by_bounds(&sig.bounds, &mut s, &vars);
@@ -1141,6 +1172,31 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Whether each argument in `args` that says what the parameter `p` is, and has
+    /// no report, fits its parameter once `p` is `new` and the bare variants in it
+    /// are called (`#uncalled_variant`). `s` has the other parameters.
+    fn lack_calls(
+        &self,
+        args: &[(usize, ir::Expr, bool)],
+        sig: &FnTy,
+        s: &Subst,
+        p: ParamId,
+        new: &GArg,
+    ) -> bool {
+        let mut s = with_open(s, &sig.forall);
+        s.insert(p, new.clone());
+        let mut values = Vec::new();
+        for (pi, v, reported) in args {
+            let pty = &sig.params[*pi];
+            let mut says = Subst::new();
+            let _ = ty::match_ty(pty, &v.ty, &HashSet::from([p]), &mut says, &self.traits);
+            if !reported && says.contains_key(&p) {
+                values.push((v, pty.subst(&s)));
+            }
+        }
+        !self.lacking_calls(&values).is_empty()
+    }
+
     /// A type with parameters filled in, or an error type if that gave a value
     /// that is no value argument, which is reported here: one that does not fit
     /// its kind (`#value_argument_fits_kind`), or one that is left nested
@@ -1219,10 +1275,21 @@ impl<'a> Checker<'a> {
                 Some((t, from)) if !ty::fits(&v.ty, t, &self.traits) => {
                     let t = t.clone();
                     let from = self.src(*from);
-                    let why = KnownBy::Settled(format!("T is {} from {from}", self.show(&t)));
+                    let why = KnownBy::settled(&t, format!("T is {} from {from}", self.show(&t)));
                     if given.is_some() {
                         self.coerce(&v, &t, "an item");
                     } else if !self.report_calls(&[&v], &t, &why) {
+                        // the items before it, if each is a bare variant whose call
+                        // gives what this one is, do not say what T is
+                        let before: Vec<&ir::Expr> = out.iter().map(|(_, v)| v).collect();
+                        let from = self.src(v.span);
+                        let why = format!("T is {} from {from}", self.show(&v.ty));
+                        if self.report_calls(&before, &v.ty, &KnownBy::settled(&v.ty, why)) {
+                            item = Some((v.ty.clone(), v.span));
+                            out.push((i, v));
+                            continue;
+                        }
+                        self.disagree.insert(v.span);
                         // either item may be the wrong one, so a report on the
                         // bracket of this one stays
                         let (x, y) = (self.show(&t), self.show(&v.ty));
@@ -1280,5 +1347,23 @@ impl<'a> Checker<'a> {
             ty,
             span,
         }
+    }
+}
+
+/// What is settled of `params`, with an error type for each that is still open.
+fn with_open(s: &Subst, params: &[ParamId]) -> Subst {
+    let mut s = s.clone();
+    for p in params {
+        s.entry(*p).or_insert(GArg::Ty(Ty::Error));
+    }
+    s
+}
+
+/// Whether a type is a function's, or has one as a type argument.
+fn holds_fn(t: &Ty) -> bool {
+    match t {
+        Ty::Fn(_) => true,
+        Ty::Adt(_, args) => args.iter().filter_map(GArg::as_ty).any(holds_fn),
+        _ => false,
     }
 }

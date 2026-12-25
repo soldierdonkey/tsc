@@ -276,6 +276,7 @@ impl<'a> Checker<'a> {
             y.span,
             format!("{what} are {} and {}", a(&x), a(&y_ty)),
         );
+        self.disagree.insert(y.span);
         None
     }
 

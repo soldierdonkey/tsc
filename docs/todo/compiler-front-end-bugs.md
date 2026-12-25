@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 29/36 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 30/36 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -52,7 +52,7 @@ only the spec has to say.
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | Fixed: the message was wrong | `typeck/lookup.rs`, `output_source`; `typeck/call.rs`, `apply` and `list_call` |
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | Fixed: one mistake had two reports, also in other calls | `ty.rs`, `GArg::subst`; `typeck/call.rs`, `apply`; `typeck/lookup.rs`, `prove_open` |
 | [A second report for a branch, a bracket or a signature](#a-second-report-for-a-branch-a-bracket-or-a-signature) | Fixed: one mistake had two or three reports | `typeck/expr.rs`, `fitting`; `typeck/mod.rs`, `take_back_bracket`, `check_bracket`, `fn_sig` and `declare_param` |
-| [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | The category and the message are wrong | `typeck/expr.rs`, `settled` |
+| [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | Fixed: the category and the message were wrong | `typeck/mod.rs`, `name_calls` and `report_calls`; `typeck/call.rs`, `apply` and `list_call`; `typeck/pat.rs`, `compare_pat` |
 | [A supertrait that names no parameter](#a-supertrait-that-names-no-parameter) | It is accepted, and no rule allows it | `typeck/items.rs` |
 | [A local or a type parameter named Lt or Le](#a-local-or-a-type-parameter-named-lt-or-le) | It is accepted, and hides the bound | `resolve.rs`, `bind` |
 | [Other brackets that add nothing in a type](#other-brackets-that-add-nothing-in-a-type) | They are accepted, and no rule allows them | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs` |
@@ -1122,17 +1122,32 @@ called what they are, with arguments or without.
 
 ### A bare variant whose type argument is missing
 
-A bare `Option.None` where an `[Option i32]` is expected should be the error
-`uncalled_variant`, "write (Option.None [i32])". `#uncalled_variant` says that
-it replaces the error for a missing type argument. It is `type` instead,
-"nothing settles T; write Option.None [T]". A let with an annotation always gave
-that. A fn's output and a branch gave `type_mismatch` before [a generic fn
-literal used as a value](#a-generic-fn-literal-used-as-a-value) was fixed. The
-category matters, since a doc example states it (`#outcome_category`).
+Fixed. A bare `Option.None` where an `[Option i32]` is expected had the error
+`type`, "nothing settles T; write Option.None [T]". What is missing there is the
+call, and `#uncalled_variant` says that its error replaces the one for a missing
+type argument. It is `uncalled_variant` now: "Option.None is a constructor, a
+[-> [Option i32]], where an [Option i32] is expected; write (Option.None
+[i32])". That holds wherever a type is written, or another argument, item,
+branch or arm says it. The category matters, since a doc example states it
+(`#outcome_category`).
 
-In `expr`, an annotation, an output and a parameter are one check, since the
-type written there is known. A branch, an arm and a list item need the type of
-the other one.
+A bare variant with nothing open, such as `W.Fist` of `(enum W Fist Sword)`, had
+another report in some places too. With `(define w : W = (W.Sword))`:
+
+```
+(define a : W = (if true W.Fist W.Sword))
+(define b = (list W.Fist w))
+(define c : [Option W] = (Option.Some W.Fist))
+(define d = (match (Option.Some 1) Option.None => 1 _ => 2))
+(define f = W.Fist)
+(define g : W = f)
+```
+
+Each was a `type_mismatch`, and is `uncalled_variant` now. In a and b each bare
+variant has its own report. In d the pattern takes no type arguments: "write
+(Option.None)". For g the report points at the binding: "f is W.Fist, a [-> W]
+bound without a call, where a W is expected; write (f), or (W.Fist) where f is
+bound".
 
 ### A supertrait that names no parameter
 
@@ -1398,7 +1413,7 @@ One commit or a few for each, with a test that fails before the fix.
       reports of a call.
 - [x] [A second report for a branch, a bracket or a
       signature](#a-second-report-for-a-branch-a-bracket-or-a-signature).
-- [ ] [A bare variant whose type argument is
+- [x] [A bare variant whose type argument is
       missing](#a-bare-variant-whose-type-argument-is-missing).
 - [ ] [A supertrait that names no
       parameter](#a-supertrait-that-names-no-parameter).
@@ -2468,3 +2483,55 @@ None. The owner settled the last ones on 2026-12-24
     the branches with.
   - A match with no type written whose first arm is the wrong one: each arm of
     another type has a report, since any of them may be the wrong one.
+- 2026-12-25, a bare variant where no type is expected, `(define e =
+  Option.None)`: Inferred: it keeps the error `type`, "write Option.None [T]"
+  (mirrors `(define e = Weapon.Fist)`, which is right by
+  `#fieldless_variant_call`, so only the type argument is missing). So does one
+  where a function is wanted, as in `(map xs Option.None)`, and one whose call
+  would not fit, as for an `x : i32`. `#uncalled_variant` says the first now.
+- 2026-12-25, a bare variant where the type is known in part, as for `x :
+  [Option T]` with nothing to settle T: Inferred: the call is missing whatever T
+  is, so it is `uncalled_variant`, and what is not known has the name of the
+  enum's parameter, "write (Option.None [T])", or `[_]` where that name stands
+  for something beside it (mirrors `advice` in `typeck/call.rs`). The spec says
+  so. No such message shows a `?`.
+- 2026-12-25, a form whose values are all bare variants, where a type is
+  written: Inferred: each has a report, since each needs its own call. This
+  differs from branches that are all of one wrong type, which have one report
+  (the note on a branch where a type is written): there one change may correct
+  them all. If one of the values is a function that is no bare variant, the
+  calls are not all that is missing, so the form has the one report.
+- 2026-12-25, the bracket of such a form: Inferred: it is checked as it is once
+  the calls are written (mirrors `(if c W.Fist w)`, whose if gives a W). So `{if
+  c W.Fist W.Sword}` for a W has a report on its bracket as well, and `(do
+  W.Fist)` for an argument has none. Left alone: `{do Option.None}` for an
+  `[Option i32]` has the report on its bracket only after the call is written,
+  since the type of the do is not known before. That is older.
+- 2026-12-25, a bare variant before the value that says the type, `(list W.Fist
+  w)` or `(push ws W.Fist)`: Inferred: it does not say what T is if its call
+  fits what a later value or a bound says. It is the same mistake as in `(list w
+  W.Fist)`, which `#uncalled_variant` names.
+- 2026-12-25, a bare variant inside a value, `(Option.Some W.Fist)` or `(list
+  W.Fist)` where an `[Option W]` or a `[List W]` is expected: Inferred: it is
+  `uncalled_variant`, since the call fixes the error, though no type is expected
+  of the field by itself (`#settled_by_arguments`). That holds for the fields of
+  a struct or a variant and for the items of a list, an array or a box, in which
+  each value's type is known from the whole. For another call, such as `(same
+  W.Fist)` with `|x : T -> T|`, the result stays a `type_mismatch`.
+- 2026-12-25, a name that is bound to a bare variant: Inferred: the report says
+  that the call may be written at the binding only if every use of the name in
+  the program needs it, since any other may want the function. It never does
+  where the binding has an annotation. For a name bound to such a name it points
+  at the nearer binding. A pattern compares a name by ==, so there it needs a
+  PartialEq impl too. `#uncalled_variant` says "if every use of the name needs
+  it". A parameter or a field that is given a bare variant is no binding of this
+  kind, so what reads it has a `type_mismatch`.
+- 2026-12-25, the names in the call that is suggested: Inferred: they are what
+  the file can write, `(shapes::Sh.Dot [shapes::Pl])`, since advice has to
+  compile. The types in the rest of the message have their name alone still,
+  which is
+  [compiler-module-names-in-messages](compiler-module-names-in-messages.md).
+- 2026-12-25, places of a bare variant that are left alone, since no type is
+  expected there: the subject of a match, `(match W.Fist (W.Fist) => 1 _ => 2)`,
+  "the value is a [-> W], not a W", and a bound that functions have no impl for,
+  `(== W.Fist W.Fist)`, "functions cannot be compared".

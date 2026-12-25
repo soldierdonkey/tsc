@@ -969,6 +969,7 @@ const VARIANTS: &str = "(enum W Fist Sword Bow |d : f64|)
 (define xs = (list 1 2))
 (define ws = (list w))
 (struct [St2 T] |o : [Option T]|)
+(define pairs = {fn [forall T U V] |x : [Pair T U] y : [Pair T V] -> Unit| ()})
 (define half = {fn [forall T] |x : [Tw u8 T] -> Unit| ()})
 (define three = {fn [forall T] |x : T y : T z : T -> Unit| ()})
 (define tl = {fn [forall T] |x : T y : [List T] z : T -> Unit| ()})
@@ -1460,6 +1461,145 @@ fn each_bare_variant_that_gives_a_form_its_value_is_uncalled() {
         "(define a = {if c W.Fist {do W.Sword}})",
         "(define a = ({if c W.Fist W.Sword}))",
         "(define a = (mk {if c W.Fist W.Sword}))",
+    ] {
+        check(item, &[]);
+    }
+}
+
+#[test]
+fn a_bare_variant_before_the_value_that_says_the_type() {
+    // #uncalled_variant, #type_argument_conflicts: a bare variant does not say what
+    // T is if a later value does, and its call would fit that
+    let w = ", a [-> W], where a W is expected";
+    let settled = "; T is W from w";
+    let none = "Option.None [i32]";
+    let option = ", a [-> [Option i32]], where an [Option i32] is expected";
+    let fist = |place, says| (place, "W.Fist", says, "(W.Fist)", "");
+    assert_uncalled(&[
+        fist("(define a = (two @ w))", w),
+        fist("(define a = (two (do @) w))", w),
+        fist("(define a = (two (if c @ @) w))", w),
+        fist("(define a = (three @ w w))", w),
+        fist("(define a = (three @ @ w))", w),
+        fist("(define a = (tl @ (list w) w))", w),
+        fist("(define a = (tl @ (list @) w))", w),
+        fist("(define a = (three (do @) @ w))", w),
+        // a bound says what the T of a [Push C T] is
+        fist("(define a = (push ws @))", w),
+        fist("(define a = (push ws (do @)))", w),
+        fist(
+            "(define a = (push (list (Option.Some w)) (Option.Some @)))",
+            w,
+        ),
+        fist("(define a = (two (list @) ws))", w),
+        fist("(define a = (list @ w))", settled),
+        fist("(define a = (list @ @ w w))", settled),
+        fist("(define a = (list (do @) (panic \"\") w))", settled),
+        fist("(define a = (array @ w))", settled),
+        // beside a type that is still open
+        fist("(define a = (pairs (Pair w 1) (Pair @ \"b\")))", w),
+        fist("(define a = (pairs (Pair @ 1) (Pair w \"b\")))", w),
+        // == has no other mistake then, such as that functions have none
+        (
+            "(define a = (== @ o))",
+            none,
+            option,
+            "(Option.None [i32])",
+            "",
+        ),
+        (
+            "(define a = {fn |-> Unit| (assert_eq @ o)})",
+            none,
+            option,
+            "(Option.None [i32])",
+            "",
+        ),
+    ]);
+    let check = |item: &str, want: &[&str]| {
+        let got = reports_of_each(&[item.to_string()]);
+        assert_eq!(got[0], want, "{item}");
+    };
+    // beside another mistake
+    let uncalled = "(uncalled_variant): W.Fist is a constructor, a [-> W], where a W is expected; write (W.Fist)";
+    let item = "(uncalled_variant): W.Fist is a constructor; T is W from w; write (W.Fist)";
+    check(
+        "(define a = (three W.Fist 5 w))",
+        &[
+            "(type_mismatch): T is [-> W] from W.Fist but i32 from 5",
+            uncalled,
+        ],
+    );
+    check(
+        "(define a = (three W.Fist w 5))",
+        &["(type_mismatch): T is W from w but i32 from 5", uncalled],
+    );
+    check(
+        "(define a = (list W.Fist 5 w))",
+        &["(type_mismatch): a [-> W] and an i32 in one list", item],
+    );
+    check(
+        "(define a = (list W.Fist w 5))",
+        &[item, "(type_mismatch): a W and an i32 in one list"],
+    );
+    // the call would not fit, or a function stands beside it
+    check(
+        "(define a = (two W.Fist 5))",
+        &["(type_mismatch): T is [-> W] from W.Fist but i32 from 5"],
+    );
+    check(
+        "(define a = (three W.Fist {fn |-> W| w} w))",
+        &["(type_mismatch): T is [-> W] from W.Fist but W from w"],
+    );
+    check(
+        "(define a = (tl W.Fist (list {fn |-> W| w}) w))",
+        &["(type_mismatch): T is [-> W] from W.Fist but W from w"],
+    );
+    // what disagrees with a bare variant before it has its report, and the variant
+    // has its own
+    let match_w = "(define a = (match 1 0 => W.Fist 1 => (match 1 0 => W.Fist _ => \"a\") _ => w))";
+    let arms = "(type_mismatch): the arms are a [-> W] and a string";
+    let beside = "(uncalled_variant): W.Fist is a constructor; write (W.Fist)";
+    check(match_w, &[arms, beside, beside]);
+    let bracket = "(bracket): the do gives an i32, not a function; write it in ( )";
+    let one_match = "(type_mismatch): the arms are a [-> W] and an i32";
+    check(
+        "(define a : W = (do (match 1 0 => W.Fist _ => {do 5})))",
+        &[
+            bracket,
+            uncalled,
+            "(type_mismatch): expected a W for the arm, found an i32",
+        ],
+    );
+    check(
+        "(define a = (two (match 1 0 => W.Fist _ => {do 5}) w))",
+        &[bracket, one_match, uncalled],
+    );
+    let one_list = "(type_mismatch): a [-> W] and an i32 in one list";
+    check(
+        "(define a : [List W] = (list W.Fist 5))",
+        &[one_list, uncalled],
+    );
+    // a type that has an error in it is not shown
+    let nope = "(name): nope is not bound";
+    check(
+        "(define a = (two (Pair nope w) (Pair 1 W.Fist)))",
+        &[nope, uncalled],
+    );
+    check(
+        "(define a = (list (Pair 1 W.Fist) (Pair nope w)))",
+        &[nope, uncalled],
+    );
+    let push = "(type_mismatch): T is i32 from 5, but the impl [Push [List T] T] gives W";
+    check("(define a = (push ws 5))", &[push]);
+    check(
+        "(define a = (list W.Fist {fn |-> W| w} w))",
+        &["(type_mismatch): a [-> W] and a W in one list"],
+    );
+    for item in [
+        "(define a = (two W.Fist W.Sword))",
+        "(define a = (three W.Fist {fn |-> W| w} W.Sword))",
+        "(define a = (tl W.Fist (list W.Fist) W.Sword))",
+        "(define a = (list W.Fist W.Sword {fn |-> W| w}))",
     ] {
         check(item, &[]);
     }
