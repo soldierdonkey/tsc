@@ -20,6 +20,7 @@ pub mod lookup;
 mod pat;
 mod supertraits;
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -2001,7 +2002,7 @@ impl<'a> Checker<'a> {
     /// `variant` in the module that binds it.
     fn variant_path(&self, adt: Adt, variant: &str) -> Option<String> {
         let of = match adt {
-            Adt::Item(id) => Here(self).path(id)?,
+            Adt::Item(id) => self.path(id)?,
             _ => ty::adt_name(adt, self),
         };
         let name = without_targs(variant).rsplit('.').next()?;
@@ -2055,8 +2056,9 @@ impl<'a> Checker<'a> {
     }
 
     /// The call of a bare variant, without its ( ): the type arguments that are
-    /// written stay, and `want` gives the others. One that is not known has the
-    /// name of its parameter, for the reader to fill in.
+    /// written stay, and `want` gives the others. One that is not known, or that
+    /// the module has no name for, has the name of its parameter, for the reader to
+    /// fill in, or _ where that name stands for something.
     fn call_text(&self, e: &ir::Expr, bare: &Bare, want: &Ty) -> String {
         let written = one_line(&self.src(e.span));
         let (Ty::Adt(adt, own), Ty::Adt(_, wanted)) = (&bare.ty, want) else {
@@ -2069,7 +2071,7 @@ impl<'a> Checker<'a> {
             .zip(wanted)
             .map(|(a, w)| {
                 let known = [a, w].into_iter().find(|a| !open(a) && !a.has_error());
-                known.map(|a| ty::bracketed(ty::show_arg(a, &Here(self))))
+                known.and_then(|a| self.written_here(a))
             })
             .collect();
         let known: Vec<&String> = args.iter().flatten().collect();
@@ -2084,10 +2086,47 @@ impl<'a> Checker<'a> {
             call.push(' ');
             call.push_str(&match text {
                 Some(text) => text.clone(),
-                None => format!("[{}]", self.hole(*p, &known)),
+                None => match self.hole(*p, &known) {
+                    name if self.names_type(&name) => "[_]".to_string(),
+                    name => format!("[{name}]"),
+                },
             });
         }
         call
+    }
+
+    /// A type or value argument in [ ], as the module can write it, or None if it
+    /// has no name for a type in it.
+    fn written_here(&self, a: &GArg) -> Option<String> {
+        let here = Here {
+            checker: self,
+            unnamed: Cell::new(false),
+        };
+        let text = ty::show_arg(a, &here);
+        (!here.unnamed.get()).then(|| ty::bracketed(text))
+    }
+
+    /// Whether a name stands for a type parameter in scope, or for a type of the
+    /// module.
+    fn names_type(&self, name: &str) -> bool {
+        let module = self.cx.module.map(|m| &self.res.modules[m.0 as usize]);
+        self.cx.param_names.iter().any(|p| p == name)
+            || module.is_some_and(|m| m.names.contains_key(name))
+    }
+
+    /// How the module names an item (`#prefix_qualified_access`), if it can.
+    fn path(&self, id: ItemId) -> Option<String> {
+        let (res, name) = (self.res, self.item_name(id));
+        let (here, there) = (self.cx.module?, res.item(id).module);
+        if here == there || res.prelude == Some(there) {
+            return Some(name);
+        }
+        if !res.modules[there.0 as usize].exports.contains(&id) {
+            return None;
+        }
+        let prefixes = res.modules[here.0 as usize].prefixes.iter();
+        let to_it = prefixes.filter(|(_, m)| **m == there).map(|(p, _)| p);
+        Some(format!("{}::{name}", to_it.min()?))
     }
 }
 
@@ -2136,34 +2175,24 @@ struct Bare {
     bound: Option<(Res, Bound)>,
 }
 
-/// Names types as the module that is checked writes them
-/// (`#prefix_qualified_access`), for code that a message says to write.
-struct Here<'c, 'a>(&'c Checker<'a>);
+/// Names types as the module that is checked writes them, for code that a
+/// message says to write.
+struct Here<'c, 'a> {
+    checker: &'c Checker<'a>,
+    /// Whether the module has no name for one of them.
+    unnamed: Cell<bool>,
+}
 
 impl Namer for Here<'_, '_> {
     fn param_name(&self, p: ParamId) -> String {
-        self.0.param_name(p)
+        self.checker.param_name(p)
     }
 
     fn item_name(&self, id: ItemId) -> String {
-        self.path(id).unwrap_or_else(|| self.0.item_name(id))
-    }
-}
-
-impl Here<'_, '_> {
-    /// How the module names an item, if it can.
-    fn path(&self, id: ItemId) -> Option<String> {
-        let (res, name) = (self.0.res, self.0.item_name(id));
-        let (here, there) = (self.0.cx.module?, res.item(id).module);
-        if here == there || res.prelude == Some(there) {
-            return Some(name);
-        }
-        if !res.modules[there.0 as usize].exports.contains(&id) {
-            return None;
-        }
-        let prefixes = res.modules[here.0 as usize].prefixes.iter();
-        let to_it = prefixes.filter(|(_, m)| **m == there).map(|(p, _)| p);
-        Some(format!("{}::{name}", to_it.min()?))
+        self.checker.path(id).unwrap_or_else(|| {
+            self.unnamed.set(true);
+            self.checker.item_name(id)
+        })
     }
 }
 

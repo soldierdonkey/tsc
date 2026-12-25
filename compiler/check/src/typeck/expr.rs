@@ -48,8 +48,11 @@ fn in_brackets(arg: &str) -> String {
         });
         closed.is_some_and(|(i, c)| c == ']' && i + 1 == t.len())
     };
-    let inner = strip(arg).filter(|t| is_pair(t));
-    inner.unwrap_or_else(|| arg.to_string())
+    let mut arg = arg.to_string();
+    while let Some(inner) = strip(&arg).filter(|t| is_pair(t)) {
+        arg = inner;
+    }
+    arg
 }
 
 /// Joins a path's segments with `::`. A default's segment ends in `::=`,

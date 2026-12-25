@@ -2535,8 +2535,12 @@ None. The owner settled the last ones on 2026-12-24
   kind, so what reads it has a `type_mismatch`.
 - 2026-12-25, the names in the call that is suggested: Inferred: they are what
   the file can write, `(shapes::Sh.Dot [shapes::Pl])`, since advice has to
-  compile. The types in the rest of the message have their name alone still,
-  which is
+  compile. A type argument that the file can't write, as its module is not
+  imported or does not export the type, is left to the reader like one that is
+  not known, "write (Option.None [T])". The name alone would be unbound, or
+  another type. For either kind it is `[_]` where the parameter's name stands
+  for something in the file (mirrors the note on a type known in part). The
+  types in the rest of the message have their name alone still, which is
   [compiler-module-names-in-messages](compiler-module-names-in-messages.md).
 - 2026-12-25, places of a bare variant that are left alone, since no type is
   expected there: the subject of a match, `(match W.Fist (W.Fist) => 1 _ => 2)`,

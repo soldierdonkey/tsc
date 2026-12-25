@@ -1895,10 +1895,11 @@ fn an_open_variant_beside_a_bare_one_has_the_type_from_outside() {
         "(define a : [St [-> W]] = (St o = «Option.None [-> W]» n = W.Fist))",
     ]);
     // what is not known outside is as the value beside the variant says
-    let part = "(define a = (pt (Pair (St o = Option.None n = 1) W.Fist)))";
+    let part = "(define a : [St nope] = (St o = Option.None n = 1))";
     let got = reports_of_each(&[part.to_string()]);
     let says = "Option.None is a constructor, a [-> [Option i32]], where an [Option i32] is expected; write (Option.None [i32])";
-    assert_eq!(got[0], [format!("(uncalled_variant): {says}")], "{part}");
+    let uncalled = format!("(uncalled_variant): {says}");
+    assert_eq!(got[0], ["(name): nope is not bound", &uncalled], "{part}");
 }
 
 #[test]
@@ -1967,6 +1968,105 @@ fn a_bare_variant_of_another_module() {
         assert_eq!(check(variant), [want], "{place}");
         assert_eq!(check(call), [""; 0], "{place} with {call}");
     }
+}
+
+#[test]
+fn a_bare_variant_of_a_type_that_the_file_cannot_name() {
+    // #uncalled_variant, #prefix_qualified_access: a type argument that the file
+    // of the report has no name for is left to the reader, as one that is not known
+    let shapes = "(enum Pl Aa Bb) (export Pl)\n";
+    let other = "(mod lib::shapes)
+(enum [Tw A B] X Y |a : A b : B|)
+(enum [En T] A)
+(enum Own Aa)
+(define grab = {fn |x : [Option shapes::Pl] -> Unit| ()})
+(define list_of = {fn |x : [Option [List shapes::Pl]] -> Unit| ()})
+(define fn_of = {fn |x : [Option [shapes::Pl -> u8]] -> Unit| ()})
+(define two_of = {fn |x : [Tw shapes::Pl i32] -> Unit| ()})
+(define own_of = {fn |x : [Option Own] -> Unit| ()})
+(define en_of = {fn |x : [En shapes::Pl] -> Unit| ()})
+(define en : [En shapes::Pl] = (En.A [shapes::Pl]))
+(define some = (Option.Some (shapes::Pl.Aa)))
+(define none = Option.None [shapes::Pl])
+(type Op = [Option shapes::Pl])
+(export Tw En grab list_of fn_of two_of own_of en_of en some none Op)
+";
+    let check = |mods: &str, items: &str, call: &str| {
+        let main = format!("(mod geo::other) {mods}\n{items}\n{MAIN}");
+        let files = [
+            ("main", &main[..]),
+            ("geo::other", other),
+            ("lib::shapes", shapes),
+        ];
+        let t = typed_files(&files);
+        assert_eq!(t.reports.len(), 1, "{items}\n{}", t.reports.join("\n"));
+        let start = "src/main.tsc:2: error (uncalled_variant): ";
+        assert!(t.reports[0].starts_with(start), "{items}\n{}", t.reports[0]);
+        let said = t.reports[0].split_once("; write ").unwrap().1;
+        assert_eq!(said, call, "{items}");
+    };
+    let grab = "(define a = (other::grab Option.None))";
+    for (items, call) in [
+        (grab, "(Option.None [T])"),
+        ("(define a : other::Op = Option.None)", "(Option.None [T])"),
+        (
+            "(define a = (list other::some Option.None))",
+            "(Option.None [T])",
+        ),
+        (
+            "(define a = (other::list_of Option.None))",
+            "(Option.None [T])",
+        ),
+        (
+            "(define a = (other::fn_of Option.None))",
+            "(Option.None [T])",
+        ),
+        // a type that its module does not export
+        (
+            "(define a = (other::own_of Option.None))",
+            "(Option.None [T])",
+        ),
+        (
+            "(define a = (other::en_of other::En.A))",
+            "(other::En.A [T])",
+        ),
+        (
+            "(define a = (other::two_of other::Tw.X))",
+            "(other::Tw.X [A] [i32])",
+        ),
+        // the file's own type of that name is another
+        (
+            "(enum Pl Zz) (define a = (other::grab Option.None))",
+            "(Option.None [T])",
+        ),
+        // and what the parameter's name stands for here is another type too
+        (
+            "(enum T Zz) (define a = (other::grab Option.None))",
+            "(Option.None [_])",
+        ),
+        (
+            "(define a = {fn [forall T] |x : T -> Unit| (other::grab Option.None)})",
+            "(Option.None [_])",
+        ),
+        (
+            "(define a = {fn [forall T] |x : T -> Unit| (do (let f = {fn [forall U] |y : [Option U] -> Unit| ()}) (f Option.None))})",
+            "(Option.None [_])",
+        ),
+    ] {
+        check("", items, call);
+    }
+    check("(mod lib::shapes)", grab, "(Option.None [shapes::Pl])");
+    // a pattern takes no type argument, and a name that is bound needs none
+    check(
+        "",
+        "(define a = (match other::en other::En.A => 1))",
+        "(other::En.A)",
+    );
+    check(
+        "",
+        "(define a = (other::grab other::none))",
+        "(other::none), or (Option.None [shapes::Pl]) where other::none is bound",
+    );
 }
 
 #[test]
@@ -2082,6 +2182,7 @@ fn a_name_in_the_wrong_place_is_called_what_it_is() {
         let no_value = format!("3: error (type): [{form}] is a {noun}, not a value argument");
         assert_reports(&[
             (value, &format!("(value_of [[{form}]])"), &[&no_value]),
+            (value, &format!("(value_of [[[{form}]]])"), &[&no_value]),
             (
                 value,
                 &format!("(g [u8] [[{form}]] 1 (array 1_u8))"),
