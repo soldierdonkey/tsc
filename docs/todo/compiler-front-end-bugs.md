@@ -2636,7 +2636,8 @@ None.
   `(define v = (Option.Some W.Fist))` or `(match W.Fist g => ...)`. Any other
   value says its type, also a call of a function that is declared to give a `[->
   W]`. So does W.Fist where a function is wanted, for `|f : [-> T]|`: it is
-  right there without its call.
+  right there without its call. A value that is reported since it disagrees with
+  one before it says nothing.
 - 2026-12-25, where that advice says less than it could: Inferred: it is never
   false, so these are left alone. A pattern, or the field of a name, does not
   tell the parts of a value apart: in `(match (Pair W.Fist mkw) (Pair g h) =>

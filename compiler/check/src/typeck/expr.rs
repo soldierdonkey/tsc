@@ -133,7 +133,7 @@ impl<'a> Checker<'a> {
                     [one] => one.ty.clone(),
                     _ => Ty::Error,
                 };
-                if want.is_none_or(Ty::is_error) {
+                if want.is_none_or(Ty::is_error) && !ty.is_error() {
                     let said = self.said_by([&t, &f]);
                     self.name_calls(&t, &said);
                     self.name_calls(&f, &said);

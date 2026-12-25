@@ -2732,6 +2732,50 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
             "(define a = (rn W.Fist Option.None))",
             &["(Option.None [T])"],
         ),
+        // a value that disagrees with one before it says nothing
+        (
+            "(define a = (three (Option.Some W.Fist) Option.None (Option.Some 1)))",
+            &[
+                "(Option.None [T])",
+                "T is [Option [-> W]] from (Option.Some W.Fist) but [Option i32] from (Option.Some 1)",
+            ],
+        ),
+        (
+            "(define a = (three (Pair W.Fist Option.None) (Pair 1 (Option.Some 2)) (Pair mkw Option.None)))",
+            &[
+                "Option.None [T]",
+                "Option.None [T]",
+                "T is [Pair [-> W] ?] from (Pair W.Fist Option.None) but [Pair i32 [Option i32]] from (Pair 1 (Option.Some 2))",
+            ],
+        ),
+        (
+            "(define a = (if c (Pair W.Fist Option.None) (Pair 1 (Option.Some 2))))",
+            &[
+                "Option.None [T]",
+                "the branches are a [Pair [-> W] ?] and a [Pair i32 [Option i32]]",
+            ],
+        ),
+        (
+            "(define a = (if c (Pair (Option.Some w) 1) (Pair Option.None w)))",
+            &[
+                "Option.None [T]",
+                "the branches are a [Pair [Option W] i32] and a [Pair ? W]",
+            ],
+        ),
+        (
+            "(define a = (match 1 0 => (Pair W.Fist Option.None) _ => (Pair 1 (Option.Some 2))))",
+            &[
+                "Option.None [T]",
+                "the arms are a [Pair [-> W] ?] and a [Pair i32 [Option i32]]",
+            ],
+        ),
+        (
+            "(define a = (list (Pair W.Fist Option.None) (Pair 1 (Option.Some 2))))",
+            &[
+                "Option.None [T]",
+                "a [Pair [-> W] ?] and a [Pair i32 [Option i32]] in one list",
+            ],
+        ),
         // beside another mistake too
         (
             "(define a : W = (pick Option.None W.Fist))",

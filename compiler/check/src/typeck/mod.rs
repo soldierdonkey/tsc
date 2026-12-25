@@ -2144,8 +2144,12 @@ impl<'a> Checker<'a> {
     }
 
     /// The type of `e`, but for what only an uncalled variant in it says: a value of
-    /// that variant's own type may be meant (`#uncalled_variant`).
+    /// that variant's own type may be meant (`#uncalled_variant`). A value that is
+    /// reported since it disagrees with one before it says nothing.
     fn surely(&self, e: &ir::Expr) -> Ty {
+        if self.disagree.contains(&e.span) {
+            return Ty::Error;
+        }
         if !call::holds_fn(&e.ty) {
             return e.ty.clone();
         }
