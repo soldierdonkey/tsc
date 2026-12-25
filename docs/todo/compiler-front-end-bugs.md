@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 35/36 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 35/39 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -1351,6 +1351,28 @@ impl leaves the entry out, it works.
 It stays an error, as [decided](#decisions). It is an open question of the spec
 now, `#open_bound_expressions`, deferred past 1.0, with its row in the roadmap.
 
+### Advice that only an uncalled variant suggests
+
+Where two variants are both written without their calls, and nothing else says
+the type, the advice for one is read off the other: `Option.None` beside a bare
+`W.Fist` gets `(Option.None [-> W])`. Most likely a `W` is meant, and in one
+rare kind of call that advice does not compile. As [decided](#decisions), the
+advice there names the parameter, `(Option.None [T])`. What works out the doubt
+(`Doubt`, `doubts` and `settle_doubts`, and the second message in `apply` and
+`name_call`) goes.
+
+### A prefix with a prelude name
+
+`(mod geo::Num)` and `(mod geo::scale)` are accepted, though Num is a trait of
+the prelude and scale a name in it. `#prefix_name_clashes` forbids them.
+`bind_prefixes` in `resolve.rs` checks only `builtins::lookup`.
+
+### The order of an impl's reports
+
+The errors in the entries of one impl come in another order from run to run.
+`check_impl_entries` in `typeck/items.rs` loops over a HashMap,
+`ImplInfo::entries`. They should come in the order of the source.
+
 ## Decisions
 
 Settled on 2026-12-22. Change them here if the plan changes.
@@ -1373,13 +1395,16 @@ Settled on 2026-12-22. Change them here if the plan changes.
 | An entry that needs an expression in a bound | It stays an error: a bound holds no expression, with no exception. It becomes an open question of the spec that is deferred past 1.0. |
 | An expression is at most itself | `#facts_in_scope` gets the rule. |
 | A header with brackets and no parameters | `[S]` is an error in a struct, enum, alias or trait, as `[forall]` is (`#type_header`, `#trait_header`). |
-| A repeated parameter in a supertrait | It is bare, so `(trait [Arith T] with [Mix T T T])` is allowed (2026-12-24). The reason at `#supertrait_bare_parameters` changes to one that holds: the arguments of a supertrait goal are among those of the goal that implied it, so no type in it is new or bigger. It is a `why?:` until the owner has confirmed its words. |
+| A repeated parameter in a supertrait | It is bare, so `(trait [Arith T] with [Mix T T T])` is allowed (2026-12-24). The reason at `#supertrait_bare_parameters` changes to one that holds: the arguments of a supertrait goal are among those of the goal that implied it, so no type in it is new or bigger. The owner confirmed its words on 2026-12-25. |
 | A supertrait that names no parameter | An error, as for a bound of a forall list (2026-12-24). |
 | A cycle through a function that is no fn literal | An error, as the compiler has it (2026-12-24). `#define_dependencies` says "not a fn literal". To let through the name of a function can come later and breaks nothing. |
 | A local or a type parameter named Lt or Le | An error, as for a trait (2026-12-24). |
 | Other brackets that add nothing in a type | Errors under the rule of `[u8]`, `#no_bracketed_names` (2026-12-24). The owner confirmed the reason there. |
 | A name before @ that a top-level or built-in name has | It binds and hides the other one (2026-12-24). `#shadowing` makes an exception for it, with the warning of that rule. |
 | `tsym test` on a project with errors and no examples | It is fixed here, in a step of its own (2026-12-24). The step also covers the errors that passing examples hide, which have the same cause. |
+| Advice where only an uncalled variant says the type | It names the parameter, `(Option.None [T])`, which is never false (2026-12-25). |
+| Which bare variants are `uncalled_variant` | The spec draws the line, and the compiler stays as it is (2026-12-25): those whose own type is expected, also inside a value whose type is, and those whose type another argument settles. Anywhere else the error is the one of the place, since the compiler would have to guess that the variant is wrong and not the annotation. |
+| A prefix with a prelude name, and the order of an impl's reports | Both are fixed here, each in a step of its own (2026-12-25). |
 | Bugs found on the way | Those in [the bugs](#the-bugs-in-order) are fixed here, each in a step of its own, but an expression in an impl's input is refused with the bounds. |
 
 ## Steps
@@ -1474,9 +1499,13 @@ One commit or a few for each, with a test that fails before the fix.
       expression in a bound](#an-entry-that-needs-an-expression-in-a-bound).
       And three decisions of 2026-12-24: the reason at
       `#supertrait_bare_parameters`, "not a fn literal" at
-      `#define_dependencies`, and the exception at `#shadowing`. One sentence at
-      `#uncalled_variant` still waits for the owner (see [Open
-      questions](#open-questions)).
+      `#define_dependencies`, and the exception at `#shadowing`.
+- [ ] [Advice that only an uncalled variant
+      suggests](#advice-that-only-an-uncalled-variant-suggests), and the
+      sentence at `#uncalled_variant` on which bare variants it covers, as
+      [decided](#decisions).
+- [ ] [A prefix with a prelude name](#a-prefix-with-a-prelude-name).
+- [ ] [The order of an impl's reports](#the-order-of-an-impls-reports).
 - [ ] Delete this todo with its `docs/TODO.md` row and its row in the roadmap.
 
 ## Files
@@ -1523,24 +1552,7 @@ One commit or a few for each, with a test that fails before the fix.
 
 ## Open questions
 
-One, which waits for the owner. It has to be settled before this todo is
-deleted, or get a place of its own.
-
-- [ ] **a. Which bare variants are `uncalled_variant`.** The first sentence of
-  `#uncalled_variant`, "where calling it would fix a type error", also covers a
-  variant that a call only passes on, and two that `==` compares:
-
-  ```
-  (define pass = {fn [forall T] |x : T -> T| x})
-  (let passed : Weapon = (pass Weapon.Fist))
-      ; type_mismatch: expected a Weapon, found a [-> Weapon]
-  (== Weapon.Fist Weapon.Fist)  ; impl: functions cannot be compared
-  ```
-
-  The compiler gives each the error of its place. Either the sentence says which
-  variants it means, or the compiler reports these as `uncalled_variant` too.
-  Leaning: the sentence. In the first one, the compiler would have to guess that
-  the variant is wrong and not the annotation.
+None.
 
 ## Notes
 
@@ -2753,3 +2765,7 @@ deleted, or get a place of its own.
 - 2026-12-25, a variant's call at an annotated binding: Inferred: the spec says
   that it is not suggested, as the compiler has it (mirrors the note on a name
   that is bound to a bare variant).
+- 2026-12-25, the last open question: the owner answered it, and confirmed the
+  reasons at `#supertrait_bare_parameters`, `#define_dependencies` and
+  `#shadowing` (the name before @), which are `why:` lines now. Two bugs found
+  on the way and one finding of a review became steps, so there are 39.

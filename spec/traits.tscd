@@ -507,7 +507,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ;   (#bound_names).
 ;   One parameter may stand in it more than once: [Mix T T T].
 ;   why: relaxing this later breaks nothing
-;   why?: the arguments of a supertrait goal, but for the literals of Lt and
+;   why: the arguments of a supertrait goal, but for the literals of Lt and
 ;   Le, are then among those of the goal that implied it, so no type in it is
 ;   new or bigger
 ; - #supertraits_required Supertraits are required at the impl. An impl of a

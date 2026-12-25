@@ -44,7 +44,7 @@
 ;   (#struct_constructor), but not a variant (#variants_qualified).
 ;   why?: a new global or built-in can then never break local code, only
 ;   warn
-;   why?: the name before @ then always binds, so a new define with that name
+;   why: the name before @ then always binds, so a new define with that name
 ;   only warns
 ; - #reserved_names No binding, top-level or local, may take the name of a
 ;   keyword (#keywords) or a special form (#builtin_special_forms). This
@@ -196,7 +196,7 @@
 ;   why: a cycle never fails at run time, and reading a define needs no
 ;   check. Import cycles (#import_cycles) and alias cycles
 ;   (#recursive_alias) are errors too
-;   why?: a value that is no fn literal can be a function too, but working it
+;   why: a value that is no fn literal can be a function too, but working it
 ;   out may run code, as {make_adder 1} runs make_adder. Letting through the
 ;   name of a function later breaks nothing
 ;   - Cost: a mention in a branch that never runs at start-up still
