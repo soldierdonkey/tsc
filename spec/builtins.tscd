@@ -923,7 +923,7 @@ get [List i32]                 ; type: [[List i32] usize -> [Option i32]]       
 (len "日本")                   ; returns: 6; two chars of three bytes each        [#string_bytes]
 (push numbers 4)               ; returns: (list 1 2 3 4)                          [#push]
 numbers                        ; returns: (list 1 2 3); unchanged                 [#push]
-(push (list [u8]) 7)           ; error: T is u8 from the list but i32 from 7; write 7_u8  [#len_push_filter_traits]
+(push (list [u8]) 7)           ; error: T is i32 from 7, but the impl for [List u8] gives u8; write 7_u8  [#len_push_filter_traits]
 (push (array 1 2) 3)           ; error: [Array i32 2] has no Push impl            [#len_push_filter_traits]
 (filter numbers {fn |n : i32 -> bool| (!= n 2)})  ; returns: (list 1 3)           [#filter]
 (define evens = {fn |n : u32 -> [List u32]|
