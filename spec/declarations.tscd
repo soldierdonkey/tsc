@@ -180,14 +180,17 @@
 ; - #define_dependencies To find what a define uses, the compiler follows
 ;   every top-level name its value mentions, through the bodies of the
 ;   functions it can call.
-;   A cycle that reaches a define whose value is not a function is an
+;   A cycle that reaches a define whose value is not a fn literal is an
 ;   error, which names every define in the cycle. Nothing is checked at
-;   run time. A cycle that runs only through function bodies, as with
-;   is_even and is_odd (#no_hidden_cycles), is not one: defining a function
-;   runs nothing.
+;   run time. A cycle that runs only through the bodies of such literals, as
+;   with is_even and is_odd (#no_hidden_cycles), is not one: a fn literal
+;   runs nothing until it is called.
 ;   why: a cycle never fails at run time, and reading a define needs no
 ;   check. Import cycles (#import_cycles) and alias cycles
 ;   (#recursive_alias) are errors too
+;   why?: a value that is no fn literal can be a function too, but working it
+;   out may run code, as {make_adder 1} runs make_adder. Letting through the
+;   name of a function later breaks nothing
 ;   - Cost: a mention in a branch that never runs at start-up still
 ;     counts. The fix is to move it out of the define's value.
 ; - #method_dependencies A call of a trait's method (#methods) is followed
@@ -229,6 +232,9 @@
 (define pick = {fn |b : bool -> u32| (if b PICKED 0_u32)})
 (define PICKED : u32 = (pick false))
     ; error: cycle PICKED -> pick -> PICKED, though the branch that reads it never runs  [#define_dependencies]
+(define turn = {fn |n : i32 -> i32| (if (== n 0) 0 (again (- n 1)))})
+(define again = turn)
+    ; error: cycle again -> turn -> again; again is a function, but its value is no fn literal  [#define_dependencies]
 (struct Vec2 |x : f64 y : f64|)
 (define ORIGIN : Vec2 = (Vec2 x = (+ 0.0 0.0) y = 0.0))
 (define SHIFTED : Vec2 = (+ ORIGIN ORIGIN))
