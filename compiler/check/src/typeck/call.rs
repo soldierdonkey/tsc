@@ -1031,7 +1031,7 @@ impl<'a> Checker<'a> {
             let bad = ty::fault(&want);
             let open_type = pty.subst(&open_types).has_error();
             // a bare variant whose call would fit is wrong whatever is open
-            let lacks_call = open_type && !self.lacking_calls(&[v], &want).is_empty();
+            let lacks_call = open_type && !self.lacking_calls(&[(v, want.clone())]).is_empty();
             let compared = bad.is_none() && !done && (!open_type || lacks_call);
             if compared && !ty::fits(&v.ty, &want, &self.traits) {
                 hidden.extend(lookup::settles(

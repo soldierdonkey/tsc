@@ -1704,20 +1704,21 @@ impl<'a> Checker<'a> {
         false
     }
 
-    /// Reports the bare variants with no fields that give some values, if their
+    /// Reports the bare variants with no fields that some values are from, if their
     /// calls are all that is missing where a type `want` is wanted
     /// (`#uncalled_variant`). Each needs its own call, so each has a report. If
     /// not, there is none, and this is false.
     fn report_calls(&mut self, values: &[&ir::Expr], want: &Ty, known_by: &KnownBy) -> bool {
-        let bare = self.lacking_calls(values, want);
+        let each: Vec<_> = values.iter().map(|v| (*v, want.clone())).collect();
+        let bare = self.lacking_calls(&each);
         if bare.is_empty() {
             return false;
         }
         for v in values {
             self.turn_brackets(v, want);
         }
-        for (e, variant) in bare {
-            let message = self.call_wanted(e, &variant, want, known_by);
+        for (e, variant, want) in bare {
+            let message = self.call_wanted(e, &variant, &want, known_by);
             self.error(category::UNCALLED_VARIANT, e.span, message);
             self.note_call_of_bound(&variant, e.span, e.span);
         }
@@ -1767,28 +1768,81 @@ impl<'a> Checker<'a> {
     }
 
     /// Checks the brackets of the forms that give the values of bare variants,
-    /// whose calls are about to be asked for. Once those are written, a form gives
-    /// a `want`, which is no function, so ( ) is right around it and { } is wrong.
+    /// whose calls are about to be asked for. Once those are written, such a form
+    /// gives a `want`, which is no function, so ( ) is right around it and { } is
+    /// wrong.
     fn turn_brackets(&mut self, e: &ir::Expr, want: &Ty) {
-        let what = match &e.kind {
-            ir::ExprKind::Do(_) => "do",
-            ir::ExprKind::If { .. } => "if",
-            ir::ExprKind::Match { .. } => "match",
-            _ => return,
-        };
-        if !e.ty.is_fn() {
+        if ty::fits(&e.ty, want, &self.traits) {
             return;
         }
-        if self.src(e.span).starts_with('{') {
-            let given = expr::a(&self.show_known(want));
-            let message = format!("the {what} gives {given}, not a function; write it in ( )");
-            self.error(category::BRACKET, e.span, message);
-        } else {
-            let about = |d: &Diagnostic| d.category == category::BRACKET && d.span == e.span;
-            self.diags.retain(|d| !about(d));
+        let what = match &e.kind {
+            ir::ExprKind::Do(_) => Some("do"),
+            ir::ExprKind::If { .. } => Some("if"),
+            ir::ExprKind::Match { .. } => Some("match"),
+            _ => None,
+        };
+        if let Some(what) = what.filter(|_| e.ty.is_fn()) {
+            if self.src(e.span).starts_with('{') {
+                let given = expr::a(&self.show_known(want));
+                let message = format!("the {what} gives {given}, not a function; write it in ( )");
+                self.error(category::BRACKET, e.span, message);
+            } else {
+                let about = |d: &Diagnostic| d.category == category::BRACKET && d.span == e.span;
+                self.diags.retain(|d| !about(d));
+            }
         }
-        for value in gives(e) {
-            self.turn_brackets(value, want);
+        for (value, want) in self.parts(e, want) {
+            self.turn_brackets(value, &want);
+        }
+    }
+
+    /// The values inside `e` that its type is from, each with the type that it
+    /// needs for `e` to be a `want`: those that give a form its value, the fields
+    /// of a struct or a variant, and the items of a list, an array or a box. None
+    /// if they are not enough to make it a `want`.
+    fn parts<'e>(&self, e: &'e ir::Expr, want: &Ty) -> Vec<(&'e ir::Expr, Ty)> {
+        let ir::ExprKind::Call(call) = &e.kind else {
+            return gives(e).into_iter().map(|v| (v, want.clone())).collect();
+        };
+        let (Ty::Adt(adt, wanted), Ty::Adt(of, built)) = (want, &e.ty) else {
+            return Vec::new();
+        };
+        let (ir::Callee::Fn(callee), None) = (&call.callee, &call.copy) else {
+            return Vec::new();
+        };
+        // a type argument that is written in the call says what its values are
+        let before = |v: &ir::Expr| Span {
+            end: v.span.start,
+            ..e.span
+        };
+        let written = |(_, v): &(usize, ir::Expr)| self.src(before(v)).contains('[');
+        if adt != of || call.args.first().is_none_or(written) {
+            return Vec::new();
+        }
+        let fit = |k: usize| ty::fits_arg(&built[k], &wanted[k], &self.traits);
+        let values = call.args.iter().map(|(_, v)| v);
+        match callee {
+            ir::FnRef::Ctor { variant, .. } => {
+                let info = &self.adts[adt];
+                let fields = &info.variants[variant.unwrap_or(0)].fields;
+                let types = call.args.iter().map(|(i, _)| fields[*i].ty.clone());
+                let types: Vec<Ty> = types.collect();
+                // what no field says is as the call has it
+                let said = lookup::settles(&types, &info.params, &self.traits);
+                let mut params = info.params.iter().enumerate();
+                if !params.all(|(k, p)| said.contains(p) || fit(k)) {
+                    return Vec::new();
+                }
+                let s = info.params.iter().copied().zip(wanted.iter().cloned());
+                let s: ty::Subst = s.collect();
+                values.zip(types.iter().map(|t| t.subst(&s))).collect()
+            }
+            ir::FnRef::Builtin { id, .. } if matches!(id.name(), "list" | "array" | "box") => {
+                let item = wanted[0].as_ty().filter(|_| (1..wanted.len()).all(fit));
+                let each = |item: &Ty| values.map(|v| (v, item.clone())).collect();
+                item.map_or(Vec::new(), each)
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -1801,37 +1855,44 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The bare variants that give some values, if the values fit `want` once each
-    /// is called, and not before.
-    fn lacking_calls<'e>(&self, values: &[&'e ir::Expr], want: &Ty) -> Vec<(&'e ir::Expr, Bare)> {
+    /// The bare variants that some values are from, each with the type that is
+    /// wanted there, if each value fits the type beside it once those are called,
+    /// and not before.
+    fn lacking_calls<'e>(&self, values: &[(&'e ir::Expr, Ty)]) -> Vec<(&'e ir::Expr, Bare, Ty)> {
         let mut bare = Vec::new();
-        if !values.iter().all(|v| self.fits_called(v, want, &mut bare)) {
+        if !values
+            .iter()
+            .all(|(v, want)| self.fits_called(v, want, &mut bare))
+        {
             bare.clear();
         }
         bare
     }
 
-    /// Whether a value fits `want` once each bare variant that gives it is called.
-    /// Those are put in `bare`.
+    /// Whether a value fits `want` once each bare variant that it is from is
+    /// called. Those are put in `bare`.
     fn fits_called<'e>(
         &self,
         e: &'e ir::Expr,
         want: &Ty,
-        bare: &mut Vec<(&'e ir::Expr, Bare)>,
+        bare: &mut Vec<(&'e ir::Expr, Bare, Ty)>,
     ) -> bool {
         if ty::fits(&e.ty, want, &self.traits) {
             return true;
         }
         if let Some(variant) = self.bare_variant(e) {
             let fits = self.call_fits(&variant, want);
-            bare.push((e, variant));
+            bare.push((e, variant, want.clone()));
             return fits;
         }
-        let values = gives(e);
-        !values.is_empty() && values.iter().all(|v| self.fits_called(v, want, bare))
+        let parts = self.parts(e, want);
+        !parts.is_empty()
+            && parts
+                .iter()
+                .all(|(v, want)| self.fits_called(v, want, bare))
     }
 
-    /// Says of the bare variants that give `e`'s value, each reported for a
+    /// Says of the bare variants that `e` is from, each reported for a
     /// missing type argument, that they lack their call, now that a value of type
     /// `want` is known to be wanted (`#uncalled_variant`). Each keeps its report,
     /// with that category and message.
@@ -1849,8 +1910,8 @@ impl<'a> Checker<'a> {
             let message = self.call_wanted(e, &bare, want, &KnownBy::Place);
             self.diags[i] = Diagnostic::error(category::UNCALLED_VARIANT, e.span, message);
         }
-        for value in gives(e) {
-            self.name_calls(value, want);
+        for (value, want) in self.parts(e, want) {
+            self.name_calls(value, &want);
         }
     }
 

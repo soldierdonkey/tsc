@@ -967,6 +967,8 @@ const VARIANTS: &str = "(enum W Fist Sword Bow |d : f64|)
 (define orr = {fn [forall T] |x : [Option T] d : T -> T| d})
 (define mk = {fn [forall T] |f : [-> T] -> T| (f)})
 (define xs = (list 1 2))
+(define ws = (list w))
+(struct [St2 T] |o : [Option T]|)
 (define half = {fn [forall T] |x : [Tw u8 T] -> Unit| ()})
 (define three = {fn [forall T] |x : T y : T z : T -> Unit| ()})
 (define tl = {fn [forall T] |x : T y : [List T] z : T -> Unit| ()})
@@ -1203,6 +1205,7 @@ fn a_bare_variant_where_its_call_is_not_what_is_missing() {
         "(define a = {fn |-> Unit| (do Option.None ())})",
         "(define a = (do (print \"x\") Option.None))",
         "(define a = (Option.Some Option.None))",
+        "(define a = (Pair Option.None 1))",
         "(define a = (list Option.None))",
         "(define a : [-> [Option i32]] = Option.None)",
         "(define a = (mk Option.None))",
@@ -1587,6 +1590,90 @@ fn a_name_that_stands_for_a_bare_variant_is_uncalled() {
     check("(define f = W.Fist) (define a : i32 = f)", &[number]);
     let param = "(type_mismatch): expected a W for the fn's output, found a [-> W]";
     check("(define a = {fn |f : [-> W] -> W| f})", &[param]);
+}
+
+#[test]
+fn a_bare_variant_that_a_values_type_is_from_is_uncalled() {
+    // #uncalled_variant: a field of a struct or a variant, or an item of a list,
+    // says the type of the whole (#settled_by_arguments), so its call is what is
+    // missing where another type is expected of that
+    let w = ", a [-> W], where a W is expected";
+    let option = ", a [-> [Option i32]], where an [Option i32] is expected";
+    let none = |place| (place, "Option.None", option, "(Option.None [i32])", "");
+    let fist = |place, says| (place, "W.Fist", says, "(W.Fist)", "");
+    assert_uncalled(&[
+        fist("(define a : [Option W] = (Option.Some @))", w),
+        fist("(define a : [Option W] = (Option.Some value = (do @)))", w),
+        fist(
+            "(define a = {fn |-> [Option W]| (if c (Option.Some @) (Option.None [W]))})",
+            w,
+        ),
+        fist("(define a : [Pair i32 W] = (Pair 1 @))", w),
+        fist("(define a : [List W] = (list @ @))", w),
+        fist("(define a : [Array W 2] = (array w @))", "; T is W from w"),
+        fist("(define a : [Array W 2] = (array @ @))", w),
+        fist("(define a : [Box W] = (box @))", w),
+        fist(
+            "(define a : [List [Pair i32 W]] = (list (Pair 1 @) (Pair 2 @)))",
+            w,
+        ),
+        fist("(define a : [St2 W] = (St2 o = (Option.Some @)))", w),
+        fist(
+            "(define a = (two (Option.Some w) (Option.Some @)))",
+            "; T is [Option W] from (Option.Some w)",
+        ),
+        fist(
+            "(define a = (list (Pair 1 w) (Pair 2 @)))",
+            "; T is [Pair i32 W] from (Pair 1 w)",
+        ),
+        fist("(define a = (if c (Pair 1 w) (Pair 1 @)))", ""),
+        none("(define a : [Option [Option i32]] = (Option.Some @))"),
+        none("(define a : [List [Option i32]] = (list @))"),
+        none("(define a : [Pair [Option i32] W] = (Pair @ w))"),
+        none("(define a = (list (Option.Some o) (Option.Some @)))"),
+    ]);
+    let check = |item: &str, want: &[&str]| {
+        let got = reports_of_each(&[item.to_string()]);
+        assert_eq!(got[0], want, "{item}");
+    };
+    // a form around such a value has its own bracket
+    let uncalled = "(uncalled_variant): W.Fist is a constructor, a [-> W], where a W is expected; write (W.Fist)";
+    let bracket =
+        |given: &str| format!("(bracket): the do gives {given}, not a function; write it in ( )");
+    check(
+        "(define a : [Option W] = {do (Option.Some W.Fist)})",
+        &[&bracket("an [Option [-> W]]"), uncalled],
+    );
+    check(
+        "(define a : [Option W] = (Option.Some {do W.Fist}))",
+        &[&bracket("a W"), uncalled],
+    );
+    // the call is not all that is missing
+    let whole = |want: &str, found: &str| {
+        format!("(type_mismatch): expected a {want} for the define's annotation, found a {found}")
+    };
+    check(
+        "(define a : [Pair string W] = (Pair 1 W.Fist))",
+        &[&whole("[Pair string W]", "[Pair i32 [-> W]]")],
+    );
+    check(
+        "(define a : [List W] = (list W.Fist {fn |-> W| w}))",
+        &[&whole("[List W]", "[List [-> W]]")],
+    );
+    check(
+        "(define a : [List W] = (list [[-> W]] W.Fist))",
+        &[&whole("[List W]", "[List [-> W]]")],
+    );
+    let array = "(type_mismatch): expected an [Array W 3] for the define's annotation, found an [Array [-> W] 1]";
+    check("(define a : [Array W 3] = (array W.Fist))", &[array]);
+    // a function is what it should be
+    for item in [
+        "(define a : [Option [-> W]] = (Option.Some W.Fist))",
+        "(define a : [List [-> W]] = (list W.Fist W.Sword))",
+        "(define a = (Pair W.Fist 1))",
+    ] {
+        check(item, &[]);
+    }
 }
 
 #[test]
