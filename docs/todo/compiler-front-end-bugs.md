@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 35/39 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 36/39 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -1512,7 +1512,7 @@ One commit or a few for each, with a test that fails before the fix.
       And three decisions of 2026-12-24: the reason at
       `#supertrait_bare_parameters`, "not a fn literal" at
       `#define_dependencies`, and the exception at `#shadowing`.
-- [ ] [Advice that only an uncalled variant
+- [x] [Advice that only an uncalled variant
       suggests](#advice-that-only-an-uncalled-variant-suggests), and the
       sentence at `#uncalled_variant` on which bare variants it covers, as
       [decided](#decisions).
@@ -1545,8 +1545,8 @@ One commit or a few for each, with a test that fails before the fix.
 - `spec/types.tscd`, for the kinds in a forall list
 - `spec/declarations.tscd`, for a default that builds its own type, for an
   alias in an impl's input, for an alias's forall list, for a value that an
-  alias hides, for an alias that its own bounds do not reach, and for what may
-  not be named Lt or Le
+  alias hides, for an alias that its own bounds do not reach, for what may not
+  be named Lt or Le, and for which bare variants are `uncalled_variant`
 - `spec/canonical-text.tscd`, for a fn in a generic type's default, and for a fn
   whose type holds a generic one
 - `spec/value-parameters.tscd`, for nested value arguments in a pattern, literal

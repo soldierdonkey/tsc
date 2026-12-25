@@ -505,6 +505,17 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 ;   type argument (#unsettled_type_parameter), as for a bare Option.None.
 ;   Where no type is expected, that error stays, since a bare variant is a
 ;   value there (#fieldless_variant_call).
+;   The type must be expected of the variant itself, also as the value of a
+;   do, a branch or an arm, or as a field or an item of a value whose type is
+;   expected, as in (Option.Some Weapon.Fist) for an [Option Weapon]. If
+;   not, what stands beside it must settle the type: another argument, a
+;   ..source, or the other branch or arms. Anywhere else the error is the one
+;   for that place. Where a Weapon is expected, (pass Weapon.Fist) with
+;   pass : [[forall T] T -> T] does not fit, since T is a [-> Weapon], and
+;   neither does (match Weapon.Fist g => g), since g is one. In
+;   (== Weapon.Fist Weapon.Fist), two functions are compared.
+;   why: anywhere else the compiler would have to guess that the variant is
+;   wrong, and not the annotation
 ;   The error:
 ;   - names the variant, its constructor's type and the type expected;
 ;   - suggests the call, with the type arguments it needs, read off the
@@ -515,7 +526,7 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 ;     is written. One that only another such variant gives is named the same
 ;     way: in (list Option.None (Option.Some Weapon.Fist)), write
 ;     (Option.None [T]), since a Weapon may be meant, not a [-> Weapon];
-;   - when the constructor reached that place through a binding, as in
+;   - when the constructor reached that place through a let or a define, as in
 ;     (let f = Weapon.Fist), also points at the binding, and suggests the
 ;     call there too if every use of the name needs it. It does not where the
 ;     binding has an annotation, which the call would not fit.
@@ -547,6 +558,13 @@ Weapon.Fist                                   ; type: [-> Weapon]               
 (let none : [Option i32] = Option.None)       ; error: uncalled_variant; write (Option.None [i32])  [#uncalled_variant]
 (let nothing = Option.None)                   ; error: nothing settles T; write Option.None [T]  [#uncalled_variant]
 (list Option.None (Option.Some Weapon.Fist))  ; error: uncalled_variant; write (Option.None [T])  [#uncalled_variant]
+(let some_fist : [Option Weapon] = (Option.Some Weapon.Fist))
+    ; error: uncalled_variant; write (Weapon.Fist)  [#uncalled_variant]
+(define pass = {fn [forall T] |x : T -> T| x})
+(let passed : Weapon = (pass Weapon.Fist))    ; error: expected a Weapon, found a [-> Weapon]  [#uncalled_variant]
+(define matched = {fn |-> Weapon| (match Weapon.Fist g => g)})
+    ; error: expected a Weapon, found a [-> Weapon]  [#uncalled_variant]
+(== Weapon.Fist Weapon.Fist)                  ; error: functions cannot be compared  [#uncalled_variant]
 (let f = Weapon.Fist)                         ; f : [-> Weapon]; no error here
 (let w : Weapon = f)
     ; error: uncalled_variant; f is Weapon.Fist, bound without a call;
