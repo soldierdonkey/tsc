@@ -52,7 +52,7 @@ only the spec has to say.
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | Fixed: the message was wrong | `typeck/lookup.rs`, `output_source`; `typeck/call.rs`, `apply` and `list_call` |
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | Fixed: one mistake had two reports, also in other calls | `ty.rs`, `GArg::subst`; `typeck/call.rs`, `apply`; `typeck/lookup.rs`, `prove_open` |
 | [A second report for a branch, a bracket or a signature](#a-second-report-for-a-branch-a-bracket-or-a-signature) | Fixed: one mistake had two or three reports | `typeck/expr.rs`, `fitting`; `typeck/mod.rs`, `take_back_bracket`, `check_bracket`, `fn_sig` and `declare_param` |
-| [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | Fixed: the category and the message were wrong | `typeck/mod.rs`, `name_calls`, `surely` and `report_calls`; `typeck/call.rs`, `apply` and `list_call`; `typeck/pat.rs`, `compare_pat` |
+| [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | Fixed: the category and the message were wrong | `typeck/mod.rs`, `name_calls`, `without_ctors` and `report_calls`; `typeck/call.rs`, `apply` and `list_call`; `typeck/pat.rs`, `compare_pat` |
 | [A supertrait that names no parameter](#a-supertrait-that-names-no-parameter) | Fixed: it was accepted, and no rule allowed it | `typeck/mod.rs`, `names_one`; `typeck/items.rs`, `bare_supertrait` |
 | [A local or a type parameter named Lt or Le](#a-local-or-a-type-parameter-named-lt-or-le) | Fixed: it was accepted, and hid the bound | `resolve.rs`, `bind` and `bound` |
 | [Other brackets that add nothing in a type](#other-brackets-that-add-nothing-in-a-type) | Fixed: they were accepted, and no rule allowed them | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs`, `no_brackets`, `lower_ty_opt` and `lower_val` |
@@ -61,7 +61,7 @@ only the spec has to say.
 | [Type arguments for a parameter of a generic type](#type-arguments-for-a-parameter-of-a-generic-type) | Right, and the spec says so now | none |
 | [The names in a type argument](#the-names-in-a-type-argument) | A temporary choice, and an open question of the spec now | none |
 | [An entry that needs an expression in a bound](#an-entry-that-needs-an-expression-in-a-bound) | Refused by the rule, and an open question of the spec now | none |
-| [Advice that only an uncalled variant suggests](#advice-that-only-an-uncalled-variant-suggests) | Fixed: it named a type that most likely nobody meant | `typeck/mod.rs`, `surely` and `name_call`; `typeck/call.rs`, `apply` and `list_call` |
+| [Advice that only an uncalled variant suggests](#advice-that-only-an-uncalled-variant-suggests) | Fixed: it named a type that most likely nobody meant | `typeck/mod.rs`, `without_ctors` and `name_call`; `typeck/call.rs`, `apply` and `list_call` |
 
 ### A generic fn literal called where it is written
 
@@ -1367,11 +1367,11 @@ rare kind of call that advice does not compile, and no report says so:
 
 As [decided](#decisions), the advice names the parameter there, `(Option.None
 [T])`, and so does the one for the type arguments of a call, "write Two.One [A]
-[B]". A written type or a called value still says the type. For that, the
-checker keeps the type of a call, and of what a name is bound to, without what
-only such a variant says (`Checker::surely`). What worked out the doubt from the other reports in the
-item is gone (`Doubt`, `doubts` and `settle_doubts`, and the second message in
-`apply` and `name_call`).
+[B]". The type alone decides (`Checker::without_ctors`): a `[-> W]` is left out
+where only a value says it, also a function that is meant, if W is an enum that
+has a variant with no fields. A type that is written still counts. What worked
+out the doubt from the other reports in the item is gone (`Doubt`, `doubts` and
+`settle_doubts`, and the second message in `apply` and `name_call`).
 
 ### A prefix with a prelude name
 
@@ -2624,27 +2624,16 @@ None.
   written in the call, or through another call, such as `(pick Option.None
   W.Fist)` with `|x : [Option T] v : T r : T -> T|`.
 - 2026-12-25, such a variant where no type from further out reaches it: as
-  [decided](#decisions), what only an uncalled variant says is left to the
-  reader, `(Option.None [T])`, whether or not anything else is wrong. The same
-  goes for the type arguments of a call that leaves one open, "write Two.One [A]
-  [B]", and for one that a bound works out from such a variant. Inferred: a name
-  that is bound to a bare variant counts as one, with an annotation too (mirrors
-  the third point of `#uncalled_variant`). So does one inside a value or an
-  argument, `(Option.Some W.Fist)` or `(same W.Fist)` with `|x : T -> T|`, as
-  far as the type comes from it: `(Tw.Y a = W.Fist b = mkw)` with `mkw : [-> W]`
-  still says what B is. And so does a name that a let or a define with no
-  annotation, or a pattern, binds to such a value: `(let v = {do W.Fist})`,
-  `(define v = (Option.Some W.Fist))` or `(match W.Fist g => ...)`. Any other
-  value says its type, also a call of a function that is declared to give a `[->
-  W]`. So does W.Fist where a function is wanted, for `|f : [-> T]|`: it is
-  right there without its call. A value that is reported since it disagrees with
-  one before it says nothing.
-- 2026-12-25, where that advice says less than it could: Inferred: it is never
-  false, so these are left alone. A pattern, or the field of a name, does not
-  tell the parts of a value apart: in `(match (Pair W.Fist mkw) (Pair g h) =>
-  (St o = Option.None n = h))` the advice is `(Option.None [T])`, though h is
-  mkw. And W.Fist inside a value for an `[Option [-> T]]` does not say what T is
-  if another type argument of the call is a function's.
+  [decided](#decisions), a `[-> W]` that only a value beside it says, or the
+  source of a copy, is left to the reader, `(Option.None [T])`, whether or not
+  anything else is wrong. The same goes for the type arguments of a call that
+  leaves one open, "write Two.One [A] [B]", and for a `[-> W]` that a bound
+  works out. Each type argument counts by itself, so `(Tw.Y a = W.Fist b = 1)`
+  still says that B is i32. Inferred: a function that gives a struct says its
+  type, also a struct with no fields (mirrors `#uncalled_variant`, which is
+  about enums). Where a function is wanted, for `|f : [-> T]|`, W.Fist says that
+  T is W: it is right there without its call. A value that is reported since it
+  disagrees with one before it says nothing.
 - 2026-12-25, a name that is bound to a bare variant: Inferred: the report says
   that the call may be written at the binding only if every use of the name in
   the program needs it, since any other may want the function. It never does
@@ -2666,8 +2655,9 @@ None.
   is a `[G W]`: Inferred: it is `uncalled_variant`, since the source says every
   type argument (`#copy_source`) and the call is what is missing. For a variant
   that also lacks its type argument, the source says that one, whatever the
-  other fields are, unless a type from further out says another. Where the call
-  would not fit, the report on the source stays.
+  other fields are, unless a type from further out says another or it is a `[->
+  W]` (the note on where no such type reaches it). Where the call would not fit,
+  the report on the source stays.
 - 2026-12-25, places of a bare variant that are left alone. No type is expected
   in the first three:
   - The subject of a match, `(match W.Fist (W.Fist) => 1 _ => 2)`: "the value is

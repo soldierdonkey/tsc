@@ -2528,9 +2528,9 @@ fn an_open_variant_beside_a_bare_one_has_the_type_from_outside() {
 
 #[test]
 fn a_suggested_type_argument_does_not_come_from_a_mistake() {
-    // #uncalled_variant: a bare variant does not say what the variant beside it
-    // needs, since it may lack its call. Each report that suggests something is
-    // shown by that alone
+    // #uncalled_variant: the type of a bare variant does not say what the variant
+    // beside it needs, since it may lack its call. Each report that suggests
+    // something is shown by that alone
     let shown = |r: &String| {
         let suggested = r.split_once("; write ").map(|(_, call)| call.to_string());
         let suggested = suggested.filter(|call| !call.starts_with("it in"));
@@ -2638,22 +2638,9 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
             "(define a = (St o = Option.None n = {same W.Fist}))",
             &["(Option.None [T])"],
         ),
-        // through a name that is bound to it
+        // through a name for it, or for a value with it
         (
             "(define a = (do (let f = W.Fist) (St o = Option.None n = f)))",
-            &["(Option.None [T])"],
-        ),
-        // or to a value with it, by a let, a define or a pattern
-        (
-            "(define a = (do (let v = {do W.Fist}) (St o = Option.None n = v)))",
-            &["(Option.None [T])"],
-        ),
-        (
-            "(define a = (do (let v = (Tw.Y a = W.Fist b = mkw)) (list Tw.X v)))",
-            &["(Tw.X [A] [-> W])"],
-        ),
-        (
-            "(define a = (do (let v = (Pair (Option.Some W.Fist) 1)) (list Option.None v.first)))",
             &["(Option.None [T])"],
         ),
         (
@@ -2661,12 +2648,25 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
             &["(Option.None [T])"],
         ),
         (
-            "(define a = (match W.Fist g => (St o = Option.None n = g)))",
+            "(define a = (match (Pair (Option.Some W.Fist) 1) (Pair g _) => (list Option.None g)))",
+            &["(Option.None [T])"],
+        ),
+        // through the source of a copy, whatever else is wrong
+        (
+            "(define a = (St ..sf o = Option.None))",
             &["(Option.None [T])"],
         ),
         (
-            "(define a = (match (Pair (Option.Some W.Fist) 1) (Pair g _) => (list Option.None g)))",
-            &["(Option.None [T])"],
+            "(define a = (eqs1 (St ..sf o = Option.None)))",
+            &["(Option.None [T])", "functions cannot be compared"],
+        ),
+        (
+            "(define a = (St ..sf o = Option.None n = w))",
+            &["(Option.None [T])", "sf is a [St [-> W]], not a [St W]"],
+        ),
+        (
+            "(define a = (St ..sw o = Option.None))",
+            &["(Option.None [W])"],
         ),
         // for each part of the type by itself
         (
@@ -2674,8 +2674,8 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
             &["(Tw.X [A] [i32])"],
         ),
         (
-            "(define a = (list Tw.X (Tw.Y a = W.Fist b = mkw)))",
-            &["(Tw.X [A] [-> W])"],
+            "(define a = (match (Pair W.Fist mki) (Pair g h) => (list Tw.X (Tw.Y a = g b = h))))",
+            &["(Tw.X [A] [-> i32])"],
         ),
         (
             "(define a = (H o = Tw.X n = W.Fist))",
@@ -2703,6 +2703,10 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
             "(define a = {fof Option.None [i32] Option.None mkw})",
             &["(Option.None [Option i32])"],
         ),
+        (
+            "(define a = {fof2 (Option.Some W.Fist) Option.None mkw})",
+            &["(Option.None [W])"],
+        ),
         // where a bound carries the variant's type, only what comes from it is open
         (
             "(define a = (push (list (Option.Some W.Fist)) Option.None))",
@@ -2724,13 +2728,13 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
             &["(Tw.X [i32] [B])"],
         ),
         (
-            "(define a = (push (list (Tw.Y a = mkw b = W.Fist)) Tw.X))",
-            &["(Tw.X [-> W] [B])"],
+            "(define a = (push (list (Tw.Y a = mki b = W.Fist)) Tw.X))",
+            &["(Tw.X [-> i32] [B])"],
         ),
-        // also where the impl is for the function itself
+        // an impl for the function itself says another type
         (
             "(define a = (rn W.Fist Option.None))",
-            &["(Option.None [T])"],
+            &["(Option.None [W])"],
         ),
         // a value that disagrees with one before it says nothing
         (
@@ -2738,6 +2742,13 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
             &[
                 "(Option.None [T])",
                 "T is [Option [-> W]] from (Option.Some W.Fist) but [Option i32] from (Option.Some 1)",
+            ],
+        ),
+        (
+            "(define a = (tkfn (Option.Some W.Fist) {fn |x : W -> i32| 1} Option.None))",
+            &[
+                "(Option.None [T])",
+                "T is [-> W] from (Option.Some W.Fist) but i32 from {fn |x : W -> i32| 1}",
             ],
         ),
         (
@@ -2808,43 +2819,32 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
         ),
         ("(define a = (Two.One v = W.Fist))", &["Two.One [A] [B]"]),
         ("(define a = (b1 (list W.Fist)))", &["b1 [C] [T] [U]"]),
-        // a value that is no bare variant says it still, and so does a place that
-        // wants the function
+        // the type alone decides, so a function that is meant leaves it open too
         (
             "(define a = (St o = Option.None n = mkw))",
-            &["(Option.None [-> W])"],
-        ),
-        (
-            "(define a = (do (let v = {do mkw}) (St o = Option.None n = v)))",
-            &["(Option.None [-> W])"],
-        ),
-        (
-            "(define a = (match mkw g => (St o = Option.None n = g)))",
-            &["(Option.None [-> W])"],
-        ),
-        (
-            "(define a = (Pair (St o = Option.None n = mkw) nope))",
-            &["nope is not bound", "(Option.None [-> W])"],
+            &["(Option.None [T])"],
         ),
         (
             "(define a = (Pair (St o = Option.None n = {mkf 1}) nope))",
-            &["nope is not bound", "(Option.None [-> W])"],
+            &["nope is not bound", "(Option.None [T])"],
+        ),
+        ("(define a = (Two.One v = mkw))", &["Two.One [A] [B]"]),
+        // not one that gives a struct, or an enum whose variants all have fields
+        (
+            "(define a = (St o = Option.None n = Un))",
+            &["(Option.None [-> Un])"],
         ),
         (
-            "(define a = (St o = Option.None n = {takes W.Fist}))",
+            "(define a = (St o = Option.None n = {fn |-> Full| (Full.A x = 1)}))",
+            &["(Option.None [-> Full])"],
+        ),
+        // a type that is written counts, there or for a whole around it
+        (
+            "(define a : [List [Option [-> W]]] = (list Option.None (Option.Some mkw)))",
             &["(Option.None [-> W])"],
         ),
-        ("(define a = (Two.One v = mkw))", &["Two.One [-> W] [B]"]),
         (
-            "(define a = (b1 (list W.Fist mkw)))",
-            &["b1 [List [-> W]] [-> W] [U]"],
-        ),
-        (
-            "(define a = {pick Option.None W.Fist mkw})",
-            &["(Option.None [-> W])"],
-        ),
-        (
-            "(define a = (if c Option.None (if c (Option.Some W.Fist) (Option.Some mkw))))",
+            "(define a = (list [[Option [-> W]]] Option.None (Option.Some W.Fist)))",
             &["(Option.None [-> W])"],
         ),
         (
@@ -2871,7 +2871,12 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
 (impl [PartialEq W] == = {fn |x : W y : W -> bool| true})
 (define mkw = {fn |-> W| w})
 (define mkf = {fn |n : i32 -> [-> W]| mkw})
-(define takes = {fn |f : [-> W] -> [-> W]| f})
+(define mki = {fn |-> i32| 1})
+(struct Un ||)
+(enum Full A |x : i32| B |y : i32|)
+(define sf = (St o = (Option.Some W.Fist) n = W.Fist))
+(define eqs1 = {fn [forall T with [PartialEq T]] |x : [St T] -> bool| true})
+(define tkfn = {fn [forall T] |a : [Option T] f : [W -> T] o : [Option T] -> Unit| ()})
 (define same = {fn [forall T] |x : T -> T| x})
 (define e2 = {fn [forall T U with [PartialEq T]] |x : [Option T] y : T z : [Option U] -> bool| (== y y)})
 (define b1 = {fn [forall C T U with [Push C T]] |c : C -> [Option U]| (panic \"\")})
@@ -2880,6 +2885,7 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
 (impl [Runs [-> W] [Option W]] runs = {fn |f : [-> W] -> [Option W]| (Option.None [W])})
 (define oneof = {if c W.Fist W.Sword})
 (define fof = {fn [forall T U] |f : [-> T] o : [Option T] u : U -> U| u})
+(define fof2 = {fn [forall T U] |f : [Option [-> T]] o : [Option T] u : U -> U| u})
 (define rn = {fn [forall F O with [Runs F O]] |f : F o : O -> Unit| ()})";
     for (item, want) in cases {
         let t = typed(&format!("{VARIANTS}{more}\n{item}"));

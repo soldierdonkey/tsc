@@ -523,9 +523,15 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 ;     expected. An argument that the expected type leaves open is named as
 ;     the enum names it: write (Option.None [T]). The suggestion settles
 ;     nothing (#settled_by_arguments): the code compiles only once the call
-;     is written. One that only another such variant gives is named the same
-;     way: in (list Option.None (Option.Some Weapon.Fist)), write
-;     (Option.None [T]), since a Weapon may be meant, not a [-> Weapon];
+;     is written. An argument is named the same way if only a value beside
+;     the variant says it, and it is a [-> Weapon] or has one as a type
+;     argument, for any enum that has a variant with no fields: in
+;     (list Option.None (Option.Some Weapon.Fist)), write (Option.None [T]),
+;     since a Weapon may be meant. That holds where the value is another
+;     function too, as in (list Option.None (Option.Some draw)) with
+;     draw : [-> Weapon];
+;     why?: the type alone decides, so one rule covers every value, and a
+;     name for the reader to fill in is never false
 ;   - when the constructor reached that place through a let or a define, as in
 ;     (let f = Weapon.Fist), also points at the binding, and suggests the
 ;     call there too if every use of the name needs it. It does not where the
@@ -558,6 +564,10 @@ Weapon.Fist                                   ; type: [-> Weapon]               
 (let none : [Option i32] = Option.None)       ; error: uncalled_variant; write (Option.None [i32])  [#uncalled_variant]
 (let nothing = Option.None)                   ; error: nothing settles T; write Option.None [T]  [#uncalled_variant]
 (list Option.None (Option.Some Weapon.Fist))  ; error: uncalled_variant; write (Option.None [T])  [#uncalled_variant]
+(define draw = {fn |-> Weapon| bare_hands})
+(list Option.None (Option.Some draw))         ; error: uncalled_variant; write (Option.None [T])  [#uncalled_variant]
+(let draws : [List [Option [-> Weapon]]] = (list Option.None (Option.Some draw)))
+    ; error: uncalled_variant; write (Option.None [-> Weapon])  [#uncalled_variant]
 (let some_fist : [Option Weapon] = (Option.Some Weapon.Fist))
     ; error: uncalled_variant; write (Weapon.Fist)  [#uncalled_variant]
 (define pass = {fn [forall T] |x : T -> T| x})

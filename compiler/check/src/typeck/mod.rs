@@ -135,7 +135,6 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         forms: HashMap::new(),
         spare_brackets: HashMap::new(),
         open_calls: HashMap::new(),
-        sure_types: HashMap::new(),
         bound_to: RefCell::new(HashMap::new()),
         disagree: HashSet::new(),
         calls_of_bound: Vec::new(),
@@ -361,10 +360,6 @@ pub(crate) struct Checker<'a> {
     spare_brackets: HashMap<Span, String>,
     /// The bare variants that have that error ([`Checker::name_calls`]).
     open_calls: HashMap<Span, OpenCall>,
-    /// The type of each call that has a function's type as a type argument, but for
-    /// what only an uncalled variant in it says ([`Checker::surely`]). The same for
-    /// each name that is bound to a value, by the span of the name there.
-    sure_types: HashMap<Span, Ty>,
     /// The bare variant that each define is bound to, by itself or through others,
     /// if it is, for those asked about ([`Checker::bound_variant`]).
     bound_to: RefCell<HashMap<ItemId, Option<Rc<str>>>>,
@@ -535,8 +530,6 @@ impl<'a> Checker<'a> {
         let ir = self.in_fresh_ctx(module, |c| c.define_value(id, value, None));
         self.define_stack.pop();
         let t = ir.ty.clone();
-        let sure = self.surely(&ir);
-        self.sure_types.insert(self.res.item(id).span, sure);
         if !matches!(self.define_state.get(&id), Some(DefState::Done(_))) {
             self.define_state.insert(id, DefState::Done(t.clone()));
         }
@@ -2137,38 +2130,33 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// What some values that are of one type say that it is.
-    fn said_by<'e>(&self, values: impl IntoIterator<Item = &'e ir::Expr>) -> Ty {
-        let says = values.into_iter().map(|v| self.surely(v));
-        says.fold(Ty::Error, |said, t| self.over(&said, &t))
+    /// A type that some values say, for advice to name: with an error type in place
+    /// of each `[-> W]` for an enum W that has a variant with no fields. Such a value
+    /// may be that variant without its call (`#uncalled_variant`). It may be a
+    /// function that is meant too, but the type alone decides.
+    fn without_ctors(&self, t: &Ty) -> Ty {
+        let has_fieldless = |of: &Adt| {
+            let info = self.adts.get(of).filter(|info| info.is_enum);
+            info.is_some_and(|info| info.variants.iter().any(|v| v.fields.is_empty()))
+        };
+        match t {
+            Ty::Fn(f) if f.params.is_empty() => match &f.output {
+                Ty::Adt(of, _) if has_fieldless(of) => Ty::Error,
+                _ => t.clone(),
+            },
+            Ty::Adt(adt, args) => Ty::Adt(
+                *adt,
+                args.iter().map(|a| self.without_ctors_arg(a)).collect(),
+            ),
+            _ => t.clone(),
+        }
     }
 
-    /// The type of `e`, but for what only an uncalled variant in it says: a value of
-    /// that variant's own type may be meant (`#uncalled_variant`). A value that is
-    /// reported since it disagrees with one before it says nothing.
-    fn surely(&self, e: &ir::Expr) -> Ty {
-        if self.disagree.contains(&e.span) {
-            return Ty::Error;
+    fn without_ctors_arg(&self, a: &GArg) -> GArg {
+        match a {
+            GArg::Ty(t) => GArg::Ty(self.without_ctors(t)),
+            GArg::Val(_) => a.clone(),
         }
-        if !call::holds_fn(&e.ty) {
-            return e.ty.clone();
-        }
-        let values = gives(e);
-        if !values.is_empty() {
-            return self.said_by(values);
-        }
-        if self.bare_variant(e).is_some() {
-            return Ty::Error;
-        }
-        let from = match &e.kind {
-            ir::ExprKind::Local(l) => self.res.local(*l).span,
-            ir::ExprKind::Global(id) => self.res.item(*id).span,
-            ir::ExprKind::Field { value, .. } if self.surely(value) != value.ty => {
-                return ty::outline(&e.ty);
-            }
-            _ => e.span,
-        };
-        self.sure_types.get(&from).unwrap_or(&e.ty).clone()
     }
 
     /// The message for a bare variant where a value of type `want` is wanted,
