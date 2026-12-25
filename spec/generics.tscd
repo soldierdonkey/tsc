@@ -434,6 +434,15 @@ Option.Some [i32]            ; type: [i32 -> [Option i32]]                      
 ;   without its type arguments, so that the function receiving it gives
 ;   them? Its parameter would need a type such as [[forall T] T -> T].
 ;   Today every use needs them (#unsettled_type_parameter).
+;   A parameter, a field or a name that a pattern binds can have such a type
+;   already (#generic_function_type). Until this is settled, it can only be
+;   called: with a parameter g : [[forall T] T -> T], (g 1_u8) is fine. To
+;   pass g on is an error, and so is (g [u8] 1), though type arguments may
+;   follow the name of any other generic function (#type_argument_order).
+;   A function that takes such a g never runs, since no generic function can
+;   be passed for it.
+;   Where else a generic function could be used without its type arguments
+;   is in the todo docs/todo/generics-loosen-generic-functions.md.
 ; - #open_variadic_functions Are variadic functions allowed? Will the useer
 ;   be allowed to define their own?
 ;   Built-in product types longer than Pair wait on
