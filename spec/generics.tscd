@@ -259,13 +259,15 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;   [u32 -> u32], [4].
 ; - #no_bracketed_names Where a type is expected, one that takes no type
 ;   arguments is its name alone: x : u32, never x : [u32]. That holds for
-;   built-in types, structs, enums, aliases and type parameters, and inside
-;   another type: [List u32], never [List [u32]].
+;   built-in types, structs, enums, aliases and type parameters. It holds
+;   inside another type too, [List u32] and never [List [u32]], and in a
+;   bound or an impl's header: [Shape T], never [Shape [T]].
 ;   - A type with type arguments has one pair of [ ], and so has a function
 ;     type: [List u32], never [[List u32]], and [u32 -> u32], never
 ;     [[u32 -> u32]].
-;   - A value argument inside a type has none (#value_argument_forms), and
-;     neither has an operand in it: [Array u32 4], never [Array u32 [4]].
+;   - A value argument in these places has none (#value_argument_forms), and
+;     neither has an operand in it: [Array u32 4], never [Array u32 [4]], and
+;     [Lt 0 N], never [Lt [0] N].
 ;   - The [ ] after a name are not part of the type or value argument in
 ;     them, so (list [u32] 7) is fine, and (list [[u32]] 7) and
 ;     (fill [[4]] 7) are errors. A type that has [ ] of its own may stand in
@@ -378,6 +380,8 @@ first_or [i32]                     ; type: [[List i32] i32 -> i32]             [
     ; error: the brackets around [u32 -> u32] add nothing; write [u32 -> u32]  [#no_bracketed_names]
 (let four : [Array u32 [4]] = (fill [4] 7_u32))
     ; error: the brackets around 4 add nothing; write 4  [#no_bracketed_names]
+{fn [forall (N : usize) with [Lt [0] N]] |xs : [Array u32 N] -> u32| (head xs)}
+    ; error: the brackets around 0 add nothing; write 0  [#no_bracketed_names]
 (list [[u32]] 7)
     ; error: the outer [ ] hold the type argument, and u32 takes none  [#no_bracketed_names]
 (fill [[4]] 7)
