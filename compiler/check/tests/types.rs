@@ -2665,6 +2665,35 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
             "(define a = (b2 (list W.Fist) Option.None))",
             &["(Option.None [T])"],
         ),
+        // where a bound carries the variant's type, only what comes from it is open
+        (
+            "(define a = (push (list (Option.Some W.Fist)) Option.None))",
+            &["(Option.None [T])"],
+        ),
+        (
+            "(define a : [List [Option W]] = (push (list (Option.Some W.Fist)) Option.None))",
+            &[
+                "expected a [List [Option W]] for the define's annotation, found a [List [Option [-> W]]]",
+                "(Option.None [T])",
+            ],
+        ),
+        (
+            "(define a = (list Option.None (unbox (box (Option.Some W.Fist)))))",
+            &["(Option.None [T])"],
+        ),
+        (
+            "(define a = (push (list (Tw.Y a = 1 b = W.Fist)) Tw.X))",
+            &["(Tw.X [i32] [B])"],
+        ),
+        (
+            "(define a = (push (list (Tw.Y a = mkw b = W.Fist)) Tw.X))",
+            &["(Tw.X [-> W] [B])"],
+        ),
+        // also where the impl is for the function itself
+        (
+            "(define a = (rn W.Fist Option.None))",
+            &["(Option.None [T])"],
+        ),
         // beside another mistake too
         (
             "(define a : W = (pick Option.None W.Fist))",
@@ -2756,7 +2785,10 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
 (define same = {fn [forall T] |x : T -> T| x})
 (define e2 = {fn [forall T U with [PartialEq T]] |x : [Option T] y : T z : [Option U] -> bool| (== y y)})
 (define b1 = {fn [forall C T U with [Push C T]] |c : C -> [Option U]| (panic \"\")})
-(define b2 = {fn [forall C T with [Push C T]] |c : C o : [Option T] -> C| c})";
+(define b2 = {fn [forall C T with [Push C T]] |c : C o : [Option T] -> C| c})
+(trait [Runs F O] given F runs : [F -> O])
+(impl [Runs [-> W] [Option W]] runs = {fn |f : [-> W] -> [Option W]| (Option.None [W])})
+(define rn = {fn [forall F O with [Runs F O]] |f : F o : O -> Unit| ()})";
     for (item, want) in cases {
         let t = typed(&format!("{VARIANTS}{more}\n{item}"));
         let mut got: Vec<String> = t.reports.iter().map(shown).collect();

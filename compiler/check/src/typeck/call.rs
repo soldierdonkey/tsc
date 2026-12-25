@@ -1052,18 +1052,32 @@ impl<'a> Checker<'a> {
         }
         // the bounds are proved at what is known, without the error types
         let known = s.clone();
-        // the same, without what only an uncalled variant says, or a bound from that
-        let mut sure = known.clone();
-        let mut said = Subst::new();
+        // the same, with an error type for what only an uncalled variant says, or a
+        // bound from that
+        let mut said = known.clone();
         let has_fn = known.values().any(of_fn);
         if has_fn {
+            said = given_s;
             for (pi, v, _) in &irs {
                 let (pty, says) = (&sig.params[*pi], self.surely(v));
                 let _ = ty::match_ty(pty, &says, &varset, &mut said, &self.traits);
             }
-            sure.retain(|p, a| !varset.contains(p) || said.get(p) == Some(a));
-            self.settle_by_bounds(&sig.bounds, &mut sure, &vars);
+            // for the bounds that is a type of which nothing is known, so an impl
+            // for any type still gives the rest
+            let any = self.params.add("_", Kind::Type);
+            for a in said.values_mut() {
+                *a = ty::fill_with(a, &any.arg());
+            }
+            self.settle_by_bounds(&sig.bounds, &mut said, &vars);
+            let error = Subst::from([(any, GArg::Ty(Ty::Error))]);
+            let says = |(p, a): (&ParamId, &GArg)| match said.get(p) {
+                Some(says) => (*p, says.subst(&error)),
+                None => (*p, ty::outline(a)),
+            };
+            said = known.iter().map(says).collect();
         }
+        let mut sure = said.clone();
+        sure.retain(|p, a| known.get(p) == Some(a));
         sure.extend(by_source.into_iter().filter(|(_, a)| !a.has_error()));
         for p in open.missing.iter().chain(&open.failed) {
             s.insert(*p, GArg::Ty(Ty::Error));

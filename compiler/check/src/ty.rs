@@ -884,9 +884,9 @@ pub fn expression_in_bound(t: &Ty) -> Option<Val> {
 /// An argument of a bound or of an impl's header with an error type in place
 /// of each expression, which has a report.
 pub fn without_expressions(a: &GArg) -> GArg {
-    map_vals(a, |v| match v.is_atom() {
-        true => GArg::Val(v.clone()),
-        false => GArg::Ty(Ty::Error),
+    map_args(a, &|a| match a {
+        GArg::Val(v) if !v.is_atom() => Some(GArg::Ty(Ty::Error)),
+        _ => None,
     })
 }
 
@@ -894,12 +894,28 @@ pub fn without_expressions(a: &GArg) -> GArg {
 /// does not fit its kind. There are many ways to write such a value, as it has
 /// no normal form. It is only for comparing.
 pub fn computed(a: &GArg) -> GArg {
-    map_vals(a, |v| {
-        GArg::Val(match v.number() {
-            Some(n) if n < 0 => Val::Op(ValOp::Sub, vec![Val::Nat(0), nat(-n)]),
-            Some(n) => nat(n),
-            None => v.clone(),
-        })
+    map_args(a, &|a| match a {
+        GArg::Val(v) => v.number().map(|n| {
+            GArg::Val(match n < 0 {
+                true => Val::Op(ValOp::Sub, vec![Val::Nat(0), nat(-n)]),
+                false => nat(n),
+            })
+        }),
+        GArg::Ty(_) => None,
+    })
+}
+
+/// A type or value argument with `by` in place of each error type in it.
+pub fn fill_with(a: &GArg, by: &GArg) -> GArg {
+    map_args(a, &|a| matches!(a, GArg::Ty(Ty::Error)).then(|| by.clone()))
+}
+
+/// The structs and enums with type arguments that a type or value argument is
+/// made of, with an error type in place of all else.
+pub fn outline(a: &GArg) -> GArg {
+    map_args(a, &|a| match a {
+        GArg::Ty(Ty::Adt(_, args)) if !args.is_empty() => None,
+        _ => Some(GArg::Ty(Ty::Error)),
     })
 }
 
@@ -907,12 +923,15 @@ fn nat(n: i128) -> Val {
     Val::Nat(u64::try_from(n).unwrap_or(u64::MAX))
 }
 
-/// An argument with `f` of each value argument in it.
-fn map_vals(a: &GArg, f: fn(&Val) -> GArg) -> GArg {
-    let map = |a: &GArg| map_vals(a, f);
+/// An argument with what `f` gives for it, or if that is none, for each argument
+/// and type in it.
+fn map_args(a: &GArg, f: &dyn Fn(&GArg) -> Option<GArg>) -> GArg {
+    if let Some(b) = f(a) {
+        return b;
+    }
+    let map = |a: &GArg| map_args(a, f);
     let all = |args: &[GArg]| args.iter().map(map).collect();
     match a {
-        GArg::Val(v) => f(v),
         GArg::Ty(Ty::Adt(adt, args)) => GArg::Ty(Ty::Adt(*adt, all(args))),
         GArg::Ty(Ty::Fn(f)) => {
             let ty = |t: &Ty| match map(&GArg::Ty(t.clone())) {
