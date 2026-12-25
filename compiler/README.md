@@ -153,14 +153,13 @@ a copy shows is left out. A sum that the types at a call show is checked
 (`#value_argument_fits_kind`). One inside the callee is not, nor one that
 flattening takes out of its signature, and such a program may crash the
 interpreter. Where two impls overlap, lookup takes the first whose bounds hold.
-In a copy it
-is the first that also gives the outputs that the type pass found, so a generic
-body and its copy may use different ones, but only of the same type. If an
-impl's output is an expression, such as `(+ N 1)`, the copy may find none, and
-the program is refused with "no impl runs who here". The overlap check, once
-built, has to prove the bounds of each impl as goals of their own, with no goal
-on the stack yet (`#goal_stack`): an impl whose bound holds only through the
-other impl overlaps it, whichever comes first. An impl that breaks
+In a copy it is the first that also gives the outputs that the type pass found,
+so a generic body and its copy may use different ones, but only of the same
+type. If an impl's output is an expression, such as `(+ N 1)`, the copy may find
+none, and the program is refused with "no impl runs who here". The overlap
+check, once built, has to prove the bounds of each impl as goals of their own,
+with no goal on the stack yet (`#goal_stack`): an impl whose bound holds only
+through the other impl overlaps it, whichever comes first. An impl that breaks
 `#bounds_must_not_grow` can also make compiling never end, as lookup then goes
 from each bound to a bigger one. A bound brings at most 4096 goals into scope,
 itself and its supertraits, each once. Only a chain of thousands of traits has

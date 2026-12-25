@@ -115,7 +115,9 @@ tsym test my_project main::area util          area's doc, then every doc in util
 any error to standard error. `tsym test` writes its report to standard
 output: first any error in the project that no example ran into, whatever
 the paths name (`#project_errors_tested`), then each failing example at its
-line, then the numbers passed and failed (`#failed_example_report`).
+line, then the numbers passed and failed (`#failed_example_report`). A
+`main.tsc` with no `main` is no such error for now, so a project that is only a
+library can be tested.
 
 | Code | `tsym run` | `tsym test` |
 | --- | --- | --- |
