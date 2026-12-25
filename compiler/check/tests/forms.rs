@@ -257,6 +257,31 @@ fn a_value_in_the_wrong_bracket_is_reported_once() {
             &mismatch("expected a [-> Unit] for the arm, found an i32"),
         ],
     );
+    // nothing settles T, since the argument is no Pair, or no function
+    let nothing = |f: &str| format!("(type): nothing settles T; write {f} [T]");
+    for (form, want) in [
+        ("(q (mk 1))", vec![nothing("q")]),
+        ("(q (do (mk 1)))", vec![nothing("q")]),
+        ("(q (do {mk 1}))", vec![nothing("q")]),
+        ("(r {print \"x\"})", vec![nothing("r")]),
+        ("(r {do {print \"x\"}})", vec![nothing("r")]),
+        // the bracket is wrong for a Pair too
+        ("(q {print \"x\"})", vec![unit.to_string(), nothing("q")]),
+        // a T may be a function
+        ("{two (mk 1) (mk 1)}", vec![function.to_string(); 2]),
+        (
+            "{two (mk 1) ()}",
+            vec![
+                function.to_string(),
+                mismatch("T is [-> Unit] from (mk 1) but Unit from ()"),
+            ],
+        ),
+    ] {
+        let want: Vec<&str> = want.iter().map(|w| w.as_str()).collect();
+        let fns = "(define q = {fn [forall T] |p : [Pair T T] -> Unit| ()}) \
+             (define r = {fn [forall T] |g : [T -> T] -> Unit| ()})";
+        one(&format!("{fns} (define a = {form})"), &want);
+    }
     // each branch has another wrong type
     one(
         "(define a : [-> Unit] = {if true {do {print \"x\"}} 5})",

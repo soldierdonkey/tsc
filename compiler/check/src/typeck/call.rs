@@ -1048,6 +1048,14 @@ impl<'a> Checker<'a> {
                 self.unsettled_message(takes, &args, &sig.bounds, &asked)
             };
             self.error(category::TYPE, span, message);
+            // where a function is given for a type that is none, or the other way
+            // round, this report is the one, as it is where they are compared
+            for (pi, v, _) in &irs {
+                let pty = &sig.params[*pi];
+                if !matches!(pty, Ty::Param(_) | Ty::Error) {
+                    self.take_back_bracket(v, pty.is_fn());
+                }
+            }
         }
         let mut out_args = Vec::new();
         for ((pi, v, _), want) in irs.into_iter().zip(wants) {
