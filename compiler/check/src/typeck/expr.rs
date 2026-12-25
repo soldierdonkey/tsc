@@ -1054,7 +1054,7 @@ impl<'a> Checker<'a> {
             // its bounds have settled what they can
             (AstExpr::Name { .. }, E::Func(_)) => {
                 if self.bare_variant(&v).is_some() {
-                    self.unnamed_calls.insert(v.span);
+                    self.open_calls.insert(v.span, None);
                 }
                 self.unsettled[&v.span].0.clone()
             }

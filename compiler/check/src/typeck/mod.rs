@@ -131,7 +131,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         impl_entries: HashMap::new(),
         fn_sigs: HashMap::new(),
         unsettled: HashMap::new(),
-        unnamed_calls: HashSet::new(),
+        open_calls: HashMap::new(),
         disagree: HashSet::new(),
         calls_of_bound: Vec::new(),
         next_recur: 0,
@@ -340,9 +340,9 @@ pub(crate) struct Checker<'a> {
     /// span, with the message for them. It is an error only where the function is
     /// a value (`#unsettled_type_parameter`): a call's arguments may settle them.
     unsettled: HashMap<Span, (String, Vec<ParamId>)>,
-    /// The bare variants that have that error, as long as no place wants the value
-    /// that their call would build ([`Checker::name_calls`]).
-    unnamed_calls: HashSet<Span>,
+    /// The bare variants that have that error, each with the type that its call
+    /// has to build, once a place wants one ([`Checker::name_calls`]).
+    open_calls: HashMap<Span, Option<Ty>>,
     /// The arms, items and arguments that are reported since they disagree with
     /// one before them. What they are part of takes its type from that one.
     disagree: HashSet<Span>,
@@ -1900,20 +1900,31 @@ impl<'a> Checker<'a> {
     /// Says of the bare variants that `e` is from, each reported for a
     /// missing type argument, that they lack their call, now that a value of type
     /// `want` is known to be wanted (`#uncalled_variant`). Each keeps its report,
-    /// with that category and message.
+    /// with that category and message. This is done again for each value that `e`
+    /// stands in: a type from further out goes before one that only the values
+    /// beside the variant gave.
     fn name_calls(&mut self, e: &ir::Expr, want: &Ty) {
-        if self.unnamed_calls.is_empty() || !matches!(want, Ty::Adt(..)) {
+        if self.open_calls.is_empty() || !matches!(want, Ty::Adt(..)) {
             return;
         }
-        let about = |d: &Diagnostic| d.category == category::TYPE && d.span == e.span;
-        if self.unnamed_calls.contains(&e.span)
+        if let Some(said) = self.open_calls.get(&e.span)
             && let Some(bare) = self.bare_variant(e)
             && self.call_fits(&bare, want)
-            && let Some(i) = self.diags.iter().rposition(about)
         {
-            self.unnamed_calls.remove(&e.span);
-            let message = self.call_wanted(e, &bare, want, &KnownBy::Place);
-            self.diags[i] = Diagnostic::error(category::UNCALLED_VARIANT, e.span, message);
+            // what is not known further out may be known beside the variant
+            let beside = said.as_ref().filter(|t| ty::fits(t, want, &self.traits));
+            let want = beside.map_or(want.clone(), |t| ty::merge(want, t, &self.traits));
+            let about = |d: &Diagnostic| {
+                d.span == e.span
+                    && matches!(d.category, category::TYPE | category::UNCALLED_VARIANT)
+            };
+            if said.as_ref() != Some(&want)
+                && let Some(i) = self.diags.iter().rposition(about)
+            {
+                let message = self.call_wanted(e, &bare, &want, &KnownBy::Place);
+                self.diags[i] = Diagnostic::error(category::UNCALLED_VARIANT, e.span, message);
+                self.open_calls.insert(e.span, Some(want));
+            }
         }
         for (value, want) in self.parts(e, want) {
             self.name_calls(value, &want);

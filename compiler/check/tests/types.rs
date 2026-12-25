@@ -962,6 +962,8 @@ const VARIANTS: &str = "(enum W Fist Sword Bow |d : f64|)
 (define c = true)
 (define two = {fn [forall T] |x : T y : T -> Unit| ()})
 (define tk = {fn |x : [Option i32] -> Unit| ()})
+(define tk2 = {fn |x : [St W] -> Unit| ()})
+(define pt = {fn [forall T] |x : [Pair [St i32] T] -> Unit| ()})
 (define tkd = {fn |n : i32 x : [Option i32] = (Option.None [i32]) -> Unit| ()})
 (define isn = {fn [forall T] |x : [Option T] -> bool| true})
 (define orr = {fn [forall T] |x : [Option T] d : T -> T| d})
@@ -974,6 +976,7 @@ const VARIANTS: &str = "(enum W Fist Sword Bow |d : f64|)
 (define three = {fn [forall T] |x : T y : T z : T -> Unit| ()})
 (define tl = {fn [forall T] |x : T y : [List T] z : T -> Unit| ()})
 (define whole = {fn [forall T] |x : [Tw T u8] -> Unit| ()})
+(enum [Tr T] Leaf Node |l : [Tr T] v : T r : [Tr T]|)
 ";
 
 /// The reports of each of some items, which follow [`VARIANTS`] in one program,
@@ -1814,6 +1817,88 @@ fn a_bare_variant_that_a_values_type_is_from_is_uncalled() {
     ] {
         check(item, &[]);
     }
+}
+
+/// Checks items in which each `«variant args»` is a bare variant that lacks its
+/// call, `(variant args)`: that each has the one report that says to write that,
+/// and that there is none once all of those calls are written.
+fn assert_all_uncalled(items: &[&str]) {
+    let wrong: Vec<String> = items
+        .iter()
+        .map(|item| {
+            let mut parts = item.split('«');
+            let mut out = parts.next().unwrap().to_string();
+            for part in parts {
+                let (call, rest) = part.split_once('»').unwrap();
+                out += call.split(' ').next().unwrap();
+                out += rest;
+            }
+            out
+        })
+        .collect();
+    for (item, got) in items.iter().zip(reports_of_each(&wrong)) {
+        let calls = item.split('«').skip(1);
+        let mut want: Vec<&str> = calls.map(|c| c.split_once('»').unwrap().0).collect();
+        let advice = |r: &String| {
+            assert!(r.starts_with("(uncalled_variant): "), "{item}\n{r}");
+            let call = r.split_once("; write (").unwrap().1;
+            call.strip_suffix(')').unwrap().to_string()
+        };
+        let mut said: Vec<String> = got.iter().map(advice).collect();
+        want.sort();
+        said.sort();
+        assert_eq!(said, want, "{item}");
+    }
+    let right: Vec<String> = items
+        .iter()
+        .map(|item| item.replace('«', "(").replace('»', ")"))
+        .collect();
+    for (item, got) in right.iter().zip(reports_of_each(&right)) {
+        assert_eq!(got, [""; 0], "{item}");
+    }
+}
+
+#[test]
+fn an_open_variant_beside_a_bare_one_has_the_type_from_outside() {
+    // #uncalled_variant, #settled_by_arguments: what is expected of the whole says
+    // what the type argument is, and not the type of the bare variant beside
+    assert_all_uncalled(&[
+        "(define a : [St W] = (St o = «Option.None [W]» n = «W.Fist»))",
+        "(define a = {fn |-> [St W]| (St o = «Option.None [W]» n = «W.Fist»)})",
+        "(define a : [Tr W] = (Tr.Node l = «Tr.Leaf [W]» v = «W.Fist» r = «Tr.Leaf [W]»))",
+        "(define a : [List [Option W]] = (list «Option.None [W]» (Option.Some «W.Fist»)))",
+        "(define a : [List [Option W]] = (list (Option.Some «W.Fist») «Option.None [W]»))",
+        "(define a : [Array [Option W] 2] = (array «Option.None [W]» (Option.Some «W.Fist»)))",
+        "(define a : [Tr [Option i32]] = (Tr.Node l = «Tr.Leaf [Option i32]» v = «Option.None [i32]» r = «Tr.Leaf [Option i32]»))",
+        // further in
+        "(define a : [Option [St W]] = (Option.Some (St o = «Option.None [W]» n = «W.Fist»)))",
+        "(define a : [Pair [List [Option W]] i32] = (Pair (list «Option.None [W]» (Option.Some «W.Fist»)) 1))",
+        "(define a : [Box [List [Option [St W]]]] = (box (list (Option.Some (St o = «Option.None [W]» n = «W.Fist»)) «Option.None [St W]»)))",
+        "(define a : [Tr W] = (Tr.Node l = (Tr.Node l = «Tr.Leaf [W]» v = «W.Fist» r = «Tr.Leaf [W]») v = w r = «Tr.Leaf [W]»))",
+        // through a form
+        "(define a : [St W] = (if c (St o = «Option.None [W]» n = «W.Fist») (St o = «Option.None [W]» n = «W.Sword»)))",
+        "(define a : [St W] = (match 1 0 => (St o = «Option.None [W]» n = «W.Fist») _ => (do (print \"x\") (St o = «Option.None [W]» n = «W.Sword»))))",
+        "(define a : [St W] = (St o = (if c «Option.None [W]» (Option.Some «W.Fist»)) n = (do «W.Fist»)))",
+        "(define a : [List [Option W]] = (list (if c «Option.None [W]» (match 1 0 => «Option.None [W]» _ => (Option.Some «W.Fist»)))))",
+        // where another value says the type of the whole
+        "(define a = (tk2 (St o = «Option.None [W]» n = «W.Fist»)))",
+        "(define a = (two (St o = «Option.None [W]» n = «W.Fist») (St o = «Option.None [W]» n = w)))",
+        "(define a = (two (St o = «Option.None [W]» n = w) (St o = «Option.None [W]» n = «W.Fist»)))",
+        "(define a = (list (St o = «Option.None [W]» n = «W.Fist») (St o = «Option.None [W]» n = w)))",
+        "(define a = (if c (St o = «Option.None [W]» n = «W.Fist») (St o = «Option.None [W]» n = w)))",
+        "(define a = (Tr.Node l = (Tr.Node l = «Tr.Leaf [W]» v = «W.Fist» r = «Tr.Leaf [W]») v = w r = «Tr.Leaf [W]»))",
+        // nothing says that a W is wanted, so the function is right
+        "(define a = (St o = «Option.None [-> W]» n = W.Fist))",
+        "(define a = (Tr.Node l = «Tr.Leaf [-> W]» v = W.Fist r = «Tr.Leaf [-> W]»))",
+        "(define a = (list «Option.None [-> W]» (Option.Some W.Fist)))",
+        "(define a = (if c (St o = «Option.None [-> W]» n = W.Fist) (St o = «Option.None [-> W]» n = W.Sword)))",
+        "(define a : [St [-> W]] = (St o = «Option.None [-> W]» n = W.Fist))",
+    ]);
+    // what is not known outside is as the value beside the variant says
+    let part = "(define a = (pt (Pair (St o = Option.None n = 1) W.Fist)))";
+    let got = reports_of_each(&[part.to_string()]);
+    let says = "Option.None is a constructor, a [-> [Option i32]], where an [Option i32] is expected; write (Option.None [i32])";
+    assert_eq!(got[0], [format!("(uncalled_variant): {says}")], "{part}");
 }
 
 #[test]

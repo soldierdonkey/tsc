@@ -2518,6 +2518,13 @@ None. The owner settled the last ones on 2026-12-24
   a struct or a variant and for the items of a list, an array or a box, in which
   each value's type is known from the whole. For another call, such as `(same
   W.Fist)` with `|x : T -> T|`, the result stays a `type_mismatch`.
+- 2026-12-25, a variant that lacks its type argument beside a bare one, as in
+  `(St o = Option.None n = W.Fist)` with `(struct [St T] |o : [Option T] n :
+  T|)`: Inferred: where an `[St W]` is expected, the call is `(Option.None
+  [W])`, though n is a `[-> W]` until it is called. The type from further out
+  goes before what a value beside the variant says (mirrors the note above, in
+  which it says what W.Fist has to be). Where nothing says that a W is wanted,
+  W.Fist is right as a function, and the call is `(Option.None [-> W])`.
 - 2026-12-25, a name that is bound to a bare variant: Inferred: the report says
   that the call may be written at the binding only if every use of the name in
   the program needs it, since any other may want the function. It never does
