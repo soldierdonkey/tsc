@@ -2785,7 +2785,7 @@ fn two_types_that_fit_say_together_what_each_says() {
         (
             "|b : u8 -> Unit|",
             "(let c : string = (if true nope b))",
-            "expected a string for the let's annotation, found a u8",
+            "expected a string for the branch, found a u8",
         ),
         (
             "|-> Unit|",
@@ -2821,7 +2821,7 @@ fn two_types_that_fit_say_together_what_each_says() {
         (
             pairs,
             "(let c : [Pair u8 string] = (if true p q))",
-            "expected a [Pair u8 string] for the let's annotation, found a [Pair ? u8]",
+            "expected a [Pair u8 string] for the branch, found a [Pair ? u8]",
         ),
         (
             pairs,

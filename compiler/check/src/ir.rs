@@ -294,6 +294,16 @@ pub struct Arm {
     pub body: ArmBody,
 }
 
+impl Arm {
+    /// The arm's own value, which a ditto has not.
+    pub fn value(&self) -> Option<&Expr> {
+        match &self.body {
+            ArmBody::Value(v) => Some(v),
+            ArmBody::Ditto(_) => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum ArmBody {
     Value(Expr),

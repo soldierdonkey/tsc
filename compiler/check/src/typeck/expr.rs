@@ -118,7 +118,11 @@ impl<'a> Checker<'a> {
                 let c = self.condition(cond);
                 let t = self.expr(then, want);
                 let f = self.expr(els, want);
-                let ty = self.join(&t, &f, want, "the branches");
+                let ty = match self.fitting(vec![&t, &f], want, "the branch")[..] {
+                    [t, f] => self.join(t, &t.ty, f, "the branches"),
+                    [one] => one.ty.clone(),
+                    _ => Ty::Error,
+                };
                 ir::Expr {
                     kind: E::If {
                         cond: Box::new(c),
@@ -177,7 +181,7 @@ impl<'a> Checker<'a> {
 
     /// An if's or when's condition (`#if_condition`).
     fn condition(&mut self, cond: &'a ast::Expr) -> ir::Expr {
-        let c = self.expr(cond, None);
+        let c = self.expr(cond, Some(&Ty::Bool));
         if !ty::fits(&c.ty, &Ty::Bool, &self.traits) {
             self.take_back_bracket(&c, false);
             let shown = self.show(&c.ty);
@@ -190,21 +194,56 @@ impl<'a> Checker<'a> {
         c
     }
 
+    /// The values of an if's branches or a match's arms that are left to
+    /// compare with each other. `want` is the type written where the form
+    /// stands, if there is one. It tells which values are wrong, and each of
+    /// those is reported here and left out. But values that are all of one type
+    /// are one mistake, unless just one of several is wrong: the place that wants
+    /// another type reports the form.
+    fn fitting<'e>(
+        &mut self,
+        mut values: Vec<&'e ir::Expr>,
+        want: Option<&Ty>,
+        place: &str,
+    ) -> Vec<&'e ir::Expr> {
+        if let Some(want) = want.filter(|w| !w.is_error()) {
+            let wrong = |v: &&&ir::Expr| !ty::fits(&v.ty, want, &self.traits);
+            let one = values.len() > 1 && values.iter().filter(wrong).count() == 1;
+            if one || !self.are_one_type(&values) {
+                values.retain(|v| self.coerce(v, want, place));
+            }
+        }
+        values
+    }
+
+    /// Whether the types of values fit each other, as `join` compares them.
+    fn are_one_type(&self, values: &[&ir::Expr]) -> bool {
+        let mut all = Ty::Never;
+        values.iter().all(|v| {
+            let fits = matches!(all, Ty::Never) || ty::fits(&v.ty, &all, &self.traits);
+            if fits {
+                all = ty::merge(&all, &v.ty, &self.traits);
+            }
+            fits
+        })
+    }
+
     /// The type of two branches, which must be one type
     /// (`#if_branch_types`, `#arm_types`). A Never fits either
-    /// (`#never_fits_anywhere`). `want` is the type written where the if or
-    /// match stands, if there is one.
-    fn join(&mut self, x: &ir::Expr, y: &ir::Expr, want: Option<&Ty>, what: &str) -> Ty {
-        if matches!(x.ty, Ty::Never) || ty::fits(&y.ty, &x.ty, &self.traits) {
-            return ty::merge(&x.ty, &y.ty, &self.traits);
+    /// (`#never_fits_anywhere`). `xt` is x's type, with what the arms before it
+    /// say. No type is written that tells which of two is wrong, so a report on
+    /// the bracket of either stays.
+    fn join(&mut self, x: &ir::Expr, xt: &Ty, y: &ir::Expr, what: &str) -> Ty {
+        if matches!(xt, Ty::Never) || ty::fits(&y.ty, xt, &self.traits) {
+            return ty::merge(xt, &y.ty, &self.traits);
         }
-        if let Some(call) = self.uncalled_variant(y, &x.ty) {
+        if let Some(call) = self.uncalled_variant(y, xt) {
             self.error(
                 category::UNCALLED_VARIANT,
                 y.span,
                 format!("{call} is a constructor; write ({call})"),
             );
-            return x.ty.clone();
+            return xt.clone();
         }
         if let Some(call) = self.uncalled_variant(x, &y.ty) {
             self.error(
@@ -214,21 +253,37 @@ impl<'a> Checker<'a> {
             );
             return y.ty.clone();
         }
-        // If just one of them is a function, the type wanted tells which is
-        // wrong. With none, either may be, so a report on a bracket stays
-        if let Some(want) = want.filter(|w| !w.is_error())
-            && x.ty.is_fn() != y.ty.is_fn()
-        {
-            self.take_back_bracket(x, want.is_fn());
-            self.take_back_bracket(y, want.is_fn());
-        }
-        let (sx, sy) = (self.show(&x.ty), self.show(&y.ty));
+        let (sx, sy) = (self.show(xt), self.show(&y.ty));
         self.error(
             category::TYPE_MISMATCH,
             y.span,
             format!("{what} are {} and {}", a(&sx), a(&sy)),
         );
         Ty::Error
+    }
+
+    /// The type of a match's arms, each compared with all that the arms before
+    /// it say.
+    fn arms_type(&mut self, arms: &[ir::Arm], want: Option<&Ty>) -> Ty {
+        let values: Vec<&ir::Expr> = arms.iter().filter_map(ir::Arm::value).collect();
+        if values.is_empty() {
+            return Ty::Never;
+        }
+        let fit = self.fitting(values, want, "the arm");
+        let Some((&first, rest)) = fit.split_first() else {
+            return Ty::Error;
+        };
+        let (mut x, mut ty) = (first, first.ty.clone());
+        for v in rest {
+            let t = self.join(x, &ty, v, "the arms");
+            if (ty.has_error() && !t.is_error()) || matches!(ty, Ty::Never) {
+                if !matches!(v.ty, Ty::Never | Ty::Error) {
+                    x = v;
+                }
+                ty = t;
+            }
+        }
+        ty
     }
 
     // ---- literals (#literal_types) ----
@@ -1397,7 +1452,6 @@ impl<'a> Checker<'a> {
         let s = self.expr(subject, None);
         let sty = s.ty.clone();
         let mut out: Vec<ir::Arm> = Vec::new();
-        let mut ty: Option<ir::Expr> = None;
         let mut binds: Vec<HashMap<String, (LocalId, Ty)>> = Vec::new();
         let mut bad_pattern = false;
         for arm in arms {
@@ -1407,30 +1461,13 @@ impl<'a> Checker<'a> {
             bad_pattern |= self.diags.len() > before;
             let guard = arm.guard.as_ref().map(|g| self.condition(g));
             let body = match &arm.body {
-                ArmBody::Value(v) => {
-                    let v = self.expr(v, want);
-                    match &ty {
-                        None => ty = Some(v.clone()),
-                        Some(first) => {
-                            let first = first.clone();
-                            let t = self.join(&first, &v, want, "the arms");
-                            // the next arms are compared with all that the
-                            // arms so far say
-                            let vague = first.ty.has_error() && !t.is_error();
-                            if vague || matches!(first.ty, Ty::Never) {
-                                let says_nothing = matches!(v.ty, Ty::Never | Ty::Error);
-                                let by = if says_nothing { first } else { v.clone() };
-                                ty = Some(ir::Expr { ty: t, ..by });
-                            }
-                        }
-                    }
-                    ir::ArmBody::Value(v)
-                }
+                ArmBody::Value(v) => ir::ArmBody::Value(self.expr(v, want)),
                 ArmBody::Ditto(_) => ir::ArmBody::Ditto(usize::MAX),
             };
             binds.push(b);
             out.push(ir::Arm { pat, guard, body });
         }
+        let ty = self.arms_type(&out, want);
         // #ditto_shares_value, #ditto_same_bindings, #ditto_not_last
         let n = out.len();
         for i in 0..n {
@@ -1489,7 +1526,6 @@ impl<'a> Checker<'a> {
         if !bad_pattern {
             self.check_exhaustive(&out, &sty, span);
         }
-        let ty = ty.map(|e| e.ty).unwrap_or(Ty::Never);
         ir::Expr {
             kind: E::Match {
                 subject: Box::new(s),

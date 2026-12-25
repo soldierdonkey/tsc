@@ -189,19 +189,19 @@ fn a_value_in_the_wrong_bracket_is_reported_once() {
         ),
         (
             "(define a : [-> Unit] = {if true d {print \"x\"}})",
-            "the branches are a [-> Unit] and a Unit",
+            "expected a [-> Unit] for the branch, found a Unit",
         ),
         (
             "(define a : [-> Unit] = {if true {print \"x\"} d})",
-            "the branches are a Unit and a [-> Unit]",
+            "expected a [-> Unit] for the branch, found a Unit",
         ),
         (
             "(define a : u8 = (if true (mk 1) 1))",
-            "the branches are a [-> Unit] and a u8",
+            "expected a u8 for the branch, found a [-> Unit]",
         ),
         (
             "(define a : [-> Unit] = {match 1 1 => d _ => {print \"x\"}})",
-            "the arms are a [-> Unit] and a Unit",
+            "expected a [-> Unit] for the arm, found a Unit",
         ),
         (
             "(define a = (if (mk 1) 1 2))",
@@ -240,17 +240,29 @@ fn a_value_in_the_wrong_bracket_is_reported_once() {
         ],
     );
     // both branches are in the wrong bracket, and one has the wrong type
-    let branches = mismatch("the branches are a [-> Unit] and a Unit");
     let both = "(if true (mk 1) {print \"x\"})";
     one(
-        &format!("(define a : [-> Unit] = {both})"),
-        &[function, &branches],
+        &format!("(define a : [-> Unit] = {{{}}})", &both[1..both.len() - 1]),
+        &[
+            function,
+            &mismatch("expected a [-> Unit] for the branch, found a Unit"),
+        ],
     );
-    one(&format!("(define a : Unit = {both})"), &[unit, &branches]);
+    one(
+        &format!("(define a : Unit = {both})"),
+        &[
+            unit,
+            &mismatch("expected a Unit for the branch, found a [-> Unit]"),
+        ],
+    );
     // no type is written, so either value may be the wrong one
     one(
         &format!("(define a = {both})"),
-        &[function, unit, &branches],
+        &[
+            function,
+            unit,
+            &mismatch("the branches are a [-> Unit] and a Unit"),
+        ],
     );
     for (form, bracket, found) in [
         (
@@ -301,7 +313,7 @@ fn a_wrong_bracket_beside_another_mistake_is_reported() {
         ()})",
             [
                 bracket(5),
-                mismatch(6, "the branches are a [-> Unit] and a Unit"),
+                mismatch(6, "expected a [-> Unit] for the branch, found a Unit"),
             ],
         ),
         (
@@ -312,7 +324,7 @@ fn a_wrong_bracket_beside_another_mistake_is_reported() {
         _ => (print \"none\")}})",
             [
                 bracket(5),
-                mismatch(7, "the arms are a [-> Unit] and a Unit"),
+                mismatch(7, "expected a [-> Unit] for the arm, found a Unit"),
             ],
         ),
         (
@@ -322,7 +334,7 @@ fn a_wrong_bracket_beside_another_mistake_is_reported() {
         (mk 1)})",
             [
                 bracket(6),
-                mismatch(6, "the branches are a Unit and a [-> Unit]"),
+                mismatch(5, "expected a [-> Unit] for the branch, found a Unit"),
             ],
         ),
     ] {
@@ -348,6 +360,171 @@ fn if_and_match_branches_have_one_type() {
     );
     assert_eq!(t.ty("c"), "i32");
     assert_eq!(t.ty("d"), "string");
+}
+
+#[test]
+fn a_branch_is_compared_with_the_type_that_is_written() {
+    // #if_branch_types, #arm_types: where a type is written, it tells which
+    // branch is wrong. The define is on line 7
+    let items = "(define d = {fn |-> Unit| (print \"d\")})
+(define s = {fn |x : string -> i32| 1})
+(define two = {fn [forall T] |x : T y : T -> T| x})
+(enum W Fist Sword)
+(define c = true)
+(define n = 1)
+";
+    let check = |form: &str, want: &[(u32, &str)]| {
+        let t = typed(&format!("{items}{form}"));
+        let line = |(l, w): &(u32, &str)| {
+            let kind = match w.contains("is a constructor") {
+                true => "uncalled_variant",
+                false => "type_mismatch",
+            };
+            let kind = match w.starts_with("the call gives") {
+                true => "bracket",
+                false => kind,
+            };
+            format!("src/main.tsc:{l}: error ({kind}): {w}")
+        };
+        let want: Vec<String> = want.iter().map(line).collect();
+        assert_eq!(t.reports, want, "{form}");
+    };
+    let i32_arm = "expected a string for the arm, found an i32";
+    let i32_branch = "expected a string for the branch, found an i32";
+    let char_arm = "expected a string for the arm, found a char";
+    // one is wrong, whichever it is
+    for (form, want) in [
+        ("(match n\n0 => 5\n1 => \"a\"\n_ => \"b\")", (9, i32_arm)),
+        ("(match n\n0 => \"a\"\n1 => 5\n_ => \"b\")", (10, i32_arm)),
+        ("(match n\n0 => \"a\"\n1 => \"b\"\n_ => 5)", (11, i32_arm)),
+        ("(match n\n0 => ditto\n1 => 5\n_ => \"b\")", (10, i32_arm)),
+        ("(if c\n5\n\"a\")", (9, i32_branch)),
+        ("(if c\n\"a\"\n5)", (10, i32_branch)),
+        // what never ends is not the wrong one
+        (
+            "(match n\n0 => (panic \"\")\n1 => 5\n_ => \"b\")",
+            (10, i32_arm),
+        ),
+        ("(if c\n(panic \"\")\n5)", (10, i32_branch)),
+        // the type reaches what gives the form's value
+        ("(if c\n\"a\"\n(if c\n\"b\"\n5))", (12, i32_branch)),
+        (
+            "(do ()\n(match n\n0 => (do (if c\n5\n\"a\"))\n_ => \"b\"))",
+            (11, i32_branch),
+        ),
+        // the branches of a branch that are all wrong are one mistake
+        ("(if c\n(if c 5\n6)\n\"a\")", (9, i32_branch)),
+    ] {
+        check(&format!("(define a : string =\n{form})"), &[want]);
+        check(&format!("(define a = {{fn |-> string|\n{form}}})"), &[want]);
+        check(&format!("(define a = (s\n{form}))"), &[want]);
+        check(
+            &format!("(define a = (two [string] \"\"\n{form}))"),
+            &[want],
+        );
+        check(&format!("(define a = (list [string]\n{form}))"), &[want]);
+    }
+    // each wrong one has its own report
+    for (form, want) in [
+        (
+            "(match n\n0 => 5\n1 => 'a'\n_ => \"b\")",
+            vec![(9, i32_arm), (10, char_arm)],
+        ),
+        (
+            "(match n\n0 => 5\n1 => \"b\"\n_ => 6)",
+            vec![(9, i32_arm), (11, i32_arm)],
+        ),
+        (
+            "(if c\n'a'\n5)",
+            vec![
+                (9, "expected a string for the branch, found a char"),
+                (10, i32_branch),
+            ],
+        ),
+        (
+            "(if c\n(if c 'a'\n5)\n6)",
+            vec![
+                (9, "expected a string for the branch, found a char"),
+                (10, i32_branch),
+                (11, i32_branch),
+            ],
+        ),
+    ] {
+        check(&format!("(define a : string =\n{form})"), &want);
+    }
+    // all are wrong in one way, so the form is
+    for form in [
+        "(match n 0 => 5 1 => 6 _ => 7)",
+        "(match n 0 => 5 1 => (panic \"\") _ => 7)",
+        "(if c (if c 5 6) 7)",
+        "(if c (match n _ => 5) 7)",
+    ] {
+        let found = "expected a string for the define's annotation, found an i32";
+        check(&format!("(define a : string =\n{form})"), &[(8, found)]);
+    }
+    // no type is written, so any of them may be the wrong one
+    let arms = "the arms are an i32 and a string";
+    for form in [
+        "(define a = (match n\n0 => 5\n1 => \"a\"\n_ => \"b\"))",
+        "(define a = (two \"a\" (match n\n0 => 5\n1 => \"a\"\n_ => \"b\")))",
+    ] {
+        let t = typed(&format!("{items}{form}"));
+        for line in [9, 10] {
+            let want = format!("src/main.tsc:{line}: error (type_mismatch): {arms}");
+            assert!(t.reports.contains(&want), "{form}\n{:?}", t.reports);
+        }
+    }
+    for (form, want) in [
+        // a number takes the type
+        (
+            "(define a : u8 = (match n\n0 => 5\n1 => 2.5\n_ => (if c 6 7_u8)))",
+            vec![(9, "expected a u8 for the arm, found an f64")],
+        ),
+        // a condition is a bool, a when's body a Unit, a loop's what it says
+        (
+            "(define a = (if (match n\n0 => 5\n_ => true) 1 2))",
+            vec![(8, "expected a bool for the arm, found an i32")],
+        ),
+        (
+            "(define a = (when c (if c\n5\n())))",
+            vec![(8, "expected a Unit for the branch, found an i32")],
+        ),
+        (
+            "(define a = (loop |i : i32 = 0 -> string| (match i\n0 => 5\n1 => \"a\"\n_ => (recur 1))))",
+            vec![(8, i32_arm)],
+        ),
+        (
+            "(define a = {fn |-> W| (match n\n0 => W.Fist\n1 => (W.Sword)\n_ => (W.Fist))})",
+            vec![(
+                8,
+                "W.Fist is a constructor, a [-> W], where a W is expected; write (W.Fist)",
+            )],
+        ),
+        // the branch that is right is still in the wrong bracket
+        (
+            "(define a : string = (if c\n5\n{two \"a\" \"b\"}))",
+            vec![
+                (
+                    9,
+                    "the call gives a string, not a function; write it in ( )",
+                ),
+                (8, i32_branch),
+            ],
+        ),
+    ] {
+        check(form, &want);
+    }
+    // of a type with an error, the rest is compared, and then what fits it
+    let t = typed(&format!(
+        "{items}(define a : [Pair nope i32] = (match n\n0 => 5\n1 => (Pair 1 2)\n_ => (Pair \"a\" 2)))"
+    ));
+    assert_eq!(
+        t.reports[1..],
+        [
+            "src/main.tsc:8: error (type_mismatch): expected a [Pair ? i32] for the arm, found an i32",
+            "src/main.tsc:10: error (type_mismatch): the arms are a [Pair i32 i32] and a [Pair string i32]",
+        ]
+    );
 }
 
 #[test]

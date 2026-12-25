@@ -872,11 +872,10 @@ impl<'a> Checker<'a> {
             let written = pty.subst(&given_s);
             let mut free = HashSet::new();
             written.free_params(&mut free);
-            let want = if free.iter().any(|p| varset.contains(p)) {
-                None
-            } else {
-                Some(written)
-            };
+            // of a type with a fault, that is the error, so nothing is compared
+            // with it (below)
+            let known = !free.iter().any(|p| varset.contains(p));
+            let want = (known && ty::fault(&written).is_none()).then_some(written);
             let v = self.expr(arg, want.as_ref());
             if bound.types > 0
                 && let Ty::Param(p) = &pty
