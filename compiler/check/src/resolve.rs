@@ -679,9 +679,22 @@ impl<'a> Resolver<'a> {
         self.scopes.pop();
     }
 
+    /// Why no local and no type parameter may have this name, if none may: it
+    /// is a trait's (`#trait_names`), or it is Lt or Le, which stand where a
+    /// trait does (`#lt_le_built_in`).
+    fn cannot_hide(&self, name: &str) -> Option<&'static str> {
+        let top = self.scope().names.get(name).copied();
+        if let Some(id) = top.or_else(|| self.out.prelude_item(name)) {
+            let is_trait = self.item(id).kind == ItemKind::Trait;
+            return is_trait.then_some("a trait, and a trait's name cannot be hidden");
+        }
+        let is_bound = builtins::lookup(name)?.kind() == BuiltinKind::Bound;
+        is_bound.then_some("a built-in bound, and its name cannot be hidden")
+    }
+
     /// Binds a local in the innermost scope. Checks `#reserved_names` and
-    /// `#trait_names`; the shadowing warning is a lint, left to the
-    /// extension.
+    /// `#shadowing`, whose warning is a lint, left to the extension. A name
+    /// with a report is bound too, so its uses have none.
     fn bind(&mut self, name: &Ident, kind: LocalKind) -> LocalId {
         if let Some(b) = builtins::lookup(&name.name)
             && b.kind() == BuiltinKind::SpecialForm
@@ -695,18 +708,8 @@ impl<'a> Resolver<'a> {
                 ),
             );
         }
-        let top = self.scope().names.get(&name.name).copied();
-        if let Some(id) = top.or_else(|| self.out.prelude_item(&name.name))
-            && self.item(id).kind == ItemKind::Trait
-        {
-            self.error(
-                category::NAME,
-                name.span,
-                format!(
-                    "{} is a trait, and a trait's name cannot be hidden",
-                    name.name
-                ),
-            );
+        if let Some(why) = self.cannot_hide(&name.name) {
+            self.error(category::NAME, name.span, format!("{} is {why}", name.name));
         }
         let id = LocalId(self.out.locals.len() as u32);
         self.out.locals.push(LocalInfo {
@@ -1112,8 +1115,17 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    /// A bound, a supertrait or an impl's header. A parameter with a trait's
+    /// name has its report where it is declared ([`Resolver::bind`]), and the
+    /// name still means the trait here, so the locals are set aside.
     fn bound(&mut self, b: &Bound) -> Option<NameRes> {
+        let is_kept = matches!(&b.trait_name.parts[..], [NamePart::Ident(name)]
+            if self.cannot_hide(&name.name).is_some());
+        let locals = is_kept.then(|| std::mem::take(&mut self.scopes));
         let res = self.resolve_name(&b.trait_name, Ns::Type);
+        if let Some(locals) = locals {
+            self.scopes = locals;
+        }
         for a in &b.args {
             self.ty(a);
         }

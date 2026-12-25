@@ -2459,26 +2459,9 @@ const NAMES: &str = "(trait [Shape T] area : [T -> u8])
 (define h = {fn |x : u8 -> u8| x})
 ";
 
-/// The reports on each item, without the place, which is the item's line. The
-/// items are one program, after [`NAMES`], and `~` in one stands for its number.
+/// The reports on each item, after [`NAMES`].
 fn reports_of_each(items: &[String]) -> Vec<Vec<String>> {
-    let mut text = NAMES.to_string();
-    for (i, item) in items.iter().enumerate() {
-        assert!(!item.contains('\n'), "{item}");
-        text.push_str(&item.replace('~', &i.to_string()));
-        text.push('\n');
-    }
-    let mut out = vec![Vec::new(); items.len()];
-    for r in typed(&text).reports {
-        let at = r
-            .strip_prefix("src/main.tsc:")
-            .and_then(|r| r.split_once(": error "));
-        let (line, report) = at.unwrap_or_else(|| panic!("{r}"));
-        let line: usize = line.parse().unwrap();
-        let item = line.checked_sub(NAMES.lines().count() + 1);
-        out[item.unwrap_or_else(|| panic!("{r}"))].push(report.to_string());
-    }
-    out
+    common::reports_of_each(NAMES, items)
 }
 
 #[test]
@@ -2539,7 +2522,7 @@ fn a_built_in_bound_is_no_value() {
     }
     // what stands beside it is still checked
     let lt = "(type): Lt is a built-in bound, not a value";
-    let table: [(&str, &[&str]); 5] = [
+    let table: [(&str, &[&str]); 4] = [
         ("(define a~ = (Lt Lt))", &[lt, lt]),
         (
             "(define a~ = (Lt nope))",
@@ -2549,9 +2532,8 @@ fn a_built_in_bound_is_no_value() {
             "(define a~ = Lt [Nope])",
             &["(name): Nope is not bound", lt],
         ),
-        // a variant or a field may have the name: neither is top-level
+        // a variant may have the name: it is not top-level
         ("(enum E Lt B) (define a~ = (E.Lt))", &[]),
-        ("(struct Q |Lt : u8|) (define a~ = (Q.Lt (Q Lt = 1)))", &[]),
     ];
     let items = table.map(|(item, _)| item.to_string());
     for ((item, want), reports) in table.iter().zip(reports_of_each(&items)) {

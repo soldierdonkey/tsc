@@ -36,8 +36,10 @@
 ;   is a warning (lint shadowing, #lints). This includes a trait's
 ;   method. A pattern never hides one: a top-level name in a pattern
 ;   compares (#unpinned_name). A trait's own name cannot be hidden at
-;   all: a local binding or a type parameter with a trait's name is an
-;   error (#trait_names).
+;   all, and neither can the built-in bounds Lt and Le, which stand where
+;   a trait does (#lt_le_built_in): a local binding or a type parameter
+;   with such a name is an error, the name before @ included
+;   (#trait_names).
 ;   why?: a new global or built-in can then never break local code, only
 ;   warn
 ; - #reserved_names No binding, top-level or local, may take the name of a
@@ -122,6 +124,8 @@
 (define area = {fn |r : f64 -> f64| r})  ; error: area is already bound, as Shape's method  [#unique_top_level_names]
 (do (let area = 2.0) area)  ; returns: 2.0; warning: area hides Shape's method  [#shadowing]
 (do (let Shape = 2.0) Shape)  ; error: a trait's name cannot be hidden          [#shadowing]
+(do (let Lt = 2.0) Lt)        ; error: nor can the name of a built-in bound     [#shadowing]
+(match 5 Le @ _ => 1)         ; error: the name before @ cannot hide it either  [#shadowing]
 
 ;;; define #define
 (define <Annotated T> = <Value T>) -> Unit

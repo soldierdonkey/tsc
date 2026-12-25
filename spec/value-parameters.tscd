@@ -294,7 +294,8 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;   methods, and a program writes no impl of them. They stand only in a
 ;   bound and in a supertrait list, and are neither values nor types
 ;   (#trait_not_a_type). Lt and Le are top-level names that no program may
-;   take (#unique_top_level_names).
+;   take (#unique_top_level_names), and no local binding or type parameter
+;   may hide them (#shadowing, #type_parameter_not_a_trait).
 ;   why: an impl for every pair of numbers cannot be written, and a
 ;   program's impl could claim that 5 < 3
 ; - #no_equality_bound There is no equality bound, and no Gt or Ge. Two

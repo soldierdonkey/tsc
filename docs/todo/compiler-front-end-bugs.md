@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 31/36 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 32/36 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -54,7 +54,7 @@ only the spec has to say.
 | [A second report for a branch, a bracket or a signature](#a-second-report-for-a-branch-a-bracket-or-a-signature) | Fixed: one mistake had two or three reports | `typeck/expr.rs`, `fitting`; `typeck/mod.rs`, `take_back_bracket`, `check_bracket`, `fn_sig` and `declare_param` |
 | [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | Fixed: the category and the message were wrong | `typeck/mod.rs`, `name_calls`, `settle_doubts` and `report_calls`; `typeck/call.rs`, `apply` and `list_call`; `typeck/pat.rs`, `compare_pat` |
 | [A supertrait that names no parameter](#a-supertrait-that-names-no-parameter) | Fixed: it was accepted, and no rule allowed it | `typeck/mod.rs`, `names_one`; `typeck/items.rs`, `bare_supertrait` |
-| [A local or a type parameter named Lt or Le](#a-local-or-a-type-parameter-named-lt-or-le) | It is accepted, and hides the bound | `resolve.rs`, `bind` |
+| [A local or a type parameter named Lt or Le](#a-local-or-a-type-parameter-named-lt-or-le) | Fixed: it was accepted, and hid the bound | `resolve.rs`, `bind` and `bound` |
 | [Other brackets that add nothing in a type](#other-brackets-that-add-nothing-in-a-type) | They are accepted, and no rule allows them | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs` |
 | [Errors in a project with no examples](#errors-in-a-project-with-no-examples) | `tsym test` says "0 passed, 0 failed", and not that there are errors | `compiler/tsym` |
 | [Parameters that a call gives nothing](#parameters-that-a-call-gives-nothing) | Right, and the spec says so now | none |
@@ -1161,10 +1161,16 @@ names no type parameter", and the spec says so.
 
 ### A local or a type parameter named Lt or Le
 
-`{fn |Lt : u8 -> u8| Lt}` is accepted, and in
-`[forall Lt (N : usize) with [Lt 0 N]]` the message is "Lt is not a trait". Lt
-and Le stand where a trait does, so such a name is an error, as a trait's name
-is. `#shadowing` and `#type_parameter_not_a_trait` say so.
+Fixed. `{fn |Lt : u8 -> u8| Lt}` was accepted, and in
+`[forall Lt (N : usize) with [Lt 0 N]]` the message was "Lt is not a trait". Lt
+and Le stand where a trait does, so such a name is an error now, as a trait's
+name is: "Lt is a built-in bound, and its name cannot be hidden". `#shadowing`
+and `#type_parameter_not_a_trait` say so. A field may not have the name either,
+and a variant may, which is also as for a trait.
+
+A bound means the trait, or Lt or Le, also where a parameter has its name. So
+`[forall Num with [Num Num]]`, which had "Num is not a trait" as well, has the
+one report on the parameter.
 
 ### Other brackets that add nothing in a type
 
@@ -1419,7 +1425,7 @@ One commit or a few for each, with a test that fails before the fix.
 - [x] [A supertrait that names no
       parameter](#a-supertrait-that-names-no-parameter).
       Take the sentence on it out of `compiler/README.md`.
-- [ ] [A local or a type parameter named Lt or
+- [x] [A local or a type parameter named Lt or
       Le](#a-local-or-a-type-parameter-named-lt-or-le).
 - [ ] [Other brackets that add nothing in a
       type](#other-brackets-that-add-nothing-in-a-type).
@@ -1452,13 +1458,14 @@ One commit or a few for each, with a test that fails before the fix.
 - Tests in `compiler/check/tests/` and `compiler/eval/tests/`
 - `compiler/README.md`
 - `spec/generics.tscd`, for what uses a generic function as a value, for a
-  header with no parameters and for brackets around a type's name,
-  `spec/lexical.tscd`, for one example that had such brackets, and
-  `spec/conventions.tscd`, for examples that are only one
+  header with no parameters, for brackets around a type's name and for a type
+  parameter named Lt or Le, `spec/lexical.tscd`, for one example that had such
+  brackets, and `spec/conventions.tscd`, for examples that are only one
 - `spec/types.tscd`, for the kinds in a forall list
 - `spec/declarations.tscd`, for a default that builds its own type, for an
   alias in an impl's input, for an alias's forall list, for a value that an
-  alias hides, and for an alias that its own bounds do not reach
+  alias hides, for an alias that its own bounds do not reach, and for what may
+  not be named Lt or Le
 - `spec/canonical-text.tscd`, for a fn in a generic type's default, and for a fn
   whose type holds a generic one
 - `spec/value-parameters.tscd`, for nested value arguments in a pattern, literal
@@ -2591,3 +2598,17 @@ None. The owner settled the last ones on 2026-12-24
   are known). What it can't be about still has its report: a missing impl of the
   trait, another supertrait that an impl lacks, and a parameter that the trait
   does not take.
+- 2026-12-25, a local or a type parameter named Lt or Le: Inferred: "Lt is a
+  built-in bound, and its name cannot be hidden" (mirrors the report for a trait
+  in `Resolver::bind`, and "a built-in bound" in `name_expr`). It is for the
+  name before @ too, as with `Shape @ _` ("at all" in `#shadowing`).
+- 2026-12-25, a field named Lt or Le: Inferred: it is refused, and a variant is
+  not (mirrors what a trait's name gives). A field is a parameter of the
+  constructor (`#struct_constructor`), and the defaults after it see it. A
+  field was accepted before, and a test said so.
+- 2026-12-25, the name at the head of a bound, a supertrait or an impl:
+  Inferred: it means the trait, or Lt or Le, whatever parameter has its name, so
+  the parameter has the one report and what needs the bound has none (mirrors
+  `Resolver::pattern_name`, which sets a scope aside). A bound that is wrong
+  with any parameter keeps its report: `[Lt Lt]`, `(impl [forall Lt] [Lt [List
+  Lt]])`. So does the second Lt in `Lt @ ^Lt`, which reads the bound.

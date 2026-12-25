@@ -5,7 +5,7 @@
 mod common;
 
 use check::resolve::{LocalKind, Res};
-use common::{MAIN, check, check_main};
+use common::{MAIN, check, check_main, reports_of_each, typed_files};
 use syntax::ast::{ExprKind, ItemKind};
 
 fn assert_reports(got: &[String], want: &[&str]) {
@@ -153,6 +153,209 @@ fn a_traits_name_cannot_be_hidden() {
         &c.reports,
         &["src/main.tsc:3: error (name): Shape is a trait, and a trait's name cannot be hidden"],
     );
+}
+
+/// What the items of the next two tests use.
+const SHAPE: &str = "(trait [Shape T] area : [T -> u8])
+(trait [Tt T] foo : [T -> T])
+(struct P |n : u8 m : u8|)
+";
+
+/// The names that nothing may hide (`#shadowing`), each with why.
+const NOT_HIDDEN: [(&str, &str); 4] = [
+    ("Shape", "a trait, and a trait's name cannot be hidden"),
+    ("Num", "a trait, and a trait's name cannot be hidden"),
+    ("Lt", "a built-in bound, and its name cannot be hidden"),
+    ("Le", "a built-in bound, and its name cannot be hidden"),
+];
+
+/// Checks items with each of these names in place of `XX`: how often each item
+/// says that the name cannot be hidden, and its other reports.
+fn assert_not_hidden(names: &[(&str, &str)], table: &[(&str, usize, &[&str])]) {
+    for (name, why) in names {
+        let put = |s: &&str| s.replace("XX", name);
+        let items: Vec<String> = table.iter().map(|(item, ..)| put(item)).collect();
+        for ((item, times, others), got) in table.iter().zip(reports_of_each(SHAPE, &items)) {
+            let hidden = format!("(name): {name} is {why}");
+            let (hides, rest): (Vec<_>, Vec<_>) = got.into_iter().partition(|r| *r == hidden);
+            assert_eq!(hides.len(), *times, "{name}: {item}\n{}", rest.join("\n"));
+            let others: Vec<String> = others.iter().map(put).collect();
+            assert_eq!(rest, others, "{name}: {item}");
+        }
+    }
+}
+
+#[test]
+fn no_binding_hides_a_trait_or_a_built_in_bound() {
+    // #shadowing, #trait_names, #type_parameter_not_a_trait, #lt_le_built_in:
+    // one report for the name, and none for its uses
+    let one = [
+        // let
+        "(define a~ = (do (let XX = 1_u8) (+ XX XX)))",
+        "(define a~ = (do (let XX : u8 = 1) 2))",
+        "(define a~ = {fn |-> Unit| (if true (let XX : u8 = 1) ())})",
+        "(define a~ = (do (let XX = {fn |x : u8 -> u8| x}) (XX 1)))",
+        "(define a~ = (do (let XX = {fn [forall T] |x : T -> T| x}) (XX [u8] 1)))",
+        "(define a~ = (do (let XX = 1_u8) (let g = {fn |y : u8 -> u8| (+ XX y)}) (g XX)))",
+        // the parameters of a fn, a loop and a for, and a fn's own name
+        "(define a~ = {fn |XX : u8 -> u8| XX}) (define b~ = (a~ XX = 1))",
+        "(define a~ = {fn |XX : u8 = 1 y : u8 = XX -> u8| (+ XX y)})",
+        "(define a~ = {fn |XX : [u8 -> u8] -> u8| (XX 1)})",
+        "(define a~ = {fn |XX : P -> u8| XX.n})",
+        "(define a~ = {fn |XX : P -> P| (P ..XX n = 1)})",
+        "(define a~ = {fn |XX : u8 -> u8| (match 1_u8 ^XX => 1 _ => 2)})",
+        "(define a~ = {fn XX |n : u8 -> u8| (if (== n 0_u8) n (XX 0))})",
+        "(define a~ = (loop |XX : u8 = 1 -> u8| (if (== XX 3_u8) XX (recur XX = 3))))",
+        "(define a~ = {fn |-> Unit| (for |XX : u8 = 1| (< XX 3_u8) (recur (+ XX 1_u8)) ())})",
+        "(trait [Aa~ T] aa~ = {fn |XX : T -> T| XX})",
+        "(impl [Tt P] foo = {fn |XX : P -> P| XX})",
+        // the name before @
+        "(define a~ = (match 1_u8 XX @ _ => XX))",
+        "(define a~ = (match 1_u8 XX @ _ if (== XX 1_u8) => XX _ => 2_u8))",
+        "(define a~ = (match (list 1 2) (list XX @ 1 _) => XX _ => 2))",
+        "(define a~ = (match (Option.Some 1_u8) XX @ (Option.Some n) => n _ => 2_u8))",
+        // type parameters
+        "(define a~ = {fn [forall XX] |x : XX -> XX| x}) (define b~ = (a~ [u8] 1))",
+        "(define a~ = {fn |f : [[forall XX] XX -> XX] -> u8| (f 1_u8)})",
+        "(struct [S~ XX] |x : XX|) (define a~ = (S~ x = 1_u8)) (define b~ : u8 = a~.x)",
+        "(enum [E~ XX] A |x : XX| B) (define a~ = (E~.A x = 1_u8))",
+        "(type [L~ XX] = [List XX]) (define a~ : [L~ u8] = (list 1_u8))",
+        "(trait [Aa~ XX] aa~ : [XX -> u8]) (impl [Aa~ u8] aa~ = {fn |x : u8 -> u8| x})",
+        "(trait [Aa~ XX O] given XX aa~ : [XX -> O])",
+        "(impl [forall XX] [Tt [List XX]] foo = {fn |x : [List XX] -> [List XX]| x})",
+        // value parameters
+        "(define a~ = {fn [forall (XX : usize)] |x : [Array u8 XX] -> usize| (value_of [XX])})",
+        "(define a~ = {fn |f : [[forall (XX : usize)] [Array u8 XX] -> u8] -> u8| 1})",
+        "(struct [S~ (XX : usize)] |x : [Array u8 XX]|)",
+        "(enum [E~ (XX : usize)] A |x : [Array u8 XX]| B)",
+        "(type [L~ (XX : usize)] = [Array u8 XX]) (define a~ : [L~ 1] = (array 1_u8))",
+        "(trait [Aa~ T (XX : usize)] aa~ : [T -> [Array u8 XX]])",
+        "(impl [forall (XX : usize)] [Tt [Array u8 XX]] foo = {fn |x : [Array u8 XX] -> [Array u8 XX]| x})",
+        // a field, which is a parameter of the constructor and of the defaults
+        // after it (#struct_constructor)
+        "(struct S~ |XX : u8 y : u8 = XX|) (define a~ = (S~.XX (S~ XX = 1)))",
+        "(enum E~ A |XX : u8| B) (define a~ = (E~.A XX = 1))",
+    ];
+    assert_not_hidden(&NOT_HIDDEN, &one.map(|item| (item, 1, &[][..])));
+    let table: [(&str, usize, &[&str]); 6] = [
+        // a variant is not top-level
+        (
+            "(enum E~ XX B) (define a~ = (match (E~.XX) (E~.XX) => 1 _ => 2))",
+            0,
+            &[],
+        ),
+        // one for each place that takes the name
+        (
+            "(define a~ = (do (let XX = 1_u8) (let XX = 2_u8) XX))",
+            2,
+            &[],
+        ),
+        (
+            "(enum E~ A |XX : u8| B |XX : u8|) (define a~ = (E~.A XX = 1)) (define b~ = a~.XX)",
+            2,
+            &[],
+        ),
+        (
+            "(define a~ = {fn [forall XX XX] |x : XX -> XX| x})",
+            2,
+            &["(type): XX is already a type parameter here"],
+        ),
+        // another mistake keeps its report
+        (
+            "(define a~ = {fn |XX : u8 -> u8| nope})",
+            1,
+            &["(name): nope is not bound"],
+        ),
+        (
+            "(define a~ = {fn [forall XX] |x : XX -> u8| x})",
+            1,
+            &["(type_mismatch): expected a u8 for the fn's output, found a XX"],
+        ),
+    ];
+    assert_not_hidden(&NOT_HIDDEN, &table);
+    // a name is a trait's only where the trait is in scope; Lt is so everywhere
+    let geo = "(export Shape S)\n(trait [Shape T] area : [T -> u8])\n(struct S |Lt : u8|)\n";
+    let main = "(mod lib::geo)\n(define a = {fn |Shape : geo::S -> u8| Shape.Lt})\n";
+    let t = typed_files(&[("main", &format!("{main}{MAIN}")), ("lib::geo", geo)]);
+    let lt = NOT_HIDDEN[2].1;
+    assert_eq!(
+        t.reports,
+        [format!("src/lib/geo.tsc:3: error (name): Lt is {lt}")]
+    );
+}
+
+#[test]
+fn a_bound_means_the_trait_that_a_parameter_would_hide() {
+    // #shadowing, #type_parameter_not_a_trait, #bounds, #supertraits, #impls: the
+    // parameter has the one report, and the bound still holds
+    let (traits, bounds) = NOT_HIDDEN.split_at(2);
+    let of_a_trait = [
+        "(define a~ = {fn [forall XX with [XX XX]] |x : XX -> XX| x})",
+        "(define a~ = {fn [forall T XX with [XX T]] |x : T y : XX -> T| x})",
+        "(define a~ = {fn [forall XX] |x : XX -> XX| (do (let g = {fn [forall T with [XX T]] |y : T -> T| y}) x)})",
+        "(define a~ = {fn |f : [[forall XX with [XX XX]] XX -> XX] -> u8| 1})",
+        "(type [L~ XX] = [[forall T with [XX T]] T XX -> u8])",
+        "(trait [Aa~ XX] with [XX XX] aa~ : [XX -> u8])",
+        "(impl [forall XX with [XX XX]] [Tt [List XX]] foo = {fn |x : [List XX] -> [List XX]| x})",
+    ];
+    assert_not_hidden(traits, &of_a_trait.map(|item| (item, 1, &[][..])));
+    let of_shape = [
+        "(define a~ = {fn [forall XX with [XX XX]] |x : XX -> u8| (area x)})",
+        "(impl [forall XX] [XX [List XX]] area = {fn |x : [List XX] -> u8| 1})",
+    ];
+    assert_not_hidden(&traits[..1], &of_shape.map(|item| (item, 1, &[][..])));
+    let of_num = ["(define a~ = {fn [forall XX with [XX XX]] |x : XX -> XX| (+ x x)})"];
+    assert_not_hidden(&traits[1..], &of_num.map(|item| (item, 1, &[][..])));
+    let of_a_bound = [
+        "(define a~ = {fn [forall XX (N : usize) with [XX 1 N]] |x : [Array XX N] -> usize| (value_of [(- N 1)])})",
+        "(define a~ = {fn [forall (XX : usize) with [XX 1 XX]] |x : [Array u8 XX] -> usize| (value_of [(- XX 1)])})",
+        "(define a~ = {fn [forall (XX : usize) with [Lt 0 XX]] |x : [Array u8 XX] -> usize| (value_of [(- XX 1)])})",
+        "(define a~ = {fn [forall XX] |x : XX -> XX| (do (let g = {fn [forall (M : usize) with [XX 1 M]] |y : [Array u8 M] -> usize| (value_of [(- M 1)])}) x)})",
+        "(define a~ = {fn |f : [[forall (XX : usize) with [XX 1 XX]] [Array u8 XX] -> [Array u8 (- XX 1)]] -> u8| 1})",
+        "(type [L~ (XX : usize)] = [[forall (M : usize) with [XX M XX]] [Array u8 M] -> u8])",
+        "(trait [Aa~ T (XX : usize)] with [XX 1 XX] aa~ : [T -> [Array u8 XX]])",
+        "(impl [forall (XX : usize) with [XX 1 XX]] [Tt [Array u8 XX]] foo = {fn |x : [Array u8 XX] -> [Array u8 XX]| x})",
+    ];
+    assert_not_hidden(bounds, &of_a_bound.map(|item| (item, 1, &[][..])));
+
+    // another mistake keeps its report
+    let table: [(&str, usize, &[&str]); 4] = [
+        (
+            "(define a~ = {fn [forall XX with [XX XX]] |x : XX -> XX| x})",
+            1,
+            &["(type): XX takes two type arguments"],
+        ),
+        (
+            "(impl [forall XX] [XX [List XX]])",
+            1,
+            &["(impl): XX is built in; a program writes no impl of it"],
+        ),
+        (
+            "(define a~ = {fn [forall (XX : usize) with [XX 4 XX]] |x : [Array u8 XX] -> u8| 1}) (define b~ = (a~ (array 1_u8)))",
+            1,
+            &["(impl): [XX 4 1] does not hold"],
+        ),
+        (
+            "(define a~ = (match 1_u8 XX @ ^XX => 1 _ => 2))",
+            1,
+            &["(type): XX is a built-in bound, not a value"],
+        ),
+    ];
+    assert_not_hidden(bounds, &table);
+    let table: [(&str, usize, &[&str]); 2] = [
+        (
+            "(define a~ = {fn [forall XX with [Nope XX]] |x : XX -> XX| x})",
+            1,
+            &["(name): Nope is not bound"],
+        ),
+        // a parameter with any other name is no trait
+        (
+            "(define a~ = {fn [forall T U with [U T]] |x : T y : U -> T| x})",
+            0,
+            &["(type): U is not a trait"],
+        ),
+    ];
+    assert_not_hidden(&NOT_HIDDEN, &table);
 }
 
 #[test]

@@ -13,7 +13,8 @@
 ;   included. The error suggests the type's first letter, or its name with
 ;   the suffix Type: E or EmployeeType for Employee.
 ; - #type_parameter_not_a_trait A type parameter may not have the name of a
-;   trait either (#trait_names).
+;   trait either (#trait_names), nor of the built-in bounds Lt and Le
+;   (#lt_le_built_in).
 ; - #value_parameters_in_generics A forall list, type header or trait
 ;   header may also declare value parameters, whose arguments are values,
 ;   not types (#value_parameters). A rule of generics (#generics) that
@@ -39,6 +40,8 @@
     ; error: Employee is an existing type; write E or EmployeeType  [#type_parameter_not_a_type]
 {fn [forall string] |x : string -> string| x}
     ; error: string is a built-in type; write S or StringType     [#type_parameter_not_a_type]
+{fn [forall Lt] |x : Lt -> Lt| x}
+    ; error: Lt is a built-in bound; a type parameter cannot hide it  [#type_parameter_not_a_trait]
 
 ;;; generic structs and enums #generic_types
 (struct <Type Header> <Fields>) -> Unit

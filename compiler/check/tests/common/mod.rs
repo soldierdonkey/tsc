@@ -147,6 +147,28 @@ pub fn typed_files(files: &[(&str, &str)]) -> Typed {
     }
 }
 
+/// The reports on each item, without the place, which is the item's line. The
+/// items are one program, after `names`, and `~` in one stands for its number.
+pub fn reports_of_each(names: &str, items: &[String]) -> Vec<Vec<String>> {
+    let mut text = names.to_string();
+    for (i, item) in items.iter().enumerate() {
+        assert!(!item.contains('\n'), "{item}");
+        text.push_str(&item.replace('~', &i.to_string()));
+        text.push('\n');
+    }
+    let mut out = vec![Vec::new(); items.len()];
+    for r in typed(&text).reports {
+        let at = r
+            .strip_prefix("src/main.tsc:")
+            .and_then(|r| r.split_once(": error "));
+        let (line, report) = at.unwrap_or_else(|| panic!("{r}"));
+        let line: usize = line.parse().unwrap();
+        let item = line.checked_sub(names.lines().count() + 1);
+        out[item.unwrap_or_else(|| panic!("{r}"))].push(report.to_string());
+    }
+    out
+}
+
 /// One use, what its only report says to write, and the use with that done,
 /// which has no report. The use is a define's value or an item of a body.
 pub fn follows(items: &str, place: impl Fn(&str) -> String, table: &[(&str, &str, &str)]) {
