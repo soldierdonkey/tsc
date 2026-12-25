@@ -2642,8 +2642,9 @@ None. The owner settled the last ones on 2026-12-24
   that is reported: `[Array u8 [[List u8]]]`, `[List [4]]`. So it is for an
   expression that is an operand (mirrors the row of `[Array u8 [B]]` in the
   tests of `[u8]`).
-- 2026-12-25, a limit, older than these brackets: the arguments of a type, and
-  the operands of an expression, are read up to the first one that has no value.
+- 2026-12-25, a limit, older than these brackets: the arguments of a type, the
+  type arguments of a call, and the operands of an expression are read up to the
+  first one that has no value.
   A separate mistake after it shows only once that one is corrected, as the
   brackets around 4 in `[T2 (- N M) [4]]`, where no bound proves the
   subtraction, or those around 1 in `(+ 4_usize [1])`.
