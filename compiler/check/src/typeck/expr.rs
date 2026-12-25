@@ -1379,14 +1379,7 @@ impl<'a> Checker<'a> {
         body: &'a ast::Expr,
         span: Span,
     ) -> ir::Expr {
-        if let Some(o) = &params.output {
-            // #for_is_loop
-            self.error(
-                category::TYPE,
-                o.span,
-                "for takes no ->; its output is Unit",
-            );
-        }
+        // the parser reports an output type (#for_is_loop)
         let ps = self.sig_params(params, true);
         for (p, s) in params.params.iter().zip(&ps) {
             if p.default.is_none() {

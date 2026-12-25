@@ -679,7 +679,7 @@ impl<'a> Checker<'a> {
             Res::Local(l) => {
                 let info = self.res.local(l);
                 match (info.kind, self.local_params.get(&l)) {
-                    (LocalKind::TypeParam, Some(&p)) => {
+                    (_, Some(&p)) if p.kind == Kind::Type => {
                         self.no_args(&what, args, span);
                         Ty::Param(p)
                     }
@@ -940,7 +940,9 @@ impl<'a> Checker<'a> {
             ast::TypeKind::Op { .. } => Some("a value expression"),
             ast::TypeKind::Name(n) => match self.res.name(n).map(|r| r.res) {
                 Some(Res::Local(l)) if self.res.local(l).kind == LocalKind::ValueParam => {
-                    Some("a value parameter")
+                    let param = self.local_params.get(&l);
+                    let meant_a_type = param.is_some_and(|p| p.kind == Kind::Type);
+                    (!meant_a_type).then_some("a value parameter")
                 }
                 _ => None,
             },
@@ -1252,11 +1254,11 @@ impl<'a> Checker<'a> {
                 };
                 if k.is_some() {
                     self.no_brackets(kind);
-                } else {
+                } else if !self.is_unresolved(kind) {
                     // #value_parameter_kinds
                     self.error(category::TYPE, kind.span, "the kinds are usize and bool");
                 }
-                (name, k.unwrap_or(Kind::Usize))
+                (name, k.unwrap_or_else(|| meant_kind(kind)))
             }
         };
         let name = ident.name.clone();
@@ -1482,8 +1484,8 @@ impl<'a> Checker<'a> {
         let output = match &f.sig.output {
             Some(o) => self.lower_ty(o),
             None => {
-                // #fn_signature
-                self.error(category::TYPE, f.sig.span, "the output type is required");
+                // #fn_signature: the parser reports it, as a loop's
+                self.note_error(&Ty::Error, f.sig.span);
                 Ty::Error
             }
         };
@@ -1706,6 +1708,20 @@ fn gives(e: &ir::Expr) -> Vec<&ir::Expr> {
         }
         ir::ExprKind::Match { arms, .. } => arms.iter().filter_map(ir::Arm::value).collect(),
         _ => Vec::new(),
+    }
+}
+
+/// What a value parameter's kind stands for where it is none, which has a
+/// report. The uses of the parameter are checked against it, so it is what the
+/// name was most likely meant to be: `(N : Bool)` a bool, `(T : Type)` a type.
+fn meant_kind(kind: &ast::Type) -> Kind {
+    let ast::TypeKind::Name(n) = &kind.kind else {
+        return Kind::Usize;
+    };
+    match name_text(n).to_ascii_lowercase().as_str() {
+        "bool" | "boolean" => Kind::Bool,
+        "type" => Kind::Type,
+        _ => Kind::Usize,
     }
 }
 

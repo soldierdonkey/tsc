@@ -2383,6 +2383,175 @@ fn assert_reports(cases: &[(&str, &str, &[&str])]) {
 }
 
 #[test]
+fn a_missing_output_type_is_reported_once() {
+    // #fn_signature: the parser says what to write
+    let syntax =
+        "1: error (syntax): a fn's signature needs an output type: write |... -> T|".to_string();
+    let call = "(define f = {fn [forall T] |g : [-> T] -> T| (g)})\n(define a = @)";
+    let two = syntax.replacen('1', "2", 1);
+    assert_reports(&[
+        ("(define f = {fn |x : u8@| x})", " -> u8", &[]),
+        ("(define f = {fn |x : u8@| x})", "", &[&syntax]),
+        ("(define f = {fn |@| ()})", "", &[&syntax]),
+        (
+            "(define f = {fn go [forall T] |x : T| (go x)})",
+            "",
+            &[&syntax],
+        ),
+        ("(define main = {fn |@| ()})", "", &[&syntax]),
+        // what uses it has none
+        (call, "(f {fn || 1})", &[&two]),
+        (
+            call,
+            "(do (let g = {fn |x : u8| x}) (+ (g 1) \"s\"))",
+            &[&two],
+        ),
+        (call, "{fn |x : u8 -> [-> u8]| {fn || x}}", &[&two]),
+        (
+            "(trait [Sh T] sh : [T -> u8] hi = {fn |x : T@| 1})",
+            "",
+            &[&syntax],
+        ),
+        (
+            "(trait [Sh T] sh : [T -> u8]) (impl [Sh u8] sh = {fn |x : u8@| x})",
+            "",
+            &[&syntax],
+        ),
+        // another mistake of the fn, of its body, or of a use
+        (
+            "(define f = {fn |x : nope@| (+ 1 \"s\")})",
+            "",
+            &[
+                &syntax,
+                "1: error (name): nope is not bound",
+                "1: error (type_mismatch): T is i32 from 1 but string from \"s\"",
+            ],
+        ),
+        (
+            "(define f = {fn |x : u8@| x})\n(define a = (f \"s\"))",
+            "",
+            &[
+                &syntax,
+                "2: error (type_mismatch): expected a u8 for x, found a string",
+            ],
+        ),
+        (
+            "(define f : u8 = {fn |x : u8@| x})",
+            "",
+            &[
+                &syntax,
+                "1: error (type_mismatch): expected a u8 for the define's annotation, found a [u8 -> ?]",
+            ],
+        ),
+    ]);
+}
+
+#[test]
+fn an_output_type_of_a_for_is_reported_once() {
+    // #for_is_loop: the parser reports it
+    let program =
+        "(define f = {fn |-> Unit| (for |i : i32 = 0 @| (< i 3) (recur (+ i 1)) (print \"\"))})";
+    let syntax = "1: error (syntax): for takes no ->: its output is always Unit";
+    assert_reports(&[
+        (program, "", &[]),
+        (program, "-> Unit", &[syntax]),
+        (program, "-> u8", &[syntax]),
+        (
+            program,
+            "-> nope",
+            &[syntax, "1: error (name): nope is not bound"],
+        ),
+        (
+            &program.replace("= 0", ""),
+            "-> Unit",
+            &[
+                syntax,
+                "1: error (arity): i has no starting value; give it a default",
+            ],
+        ),
+    ]);
+}
+
+#[test]
+fn an_unbound_kind_is_reported_once() {
+    // #value_parameter_kinds
+    let kinds = "1: error (type): the kinds are usize and bool";
+    let unbound = |name: &str| format!("1: error (name): {name} is not bound");
+    let nope = unbound("nope");
+    let f = "(define f = {fn [forall (N : @)] |x : [Array u8 N] -> usize| (value_of [N])})
+(define a = (f (array 1_u8)))
+(define b = (f [1] (array 1_u8)))";
+    assert_reports(&[
+        (f, "usize", &[]),
+        (f, "nope", &[&nope]),
+        (f, "[nope]", &[&nope]),
+    ]);
+    for program in [
+        "(struct [S (N : nope)] |x : [Array u8 N]|)",
+        "(enum [S (N : nope)] A |x : [Array u8 N]| B)",
+        "(type [S (N : nope)] = [Array u8 N])",
+        "(trait [S T (N : nope)] given T)",
+        "(trait [S T]) (impl [forall (N : nope)] [S [Array u8 N]])",
+        "(define f = {fn |g : [[forall (N : nope)] [Array u8 N] -> u8] -> u8| 1})",
+    ] {
+        assert_reports(&[(program, "", &[&nope])]);
+    }
+    // its uses are checked against the kind that its name was meant to be
+    let bool = "(define f = {fn [forall (N : @)] |x : u8 -> bool| (value_of [N])})
+(define g = {fn [forall (N : bool)] |x : u8 -> bool| (f [(not N)] x)})
+(define a = (f [true] 1))";
+    let ty = "(struct [S (T : @)] |x : [List T]|)
+(define f = {fn [forall (T : @)] |x : T y : [List T] -> [S T]| (S x = y)})
+(define a = (f [u8] 1 (list 2_u8)))
+(define b = (f 1 (list 2)))";
+    let (boolean, a_type) = (unbound("Boolean"), unbound("Type"));
+    assert_reports(&[
+        (bool, "bool", &[]),
+        (bool, "Bool", &[&unbound("Bool")]),
+        (bool, "Boolean", &[&boolean]),
+        (
+            &bool.replace("[true]", "[1]"),
+            "Boolean",
+            &[
+                &boolean,
+                "3: error (type): N expects a bool value, found a number",
+            ],
+        ),
+        (ty, "Type", &[&a_type, &a_type.replacen('1', "2", 1)]),
+        (
+            &ty.replace("[u8]", "[3]"),
+            "Type",
+            &[
+                &a_type,
+                &a_type.replacen('1', "2", 1),
+                "3: error (type): T expects a type, found a usize value",
+            ],
+        ),
+    ]);
+    // a name that is bound, another kind, and another mistake
+    let two = "(define f = {fn [forall (N : @) (M : u8)] |x : u8 -> u8| x})";
+    assert_reports(&[
+        (two, "usize", &[kinds]),
+        (two, "nope", &[&nope, kinds]),
+        (two, "u8", &[kinds, kinds]),
+        (two, "[List nope]", &[&nope, kinds, kinds]),
+        (
+            "(define f = {fn [forall (N : @)] |x : u8 -> u8| x})",
+            "nope) (N : usize",
+            &[&nope, "1: error (type): N is already a type parameter here"],
+        ),
+        (
+            &f.replace("[1]", "[2]"),
+            "nope",
+            &[
+                &nope,
+                "3: error (type_mismatch): expected an [Array u8 2] for x, found an [Array u8 1]",
+            ],
+        ),
+    ]);
+}
+
+#[test]
 fn an_open_value_parameter_has_one_report() {
     // #unsettled_type_parameter: a type that holds the parameter is not
     // compared there. The rest of the type is, for a mistake of its own
