@@ -131,6 +131,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         impl_entries: HashMap::new(),
         fn_sigs: HashMap::new(),
         unsettled: HashMap::new(),
+        unnamed_calls: HashSet::new(),
         next_recur: 0,
         first_error: None,
         cx: Ctx::default(),
@@ -320,10 +321,13 @@ pub(crate) struct Checker<'a> {
     impl_entries: HashMap<(ItemId, usize), ir::Expr>,
     /// Each fn literal's signature, by its span.
     fn_sigs: HashMap<Span, Rc<FnSig>>,
-    /// The message for each function used by name that has type parameters left
-    /// open, by its span. It is an error only where the function is a value
-    /// (`#unsettled_type_parameter`): a call's arguments may settle them.
-    unsettled: HashMap<Span, String>,
+    /// The type parameters that each function used by name leaves open, by its
+    /// span, with the message for them. It is an error only where the function is
+    /// a value (`#unsettled_type_parameter`): a call's arguments may settle them.
+    unsettled: HashMap<Span, (String, Vec<ParamId>)>,
+    /// The bare variants that have that error, as long as no place wants the value
+    /// that their call would build ([`Checker::name_calls`]).
+    unnamed_calls: HashSet<Span>,
     next_recur: u32,
     /// As [`Typed::first_error`].
     first_error: Option<Span>,
@@ -1662,19 +1666,13 @@ impl<'a> Checker<'a> {
     /// variant with no fields, where its call would fit, is the error
     /// uncalled_variant (`#uncalled_variant`).
     fn coerce(&mut self, e: &ir::Expr, want: &Ty, place: &str) -> bool {
+        self.name_calls(e, want);
         if ty::fits(&e.ty, want, &self.traits) {
             return true;
         }
-        if let Some(call) = self.uncalled_variant(e, want) {
-            self.error(
-                category::UNCALLED_VARIANT,
-                e.span,
-                format!(
-                    "{call} is a constructor, {}, where {} is expected; write ({call})",
-                    expr::a(&self.show(&e.ty)),
-                    expr::a(&self.show(want)),
-                ),
-            );
+        if let Some(bare) = self.uncalled_variant(e, want) {
+            let message = self.call_wanted(e, &bare, want, KnownBy::Place);
+            self.error(category::UNCALLED_VARIANT, e.span, message);
             return false;
         }
         self.take_back_bracket(e, want.is_fn());
@@ -1690,30 +1688,191 @@ impl<'a> Checker<'a> {
         false
     }
 
-    /// When `e` is a variant with no fields written bare, the call to write.
-    fn uncalled_variant(&self, e: &ir::Expr, want: &Ty) -> Option<String> {
-        let Ty::Fn(f) = &e.ty else {
-            return None;
-        };
-        if !f.params.is_empty() || !ty::fits(&f.output, want, &self.traits) {
-            return None;
+    /// Says of the bare variants that give `e`'s value, each reported for a
+    /// missing type argument, that they lack their call, now that a value of type
+    /// `want` is known to be wanted (`#uncalled_variant`). Each keeps its report,
+    /// with that category and message.
+    fn name_calls(&mut self, e: &ir::Expr, want: &Ty) {
+        if self.unnamed_calls.is_empty() || !matches!(want, Ty::Adt(..)) {
+            return;
         }
+        let about = |d: &Diagnostic| d.category == category::TYPE && d.span == e.span;
+        if self.unnamed_calls.contains(&e.span)
+            && let Some(bare) = self.bare_variant(e)
+            && self.call_fits(&bare, want)
+            && let Some(i) = self.diags.iter().rposition(about)
+        {
+            self.unnamed_calls.remove(&e.span);
+            let message = self.call_wanted(e, &bare, want, KnownBy::Place);
+            self.diags[i] = Diagnostic::error(category::UNCALLED_VARIANT, e.span, message);
+        }
+        for value in gives(e) {
+            self.name_calls(value, want);
+        }
+    }
+
+    /// The message for a bare variant where a value of type `want` is wanted,
+    /// which its call would build. `known_by` says how that type is known.
+    fn call_wanted(&self, e: &ir::Expr, bare: &Bare, want: &Ty, known_by: KnownBy) -> String {
+        let written = bare.bound.clone().unwrap_or_else(|| self.src(e.span));
+        let name = match written.contains([';', '\n']) {
+            true => without_targs(&written).to_string(),
+            false => written,
+        };
+        let why = match known_by {
+            KnownBy::Beside => String::new(),
+            KnownBy::Settled(why) if !want.has_error() => format!("; {why}"),
+            // of a type with an error, only its name is known
+            _ => match want {
+                Ty::Adt(adt, _) if want.has_error() => {
+                    let wanted = expr::a(&ty::adt_name(*adt, self));
+                    format!(", where {wanted} is expected")
+                }
+                _ => {
+                    let ctor = Ty::func(Vec::new(), want.clone());
+                    let (ctor, wanted) = (self.show(&ctor), self.show(want));
+                    let (ctor, wanted) = (expr::a(&ctor), expr::a(&wanted));
+                    format!(", {ctor}, where {wanted} is expected")
+                }
+            },
+        };
+        let call = self.call_text(e, bare, want);
+        format!("{name} is a constructor{why}; write ({call})")
+    }
+
+    /// When `e` is a variant with no fields written bare, and its call would fit,
+    /// that variant.
+    fn uncalled_variant(&self, e: &ir::Expr, want: &Ty) -> Option<Bare> {
+        let bare = self.bare_variant(e).filter(|_| e.ty.is_fn())?;
+        self.call_fits(&bare, want).then_some(bare)
+    }
+
+    /// The variant with no fields that `e` is, written without its call.
+    fn bare_variant(&self, e: &ir::Expr) -> Option<Bare> {
         match &e.kind {
             ir::ExprKind::Func(ir::FnRef::Ctor {
                 adt,
                 variant: Some(v),
                 targs,
-            }) => {
-                let info = &self.adts[adt];
-                let mut s = format!("{}.{}", ty::adt_name(*adt, self), info.variants[*v].name);
-                for a in targs {
-                    s.push(' ');
-                    s.push_str(&ty::bracketed(self.show_arg(a)));
-                }
-                Some(s)
+            }) if self.adts[adt].variants[*v].fields.is_empty() => {
+                let open = self.unsettled.get(&e.span);
+                Some(Bare {
+                    ty: Ty::Adt(*adt, targs.clone()),
+                    open: open.map_or(Vec::new(), |(_, open)| open.clone()),
+                    bound: None,
+                })
             }
-            ir::ExprKind::Local(l) => self.locals.get(l).and_then(|i| i.uncalled.clone()),
+            ir::ExprKind::Local(l) => {
+                let bound = self.locals.get(l)?.uncalled.clone()?;
+                let Ty::Fn(f) = &e.ty else {
+                    return None;
+                };
+                Some(Bare {
+                    ty: f.output.clone(),
+                    open: Vec::new(),
+                    bound: Some(bound),
+                })
+            }
             _ => None,
+        }
+    }
+
+    /// Whether the call of a bare variant fits `want`. The type arguments that it
+    /// lacks may be any.
+    fn call_fits(&self, bare: &Bare, want: &Ty) -> bool {
+        let open = bare.open.iter().map(|p| {
+            let any = GArg::Ty(Ty::Error);
+            (*p, any)
+        });
+        ty::fits(&bare.ty.subst(&open.collect()), want, &self.traits)
+    }
+
+    /// The call of a bare variant, without its ( ): the type arguments that are
+    /// written stay, and `want` gives the others. One that is not known has the
+    /// name of its parameter, for the reader to fill in.
+    fn call_text(&self, e: &ir::Expr, bare: &Bare, want: &Ty) -> String {
+        if let Some(bound) = &bare.bound {
+            return bound.clone();
+        }
+        let written = self.src(e.span);
+        let (Ty::Adt(adt, own), Ty::Adt(_, wanted)) = (&bare.ty, want) else {
+            return written;
+        };
+        let open = |a: &GArg| bare.open.iter().any(|p| p.arg() == *a);
+        let kept = !own.iter().any(GArg::has_error) && !written.contains([';', '\n']);
+        let args: Vec<Option<String>> = own
+            .iter()
+            .zip(wanted)
+            .map(|(a, w)| {
+                let known = [a, w].into_iter().find(|a| !open(a) && !a.has_error());
+                known.map(|a| ty::bracketed(ty::show_arg(a, &Here(self))))
+            })
+            .collect();
+        let known: Vec<&String> = args.iter().flatten().collect();
+        let mut call = match kept {
+            true => written.clone(),
+            false => without_targs(&written).to_string(),
+        };
+        for ((a, p), text) in own.iter().zip(&self.adts[adt].params).zip(&args) {
+            if kept && !open(a) {
+                continue;
+            }
+            call.push(' ');
+            call.push_str(&match text {
+                Some(text) => text.clone(),
+                None => format!("[{}]", self.hole(*p, &known)),
+            });
+        }
+        call
+    }
+}
+
+/// The name in a use of one, which may have type arguments after it.
+fn without_targs(written: &str) -> &str {
+    let end = written.find(|c: char| c.is_whitespace() || matches!(c, '[' | ';'));
+    &written[..end.unwrap_or(written.len())]
+}
+
+/// How the type is known that is wanted where a bare variant stands.
+enum KnownBy {
+    /// It is that of the place, such as an annotation or a parameter.
+    Place,
+    /// It is that of another branch or arm.
+    Beside,
+    /// The words say what settles it.
+    Settled(String),
+}
+
+/// A variant with no fields, written without its call (`#uncalled_variant`).
+struct Bare {
+    /// The type that its call builds, with each type parameter in `open` as
+    /// itself.
+    ty: Ty,
+    /// The type parameters that nothing settles.
+    open: Vec<ParamId>,
+    /// If a local stands for it, what the local is bound to.
+    bound: Option<String>,
+}
+
+/// Names types as the module that is checked writes them
+/// (`#prefix_qualified_access`), for code that a message says to write.
+struct Here<'c, 'a>(&'c Checker<'a>);
+
+impl Namer for Here<'_, '_> {
+    fn param_name(&self, p: ParamId) -> String {
+        self.0.param_name(p)
+    }
+
+    fn item_name(&self, id: ItemId) -> String {
+        let name = self.0.item_name(id);
+        let (Some(here), there) = (self.0.cx.module, self.0.res.item(id).module) else {
+            return name;
+        };
+        let prefixes = &self.0.res.modules[here.0 as usize].prefixes;
+        let prefixes = prefixes.iter().filter(|(_, m)| **m == there);
+        match prefixes.map(|(prefix, _)| prefix).min() {
+            Some(prefix) if there != here => format!("{prefix}::{name}"),
+            _ => name,
         }
     }
 }

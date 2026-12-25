@@ -12,7 +12,7 @@ use syntax::token::{FancyPart, NumType, NumberLit, NumberValue};
 
 use super::call::{TypeArgs, UNNAMED};
 use super::lookup::Proved;
-use super::{Checker, FnScope, LocalTy, RecurFrame, SigParam, fn_segments, name_text};
+use super::{Checker, FnScope, KnownBy, LocalTy, RecurFrame, SigParam, fn_segments, name_text};
 use crate::builtins::BuiltinKind;
 use crate::ir::{self, Access, ExprKind as E, FnRef};
 use crate::resolve::{ItemKind, LocalId, Res};
@@ -140,6 +140,10 @@ impl<'a> Checker<'a> {
                     [one] => one.ty.clone(),
                     _ => Ty::Error,
                 };
+                if want.is_none_or(Ty::is_error) {
+                    self.name_calls(&t, &ty);
+                    self.name_calls(&f, &ty);
+                }
                 ir::Expr {
                     kind: E::If {
                         cond: Box::new(c),
@@ -254,20 +258,14 @@ impl<'a> Checker<'a> {
         if matches!(xt, Ty::Never) || ty::fits(&y.ty, xt, &self.traits) {
             return ty::merge(xt, &y.ty, &self.traits);
         }
-        if let Some(call) = self.uncalled_variant(y, xt) {
-            self.error(
-                category::UNCALLED_VARIANT,
-                y.span,
-                format!("{call} is a constructor; write ({call})"),
-            );
+        if let Some(bare) = self.uncalled_variant(y, xt) {
+            let message = self.call_wanted(y, &bare, xt, KnownBy::Beside);
+            self.error(category::UNCALLED_VARIANT, y.span, message);
             return xt.clone();
         }
-        if let Some(call) = self.uncalled_variant(x, &y.ty) {
-            self.error(
-                category::UNCALLED_VARIANT,
-                x.span,
-                format!("{call} is a constructor; write ({call})"),
-            );
+        if let Some(bare) = self.uncalled_variant(x, &y.ty) {
+            let message = self.call_wanted(x, &bare, &y.ty, KnownBy::Beside);
+            self.error(category::UNCALLED_VARIANT, x.span, message);
             return y.ty.clone();
         }
         let (sx, sy) = (self.show(xt), self.show(&y.ty));
@@ -286,7 +284,7 @@ impl<'a> Checker<'a> {
         if values.is_empty() {
             return Ty::Never;
         }
-        let fit = self.fitting(values, want, "the arm");
+        let fit = self.fitting(values.clone(), want, "the arm");
         let Some((&first, rest)) = fit.split_first() else {
             return Ty::Error;
         };
@@ -298,6 +296,11 @@ impl<'a> Checker<'a> {
                     x = v;
                 }
                 ty = t;
+            }
+        }
+        if want.is_none_or(Ty::is_error) {
+            for v in values {
+                self.name_calls(v, &ty);
             }
         }
         ty
@@ -874,7 +877,7 @@ impl<'a> Checker<'a> {
             // the bounds in the type below are filled in, and no longer say which
             // of them settled what
             let message = self.unsettled_message(takes, &targs, &f.bounds, &open);
-            self.unsettled.insert(span, message);
+            self.unsettled.insert(span, (message, open.missing.clone()));
             // what fills in the rest may still flatten a nested value
             Ty::Fn(Box::new(FnTy {
                 forall: open.missing,
@@ -1048,7 +1051,12 @@ impl<'a> Checker<'a> {
         }
         let message = match (&e.kind, &v.kind) {
             // its bounds have settled what they can
-            (AstExpr::Name { .. }, E::Func(_)) => self.unsettled[&v.span].clone(),
+            (AstExpr::Name { .. }, E::Func(_)) => {
+                if self.bare_variant(&v).is_some() {
+                    self.unnamed_calls.insert(v.span);
+                }
+                self.unsettled[&v.span].0.clone()
+            }
             // A parameter, a field or a define with a generic type, or what a
             // call, a loop or a recur gives. It is no value, also where its
             // bounds settle all of it (#open_generic_function_values)

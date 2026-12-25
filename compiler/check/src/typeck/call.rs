@@ -14,7 +14,7 @@ use syntax::token::NumType;
 
 use super::expr::{FnMaker, a, builtin_adt, ctor_ty, generic_closure, number_can_be};
 use super::lookup::{self, Open, Proved};
-use super::{Checker, SigParam, name_text};
+use super::{Checker, KnownBy, SigParam, name_text};
 use crate::builtins::{BuiltinId, BuiltinKind};
 use crate::ir::{self, Callee, ExprKind as E, FnRef};
 use crate::resolve::{ItemKind, Res};
@@ -575,27 +575,34 @@ impl<'a> Checker<'a> {
         let open = |a: &GArg| missing.iter().find(|p| p.arg() == *a);
         let end = args.iter().rposition(|a| open(a).is_some());
         let args = &args[..end.map_or(0, |i| i + 1)];
-        // what is known is written as it is, so a place to fill in can't have a
-        // name that stands there: a parameter of the code around the use, or a
-        // type of another module
         let known: Vec<String> = args
             .iter()
             .filter(|a| open(a).is_none())
             .map(|a| self.show_arg(a))
             .collect();
-        let taken = |name: &str| {
-            let words = |k: &String| k.split([' ', '[', ']', '(', ')']).any(|w| w == name);
-            known.iter().any(words)
-        };
+        let known: Vec<&String> = known.iter().collect();
         let mut w = text.to_string();
         for a in args {
             w.push(' ');
             w.push_str(&match open(a) {
-                Some(p) if taken(self.params.name(*p)) => "[_]".to_string(),
-                _ => ty::bracketed(self.show_arg(a)),
+                Some(p) => format!("[{}]", self.hole(*p, &known)),
+                None => ty::bracketed(self.show_arg(a)),
             });
         }
         format!("nothing settles {names}; write {w}")
+    }
+
+    /// What stands for a type argument that the reader has to fill in, for the
+    /// parameter `p`. What is `known` is written as it is, so this can't be a name
+    /// that stands there: a parameter of the code around the use, or a type of
+    /// another module.
+    pub(super) fn hole(&self, p: ParamId, known: &[&String]) -> String {
+        let name = self.params.name(p);
+        let names = |k: &&String| k.split([' ', '[', ']', '(', ')']).any(|w| w == name);
+        match known.iter().any(names) {
+            true => "_".to_string(),
+            false => name.to_string(),
+        }
     }
 
     /// Type parameters as "nothing settles" names them.
@@ -929,18 +936,18 @@ impl<'a> Checker<'a> {
                     let from = from.map(|sp| self.src(sp));
                     // the whole parameter: where it wants a function, such as a
                     // [-> [V N 2]], the call would not fit
-                    let call = self.uncalled_variant(&v, &pty.subst(&s));
+                    let want = pty.subst(&s);
+                    let bare = self.uncalled_variant(&v, &want);
                     let (o, n) = (self.show_arg(&old), self.show_arg(&new));
                     let here = self.src(v.span);
                     // either argument may be the wrong one, so a report on the
                     // bracket of this one stays
-                    let (category, message) = match (from, call) {
-                        (Some(from), Some(call)) => (
-                            category::UNCALLED_VARIANT,
-                            format!(
-                                "{call} is a constructor; {pname} is {o} from {from}; write ({call})"
-                            ),
-                        ),
+                    let (category, message) = match (from, bare) {
+                        (Some(from), Some(bare)) => {
+                            let why = KnownBy::Settled(format!("{pname} is {o} from {from}"));
+                            let message = self.call_wanted(&v, &bare, &want, why);
+                            (category::UNCALLED_VARIANT, message)
+                        }
                         (Some(from), None) => (
                             category::TYPE_MISMATCH,
                             format!("{pname} is {o} from {from} but {n} from {here}"),
@@ -1025,6 +1032,7 @@ impl<'a> Checker<'a> {
         for (pi, v, done) in &irs {
             let pty = &sig.params[*pi];
             let want = pty.subst(&s);
+            self.name_calls(v, &want);
             let bad = ty::fault(&want);
             let open_type = pty.subst(&open_types).has_error();
             let compared = bad.is_none() && !done && !open_type;
@@ -1215,16 +1223,11 @@ impl<'a> Checker<'a> {
                     let t = t.clone();
                     if given.is_some() {
                         self.coerce(&v, &t, "an item");
-                    } else if let Some(call) = self.uncalled_variant(&v, &t) {
+                    } else if let Some(bare) = self.uncalled_variant(&v, &t) {
                         let from = self.src(*from);
-                        self.error(
-                            category::UNCALLED_VARIANT,
-                            v.span,
-                            format!(
-                                "{call} is a constructor; T is {} from {from}; write ({call})",
-                                self.show(&t)
-                            ),
-                        );
+                        let why = KnownBy::Settled(format!("T is {} from {from}", self.show(&t)));
+                        let message = self.call_wanted(&v, &bare, &t, why);
+                        self.error(category::UNCALLED_VARIANT, v.span, message);
                     } else {
                         // either item may be the wrong one, so a report on the
                         // bracket of this one stays
@@ -1259,6 +1262,9 @@ impl<'a> Checker<'a> {
             }
             return ir::Expr::error(span);
         };
+        for (_, v) in &out {
+            self.name_calls(v, &t);
+        }
         let n = out.len() as u64;
         let (ty, targs) = if is_array {
             (

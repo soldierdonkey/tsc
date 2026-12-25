@@ -880,3 +880,20 @@ fn a_pin_of_a_name_its_own_pattern_binds_can_be_stated() {
     );
     assert_eq!(r, "1 passed, 0 failed\n");
 }
+
+#[test]
+fn a_bare_variant_where_a_value_is_wanted_can_be_stated() {
+    // #uncalled_variant, #errors_stated: with its type argument missing or not
+    let stated = |variant: &str, category: &str| {
+        let r = test_text(&format!(
+            ";: example main:\n;:   (let a : [Option i32] = {variant})  ; error: {category}\n\
+             (define main = {{fn |-> Unit| ()}})\n"
+        ));
+        assert_eq!(r.passed() + r.failed(), 1, "{}", r.render());
+        r.passed() == 1
+    };
+    for variant in ["Option.None", "Option.None [i32]"] {
+        assert!(stated(variant, "uncalled_variant"), "{variant}");
+        assert!(!stated(variant, "type"), "{variant}");
+    }
+}

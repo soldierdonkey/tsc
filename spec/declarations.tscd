@@ -484,12 +484,16 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 ;   parameter another argument settles (#type_argument_conflicts), as in
 ;   (list bare_hands Weapon.Fist). It also replaces the error for a missing
 ;   type argument (#unsettled_type_parameter), as for a bare Option.None.
+;   Where no type is expected, that error stays, since a bare variant is a
+;   value there (#fieldless_variant_call).
 ;   The error:
 ;   - names the variant, its constructor's type and the type expected;
 ;   - suggests the call, with the type arguments it needs, read off the
 ;     expected type: write (Option.None [i32]) where an [Option i32] is
-;     expected. The suggestion settles nothing (#settled_by_arguments): the
-;     code compiles only once the call is written;
+;     expected. An argument that the expected type leaves open is named as
+;     the enum names it: write (Option.None [T]). The suggestion settles
+;     nothing (#settled_by_arguments): the code compiles only once the call
+;     is written;
 ;   - when the constructor reached that place through a binding, as in
 ;     (let f = Weapon.Fist), also points at the binding, and suggests the
 ;     call there.
@@ -519,6 +523,7 @@ Weapon.Fist                                   ; type: [-> Weapon]               
 (list bare_hands Weapon.Fist)                 ; error: uncalled_variant; T is a Weapon from bare_hands; write (Weapon.Fist)  [#uncalled_variant]
 (if true bare_hands Weapon.Fist)              ; error: uncalled_variant; the other branch is a Weapon  [#uncalled_variant]
 (let none : [Option i32] = Option.None)       ; error: uncalled_variant; write (Option.None [i32])  [#uncalled_variant]
+(let nothing = Option.None)                   ; error: nothing settles T; write Option.None [T]  [#uncalled_variant]
 (let f = Weapon.Fist)                         ; f : [-> Weapon]; no error here
 (let w : Weapon = f)
     ; error: uncalled_variant; f is Weapon.Fist, bound without a call;

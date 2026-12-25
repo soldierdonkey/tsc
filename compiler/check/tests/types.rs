@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{follows, typed, typed_files};
+use common::{MAIN, follows, typed, typed_files};
 
 fn assert_errors(t: &common::Typed, want: &[&str]) {
     assert_eq!(t.errors, want, "\n{}", t.reports.join("\n"));
@@ -948,6 +948,395 @@ fn a_bare_variant_that_disagrees_with_itself() {
         (&wants_fn.replace('%', "[3] [2]"), "", &[differ]),
         (&wants_v.replace('%', "[1] [2]"), "", &[call]),
     ]);
+}
+
+/// Items that the programs with a bare variant share.
+const VARIANTS: &str = "(enum W Fist Sword Bow |d : f64|)
+(enum [Tw A B] X Y |a : A b : B|)
+(enum [En (N : usize)] A B |x : [Array u8 N]|)
+(struct [St T] |o : [Option T] n : T|)
+(struct Pl |o : [Option i32]|)
+(type Oi = [Option i32])
+(define w : W = (W.Sword))
+(define o : [Option i32] = (Option.None [i32]))
+(define c = true)
+(define two = {fn [forall T] |x : T y : T -> Unit| ()})
+(define tk = {fn |x : [Option i32] -> Unit| ()})
+(define tkd = {fn |n : i32 x : [Option i32] = (Option.None [i32]) -> Unit| ()})
+(define isn = {fn [forall T] |x : [Option T] -> bool| true})
+(define orr = {fn [forall T] |x : [Option T] d : T -> T| d})
+(define mk = {fn [forall T] |f : [-> T] -> T| (f)})
+(define xs = (list 1 2))
+(define half = {fn [forall T] |x : [Tw u8 T] -> Unit| ()})
+(define whole = {fn [forall T] |x : [Tw T u8] -> Unit| ()})
+";
+
+/// The reports of each of some items, which follow [`VARIANTS`] in one program,
+/// each on a line of its own. A define is named a in each.
+fn reports_of_each(items: &[String]) -> Vec<Vec<String>> {
+    let first = VARIANTS.lines().count() + 1;
+    let named = |(i, item): (usize, &String)| item.replace("(define a ", &format!("(define a{i} "));
+    let lines: Vec<String> = items.iter().enumerate().map(named).collect();
+    let t = typed(&format!("{VARIANTS}{}", lines.join("\n")));
+    let mut out = vec![Vec::new(); items.len()];
+    for r in &t.reports {
+        let (line, says) = r["src/main.tsc:".len()..].split_once(": error ").unwrap();
+        let i = line.parse::<usize>().unwrap() - first;
+        out[i].push(says.to_string());
+    }
+    out
+}
+
+/// Checks items that have a bare variant in place of `@`: the report for it, and
+/// that there is none once the call in that report is written. A type argument
+/// that the report leaves to the reader is given in the call after it.
+fn assert_uncalled(cases: &[(&str, &str, &str, &str, &str)]) {
+    let wrong: Vec<String> = cases.iter().map(|c| c.0.replace('@', c.1)).collect();
+    let called = |c: &(&str, &str, &str, &str, &str)| {
+        let call = if c.4.is_empty() { c.3 } else { c.4 };
+        c.0.replace('@', call)
+    };
+    let right: Vec<String> = cases.iter().map(called).collect();
+    for (i, got) in reports_of_each(&wrong).iter().enumerate() {
+        let (place, variant, says, call, _) = cases[i];
+        let want = format!("(uncalled_variant): {variant} is a constructor{says}; write {call}");
+        assert_eq!(got, &vec![want; place.matches('@').count()], "{}", wrong[i]);
+    }
+    for (item, got) in right.iter().zip(reports_of_each(&right)) {
+        assert_eq!(got, [""; 0], "{item}");
+    }
+}
+
+#[test]
+fn a_bare_variant_whose_type_argument_is_missing() {
+    // #uncalled_variant replaces the error of #unsettled_type_parameter wherever
+    // a value of the variant's enum is expected
+    let says = ", a [-> [Option i32]], where an [Option i32] is expected";
+    let none = |place| (place, "Option.None", says, "(Option.None [i32])", "");
+    let places = [
+        "(define a : [Option i32] = @)",
+        "(define a : Oi = @)",
+        "(define a = {fn |-> Unit| (do (let x : [Option i32] = @) ())})",
+        "(define a = {fn |-> [Option i32]| @})",
+        "(define a = {fn |-> [Option i32]| (do (print \"x\") @)})",
+        "(define a = {fn |x : i32 -> [Option i32]| (if (> x 1) (Option.Some x) @)})",
+        "(define a = {fn |x : i32 -> [Option i32]| (match x 0 => @ n => (Option.Some n))})",
+        // an argument, a default and a field
+        "(define a = (tk @))",
+        "(define a = (tkd 1 x = @))",
+        "(define a = ({fn |x : [Option i32] -> Unit| ()} @))",
+        "(define a = {fn |x : [Option i32] = @ -> Unit| ()})",
+        "(struct P2 |o : [Option i32] = @|)",
+        "(define a = (Pl o = @))",
+        "(define a = (St [i32] o = @ n = 1))",
+        "(define a = (St o = @ n = 1))",
+        // another argument says what T is, before or after
+        "(define a = (two o @))",
+        "(define a = (two @ o))",
+        "(define a = (orr @ 1))",
+        "(define a = (isn [i32] @))",
+        "(define a = {fn |-> i32| (do (let g = {fn [forall T] |x : T y : [Option T] -> T| x}) (g 1 @))})",
+        "(define a = (== o @))",
+        "(define a = (== @ o))",
+        "(define a = (!= o (do @)))",
+        "(define a = {fn |-> Unit| (assert_eq o @)})",
+        "(define a = {fn |-> Unit| (assert_eq @ o)})",
+        "(define a = (match o x if (== x @) => 1 _ => 2))",
+        // and another item
+        "(define a = (list [[Option i32]] @))",
+        "(define a = (list o @))",
+        "(define a = (list @ o))",
+        "(define a = (array o @))",
+        "(define a = (list o (if c @ @)))",
+        // a branch or an arm, with a type that is written and without
+        "(define a : [Option i32] = (if c @ o))",
+        "(define a : [Option i32] = (if c o @))",
+        "(define a : [Option i32] = (if c @ @))",
+        "(define a : [Option i32] = (match 1 0 => @ _ => o))",
+        "(define a = (if c @ o))",
+        "(define a = (if c o @))",
+        "(define a = (if c (if c @ @) o))",
+        "(define a = (match 1 0 => @ 1 => o _ => @))",
+        "(define a = (match 1 0 => ditto 1 => @ _ => o))",
+        // a loop
+        "(define a = (loop |i : i32 = 0 -> [Option i32]| @))",
+        "(define a = (loop |x : [Option i32] = @ -> i32| 1))",
+        "(define a = (loop |i : i32 = 0 x : [Option i32] = o -> i32| (if (> i 3) i (recur (+ i 1) @))))",
+        "(define a = {fn |-> Unit| (for |x : [Option i32] = o| false (recur @) ())})",
+    ];
+    assert_uncalled(&places.map(none));
+    // the type arguments that are written stay, and the others are read off the
+    // type expected
+    let tw = ", a [-> [Tw u8 i32]], where a [Tw u8 i32] is expected";
+    let en = ", a [-> [En 3]], where an [En 3] is expected";
+    let sum = "(define a = {fn [forall (N : usize)] |x : [En (+ N 1)] -> [En (+ N 1)]| @})";
+    let list = "(define a : [Option [List i32]] = @)";
+    let func = "(define a : [Option [i32 -> i32]] = @)";
+    let generic = "(define a : [Option [[forall T] T -> T]] = @)";
+    let own = "(define a = {fn [forall T] |x : T -> [Option T]| @})";
+    assert_uncalled(&[
+        (
+            "(define a : [Tw u8 i32] = @)",
+            "Tw.X",
+            tw,
+            "(Tw.X [u8] [i32])",
+            "",
+        ),
+        (
+            "(define a : [Tw u8 i32] = @)",
+            "Tw.X [u8]",
+            tw,
+            "(Tw.X [u8] [i32])",
+            "",
+        ),
+        ("(define a : [En 3] = @)", "En.A", en, "(En.A [3])", ""),
+        (
+            sum,
+            "En.A",
+            ", a [-> [En (+ 1 N)]], where an [En (+ 1 N)] is expected",
+            "(En.A [(+ 1 N)])",
+            "",
+        ),
+        (
+            list,
+            "Option.None",
+            ", a [-> [Option [List i32]]], where an [Option [List i32]] is expected",
+            "(Option.None [List i32])",
+            "",
+        ),
+        (
+            func,
+            "Option.None",
+            ", a [-> [Option [i32 -> i32]]], where an [Option [i32 -> i32]] is expected",
+            "(Option.None [i32 -> i32])",
+            "",
+        ),
+        (
+            generic,
+            "Option.None",
+            ", a [-> [Option [[forall T] T -> T]]], where an [Option [[forall T] T -> T]] is expected",
+            "(Option.None [[forall T] T -> T])",
+            "",
+        ),
+        (
+            own,
+            "Option.None",
+            ", a [-> [Option T]], where an [Option T] is expected",
+            "(Option.None [T])",
+            "",
+        ),
+    ]);
+}
+
+#[test]
+fn a_bare_variant_of_a_type_known_in_part() {
+    // #uncalled_variant: what is not known has the name of the enum's parameter,
+    // or _ where that name stands for something else beside it
+    let some = ", where an Option is expected";
+    let tw = ", where a Tw is expected";
+    let isn = "(define a = (isn @))";
+    let half = "(define a = (half @))";
+    let own = "(define a = {fn [forall B] |x : B -> Unit| (whole @)})";
+    assert_uncalled(&[
+        (
+            isn,
+            "Option.None",
+            some,
+            "(Option.None [T])",
+            "(Option.None [i32])",
+        ),
+        (half, "Tw.X", tw, "(Tw.X [u8] [B])", "(Tw.X [u8] [i32])"),
+        (
+            half,
+            "Tw.X [u8]",
+            tw,
+            "(Tw.X [u8] [B])",
+            "(Tw.X [u8] [i32])",
+        ),
+        (own, "Tw.X [B]", tw, "(Tw.X [B] [u8])", ""),
+    ]);
+    let report = |item: &str, says: &str| {
+        let got = reports_of_each(&[item.to_string()]);
+        let uncalled = format!("(uncalled_variant): {says}");
+        assert_eq!(got[0], ["(name): nope is not bound", &uncalled], "{item}");
+    };
+    // the unbound name is a mistake of its own
+    report(
+        "(define a : [Option nope] = Option.None)",
+        "Option.None is a constructor, where an Option is expected; write (Option.None [T])",
+    );
+    report(
+        "(define a : [Option [List nope]] = Option.None [List i32])",
+        "Option.None [List i32] is a constructor, where an Option is expected; write (Option.None [List i32])",
+    );
+    report(
+        "(define a : [Tw nope u8] = Tw.X)",
+        "Tw.X is a constructor, where a Tw is expected; write (Tw.X [A] [u8])",
+    );
+    report(
+        "(define a : [Tw u8 i32] = Tw.X [nope])",
+        "Tw.X [nope] is a constructor, a [-> [Tw u8 i32]], where a [Tw u8 i32] is expected; write (Tw.X [u8] [i32])",
+    );
+    report(
+        "(define a = {fn [forall B] |x : B -> [Tw B nope]| Tw.X})",
+        "Tw.X is a constructor, where a Tw is expected; write (Tw.X [B] [_])",
+    );
+}
+
+#[test]
+fn a_bare_variant_where_its_call_is_not_what_is_missing() {
+    // #unsettled_type_parameter: where no type is expected, or a function is, or
+    // a type that the call would not have either
+    let none = "(type): nothing settles T; write Option.None [T]";
+    let some = "(type): nothing settles T; write Option.Some [T]";
+    let all = |places: &[&str], want: &[&str]| {
+        let items: Vec<String> = places.iter().map(|p| p.to_string()).collect();
+        for (item, got) in items.iter().zip(reports_of_each(&items)) {
+            assert_eq!(got, want, "{item}");
+        }
+    };
+    let places = [
+        "(define a = Option.None)",
+        "(define a = {fn |-> Unit| (do (let x = Option.None) ())})",
+        "(define a = {fn |-> Unit| (do Option.None ())})",
+        "(define a = (do (print \"x\") Option.None))",
+        "(define a = (Option.Some Option.None))",
+        "(define a = (list Option.None))",
+        "(define a : [-> [Option i32]] = Option.None)",
+        "(define a = (mk Option.None))",
+        "(define a = (map xs Option.None))",
+        "(define a = {if c Option.None Option.None [i32]})",
+        "(define a : i32 = Option.None)",
+        "(define a : [List i32] = Option.None)",
+        "(define a = (if c Option.None 5))",
+        "(define a = (if Option.None 1 2))",
+        "(define a = {fn |-> Unit| (when c Option.None)})",
+        "(define a = (match Option.None (Option.None) => 1 _ => 2))",
+        "(define a = ({do Option.None}))",
+    ];
+    all(&places, &[none]);
+    // main has a type of its own
+    assert_reports(&[(
+        "(define main = @)",
+        "Option.None",
+        &[&format!("1: error {none}")],
+    )]);
+    // a type argument that is written and does not fit
+    let tw = "(type): nothing settles B; write Tw.X [bool] [B]";
+    all(&["(define a : [Tw u8 i32] = Tw.X [bool])"], &[tw]);
+    // its constructor takes a field, so a call needs one
+    all(
+        &[
+            "(define a : [Option i32] = Option.Some)",
+            "(define a = (map xs Option.Some))",
+        ],
+        &[some],
+    );
+    // what stands beside it is wrong by itself
+    let says = "a [-> [Option i32]], where an [Option i32] is expected; write (Option.None [i32])";
+    let uncalled = format!("(uncalled_variant): Option.None is a constructor, {says}");
+    let string = "(type_mismatch): expected an i32 for n, found a string";
+    all(
+        &["(define a = (tkd \"a\" x = Option.None))"],
+        &[&uncalled, string],
+    );
+    let many = "(arity): tk takes one argument";
+    all(&["(define a = (tk Option.None 5))"], &[many, &uncalled]);
+    let branch = "(type_mismatch): expected an [Option i32] for the branch, found an i32";
+    all(
+        &["(define a : [Option i32] = (if c 5 Option.None))"],
+        &[&uncalled, branch],
+    );
+    let bracket = "(bracket): the if gives an [Option i32], not a function; write it in ( )";
+    all(
+        &["(define a : [Option i32] = {if c Option.None o})"],
+        &[&uncalled, bracket],
+    );
+    let bracket = "(bracket): the call gives a Unit, not a function; write it in ( )";
+    all(&["(define a = {tk Option.None})"], &[&uncalled, bracket]);
+    // the first item says that the others are i32s
+    let items = "(type_mismatch): an i32 and an [Option i32] in one list";
+    all(&["(define a = (list 1 o Option.None))"], &[items, none]);
+    // and right programs stay right
+    let places = [
+        "(define a : [-> [Option i32]] = Option.None [i32])",
+        "(define a = Option.None [i32])",
+        "(define a = (mk Option.None [i32]))",
+        "(define a = (map xs Option.Some [i32]))",
+        "(define a = (list Option.None [i32] Option.None [i32]))",
+        "(define a = {if c Option.None [i32] Option.None [i32]})",
+        "(define a = (two W.Fist {fn |-> W| w}))",
+        "(define a = (two W.Fist W.Sword))",
+    ];
+    all(&places, &[]);
+}
+
+#[test]
+fn a_bare_variant_of_another_module() {
+    // #uncalled_variant, #prefix_qualified_access: the call has the names that the
+    // file of the report can write
+    let module = "(enum [Sh T] Dot Sq |a : T|)
+(enum Pl Aa Bb)
+(type Si = [Sh i32])
+(define grab = {fn |x : [Sh i32] -> Unit| ()})
+(define pl : Pl = (Pl.Aa))
+(export Sh Pl Si grab pl)
+";
+    let sh = "a [-> [Sh i32]], where a [Sh i32] is expected";
+    let of_pl = "a [-> [Sh Pl]], where a [Sh Pl] is expected";
+    for (place, variant, says, call) in [
+        (
+            "(define a : [shapes::Sh i32] = @)",
+            "shapes::Sh.Dot",
+            sh,
+            "(shapes::Sh.Dot [i32])",
+        ),
+        (
+            "(define a : [shapes::Sh i32] = @)",
+            "shapes::Sh.Dot [i32]",
+            sh,
+            "(shapes::Sh.Dot [i32])",
+        ),
+        (
+            "(define a : shapes::Si = @)",
+            "shapes::Sh.Dot",
+            sh,
+            "(shapes::Sh.Dot [i32])",
+        ),
+        (
+            "(define a = (shapes::grab @))",
+            "shapes::Sh.Dot",
+            sh,
+            "(shapes::Sh.Dot [i32])",
+        ),
+        (
+            "(define a : [shapes::Sh shapes::Pl] = @)",
+            "shapes::Sh.Dot",
+            of_pl,
+            "(shapes::Sh.Dot [shapes::Pl])",
+        ),
+        (
+            "(define a = (list shapes::pl @))",
+            "shapes::Pl.Aa",
+            "T is Pl from shapes::pl",
+            "(shapes::Pl.Aa)",
+        ),
+    ] {
+        let check = |text: &str| {
+            let main = format!("(mod geo::shapes)\n{}\n{MAIN}", place.replace('@', text));
+            typed_files(&[("main", &main), ("geo::shapes", module)]).reports
+        };
+        let is = if says.starts_with("T is") {
+            "constructor;"
+        } else {
+            "constructor,"
+        };
+        let want = format!(
+            "src/main.tsc:2: error (uncalled_variant): {variant} is a {is} {says}; write {call}"
+        );
+        assert_eq!(check(variant), [want], "{place}");
+        assert_eq!(check(call), [""; 0], "{place} with {call}");
+    }
 }
 
 #[test]
@@ -3134,7 +3523,7 @@ fn two_types_that_fit_say_together_what_each_says() {
         (
             "|o : [Option u8] -> Unit|",
             "(match 1 0 => Option.None [P] 1 => (panic \"\") _ => o)",
-            "Option.None [?] is a constructor; write (Option.None [?])",
+            "Option.None [[Array u8]] is a constructor; write (Option.None [u8])",
         ),
         // nor does an error
         (
