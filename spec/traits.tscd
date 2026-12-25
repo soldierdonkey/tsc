@@ -505,9 +505,11 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 ;   Lt and Le may also take literals (#lt_le_supertraits), but not only
 ;   literals: like every bound, a supertrait names at least one parameter
 ;   (#bound_names).
-;   why: a supertrait goal is then never bigger than the goal that implied
-;   it, so the size rule (#bounds_must_not_grow) needs no extra case.
-;   Relaxing this later breaks nothing
+;   One parameter may stand in it more than once: [Mix T T T].
+;   why: relaxing this later breaks nothing
+;   why?: the arguments of a supertrait goal, but for the literals of Lt and
+;   Le, are then among those of the goal that implied it, so no type in it is
+;   new or bigger
 ; - #supertraits_required Supertraits are required at the impl. An impl of a
 ;   trait is an error unless each of the trait's supertraits, at the impl's
 ;   types, can be proved from the impl's own bounds (#supertraits_implied)
@@ -562,6 +564,7 @@ area                      ; type: [[forall T with [Shape T]] T -> f64]  [#method
 {fn [forall T with [Solid T] [Shape T]] |x : T -> f64| (area x)}
     ; fine: [Shape T] repeats what [Solid T] implies  [#duplicate_bounds]
 (trait [Drawable T] with [Shape T] [Show T])  ; no methods: one name for two bounds  [#trait_aliases]
+(trait [Closed T] with [Mix T T T])           ; ok: T is bare each time  [#supertrait_bare_parameters]
 (trait [Stack T] with [Shape [List T]])
     ; error: a supertrait bound names the trait's parameters bare  [#supertrait_bare_parameters]
 (trait [Few T] with [Lt 0 3])
