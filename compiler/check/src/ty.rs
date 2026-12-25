@@ -135,7 +135,8 @@ pub enum Ty {
     Error,
 }
 
-/// A type or value argument.
+/// A type or value argument. An error type also stands for a value that is not
+/// known, for an error that has a report: an array's length may be one.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum GArg {
     Ty(Ty),
@@ -447,9 +448,13 @@ impl Goal {
 }
 
 impl GArg {
+    /// The argument with parameters filled in. A value parameter for which `s`
+    /// has an error type has a report, and a value that holds it is not known
+    /// either, so it becomes an error type too.
     pub fn subst(&self, s: &Subst) -> GArg {
         match self {
             GArg::Ty(t) => GArg::Ty(t.subst(s)),
+            GArg::Val(v) if v.is_lost(s) => GArg::Ty(Ty::Error),
             GArg::Val(v) => GArg::Val(v.subst(s)),
         }
     }
@@ -486,6 +491,15 @@ impl Val {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Whether it holds a parameter for which `s` has an error type.
+    fn is_lost(&self, s: &Subst) -> bool {
+        match self {
+            Val::Param(p) => matches!(s.get(p), Some(GArg::Ty(_))),
+            Val::Op(_, xs) => xs.iter().any(|x| x.is_lost(s)),
+            _ => false,
         }
     }
 
@@ -868,8 +882,7 @@ pub fn expression_in_bound(t: &Ty) -> Option<Val> {
 }
 
 /// An argument of a bound or of an impl's header with an error type in place
-/// of each expression, which has a report. It is only for comparing: elsewhere
-/// an array's length is always a value.
+/// of each expression, which has a report.
 pub fn without_expressions(a: &GArg) -> GArg {
     map_vals(a, |v| match v.is_atom() {
         true => GArg::Val(v.clone()),
@@ -923,17 +936,6 @@ fn map_vals(a: &GArg, f: fn(&Val) -> GArg) -> GArg {
         }
         _ => a.clone(),
     }
-}
-
-/// The value parameters of `params` for which `args` has an error type, which
-/// has a report. None can be filled in: [`Ty::subst`] and the like leave them
-/// where they are, and what holds one then says nothing.
-pub fn lost_values(params: &[ParamId], args: &[GArg]) -> HashSet<ParamId> {
-    let pairs = params.iter().zip(args);
-    pairs
-        .filter(|(p, a)| p.kind != Kind::Type && matches!(a, GArg::Ty(_)))
-        .map(|(p, _)| *p)
-        .collect()
 }
 
 /// What a bound on each trait implies directly (`#supertraits_implied`), as the

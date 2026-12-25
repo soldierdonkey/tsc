@@ -211,18 +211,7 @@ pub fn supertraits_of(traits: &HashMap<ItemId, TraitInfo>, g: &Goal) -> Vec<Goal
         .copied()
         .zip(g.args.iter().cloned())
         .collect();
-    // an argument may be an error, which goes into the supertrait's
-    let lost = ty::lost_values(&info.params, &g.args);
-    let supertrait = |sup: &Goal| {
-        let mut sup = sup.subst(&s);
-        for a in &mut sup.args {
-            if !free_params(std::slice::from_ref(a)).is_disjoint(&lost) {
-                *a = GArg::Ty(Ty::Error);
-            }
-        }
-        sup
-    };
-    info.supertraits.iter().map(supertrait).collect()
+    info.supertraits.iter().map(|sup| sup.subst(&s)).collect()
 }
 
 /// A bound, and after it what it implies ([`ty::implied_by`]).

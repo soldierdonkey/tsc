@@ -17,7 +17,7 @@ use super::{Checker, SigParam, name_text};
 use crate::builtins::{BuiltinId, BuiltinKind};
 use crate::ir::{self, Callee, ExprKind as E, FnRef};
 use crate::resolve::{ItemKind, Res};
-use crate::ty::{self, Adt, FnTy, GArg, Goal, ParamId, Subst, Ty, Val, ValError};
+use crate::ty::{self, Adt, FnTy, GArg, Goal, Kind, ParamId, Subst, Ty, Val, ValError};
 
 /// What messages call a callee that is no name.
 pub(super) const UNNAMED: &str = "the function";
@@ -870,7 +870,8 @@ impl<'a> Checker<'a> {
         // outputs settled by lookup (#lookup_by_inputs)
         let mut open = self.settle_by_bounds(&sig.bounds, &mut s, &vars);
         open.settled_by = settled_by;
-        let arg_error = irs.iter().any(|(_, v, _)| v.ty.has_error());
+        let mut given = irs.iter().map(|(_, v, _)| v).chain(&copy);
+        let arg_error = given.any(|v| v.ty.has_error());
         let explained = !open.is_empty() && (arg_error || bind_failed);
         if !explained && !open.missing.is_empty() {
             let message = if fieldless && sig.forall.len() == 1 {
@@ -884,27 +885,31 @@ impl<'a> Checker<'a> {
             };
             self.error(category::TYPE, span, message);
         }
+        if !open.is_empty() {
+            // what the call gives may be known in part, and is then no error type
+            self.note_error(&Ty::Error, span);
+        }
         // the bounds are proved at what is known, without the error types
         let known = s.clone();
+        let mut open_types = Subst::new();
         for p in open.missing.iter().chain(&open.failed) {
             s.insert(*p, GArg::Ty(Ty::Error));
+            if p.kind == Kind::Type {
+                open_types.insert(*p, GArg::Ty(Ty::Error));
+            }
         }
-        // An error type can't stand for a value parameter. One that failed, for
-        // which there is a report, stays in a type, which then says nothing
-        let lost = |t: &Ty| {
-            let mut free = HashSet::new();
-            t.free_params(&mut free);
-            !free.is_disjoint(&open.failed)
-        };
         // every argument fits its parameter. None can fit one whose type holds
         // a value that is no value argument (#value_argument_fits_kind,
-        // #nested_expressions_flatten), so that is the error
+        // #nested_expressions_flatten), so that is the error. One whose type
+        // holds an open type parameter is not compared: the argument may be why
+        // it is open. Of a type with an open value, the rest is compared
         let mut out_args = Vec::new();
         let mut fault = None;
         for (pi, v, conflicted) in irs {
             let want = sig.params[pi].subst(&s);
             let bad = ty::fault(&want);
-            if bad.is_none() && !conflicted && !want.has_error() && !lost(&want) {
+            let open_type = sig.params[pi].subst(&open_types).has_error();
+            if bad.is_none() && !conflicted && !open_type {
                 let place = match &params[pi].name {
                     Some(n) => n.clone(),
                     None => format!("argument {} of {text}", pi + 1),
@@ -927,7 +932,7 @@ impl<'a> Checker<'a> {
             .any(|d| d.category == category::ARITY);
         let mut output = sig.output.subst(&s);
         fault = fault.or_else(|| ty::fault(&output));
-        if malformed || fault.is_some() || lost(&output) {
+        if malformed || fault.is_some() {
             output = Ty::Error;
         }
         // one error for the call. What is open is reported, and may be why

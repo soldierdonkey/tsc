@@ -1881,6 +1881,232 @@ fn a_call_that_does_not_fit_is_reported_once() {
     }
 }
 
+/// Checks the reports of programs, each with a word to put in for `@`. They are
+/// given without the file.
+fn assert_reports(cases: &[(&str, &str, &[&str])]) {
+    for (program, word, want) in cases {
+        let t = typed(&program.replace('@', word));
+        let reports: Vec<&str> = t
+            .reports
+            .iter()
+            .map(|r| r.strip_prefix("src/main.tsc:").unwrap())
+            .collect();
+        assert_eq!(&reports, want, "{program}\nwith {word}");
+    }
+}
+
+#[test]
+fn an_open_value_parameter_has_one_report() {
+    // #unsettled_type_parameter: a type that holds the parameter is not
+    // compared there. The rest of the type is, for a mistake of its own
+    let field = "(struct [Sized (Size : usize)] |xs : [Array u8 (+ Size 1)] b : u8 = 1|)
+(define f = {fn [forall (M : usize)] |a : [Array u8 (+ M 1)] s : [Array string M] -> Unit| (do
+    @ ())})";
+    let nothing = "3: error (type): nothing settles Size; write Sized [Size]";
+    let call = "(define g = {fn [forall (N : usize)] |x : [Array u8 (+ N 1)] -> Unit| ()})
+(define h = {fn [forall T (N : usize)] |x : T y : [Array T (+ N 1)] -> Unit| ()})
+(define f = {fn [forall (M : usize)] |xs : [Array u8 (+ M 1)] -> Unit| @})";
+    let open = "3: error (type): nothing settles N; write g [N]";
+    // the function that is called leaves its own output open
+    let made =
+        "(define mk = {fn [forall (N : usize)] |x : u8 -> [Array u8 (+ N 1)]| (fill [(+ N 1)] x)})
+(struct [Bx (N : usize)] |xs : [Array u8 N]|)
+(define bx = {fn [forall (N : usize)] |x : u8 -> [Bx (+ N 1)]| (Bx xs = (mk [N] x))})
+(define h = {fn [forall T (N : usize)] |x : T y : [Array T N] -> Unit| ()})
+(define b = (bx @ 1))
+(define f = {fn |y : [Array u8 4] -> [Array u8 4]| (do
+    (let r = (mk @ 1))
+    ";
+    let made = |item: &str| format!("{made}{item})}})");
+    let (b, r) = (
+        "5: error (type): nothing settles N; write bx [N]",
+        "7: error (type): nothing settles N; write mk [N]",
+    );
+    assert_reports(&[
+        (field, "(let n = (Sized [M] xs = a))", &[]),
+        (field, "(let n = (Sized xs = a))", &[nothing]),
+        (
+            field,
+            "(let n = (Sized xs = a b = \"s\"))",
+            &[
+                nothing,
+                "3: error (type_mismatch): expected a u8 for b, found a string",
+            ],
+        ),
+        (
+            field,
+            "(let n = (Sized xs = s))",
+            &[
+                nothing,
+                "3: error (type_mismatch): expected an [Array u8 ?] for xs, found an [Array string M]",
+            ],
+        ),
+        (
+            field,
+            "(let n = (Sized xs = 5))",
+            &[
+                nothing,
+                "3: error (type_mismatch): expected an [Array u8 ?] for xs, found an i32",
+            ],
+        ),
+        (call, "(g [M] xs)", &[]),
+        (call, "(g xs)", &[open]),
+        // the error in the first argument's type says nothing of the second
+        (
+            call,
+            "(h (Option.None [Nope]) 5)",
+            &[
+                "3: error (name): Nope is not bound",
+                "3: error (type_mismatch): expected an [Array [Option ?] ?] for y, found an i32",
+            ],
+        ),
+    ]);
+    // what is made of a type with such a length, right and with a mistake
+    for item in [
+        "r",
+        "(do (let q = r.3) y)",
+        "(do (let q = b.xs.3) y)",
+        "(match r (array p q s t) => (array t s q p))",
+        "(match r (array p .. q) => r)",
+        "(match b (Bx xs = (array _ _ _ _)) => y)",
+        "(do (let c = (Bx ..b)) c.xs)",
+        "(do (h r (array y y)) (rest (append (array 1_u8) r)))",
+        "(if true r y)",
+    ] {
+        let program = made(item);
+        assert_reports(&[(&program, "[3]", &[]), (&program, "", &[b, r])]);
+    }
+    for (item, says) in [
+        (
+            "\"s\"",
+            "expected an [Array u8 4] for the fn's output, found a string",
+        ),
+        (
+            "(array r.0)",
+            "expected an [Array u8 4] for the fn's output, found an [Array u8 1]",
+        ),
+        (
+            "(match r (array \"s\" ..) => y)",
+            "the pattern is a string, and the value a u8",
+        ),
+        (
+            "(match r (list ..) => y)",
+            "a list pattern cannot match an [Array u8 ?]",
+        ),
+        (
+            "(do (h r 5) y)",
+            "expected an [Array [Array u8 ?] ?] for y, found an i32",
+        ),
+    ] {
+        let program = made(item);
+        let line = if says.contains("fn's output") { 6 } else { 8 };
+        let says = format!("{line}: error (type_mismatch): {says}");
+        assert_reports(&[(&program, "", &[b, r, &says])]);
+    }
+}
+
+#[test]
+fn a_value_parameter_that_an_error_leaves_open_has_one_report() {
+    // #value_argument_fits_kind, #nested_expressions_flatten,
+    // #subtraction_needs_bound: what the call gives is not compared where it
+    // holds the parameter
+    let rest =
+        "(define f = {fn [forall (M : usize)] |big : [Array u8 4294967295] one : [Array u8 1]
+    xs : [Array u8 (max M 3)] ys : [Array u8 M] -> @})";
+    let (over, nests) = (
+        "2: error (type): (+ 1 4294967295) overflows",
+        "2: error (type): (+ M (max 3 M)) cannot be one expression",
+    );
+    let fill = "(define f = {fn [forall (N : usize)] |xs : [Array u8 N] -> @| (append (fill [(- 8 N)] 0_u8) xs)})";
+    let may = "1: error (type): (- 8 N) may underflow; add [Le N 8]";
+    let header = "(struct [D (N : usize)] |xs : [Array u8 N] ys : [Array u8 8] = @|)";
+    let copy = "(struct [Bx T] |x : T b : u8|)
+(define bx = (Bx x = 'a' b = 1))
+(define a = (Bx @))";
+    let nope = "3: error (name): nope is not bound";
+    assert_reports(&[
+        (rest, "[Array u8 1]| (rest (append one one))", &[]),
+        (rest, "[Array u8 9]| (rest (append big one))", &[over]),
+        (
+            rest,
+            "[Array u8 9]| (rest (append big big))",
+            &["2: error (type): (+ 4294967295 4294967295) overflows"],
+        ),
+        (rest, "[Array u8 9]| (rest (append xs ys))", &[nests]),
+        (
+            rest,
+            "string| (rest (append xs ys))",
+            &[
+                nests,
+                "2: error (type_mismatch): expected a string for the fn's output, found an [Array ? ?]",
+            ],
+        ),
+        // an item, or a pattern of it
+        (
+            rest,
+            "u8| (do (let r = (rest (append big one))) r.0)",
+            &[over],
+        ),
+        (
+            rest,
+            "u8| (match (rest (append big one)) (array p) => 1)",
+            &[over],
+        ),
+        (
+            rest,
+            "u8| (match (rest (append big one)) (array p ..) => \"s\")",
+            &[
+                over,
+                "2: error (type_mismatch): expected a u8 for the fn's output, found a string",
+            ],
+        ),
+        (
+            &fill.replace("usize)", "usize) with [Le N 8]"),
+            "[Array u8 8]",
+            &[],
+        ),
+        (fill, "[Array u8 8]", &[may]),
+        (
+            fill,
+            "string",
+            &[
+                may,
+                "1: error (type_mismatch): expected a string for the fn's output, found an [Array u8 ?]",
+            ],
+        ),
+        (header, "(append (fill [0] 0_u8) (fill [8] 0_u8))", &[]),
+        (
+            header,
+            "(append (fill [(- 8 N)] 0_u8) xs)",
+            &["1: error (type): a type header has no bounds, so (- 8 N) cannot be proved"],
+        ),
+        (
+            header,
+            "(append (fill [(- 2 5)] 0_u8) (array 1_u8))",
+            &["1: error (type): (- 2 5) underflows"],
+        ),
+        // a source that has an error settles nothing, and is why
+        (copy, "..bx b = 2", &[]),
+        (copy, "..nope b = 2", &[nope]),
+        (
+            copy,
+            "..nope b = \"s\"",
+            &[
+                nope,
+                "3: error (type_mismatch): expected a u8 for b, found a string",
+            ],
+        ),
+    ]);
+    // the field's type and its default each write the subtraction
+    let header = "1: error (type): a type header has no bounds, so (- 8 N) cannot be proved";
+    assert_reports(&[(
+        "(struct [Pad (N : usize)] |xs : [Array u8 N] pad : [Array u8 (- 8 N)] = (fill [(- 8 N)] 0_u8)|)
+(define all = {fn [forall (N : usize)] |p : [Pad N] -> [Array u8 8]| (append p.pad p.xs)})",
+        "",
+        &[header, header],
+    )]);
+}
+
 #[test]
 fn a_bound_that_fails_is_the_only_report() {
     // #bounds_proved_at_call, #value_argument_fits_kind: the bound is why the

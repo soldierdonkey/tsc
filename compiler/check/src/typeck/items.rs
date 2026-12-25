@@ -1190,7 +1190,6 @@ impl<'a> Checker<'a> {
             .copied()
             .zip(info.header.args.iter().cloned())
             .collect();
-        let lost = ty::lost_values(&tinfo.params, &info.header.args);
         let tmodule = self.res.item(t).module;
         let tpath = self.module_path(tmodule);
         for (&mi, &ei) in &info.entries {
@@ -1265,12 +1264,6 @@ impl<'a> Checker<'a> {
                 let mut got = sig.ty.clone();
                 got.optional = 0;
                 let (got, mut want) = (Ty::Fn(Box::new(got)), Ty::Fn(Box::new(want)));
-                // an error in the header leaves it unknown
-                let mut free = HashSet::new();
-                want.free_params(&mut free);
-                if !free.is_disjoint(&lost) {
-                    want = Ty::Error;
-                }
                 // no entry has a type that the header leaves nested, or gives a
                 // value that does not fit (#nested_expressions_flatten,
                 // #value_argument_fits_kind)

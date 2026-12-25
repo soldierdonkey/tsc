@@ -611,17 +611,17 @@ impl<'a> Checker<'a> {
                 ),
                 (NamePart::Index(k, s), Ty::Adt(Adt::Array, args)) => {
                     // #array_index_bound
-                    let GArg::Val(len) = &args[1] else {
-                        unreachable!()
-                    };
+                    let len = &args[1];
                     let goal = ty::Goal {
                         tr: ty::TraitRef::Lt,
-                        args: vec![GArg::Val(Val::Nat(*k)), GArg::Val(len.clone())],
+                        args: vec![GArg::Val(Val::Nat(*k)), len.clone()],
                     };
                     if !self.holds(&goal) {
-                        let shown = self.show_arg(&args[1]);
+                        let shown = self.show_arg(len);
                         let message = match len {
-                            Val::Nat(n) => format!("{k} is not less than {n}, the array's length"),
+                            GArg::Val(Val::Nat(n)) => {
+                                format!("{k} is not less than {n}, the array's length")
+                            }
                             _ => format!("[Lt {k} {shown}] is not proved"),
                         };
                         self.error(category::IMPL, *s, message);

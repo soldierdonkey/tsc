@@ -71,25 +71,24 @@ impl<'a> Checker<'a> {
                     // #array_pattern_fit
                     let k = pats.iter().filter(|x| matches!(x, ListPat::Pat(_))).count() as u64;
                     let rest = pats.len() as u64 != k;
-                    let GArg::Val(len) = &targs[1] else {
-                        unreachable!()
-                    };
+                    let len = &targs[1];
+                    let items = GArg::Val(Val::Nat(k));
                     let fits = if rest {
                         self.holds(&Goal {
                             tr: TraitRef::Le,
-                            args: vec![GArg::Val(Val::Nat(k)), GArg::Val(len.clone())],
+                            args: vec![items, len.clone()],
                         })
                     } else {
-                        *len == Val::Nat(k)
+                        ty::fits_arg(len, &items, &self.traits)
                     };
                     if !fits {
-                        let shown = self.show_arg(&targs[1]);
+                        let shown = self.show_arg(len);
                         let message = match (rest, len) {
-                            (false, Val::Nat(n)) => {
+                            (false, GArg::Val(Val::Nat(n))) => {
                                 format!("{k} items, and the array has {n}")
                             }
                             (false, _) => format!("{k} items, and the array has {shown}"),
-                            (true, Val::Nat(n)) => {
+                            (true, GArg::Val(Val::Nat(n))) => {
                                 format!("{k} items, and the array has only {n}")
                             }
                             (true, _) => format!("[Le {k} {shown}] is not proved"),

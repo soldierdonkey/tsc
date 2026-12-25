@@ -110,6 +110,12 @@ names.
 - A cycle of supertraits is reported once for each group too, at the first trait
   of the group in file order, naming the shortest cycle from it
   (`#supertrait_cycles`).
+- What a call or another form makes of a mistake that has a report gets none of
+  its own, where the compiler can tell that it only follows. Two values that
+  differ, with no type written for either, keep all their reports, since either
+  may be the wrong one. Some mistakes in a branch, a bracket or a signature
+  still have a second report
+  ([compiler-front-end-bugs](../docs/todo/compiler-front-end-bugs.md#a-second-report-for-a-branch-a-bracket-or-a-signature)).
 - The wording of a failed example's report (`#failed_example_report`) and
   of a `tsym test` path error is chosen here.
 

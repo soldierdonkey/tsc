@@ -834,8 +834,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The arguments of a bound or a header. One with an error is an error
-    /// type, also for a value parameter, so the rest still says what it says. A
-    /// type can't be kept so: an array's length is always a value.
+    /// type, also for a value parameter, so the rest still says what it says.
     ///
     /// What the first `inputs` write is held back, and given too.
     fn bound_args(
