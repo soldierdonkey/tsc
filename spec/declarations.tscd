@@ -40,7 +40,8 @@
 ;   all, and neither can the built-in bounds Lt and Le, which stand where
 ;   a trait does (#lt_le_built_in): a local binding or a type parameter
 ;   with such a name is an error, the name before @ included
-;   (#trait_names).
+;   (#trait_names). So is a field, which is a parameter of the constructor
+;   (#struct_constructor), but not a variant (#variants_qualified).
 ;   why?: a new global or built-in can then never break local code, only
 ;   warn
 ;   why?: the name before @ then always binds, so a new define with that name
@@ -131,6 +132,8 @@
 (do (let Shape = 2.0) Shape)  ; error: a trait's name cannot be hidden          [#shadowing]
 (do (let Lt = 2.0) Lt)        ; error: nor can the name of a built-in bound     [#shadowing]
 (match 5 Le @ _ => 1)         ; error: the name before @ cannot hide it either  [#shadowing]
+(struct Limits |Lt : u8|)     ; error: a field cannot have such a name either   [#shadowing]
+(enum Order Lt Same)          ; ok: the variant is Order.Lt, which hides nothing  [#shadowing]
 
 ;;; define #define
 (define <Annotated T> = <Value T>) -> Unit
