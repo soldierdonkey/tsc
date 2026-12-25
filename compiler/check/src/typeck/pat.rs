@@ -10,7 +10,7 @@ use syntax::ast::{self, ListItem, PatArg, PatternKind};
 use syntax::diag::category;
 
 use super::expr::{a, builtin_adt};
-use super::{Checker, KnownBy, LocalTy, name_text};
+use super::{Checker, LocalTy, name_text, without_targs};
 use crate::ir::{self, ExprKind as E, FnRef, ListPat, PatKind as P};
 use crate::resolve::{ItemKind, LocalId, Res};
 use crate::ty::{self, Adt, GArg, Goal, Subst, TraitRef, Ty, Val};
@@ -166,11 +166,19 @@ impl<'a> Checker<'a> {
         if v.ty.is_error() || ty.is_error() {
             return P::Wild;
         }
-        let uncalled = self.uncalled_variant(&v, ty);
-        if let Some(bare) = uncalled.filter(|b| ty::fits(&b.ty, ty, &self.traits)) {
-            // #fieldless_variant_pattern
-            let message = self.call_wanted(&v, &bare, ty, KnownBy::Beside);
-            self.error(category::UNCALLED_VARIANT, span, message);
+        // #fieldless_variant_pattern: only the variant is checked, so the type
+        // arguments make no difference, and a pattern takes none
+        if let Some(bare) = self.bare_variant(&v)
+            && let (Ty::Adt(adt, _), Ty::Adt(of, _)) = (&bare.ty, ty)
+            && adt == of
+        {
+            let text = bare.bound.unwrap_or_else(|| name_text(name));
+            let variant = without_targs(&text);
+            self.error(
+                category::UNCALLED_VARIANT,
+                span,
+                format!("{variant} is a constructor; write ({variant})"),
+            );
             return P::Wild;
         }
         if !self.coerce(&v, ty, "the pattern") {

@@ -1272,6 +1272,94 @@ fn a_bare_variant_where_its_call_is_not_what_is_missing() {
 }
 
 #[test]
+fn a_bare_variant_in_a_pattern() {
+    // #fieldless_variant_pattern: a pattern checks only the variant, and takes no
+    // type arguments, so its call has none
+    let cases = [
+        ("(define a = (match o % => 1 _ => 2))", "Option.None"),
+        ("(define a = (match o % => 1 _ => 2))", "^Option.None"),
+        ("(define a = (match o z @ % => 1 _ => 2))", "Option.None"),
+        ("(define a = (match o z @ % => 1 _ => 2))", "^Option.None"),
+        (
+            "(define a = (match o Option @ % => 1 _ => 2))",
+            "Option.None",
+        ),
+        (
+            "(define a = (match (Option.Some o) (Option.Some %) => 1 _ => 2))",
+            "Option.None",
+        ),
+        (
+            "(define a = (match (list o) (list % ..) => 1 _ => 2))",
+            "Option.None",
+        ),
+        ("(define a = (match w % => 1 _ => 2))", "W.Fist"),
+        ("(define a = (match w % => 1 _ => 2))", "^W.Fist"),
+        (
+            "(define a = {fn |x : [En 3] -> i32| (match x % => 1 _ => 2)})",
+            "En.A",
+        ),
+        (
+            "(define a = {fn |x : [Tw u8 i32] -> i32| (match x % => 1 _ => 2)})",
+            "^Tw.X",
+        ),
+        (
+            "(define a = {fn [forall (N : usize)] |x : [En (+ N 1)] -> i32| (match x % => 1 _ => 2)})",
+            "En.A",
+        ),
+        (
+            "(define a = {fn [forall T] |x : [Option T] -> i32| (match x % => 1 _ => 2)})",
+            "Option.None",
+        ),
+    ];
+    let wrong = cases.map(|(place, variant)| place.replace('%', variant));
+    for ((_, variant), (item, got)) in cases.iter().zip(wrong.iter().zip(reports_of_each(&wrong))) {
+        let name = variant.trim_start_matches('^');
+        let want = format!("(uncalled_variant): {name} is a constructor; write ({name})");
+        assert_eq!(got, [want], "{item}");
+    }
+    let called = |(place, variant): (&str, &str)| {
+        let call = format!("({})", variant.trim_start_matches('^'));
+        place.replace('%', &call)
+    };
+    let right = cases.map(called);
+    for (item, got) in right.iter().zip(reports_of_each(&right)) {
+        assert_eq!(got, [""; 0], "{item}");
+    }
+    // a type of the value that has an error in it is known well enough
+    let nope = "(define a = {fn |x : [Tw u8 nope] -> i32| (match x Tw.X => 1 _ => 2)})";
+    let says = "(uncalled_variant): Tw.X is a constructor; write (Tw.X)";
+    let got = reports_of_each(&[nope.to_string()]);
+    assert_eq!(got[0], ["(name): nope is not bound", says]);
+    // no call fits a value of another type, and a variant with a field needs one
+    for (pattern, value, found) in [
+        (
+            "Option.None",
+            "5",
+            "expected an i32 for the pattern, found a [[forall T] -> [Option T]]",
+        ),
+        (
+            "Option.None",
+            "w",
+            "expected a W for the pattern, found a [[forall T] -> [Option T]]",
+        ),
+        (
+            "W.Fist",
+            "o",
+            "expected an [Option i32] for the pattern, found a [-> W]",
+        ),
+        (
+            "W.Bow",
+            "w",
+            "expected a W for the pattern, found an [f64 -> W]",
+        ),
+    ] {
+        let item = format!("(define a = (match {value} {pattern} => 1 _ => 2))");
+        let got = reports_of_each(std::slice::from_ref(&item));
+        assert_eq!(got[0], [format!("(type_mismatch): {found}")], "{item}");
+    }
+}
+
+#[test]
 fn a_bare_variant_of_another_module() {
     // #uncalled_variant, #prefix_qualified_access: the call has the names that the
     // file of the report can write
