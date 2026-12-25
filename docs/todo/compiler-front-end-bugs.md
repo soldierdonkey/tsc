@@ -1080,6 +1080,8 @@ Other calls that reported one mistake twice are fixed with it:
 - `(f)`, where the output type of f is not bound: "f is a type, not a
   constructor".
 - `(as u8 1)`: "as takes one argument", beside "u8 is a type, not a value".
+- `(get u8 (list 1_u8) 0)`: "expected a usize for argument 2 of get, found a
+  [List u8]", beside the same report on u8.
 
 ### A second report for a branch, a bracket or a signature
 
@@ -2426,3 +2428,16 @@ None blocks a step.
 - 2026-12-24, a type with a `?` length or an open parameter: some separate
   mistakes, such as a missing arm of a match on it or an item type with no impl,
   show only once the first one is corrected.
+- 2026-12-24, a built-in type with no brackets that makes the arguments too many,
+  as in `(get u8 (list 1_u8) 0)`: Inferred: it takes no parameter, so the others
+  bind as they do without it (mirrors the Note on `(as u8 1)`). It may stand for
+  the next type argument or be one word too many, as here, where `[u8]` is wrong
+  too. So the arguments alone say what the type arguments are, and a report on
+  them is a mistake either way. Only a number with no suffix has no type there,
+  since a type argument would give it one: `(need u8 1)` does not say that i32
+  has no such impl.
+- 2026-12-24, an alias or an enum of the program among too many arguments, as in
+  `(as Al n)`: Inferred: it keeps the report on their number, and takes a
+  parameter (mirrors `#positional_arguments`). It may be meant for a value: "name
+  the struct or enum it stands for", "build one of its variants". So corrected,
+  there is one too many still.

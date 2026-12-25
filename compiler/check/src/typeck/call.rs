@@ -78,6 +78,9 @@ pub(super) struct Bound<'x> {
     pub args: Vec<(usize, &'x ast::Expr)>,
     pub copy: Option<(&'x ast::Name, Span)>,
     pub given: Vec<bool>,
+    /// How many arguments take no parameter because each is a type with no [ ],
+    /// meant for a type argument ([`Checker::is_bare_type`]).
+    pub types: usize,
 }
 
 fn anonymous(f: &FnTy) -> Vec<SigParam> {
@@ -90,6 +93,24 @@ fn anonymous(f: &FnTy) -> Vec<SigParam> {
             positional: true,
         })
         .collect()
+}
+
+/// Whether an expression gives a number with no suffix, which takes the type
+/// that is written where it stands (`#literal_takes_written_type`).
+fn takes_written_type(e: &ast::Expr) -> bool {
+    match &e.kind {
+        AstExpr::Literal(ast::Literal::Number(n)) => n.suffix.is_none(),
+        AstExpr::Do(items) => items.last().is_some_and(takes_written_type),
+        AstExpr::If { then, els, .. } => takes_written_type(then) || takes_written_type(els),
+        AstExpr::Match { arms, .. } => {
+            let written = |a: &ast::Arm| match &a.body {
+                ast::ArmBody::Value(v) => takes_written_type(v),
+                ast::ArmBody::Ditto(_) => false,
+            };
+            arms.iter().any(written)
+        }
+        _ => false,
+    }
 }
 
 impl<'a> Checker<'a> {
@@ -575,11 +596,12 @@ impl<'a> Checker<'a> {
             args: Vec::new(),
             copy: None,
             given: vec![false; params.len()],
+            types: 0,
         };
-        // a type with no [ ] has a report, and does not count as one too many
-        let positional = args.iter().filter(|a| matches!(a, Arg::Positional(_)));
-        let positional = positional.filter(|a| !self.is_bare_type(a));
-        let too_many = positional.count() > params.len();
+        // a type with no [ ] has a report. It takes no parameter where there are
+        // too many arguments, so that it does not shift those after it
+        let binding = args.iter().filter(|a| !matches!(a, Arg::Copy(..)));
+        let too_many = binding.count().saturating_sub(params.len());
         let mut pos = 0;
         let mut named_seen = false;
         // one binding error per call: the ones after it follow from it
@@ -599,6 +621,11 @@ impl<'a> Checker<'a> {
                         self.expr(x, None);
                         continue;
                     }
+                    if out.types < too_many && self.is_bare_type(arg) {
+                        self.expr(x, None);
+                        out.types += 1;
+                        continue;
+                    }
                     if pos >= params.len() {
                         let n = params.len();
                         let message = match n {
@@ -607,9 +634,7 @@ impl<'a> Checker<'a> {
                             2 => format!("{text} takes two arguments"),
                             _ => format!("{text} takes {n} arguments"),
                         };
-                        if too_many {
-                            self.error(category::ARITY, x.span, message);
-                        }
+                        self.error(category::ARITY, x.span, message);
                         self.expr(x, None);
                         pos += 1;
                         continue;
@@ -807,7 +832,11 @@ impl<'a> Checker<'a> {
             } else {
                 Some(written)
             };
-            let v = self.expr(arg, want.as_ref());
+            let mut v = self.expr(arg, want.as_ref());
+            // with [ ] around the type that has none, a number may have another type
+            if bound.types > 0 && want.is_none() && takes_written_type(arg) {
+                v.ty = Ty::Error;
+            }
             let mut trial = s.clone();
             match ty::match_ty(&pty, &v.ty, &varset, &mut trial, &self.traits) {
                 Ok(()) => {

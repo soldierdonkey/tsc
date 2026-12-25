@@ -952,8 +952,8 @@ fn a_type_with_no_brackets_is_no_argument_too_many() {
         (program, "(plus u64 1)", &[bare]),
         // with the type corrected or gone, there is one too many still
         (program, "(as [u64] n 2)", &[&many("as")]),
-        (program, "(as u64 n 2)", &[&many("as"), bare]),
-        (program, "(plus u64 1 2)", &[&many("plus"), bare]),
+        (program, "(as u64 n 2)", &[bare, &many("as")]),
+        (program, "(plus u64 1 2)", &[bare, &many("plus")]),
         (program, "(plus 1 2)", &[&many("plus")]),
         // an argument of its own that is wrong
         (
@@ -969,7 +969,7 @@ fn a_type_with_no_brackets_is_no_argument_too_many() {
         (
             program,
             "(loop |i : u8 = 0 -> u8| (if (== i 3_u8) i (recur u64 1 2)))",
-            &[&many("recur"), bare],
+            &[bare, &many("recur")],
         ),
         // a name of the program is a value, so it is one too many
         (
@@ -980,6 +980,123 @@ fn a_type_with_no_brackets_is_no_argument_too_many() {
             &[&many("plus")],
         ),
     ]);
+}
+
+#[test]
+fn a_type_with_no_brackets_shifts_no_argument() {
+    // #casts_are_methods, #positional_arguments: with one argument too many, the
+    // type is meant for a type argument, so the others bind as they do without it
+    let program = "(trait [Sh T] sh : [T -> u8]) (impl [Sh u8] sh = {fn |x : u8 -> u8| x})
+(define n : u32 = 7) (define plus = {fn |x : u8 -> u8| (+ x 1_u8)})
+(struct [Bx T] |x : T b : u8|)
+(define same = {fn [forall T] |x : T -> T| x})
+(define two = {fn [forall T] |x : T y : T -> T| x})
+(define mix = {fn [forall T] |x : T y : string z : bool -> T| x})
+(define ap = {fn [forall T U] |x : T y : U -> U| y})
+(define need = {fn [forall T with [Sh T]] |x : T -> T| x})
+(define size = {fn [forall (N : usize)] |x : [Array u8 N] y : u8 -> Unit| ()})
+(define opt = {fn [forall T U] |x : T -> [Option U]| (Option.None [U])})
+(define a = {fn |-> Unit| (do";
+    let bare = "error (type): u8 is a type, not a value; write [u8]";
+    let string = "error (type): string is a type, not a value; write [string]";
+    let list = "error (type): List is a type, not a value; write [List]";
+    let differs = |s: &str| format!("error (type_mismatch): expected {s}");
+    let says = |s: &str| format!("error (type_mismatch): {s}");
+    let many = |f: &str| format!("error (arity): {f} takes two arguments");
+    let cases: &[(&str, &[&str])] = &[
+        ("(get (list 1_u8) 0)", &[]),
+        ("(get u8 (list 1_u8) 0)", &[bare]),
+        ("(get (list 1_u8) u8 0)", &[bare]),
+        ("(get (list 1_u8) 0 u8)", &[bare]),
+        ("(append u8 (array 1_u8) (array 2_u8))", &[bare]),
+        ("(mix u8 1 \"s\" true)", &[bare]),
+        ("(two u8 1 y = 2)", &[bare]),
+        ("(Bx u8 x = 1 b = 2)", &[bare]),
+        // a later argument that is wrong too
+        (
+            "(get u8 (list 1_u8) \"a\")",
+            &[
+                bare,
+                &differs("a usize for argument 2 of get, found a string"),
+            ],
+        ),
+        (
+            "(mix u8 1 2 true)",
+            &[bare, &differs("a string for y, found an i32")],
+        ),
+        (
+            "(mix u8 1 \"s\" 2)",
+            &[bare, &differs("a bool for z, found an i32")],
+        ),
+        (
+            "(plus u8 \"a\")",
+            &[bare, &differs("a u8 for x, found a string")],
+        ),
+        // the arguments say what the type argument is
+        (
+            "(two u8 2_u8 true)",
+            &[bare, &says("T is u8 from 2_u8 but bool from true")],
+        ),
+        (
+            "(plus (same string \"a\"))",
+            &[string, &differs("a u8 for x, found a string")],
+        ),
+        ("(need u8 2_u8)", &[bare]),
+        (
+            "(need u8 true)",
+            &[bare, "error (impl): bool has no Sh impl"],
+        ),
+        (
+            "(need u8 (list 1))",
+            &[bare, "error (impl): [List i32] has no Sh impl"],
+        ),
+        ("(ap u8 1 true)", &[bare]),
+        (
+            "(plus (ap u8 1 true))",
+            &[bare, &differs("a u8 for x, found a bool")],
+        ),
+        ("(size u8 (array 1_u8) 2)", &[bare]),
+        ("(opt u8 1)", &[bare]),
+        ("(same [u8] u8 1)", &[bare]),
+        (
+            "(same [u8] u8 true)",
+            &[bare, &differs("a u8 for x, found a bool")],
+        ),
+        // but a number with no suffix may have another type with [ ]
+        ("(two u8 1 2_u8)", &[bare]),
+        ("(two u8 1 (plus 1_u8))", &[bare]),
+        ("(plus (same u8 1))", &[bare]),
+        ("(need u8 1)", &[bare]),
+        ("(need u8 (if true 1 2))", &[bare]),
+        ("(need u8 (do (print \"\") 1))", &[bare]),
+        ("(need u8 (match n 7 => 1 _ => 2))", &[bare]),
+        (
+            "(need u8 (if true 1 \"a\"))",
+            &[
+                bare,
+                "error (type_mismatch): the branches are an i32 and a string",
+            ],
+        ),
+        ("(two List 1 2)", &[list]),
+        // two of them, one more than the arguments that are too many
+        ("(two u8 string 1 2)", &[bare, string]),
+        ("(two u8 string 1)", &[bare, string]),
+        // there are too many without it
+        ("(two u8 1 2 3)", &[bare, &many("two")]),
+        ("(get u8 (list 1_u8) 0 1)", &[bare, &many("get")]),
+        // none is too many
+        ("(two u8)", &["error (arity): y has no default", bare]),
+        ("(two u8 1)", &[bare]),
+        (
+            "(loop |i : u8 = 0 s : string = \"\" -> u8| (if (== i 3_u8) i (recur u8 1 \"\")))",
+            &[bare],
+        ),
+        (
+            "(loop |i : u8 = 0 s : string = \"\" -> u8| (if (== i 3_u8) i (recur u8 1 2)))",
+            &[bare, &differs("a string for the parameter, found an i32")],
+        ),
+    ];
+    assert_calls(program, cases);
 }
 
 #[test]
