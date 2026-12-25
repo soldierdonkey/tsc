@@ -362,7 +362,8 @@ pub(crate) struct Checker<'a> {
     /// The bare variants that have that error ([`Checker::name_calls`]).
     open_calls: HashMap<Span, OpenCall>,
     /// The type of each call that has a function's type as a type argument, but for
-    /// what only an uncalled variant in it says ([`Checker::surely`]).
+    /// what only an uncalled variant in it says ([`Checker::surely`]). The same for
+    /// each name that is bound to a value, by the span of the name there.
     sure_types: HashMap<Span, Ty>,
     /// The bare variant that each define is bound to, by itself or through others,
     /// if it is, for those asked about ([`Checker::bound_variant`]).
@@ -534,6 +535,8 @@ impl<'a> Checker<'a> {
         let ir = self.in_fresh_ctx(module, |c| c.define_value(id, value, None));
         self.define_stack.pop();
         let t = ir.ty.clone();
+        let sure = self.surely(&ir);
+        self.sure_types.insert(self.res.item(id).span, sure);
         if !matches!(self.define_state.get(&id), Some(DefState::Done(_))) {
             self.define_state.insert(id, DefState::Done(t.clone()));
         }
@@ -2150,10 +2153,18 @@ impl<'a> Checker<'a> {
         if !values.is_empty() {
             return self.said_by(values);
         }
-        match self.bare_variant(e) {
-            Some(_) => Ty::Error,
-            None => self.sure_types.get(&e.span).unwrap_or(&e.ty).clone(),
+        if self.bare_variant(e).is_some() {
+            return Ty::Error;
         }
+        let from = match &e.kind {
+            ir::ExprKind::Local(l) => self.res.local(*l).span,
+            ir::ExprKind::Global(id) => self.res.item(*id).span,
+            ir::ExprKind::Field { value, .. } if self.surely(value) != value.ty => {
+                return ty::outline(&e.ty);
+            }
+            _ => e.span,
+        };
+        self.sure_types.get(&from).unwrap_or(&e.ty).clone()
     }
 
     /// The message for a bare variant where a value of type `want` is wanted,

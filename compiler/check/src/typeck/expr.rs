@@ -1118,6 +1118,9 @@ impl<'a> Checker<'a> {
             && let Some(&l) = self.res.binders.get(&id.span)
         {
             local = Some(l);
+            if ann.is_none() {
+                self.sure_types.insert(id.span, self.surely(&v));
+            }
             // #names_known_at_call: a let bound directly to a fn literal
             let names = match &value.kind {
                 AstExpr::Fn(_) => self
@@ -1471,6 +1474,7 @@ impl<'a> Checker<'a> {
     ) -> ir::Expr {
         let s = self.expr(subject, None);
         let sty = s.ty.clone();
+        let unsure = self.surely(&s) != sty;
         let mut out: Vec<ir::Arm> = Vec::new();
         let mut binds: Vec<HashMap<String, (LocalId, Ty)>> = Vec::new();
         let mut bad_pattern = false;
@@ -1479,6 +1483,11 @@ impl<'a> Checker<'a> {
             let before = self.diags.len();
             let pat = self.pattern(&arm.pattern, &sty, &mut b);
             bad_pattern |= self.diags.len() > before;
+            // an uncalled variant in the subject may say any part of it
+            for (l, t) in b.values().filter(|_| unsure) {
+                let name = self.res.local(*l).span;
+                self.sure_types.insert(name, ty::outline(t));
+            }
             let guard = arm.guard.as_ref().map(|g| self.condition(g));
             let body = match &arm.body {
                 ArmBody::Value(v) => ir::ArmBody::Value(self.expr(v, want)),

@@ -1368,8 +1368,8 @@ rare kind of call that advice does not compile, and no report says so:
 As [decided](#decisions), the advice names the parameter there, `(Option.None
 [T])`, and so does the one for the type arguments of a call, "write Two.One [A]
 [B]". A written type or a called value still says the type. For that, the
-checker keeps the type of a call without what only such a variant says
-(`Checker::surely`). What worked out the doubt from the other reports in the
+checker keeps the type of a call, and of what a name is bound to, without what
+only such a variant says (`Checker::surely`). What worked out the doubt from the other reports in the
 item is gone (`Doubt`, `doubts` and `settle_doubts`, and the second message in
 `apply` and `name_call`).
 
@@ -2631,10 +2631,18 @@ None.
   the third point of `#uncalled_variant`). So does one inside a value or an
   argument, `(Option.Some W.Fist)` or `(same W.Fist)` with `|x : T -> T|`, as
   far as the type comes from it: `(Tw.Y a = W.Fist b = mkw)` with `mkw : [-> W]`
-  still says what B is. Any other value says its type, also a call of a function
-  that is declared to give a `[-> W]`, and a name bound to a value with such a
-  variant in it, `(define v = (Option.Some W.Fist))`: a define with no
-  annotation is judged by itself.
+  still says what B is. And so does a name that a let or a define with no
+  annotation, or a pattern, binds to such a value: `(let v = {do W.Fist})`,
+  `(define v = (Option.Some W.Fist))` or `(match W.Fist g => ...)`. Any other
+  value says its type, also a call of a function that is declared to give a `[->
+  W]`. So does W.Fist where a function is wanted, for `|f : [-> T]|`: it is
+  right there without its call.
+- 2026-12-25, where that advice says less than it could: Inferred: it is never
+  false, so these are left alone. A pattern, or the field of a name, does not
+  tell the parts of a value apart: in `(match (Pair W.Fist mkw) (Pair g h) =>
+  (St o = Option.None n = h))` the advice is `(Option.None [T])`, though h is
+  mkw. And W.Fist inside a value for an `[Option [-> T]]` does not say what T is
+  if another type argument of the call is a function's.
 - 2026-12-25, a name that is bound to a bare variant: Inferred: the report says
   that the call may be written at the binding only if every use of the name in
   the program needs it, since any other may want the function. It never does

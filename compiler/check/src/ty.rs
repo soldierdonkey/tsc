@@ -910,13 +910,14 @@ pub fn fill_with(a: &GArg, by: &GArg) -> GArg {
     map_args(a, &|a| matches!(a, GArg::Ty(Ty::Error)).then(|| by.clone()))
 }
 
-/// The structs and enums with type arguments that a type or value argument is
-/// made of, with an error type in place of all else.
-pub fn outline(a: &GArg) -> GArg {
-    map_args(a, &|a| match a {
-        GArg::Ty(Ty::Adt(_, args)) if !args.is_empty() => None,
-        _ => Some(GArg::Ty(Ty::Error)),
-    })
+/// The structs and enums with type arguments that a type is made of, with an
+/// error type in place of all else.
+pub fn outline(t: &Ty) -> Ty {
+    let arg = |a: &GArg| GArg::Ty(a.as_ty().map_or(Ty::Error, outline));
+    match t {
+        Ty::Adt(adt, args) if !args.is_empty() => Ty::Adt(*adt, args.iter().map(arg).collect()),
+        _ => Ty::Error,
+    }
 }
 
 fn nat(n: i128) -> Val {

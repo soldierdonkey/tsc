@@ -1076,7 +1076,7 @@ impl<'a> Checker<'a> {
             let error = Subst::from([(any, GArg::Ty(Ty::Error))]);
             let says = |(p, a): (&ParamId, &GArg)| match said.get(p) {
                 Some(says) => (*p, says.subst(&error)),
-                None => (*p, ty::outline(a)),
+                None => (*p, GArg::Ty(a.as_ty().map_or(Ty::Error, ty::outline))),
             };
             said = known.iter().map(says).collect();
         }

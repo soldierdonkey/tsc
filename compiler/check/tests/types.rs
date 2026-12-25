@@ -2643,6 +2643,31 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
             "(define a = (do (let f = W.Fist) (St o = Option.None n = f)))",
             &["(Option.None [T])"],
         ),
+        // or to a value with it, by a let, a define or a pattern
+        (
+            "(define a = (do (let v = {do W.Fist}) (St o = Option.None n = v)))",
+            &["(Option.None [T])"],
+        ),
+        (
+            "(define a = (do (let v = (Tw.Y a = W.Fist b = mkw)) (list Tw.X v)))",
+            &["(Tw.X [A] [-> W])"],
+        ),
+        (
+            "(define a = (do (let v = (Pair (Option.Some W.Fist) 1)) (list Option.None v.first)))",
+            &["(Option.None [T])"],
+        ),
+        (
+            "(define a = (St o = Option.None n = oneof))",
+            &["(Option.None [T])"],
+        ),
+        (
+            "(define a = (match W.Fist g => (St o = Option.None n = g)))",
+            &["(Option.None [T])"],
+        ),
+        (
+            "(define a = (match (Pair (Option.Some W.Fist) 1) (Pair g _) => (list Option.None g)))",
+            &["(Option.None [T])"],
+        ),
         // for each part of the type by itself
         (
             "(define a = (list Tw.X (Tw.Y a = W.Fist b = 1)))",
@@ -2746,6 +2771,14 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
             &["(Option.None [-> W])"],
         ),
         (
+            "(define a = (do (let v = {do mkw}) (St o = Option.None n = v)))",
+            &["(Option.None [-> W])"],
+        ),
+        (
+            "(define a = (match mkw g => (St o = Option.None n = g)))",
+            &["(Option.None [-> W])"],
+        ),
+        (
             "(define a = (Pair (St o = Option.None n = mkw) nope))",
             &["nope is not bound", "(Option.None [-> W])"],
         ),
@@ -2801,6 +2834,7 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
 (define b2 = {fn [forall C T with [Push C T]] |c : C o : [Option T] -> C| c})
 (trait [Runs F O] given F runs : [F -> O])
 (impl [Runs [-> W] [Option W]] runs = {fn |f : [-> W] -> [Option W]| (Option.None [W])})
+(define oneof = {if c W.Fist W.Sword})
 (define fof = {fn [forall T U] |f : [-> T] o : [Option T] u : U -> U| u})
 (define rn = {fn [forall F O with [Runs F O]] |f : F o : O -> Unit| ()})";
     for (item, want) in cases {
