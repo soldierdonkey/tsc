@@ -281,8 +281,8 @@ total_area                                   ; type: [[forall T with [Shape T]] 
 ;   is a compile error.
 ;   why: it is the order rule of traits (#trait_parameter_order): an author
 ;   puts the parameters that callers write first, and which parameter a type
-;   argument fills never changes silently Constructors and accessors follow
-;   this rule too (#generic_constructors, #generic_accessors).
+;   argument fills never changes silently. Constructors and accessors
+;   follow this rule too (#generic_constructors, #generic_accessors).
 ; - Type arguments follow only a name (#dot_left_side).
 ; - #no_pattern_type_arguments Patterns take no type arguments. A pattern
 ;   gets its types from the value it is matched against.
@@ -473,7 +473,7 @@ Option.Some [i32]            ; type: [i32 -> [Option i32]]                      
 ;   the names that the author chose. It hardly matters until a generic
 ;   function can be passed (#open_generic_function_values). An answer changes
 ;   only such texts, and refuses no program.
-; - #open_variadic_functions Are variadic functions allowed? Will the useer
+; - #open_variadic_functions Are variadic functions allowed? Will the user
 ;   be allowed to define their own?
 ;   Built-in product types longer than Pair wait on
 ;   them (#when_to_use_pair).
