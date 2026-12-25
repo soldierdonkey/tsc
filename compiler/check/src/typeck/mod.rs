@@ -907,8 +907,8 @@ impl<'a> Checker<'a> {
                 }
                 if self.value_arg_shape(a).is_none() {
                     let found = match &a.kind {
-                        ast::TypeKind::Name(n) => format!("the {} {}", self.noun(n), name_text(n)),
-                        _ => "a type".into(),
+                        ast::TypeKind::Name(n) => format!("the {} {}", self.noun(a), name_text(n)),
+                        _ => format!("a {}", self.noun(a)),
                     };
                     self.error(
                         category::TYPE,
@@ -928,8 +928,12 @@ impl<'a> Checker<'a> {
         matches!(&a.kind, ast::TypeKind::Name(n) if self.res.name(n).is_none())
     }
 
-    /// What a message calls the thing that a name in a type argument names.
-    fn noun(&self, name: &ast::Name) -> &'static str {
+    /// What a message calls what stands in a type argument: what its name names,
+    /// or the head of `[Shape u8]`.
+    fn noun(&self, a: &ast::Type) -> &'static str {
+        let (ast::TypeKind::Name(name) | ast::TypeKind::App { head: name, .. }) = &a.kind else {
+            return "type";
+        };
         match self.res.name(name).map(|r| r.res) {
             Some(Res::Item(id)) => match self.res.item(id).kind {
                 ItemKind::Define { .. } => "define",
@@ -1155,7 +1159,7 @@ impl<'a> Checker<'a> {
                         None => None,
                     },
                     _ => {
-                        let found = format!("the {} {}", self.noun(n), name_text(n));
+                        let found = format!("the {} {}", self.noun(a), name_text(n));
                         wrong(self, &found)
                     }
                 }
@@ -1210,7 +1214,10 @@ impl<'a> Checker<'a> {
                 }
                 Some(Val::Op(vop, xs))
             }
-            _ => wrong(self, "a type"),
+            _ => {
+                let found = format!("a {}", self.noun(a));
+                wrong(self, &found)
+            }
         }
     }
 

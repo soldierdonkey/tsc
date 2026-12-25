@@ -1116,8 +1116,9 @@ Fixed. Each define has one mistake, and had more than one report:
 Words found with it are corrected too. For `(define x = u8)` the advice was
 "write [u8]", which is an error there: it is "as a type argument, write [u8]"
 now, and none for List, Array, Map and Box, which need arguments of their own.
-`[Array u8 Lt]` said "found the type Lt": a bound, a trait, a special form, a
-function, a method and a define are called what they are.
+`[Array u8 Lt]` said "found the type Lt", and `[Array u8 [Le 1 2]]` "found a
+type": a bound, a trait, a special form, a function, a method and a define are
+called what they are, with arguments or without.
 
 ### A bare variant whose type argument is missing
 

@@ -943,10 +943,7 @@ impl<'a> Checker<'a> {
         }
         let Some(kind) = self.value_kind(a0) else {
             let found = self.src(a0.span);
-            let noun = match &a0.kind {
-                ast::TypeKind::Name(n) => self.noun(n),
-                _ => "type",
-            };
+            let noun = self.noun(a0);
             self.error(
                 category::TYPE,
                 a0.span,

@@ -1000,11 +1000,69 @@ fn a_name_in_the_wrong_place_is_called_what_it_is() {
             ),
         ]);
     }
-    assert_reports(&[(
-        value,
-        "(value_of [[List u8]])",
-        &["3: error (type): List u8 is a type, not a value argument"],
-    )]);
+    // with arguments, it is what its head names
+    for (form, noun) in [
+        ("List u8", "type"),
+        ("Option u8", "type"),
+        ("Rod u8", "type"),
+        ("u8 -> u8", "type"),
+        ("Sh u8", "trait"),
+        ("Lt 1 2", "built-in bound"),
+        ("Le 1 2", "built-in bound"),
+        ("print u8", "special form"),
+        ("list u8", "built-in function"),
+        ("sh u8", "method"),
+        ("two u8", "define"),
+    ] {
+        let found = format!("3: error (type): N expects a usize value, found a {noun}");
+        let no_value = format!("3: error (type): {form} is a {noun}, not a value argument");
+        assert_reports(&[
+            (value, &format!("(value_of [[{form}]])"), &[&no_value]),
+            (
+                value,
+                &format!("(g [u8] [[{form}]] 1 (array 1_u8))"),
+                &[&found],
+            ),
+            (
+                value,
+                &format!("{{fn |x : [Array u8 [{form}]] -> Unit| ()}}"),
+                &[&found],
+            ),
+            (
+                value,
+                &format!("{{fn |x : [Array u8 (+ 1 [{form}])] -> Unit| ()}}"),
+                &[&found],
+            ),
+        ]);
+    }
+    // and so in another module
+    let t = typed_files(&[
+        (
+            "main",
+            "(mod lib::geo)
+(define a = (value_of [geo::Sh]))
+(define b = (value_of [[geo::Sh u8]]))
+(define c = {fn |x : [Array u8 geo::Sh] -> Unit| ()})
+(define d = {fn |x : [Array u8 [geo::Sh u8]] -> Unit| ()})
+(define e = {fn |x : [Array u8 [geo::two u8]] -> Unit| ()})
+(define main = {fn |-> Unit| ()})
+",
+        ),
+        (
+            "lib::geo",
+            "(trait [Sh T] sh : [T -> u8])\n(define two = 2)\n(export Sh two)\n",
+        ),
+    ]);
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:2: error (type): geo::Sh is a trait, not a value argument",
+            "src/main.tsc:3: error (type): geo::Sh u8 is a trait, not a value argument",
+            "src/main.tsc:4: error (type): N expects a usize value, found the trait geo::Sh",
+            "src/main.tsc:5: error (type): N expects a usize value, found a trait",
+            "src/main.tsc:6: error (type): N expects a usize value, found a define",
+        ]
+    );
 }
 
 #[test]
