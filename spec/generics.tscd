@@ -443,6 +443,32 @@ Option.Some [i32]            ; type: [i32 -> [Option i32]]                      
 ;   be passed for it.
 ;   Where else a generic function could be used without its type arguments
 ;   is in the todo docs/todo/generics-loosen-generic-functions.md.
+; - #open_generic_type_text (later) What does canonical text write for the
+;   type of a generic function that stands inside another type? The names of
+;   its type parameters are not part of the type (#generic_function_type), nor
+;   are the order of its bounds and one that is repeated or implied
+;   (#forall_bounds), but the text has to write some. No rule says which:
+;   - in data, for the item type of an empty list or array, and the type
+;     arguments of a struct or variant (#constructed_value_text). A value
+;     holds no type. If the text takes the names from the type at the place
+;     where it is written, one empty list has two texts,
+;     (list [[[forall A] A -> A] -> u8]) and
+;     (list [[[forall B] B -> B] -> u8]), though a value has the same text in
+;     every module (#full_paths);
+;   - in the groups of type arguments on a function's path
+;     (#function_text_form). If each call gives its own names, two calls that
+;     differ only in them make functions with two texts;
+;   - in a function's own type (#text_describes_value), where an alias brings
+;     in a forall list (#alias_canonical_text). With
+;     (type [P X] = [[forall T] T X -> u8]), the type
+;     [[forall T] T [P T] -> u8] becomes
+;     [[forall T] T [[forall T] T T -> u8] -> u8]. That reads as another type,
+;     so two types can have one text, and so can two copies of one function.
+;   Names fixed by depth and position, with the bounds in a fixed order and
+;   none repeated or implied, would settle all three, but the text would lose
+;   the names that the author chose. It hardly matters until a generic
+;   function can be passed (#open_generic_function_values). An answer changes
+;   only such texts, and refuses no program.
 ; - #open_variadic_functions Are variadic functions allowed? Will the useer
 ;   be allowed to define their own?
 ;   Built-in product types longer than Pair wait on

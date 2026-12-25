@@ -213,8 +213,9 @@ example entries are read: `#doc_summary`, `#entry_order`, `#doc_needs` and
   path keep the names in the type arguments that the function was made with,
   wherever it is passed. The order of the bounds in such a type, and those that
   are repeated or implied, which make no difference either (`#forall_bounds`),
-  go with the names
-  ([compiler-front-end-bugs](../docs/todo/compiler-front-end-bugs.md#the-names-in-a-type-argument)).
+  go with the names. A function's own type keeps the names of an alias's forall
+  list, also inside a list with the same names, so two types can have one text
+  (`#open_generic_type_text`).
 
 ### The prelude
 
