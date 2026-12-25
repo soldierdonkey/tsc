@@ -512,7 +512,9 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 ;     expected. An argument that the expected type leaves open is named as
 ;     the enum names it: write (Option.None [T]). The suggestion settles
 ;     nothing (#settled_by_arguments): the code compiles only once the call
-;     is written;
+;     is written. One that only another such variant gives is named the same
+;     way: in (list Option.None (Option.Some Weapon.Fist)), write
+;     (Option.None [T]), since a Weapon may be meant, not a [-> Weapon];
 ;   - when the constructor reached that place through a binding, as in
 ;     (let f = Weapon.Fist), also points at the binding, and suggests the
 ;     call there too if every use of the name needs it. It does not where the
@@ -544,6 +546,7 @@ Weapon.Fist                                   ; type: [-> Weapon]               
 (if true bare_hands Weapon.Fist)              ; error: uncalled_variant; the other branch is a Weapon  [#uncalled_variant]
 (let none : [Option i32] = Option.None)       ; error: uncalled_variant; write (Option.None [i32])  [#uncalled_variant]
 (let nothing = Option.None)                   ; error: nothing settles T; write Option.None [T]  [#uncalled_variant]
+(list Option.None (Option.Some Weapon.Fist))  ; error: uncalled_variant; write (Option.None [T])  [#uncalled_variant]
 (let f = Weapon.Fist)                         ; f : [-> Weapon]; no error here
 (let w : Weapon = f)
     ; error: uncalled_variant; f is Weapon.Fist, bound without a call;

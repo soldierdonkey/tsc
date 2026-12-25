@@ -2515,11 +2515,7 @@ fn an_open_variant_beside_a_bare_one_has_the_type_from_outside() {
         "(define a = (list (St o = «Option.None [W]» n = «W.Fist») (St o = «Option.None [W]» n = w)))",
         "(define a = (if c (St o = «Option.None [W]» n = «W.Fist») (St o = «Option.None [W]» n = w)))",
         "(define a = (Tr.Node l = (Tr.Node l = «Tr.Leaf [W]» v = «W.Fist» r = «Tr.Leaf [W]») v = w r = «Tr.Leaf [W]»))",
-        // nothing says that a W is wanted, so the function is right
-        "(define a = (St o = «Option.None [-> W]» n = W.Fist))",
-        "(define a = (Tr.Node l = «Tr.Leaf [-> W]» v = W.Fist r = «Tr.Leaf [-> W]»))",
-        "(define a = (list «Option.None [-> W]» (Option.Some W.Fist)))",
-        "(define a = (if c (St o = «Option.None [-> W]» n = W.Fist) (St o = «Option.None [-> W]» n = W.Sword)))",
+        // the function is what is wanted, so W.Fist is right
         "(define a : [St [-> W]] = (St o = «Option.None [-> W]» n = W.Fist))",
     ]);
     // what is not known outside is as the value beside the variant says
@@ -2532,9 +2528,9 @@ fn an_open_variant_beside_a_bare_one_has_the_type_from_outside() {
 
 #[test]
 fn a_suggested_type_argument_does_not_come_from_a_mistake() {
-    // #uncalled_variant: a bare variant that may lack its call does not say what
-    // the variant beside it needs. Each report that suggests something is shown by
-    // that alone
+    // #uncalled_variant: a bare variant does not say what the variant beside it
+    // needs, since it may lack its call. Each report that suggests something is
+    // shown by that alone
     let shown = |r: &String| {
         let suggested = r.split_once("; write ").map(|(_, call)| call.to_string());
         let suggested = suggested.filter(|call| !call.starts_with("it in"));
@@ -2613,8 +2609,63 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
                 "(Option.None [i32])",
             ],
         ),
-        // where it does not, or there is none, the reader fills it in, if anything
-        // else in the item is wrong
+        // where it does not, or there is none, the reader fills it in
+        (
+            "(define a = (St o = Option.None n = W.Fist))",
+            &["(Option.None [T])"],
+        ),
+        (
+            "(define a = (Tr.Node l = Tr.Leaf v = W.Fist r = Tr.Leaf))",
+            &["(Tr.Leaf [T])", "(Tr.Leaf [T])"],
+        ),
+        (
+            "(define a = (list Option.None (Option.Some W.Fist)))",
+            &["(Option.None [T])"],
+        ),
+        (
+            "(define a = (if c (St o = Option.None n = W.Fist) (St o = Option.None n = W.Sword)))",
+            &["(Option.None [T])", "(Option.None [T])"],
+        ),
+        (
+            "(define a = (match 1 0 => Option.None _ => (Option.Some W.Fist)))",
+            &["(Option.None [T])"],
+        ),
+        (
+            "(define a = {pick Option.None W.Fist W.Sword})",
+            &["(Option.None [T])"],
+        ),
+        (
+            "(define a = (St o = Option.None n = {same W.Fist}))",
+            &["(Option.None [T])"],
+        ),
+        // through a name that is bound to it
+        (
+            "(define a = (do (let f = W.Fist) (St o = Option.None n = f)))",
+            &["(Option.None [T])"],
+        ),
+        // for each part of the type by itself
+        (
+            "(define a = (list Tw.X (Tw.Y a = W.Fist b = 1)))",
+            &["(Tw.X [A] [i32])"],
+        ),
+        (
+            "(define a = (list Tw.X (Tw.Y a = W.Fist b = mkw)))",
+            &["(Tw.X [A] [-> W])"],
+        ),
+        (
+            "(define a = (H o = Tw.X n = W.Fist))",
+            &["(Tw.X [-> W] [B])"],
+        ),
+        // where a bound on it fails, or settles another parameter from it
+        (
+            "(define a = (e2 Option.None W.Fist Option.None))",
+            &["(Option.None [T])", "(Option.None [T])"],
+        ),
+        (
+            "(define a = (b2 (list W.Fist) Option.None))",
+            &["(Option.None [T])"],
+        ),
+        // beside another mistake too
         (
             "(define a : W = (pick Option.None W.Fist))",
             &["r has no default", "(Option.None [T])"],
@@ -2644,9 +2695,43 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
             "(define a : [Two W i32] = (Two.One v = W.Fist))",
             &["(W.Fist)", "Two.One [A] [B]"],
         ),
-        ("(define a = (Two.One v = W.Fist))", &["Two.One [-> W] [B]"]),
+        ("(define a = (Two.One v = W.Fist))", &["Two.One [A] [B]"]),
+        ("(define a = (b1 (list W.Fist)))", &["b1 [C] [T] [U]"]),
         // a value that is no bare variant says it still, and so does a place that
         // wants the function
+        (
+            "(define a = (St o = Option.None n = mkw))",
+            &["(Option.None [-> W])"],
+        ),
+        (
+            "(define a = (Pair (St o = Option.None n = mkw) nope))",
+            &["nope is not bound", "(Option.None [-> W])"],
+        ),
+        (
+            "(define a = (Pair (St o = Option.None n = {mkf 1}) nope))",
+            &["nope is not bound", "(Option.None [-> W])"],
+        ),
+        (
+            "(define a = (St o = Option.None n = {takes W.Fist}))",
+            &["(Option.None [-> W])"],
+        ),
+        ("(define a = (Two.One v = mkw))", &["Two.One [-> W] [B]"]),
+        (
+            "(define a = (b1 (list W.Fist mkw)))",
+            &["b1 [List [-> W]] [-> W] [U]"],
+        ),
+        (
+            "(define a = {pick Option.None W.Fist mkw})",
+            &["(Option.None [-> W])"],
+        ),
+        (
+            "(define a = (if c Option.None (if c (Option.Some W.Fist) (Option.Some mkw))))",
+            &["(Option.None [-> W])"],
+        ),
+        (
+            "(define a = (Pair (H o = Tw.X n = 1) nope))",
+            &["nope is not bound", "(Tw.X [-> W] [i32])"],
+        ),
         (
             "(define a = (if c (St o = Option.None n = w) nope))",
             &["nope is not bound", "(Option.None [W])"],
@@ -2659,15 +2744,19 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
             "(define a = (Pair (St [[-> W]] o = Option.None n = W.Fist) nope))",
             &["nope is not bound", "(Option.None [-> W])"],
         ),
-        // without another mistake, W.Fist is right as a function
-        (
-            "(define a = {pick Option.None W.Fist W.Sword})",
-            &["(Option.None [-> W])"],
-        ),
     ];
     let more = "(define pick = {fn [forall T] |x : [Option T] v : T r : T -> T| v})
 (define tkf = {fn |x : [Option [-> W]] -> Unit| ()})
-(enum [Two A B] One |v : A| Other |b : B|)";
+(enum [Two A B] One |v : A| Other |b : B|)
+(struct [H T] |o : [Tw [-> W] T] n : T|)
+(impl [PartialEq W] == = {fn |x : W y : W -> bool| true})
+(define mkw = {fn |-> W| w})
+(define mkf = {fn |n : i32 -> [-> W]| mkw})
+(define takes = {fn |f : [-> W] -> [-> W]| f})
+(define same = {fn [forall T] |x : T -> T| x})
+(define e2 = {fn [forall T U with [PartialEq T]] |x : [Option T] y : T z : [Option U] -> bool| (== y y)})
+(define b1 = {fn [forall C T U with [Push C T]] |c : C -> [Option U]| (panic \"\")})
+(define b2 = {fn [forall C T with [Push C T]] |c : C o : [Option T] -> C| c})";
     for (item, want) in cases {
         let t = typed(&format!("{VARIANTS}{more}\n{item}"));
         let mut got: Vec<String> = t.reports.iter().map(shown).collect();

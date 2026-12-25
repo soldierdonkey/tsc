@@ -135,7 +135,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         forms: HashMap::new(),
         spare_brackets: HashMap::new(),
         open_calls: HashMap::new(),
-        doubts: HashMap::new(),
+        sure_types: HashMap::new(),
         bound_to: RefCell::new(HashMap::new()),
         disagree: HashSet::new(),
         calls_of_bound: Vec::new(),
@@ -215,17 +215,6 @@ struct OpenCall {
     report: usize,
     /// The type that its call has to build, once a place wants one.
     wanted: Option<Ty>,
-    /// The same, where only the values beside it say so.
-    beside: Option<Ty>,
-}
-
-/// A report that suggests a type argument which only a bare variant beside it may
-/// have given ([`Checker::settle_doubts`]).
-struct Doubt {
-    /// Its message.
-    says: String,
-    /// The message that leaves that type argument to the reader.
-    without: String,
 }
 
 /// One parameter of a callee, as a call binds it (`#calls`).
@@ -372,9 +361,9 @@ pub(crate) struct Checker<'a> {
     spare_brackets: HashMap<Span, String>,
     /// The bare variants that have that error ([`Checker::name_calls`]).
     open_calls: HashMap<Span, OpenCall>,
-    /// The reports with a suggestion that another mistake makes doubtful, by their
-    /// spans.
-    doubts: HashMap<Span, Doubt>,
+    /// The type of each call that has a function's type as a type argument, but for
+    /// what only an uncalled variant in it says ([`Checker::surely`]).
+    sure_types: HashMap<Span, Ty>,
     /// The bare variant that each define is bound to, by itself or through others,
     /// if it is, for those asked about ([`Checker::bound_variant`]).
     bound_to: RefCell<HashMap<ItemId, Option<Rc<str>>>>,
@@ -491,7 +480,6 @@ impl<'a> Checker<'a> {
                 _ => {}
             }
         }
-        self.settle_doubts();
         self.blame_bindings();
     }
 
@@ -1845,7 +1833,7 @@ impl<'a> Checker<'a> {
     /// Reports a value that does not fit the type expected of it, or the bare
     /// variants that give it ([`Checker::report_calls`]).
     fn coerce(&mut self, e: &ir::Expr, want: &Ty, place: &str) -> bool {
-        self.name_calls(e, want, &KnownBy::Place);
+        self.name_calls(e, want);
         self.compare(e, want, place)
     }
 
@@ -2100,9 +2088,8 @@ impl<'a> Checker<'a> {
     /// missing type argument, that they lack their call, now that a value of type
     /// `want` is known to be wanted (`#uncalled_variant`). Each keeps its report,
     /// with that category and message. This is done again for each value that `e`
-    /// stands in: a type from further out goes before one from further in, and the
-    /// type of a place before one that only values beside the variant gave.
-    fn name_calls(&mut self, e: &ir::Expr, want: &Ty, known_by: &KnownBy) {
+    /// stands in: a type from further out goes before one from further in.
+    fn name_calls(&mut self, e: &ir::Expr, want: &Ty) {
         if self.open_calls.is_empty() || !matches!(want, Ty::Adt(..)) {
             return;
         }
@@ -2110,118 +2097,62 @@ impl<'a> Checker<'a> {
             && let Some(bare) = self.bare_variant(e)
             && self.call_fits(&bare, want)
         {
-            let (mut wanted, mut beside) = (open.wanted.clone(), open.beside.clone());
-            let said = match known_by {
-                KnownBy::Place => &mut wanted,
-                _ => &mut beside,
+            let known = match &open.wanted {
+                Some(before) => self.over(want, before),
+                None => want.clone(),
             };
-            *said = self.over(Some(want), said.as_ref());
-            if (&wanted, &beside) != (&open.wanted, &open.beside) {
-                self.name_call(e, &bare, wanted, beside);
+            if open.wanted.as_ref() != Some(&known) {
+                self.name_call(e, &bare, known);
             }
         }
         for (value, want) in self.inside(e, want) {
-            self.name_calls(value, &want, known_by);
+            self.name_calls(value, &want);
         }
     }
 
-    /// Writes the report of one such variant, `e`, now that it is known what its
-    /// call has to build.
-    fn name_call(&mut self, e: &ir::Expr, bare: &Bare, wanted: Option<Ty>, beside: Option<Ty>) {
+    /// Writes the report of one such variant, `e`, now that it is known that its
+    /// call has to build a `want`.
+    fn name_call(&mut self, e: &ir::Expr, bare: &Bare, want: Ty) {
         let about = |d: &Diagnostic| {
             d.span == e.span && matches!(d.category, category::TYPE | category::UNCALLED_VARIANT)
         };
         let end = self.diags.len().min(self.open_calls[&e.span].report + 1);
-        let report = self.diags[..end].iter().rposition(about);
-        let known = self.over(wanted.as_ref(), beside.as_ref());
-        let (Some(report), Some(want)) = (report, known) else {
+        let Some(report) = self.diags[..end].iter().rposition(about) else {
             return;
         };
         let says = self.call_wanted(e, bare, &want, &KnownBy::Place);
-        let sure = beside.as_ref().map(|t| self.without_ctors(t));
-        let sure = self.over(wanted.as_ref(), sure.as_ref());
-        if let Some(sure) = sure.filter(|sure| *sure != want) {
-            let without = self.call_wanted(e, bare, &sure, &KnownBy::Place);
-            let says = says.clone();
-            self.doubts.insert(e.span, Doubt { says, without });
-        } else {
-            self.doubts.remove(&e.span);
-        }
         self.diags[report] = Diagnostic::error(category::UNCALLED_VARIANT, e.span, says);
-        let open = OpenCall {
-            report,
-            wanted,
-            beside,
-        };
-        self.open_calls.insert(e.span, open);
+        let wanted = Some(want);
+        self.open_calls.insert(e.span, OpenCall { report, wanted });
     }
 
     /// What two types say together. Where they disagree, the first is right.
-    fn over(&self, first: Option<&Ty>, then: Option<&Ty>) -> Option<Ty> {
-        match (first, then) {
-            (Some(a), Some(b)) if ty::fits(b, a, &self.traits) => {
-                Some(ty::merge(a, b, &self.traits))
-            }
-            _ => first.or(then).cloned(),
+    fn over(&self, first: &Ty, then: &Ty) -> Ty {
+        match ty::fits(then, first, &self.traits) {
+            true => ty::merge(first, then, &self.traits),
+            false => first.clone(),
         }
     }
 
-    /// `t` with an error type in place of each function that may be a struct or a
-    /// variant with no fields, written without its call: a `[-> W]` for such a W.
-    fn without_ctors(&self, t: &Ty) -> Ty {
-        let fieldless = |of: &Adt| {
-            let info = self.adts.get(of);
-            info.is_some_and(|info| info.variants.iter().any(|v| v.fields.is_empty()))
-        };
-        match t {
-            Ty::Fn(f) if f.params.is_empty() => match &f.output {
-                Ty::Adt(of, _) if fieldless(of) => Ty::Error,
-                _ => t.clone(),
-            },
-            Ty::Adt(adt, args) => {
-                let args = args.iter().map(|a| match a {
-                    GArg::Ty(t) => GArg::Ty(self.without_ctors(t)),
-                    GArg::Val(_) => a.clone(),
-                });
-                Ty::Adt(*adt, args.collect())
-            }
-            _ => t.clone(),
-        }
+    /// What some values that are of one type say that it is.
+    fn said_by<'e>(&self, values: impl IntoIterator<Item = &'e ir::Expr>) -> Ty {
+        let says = values.into_iter().map(|v| self.surely(v));
+        says.fold(Ty::Error, |said, t| self.over(&said, &t))
     }
 
-    /// Takes a type argument out of a suggestion if only a bare variant may have
-    /// given it, as the `[-> W]` of a W.Fist, and there is another report in the
-    /// same item. Then that variant may lack its call, or something else says what
-    /// the type is once the other mistake is corrected.
-    fn settle_doubts(&mut self) {
-        let doubts = std::mem::take(&mut self.doubts);
-        if doubts.is_empty() {
-            return;
+    /// The type of `e`, but for what only an uncalled variant in it says: a value of
+    /// that variant's own type may be meant (`#uncalled_variant`).
+    fn surely(&self, e: &ir::Expr) -> Ty {
+        if !call::holds_fn(&e.ty) {
+            return e.ty.clone();
         }
-        let modules = &self.project.modules;
-        let modules: HashMap<_, _> = modules.iter().map(|m| (m.file, &m.items)).collect();
-        let item_of = |span: Span| {
-            let items = modules.get(&span.file)?;
-            let after = items.partition_point(|i| i.span.start <= span.start);
-            Some((span.file, after))
-        };
-        // a missing type argument is no other mistake
-        let own = |d: &Diagnostic| {
-            let open = matches!(d.category, category::TYPE | category::UNCALLED_VARIANT)
-                && self.open_calls.contains_key(&d.span);
-            open || doubts.get(&d.span).is_some_and(|t| t.says == d.message)
-        };
-        let before = self.project.diagnostics.iter().chain(&self.res.diagnostics);
-        let all = before.chain(&self.diags);
-        let others = all.filter(|d| d.is_error() && !own(d));
-        let wrong: HashSet<_> = others.filter_map(|d| item_of(d.span)).collect();
-        for d in &mut self.diags {
-            if let Some(doubt) = doubts.get(&d.span)
-                && doubt.says == d.message
-                && item_of(d.span).is_some_and(|item| wrong.contains(&item))
-            {
-                d.message.clone_from(&doubt.without);
-            }
+        let values = gives(e);
+        if !values.is_empty() {
+            return self.said_by(values);
+        }
+        match self.bare_variant(e) {
+            Some(_) => Ty::Error,
+            None => self.sure_types.get(&e.span).unwrap_or(&e.ty).clone(),
         }
     }
 

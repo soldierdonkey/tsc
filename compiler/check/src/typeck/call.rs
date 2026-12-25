@@ -14,7 +14,7 @@ use syntax::token::NumType;
 
 use super::expr::{FnMaker, a, builtin_adt, ctor_ty, generic_closure, number_can_be};
 use super::lookup::{self, Open, Proved};
-use super::{Checker, Doubt, KnownBy, SigParam, name_text};
+use super::{Checker, KnownBy, SigParam, name_text};
 use crate::builtins::{BuiltinId, BuiltinKind};
 use crate::ir::{self, Callee, ExprKind as E, FnRef};
 use crate::resolve::{ItemKind, Res};
@@ -1025,8 +1025,8 @@ impl<'a> Checker<'a> {
             });
         }
         // nor do such arguments where a bound says it, as the T of a [Push C T]
+        let of_fn = |t: &GArg| t.as_ty().is_some_and(holds_fn);
         for p in &vars {
-            let of_fn = |t: &GArg| t.as_ty().is_some_and(holds_fn);
             if bound.types > 0 || !s.get(p).is_some_and(of_fn) {
                 continue;
             }
@@ -1052,6 +1052,19 @@ impl<'a> Checker<'a> {
         }
         // the bounds are proved at what is known, without the error types
         let known = s.clone();
+        // the same, without what only an uncalled variant says, or a bound from that
+        let mut sure = known.clone();
+        let mut said = Subst::new();
+        let has_fn = known.values().any(of_fn);
+        if has_fn {
+            for (pi, v, _) in &irs {
+                let (pty, says) = (&sig.params[*pi], self.surely(v));
+                let _ = ty::match_ty(pty, &says, &varset, &mut said, &self.traits);
+            }
+            sure.retain(|p, a| !varset.contains(p) || said.get(p) == Some(a));
+            self.settle_by_bounds(&sig.bounds, &mut sure, &vars);
+        }
+        sure.extend(by_source.into_iter().filter(|(_, a)| !a.has_error()));
         for p in open.missing.iter().chain(&open.failed) {
             s.insert(*p, GArg::Ty(Ty::Error));
         }
@@ -1089,30 +1102,20 @@ impl<'a> Checker<'a> {
             wants.push(compared.then_some(want));
             fault = fault.or(bad);
         }
-        let asked = self.open_without(&hidden, &sig.bounds, &open);
+        let mut asked = self.open_without(&hidden, &sig.bounds, &open);
         if !explained && !asked.missing.is_empty() {
             let message = if fieldless && sig.forall.len() == 1 {
                 format!("{text} needs its type argument")
             } else {
-                let message = |known: &Subst| {
-                    let args: Vec<GArg> = match &accessor {
-                        Some(targs) => targs.iter().map(|a| a.subst(known)).collect(),
-                        None => ty::filled(&sig.forall, known),
-                    };
-                    self.unsettled_message(takes, &args, &sig.bounds, &asked)
+                let args: Vec<GArg> = match &accessor {
+                    Some(targs) => targs.iter().map(|a| a.subst(&sure)).collect(),
+                    None => ty::filled(&sig.forall, &sure),
                 };
-                // without what an argument that is a bare variant settled
-                let mut sure = known.clone();
-                sure.retain(|p, a| match a {
-                    GArg::Ty(t) if asked.settled_by.contains_key(p) => self.without_ctors(t) == *t,
-                    _ => true,
-                });
-                let (says, without) = (message(&known), message(&sure));
-                if says != without {
-                    let says = says.clone();
-                    self.doubts.insert(span, Doubt { says, without });
+                // one that a bound settled from such a variant is open too
+                for p in known.keys().filter(|p| !sure.contains_key(p)) {
+                    asked.settled_by.entry(*p).or_insert(span);
                 }
-                says
+                self.unsettled_message(takes, &args, &sig.bounds, &asked)
             };
             self.error(category::TYPE, span, message);
             // Where a function is given for a type that is none, or the other way
@@ -1129,10 +1132,12 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        // a field that disagrees with the source does not say what a bare variant
-        // beside it lacks
-        let mut said = s.clone();
-        said.extend(by_source.into_iter().filter(|(_, a)| !a.has_error()));
+        // what the arguments say that a variant beside them lacks
+        said.extend(sure);
+        let said = with_open(&said, &vars);
+        if has_fn {
+            self.sure_types.insert(span, sig.output.subst(&said));
+        }
         let mut out_args = Vec::new();
         for ((pi, v, _), want) in irs.into_iter().zip(wants) {
             if let Some(want) = want {
@@ -1142,13 +1147,7 @@ impl<'a> Checker<'a> {
                 };
                 self.compare(&v, &want, &place);
             }
-            let mut free = HashSet::new();
-            sig.params[pi].free_params(&mut free);
-            let known_by = match free.is_disjoint(&varset) {
-                true => KnownBy::Place,
-                false => KnownBy::Beside,
-            };
-            self.name_calls(&v, &sig.params[pi].subst(&said), &known_by);
+            self.name_calls(&v, &sig.params[pi].subst(&said));
             out_args.push((pi, v));
         }
         // the bounds, at the settled types (#bounds_proved_at_call). Only an
@@ -1363,22 +1362,26 @@ impl<'a> Checker<'a> {
             }
             return ir::Expr::error(span);
         };
-        let known_by = match given {
-            Some(_) => KnownBy::Place,
-            None => KnownBy::Beside,
+        let said = match given {
+            Some(_) => t.clone(),
+            None => self.said_by(out.iter().map(|(_, v)| v)),
         };
         for (_, v) in &out {
-            self.name_calls(v, &t, &known_by);
+            self.name_calls(v, &said);
         }
         let n = out.len() as u64;
-        let (ty, targs) = if is_array {
-            (
-                Ty::array(t.clone(), Val::Nat(n)),
-                vec![GArg::Ty(t), GArg::Val(Val::Nat(n))],
-            )
-        } else {
-            (Ty::list(t.clone()), vec![GArg::Ty(t)])
+        let of = |t: Ty| match is_array {
+            true => Ty::array(t, Val::Nat(n)),
+            false => Ty::list(t),
         };
+        if holds_fn(&t) {
+            self.sure_types.insert(span, of(said));
+        }
+        let ty = of(t.clone());
+        let mut targs = vec![GArg::Ty(t)];
+        if is_array {
+            targs.push(GArg::Val(Val::Nat(n)));
+        }
         let arity = out.len();
         ir::Expr {
             kind: E::Call(Box::new(ir::Call {
@@ -1404,7 +1407,7 @@ fn with_open(s: &Subst, params: &[ParamId]) -> Subst {
 }
 
 /// Whether a type is a function's, or has one as a type argument.
-fn holds_fn(t: &Ty) -> bool {
+pub(super) fn holds_fn(t: &Ty) -> bool {
     match t {
         Ty::Fn(_) => true,
         Ty::Adt(_, args) => args.iter().filter_map(GArg::as_ty).any(holds_fn),

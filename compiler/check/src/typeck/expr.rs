@@ -134,8 +134,9 @@ impl<'a> Checker<'a> {
                     _ => Ty::Error,
                 };
                 if want.is_none_or(Ty::is_error) {
-                    self.name_calls(&t, &ty, &KnownBy::Beside);
-                    self.name_calls(&f, &ty, &KnownBy::Beside);
+                    let said = self.said_by([&t, &f]);
+                    self.name_calls(&t, &said);
+                    self.name_calls(&f, &said);
                 }
                 ir::Expr {
                     kind: E::If {
@@ -287,8 +288,9 @@ impl<'a> Checker<'a> {
             }
         }
         if want.is_none_or(Ty::is_error) {
+            let said = self.said_by(values.iter().copied());
             for v in values {
-                self.name_calls(v, &ty, &KnownBy::Beside);
+                self.name_calls(v, &said);
             }
         }
         ty
@@ -1042,7 +1044,6 @@ impl<'a> Checker<'a> {
                     let open = OpenCall {
                         report,
                         wanted: None,
-                        beside: None,
                     };
                     self.open_calls.insert(v.span, open);
                 }
