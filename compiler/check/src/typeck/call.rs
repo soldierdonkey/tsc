@@ -794,6 +794,9 @@ impl<'a> Checker<'a> {
         // the arguments, each checked on its own (#literal_argument_types)
         let mut irs: Vec<(usize, ir::Expr, bool)> = Vec::new();
         let mut settled_by: HashMap<ParamId, Span> = HashMap::new();
+        // what an argument with a report would settle. That it is open follows
+        // from the same mistake
+        let mut hidden: HashSet<ParamId> = HashSet::new();
         for &(pi, arg) in &bound.args {
             let pty = sig.params[pi].clone();
             let written = pty.subst(&given_s);
@@ -845,6 +848,7 @@ impl<'a> Checker<'a> {
                         ),
                     };
                     self.error(category, v.span, message);
+                    hidden.extend(lookup::settles(&[pty], &vars, &self.traits));
                     irs.push((pi, v, true));
                 }
             }
@@ -858,6 +862,7 @@ impl<'a> Checker<'a> {
             let _ = ty::match_ty(&whole, &v.ty, &varset, &mut trial, &self.traits);
             s = trial;
             if !ty::fits(&v.ty, &whole.subst(&s), &self.traits) {
+                hidden.extend(&vars);
                 let (got, want) = (self.show(&v.ty), self.show(&whole.subst(&s)));
                 self.error(
                     category::TYPE_MISMATCH,
@@ -873,18 +878,6 @@ impl<'a> Checker<'a> {
         let mut given = irs.iter().map(|(_, v, _)| v).chain(&copy);
         let arg_error = given.any(|v| v.ty.has_error());
         let explained = !open.is_empty() && (arg_error || bind_failed);
-        if !explained && !open.missing.is_empty() {
-            let message = if fieldless && sig.forall.len() == 1 {
-                format!("{text} needs its type argument")
-            } else {
-                let args = match &accessor {
-                    Some(targs) => targs.iter().map(|a| a.subst(&s)).collect(),
-                    None => ty::filled(&sig.forall, &s),
-                };
-                self.unsettled_message(takes, &args, &sig.bounds, &open)
-            };
-            self.error(category::TYPE, span, message);
-        }
         if !open.is_empty() {
             // what the call gives may be known in part, and is then no error type
             self.note_error(&Ty::Error, span);
@@ -903,20 +896,46 @@ impl<'a> Checker<'a> {
         // #nested_expressions_flatten), so that is the error. One whose type
         // holds an open type parameter is not compared: the argument may be why
         // it is open. Of a type with an open value, the rest is compared
-        let mut out_args = Vec::new();
+        let mut wants = Vec::new();
         let mut fault = None;
-        for (pi, v, conflicted) in irs {
-            let want = sig.params[pi].subst(&s);
+        for (pi, v, conflicted) in &irs {
+            let pty = &sig.params[*pi];
+            let want = pty.subst(&s);
             let bad = ty::fault(&want);
-            let open_type = sig.params[pi].subst(&open_types).has_error();
-            if bad.is_none() && !conflicted && !open_type {
+            let open_type = pty.subst(&open_types).has_error();
+            let compared = bad.is_none() && !conflicted && !open_type;
+            if compared && !ty::fits(&v.ty, &want, &self.traits) {
+                hidden.extend(lookup::settles(
+                    std::slice::from_ref(pty),
+                    &vars,
+                    &self.traits,
+                ));
+            }
+            wants.push(compared.then_some(want));
+            fault = fault.or(bad);
+        }
+        let asked = self.open_without(&hidden, &sig.bounds, &open);
+        if !explained && !asked.missing.is_empty() {
+            let message = if fieldless && sig.forall.len() == 1 {
+                format!("{text} needs its type argument")
+            } else {
+                let args = match &accessor {
+                    Some(targs) => targs.iter().map(|a| a.subst(&known)).collect(),
+                    None => ty::filled(&sig.forall, &known),
+                };
+                self.unsettled_message(takes, &args, &sig.bounds, &asked)
+            };
+            self.error(category::TYPE, span, message);
+        }
+        let mut out_args = Vec::new();
+        for ((pi, v, _), want) in irs.into_iter().zip(wants) {
+            if let Some(want) = want {
                 let place = match &params[pi].name {
                     Some(n) => n.clone(),
                     None => format!("argument {} of {text}", pi + 1),
                 };
                 self.coerce(&v, &want, &place);
             }
-            fault = fault.or(bad);
             out_args.push((pi, v));
         }
         // the bounds, at the settled types (#bounds_proved_at_call). Only an

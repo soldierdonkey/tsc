@@ -124,7 +124,7 @@ pub(super) struct Lack {
 
 /// The type parameters that nothing settled where a function is used, and what
 /// settled the others, for messages.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Open {
     /// A type argument must give these (`#unsettled_type_parameter`), in the
     /// order of the forall list.
@@ -1067,6 +1067,26 @@ impl<'a> Checker<'a> {
         never.retain(|p| !by_args.contains(p));
         self.read_bounds(bounds, &mut never);
         never
+    }
+
+    /// What is open where the parameters in `given` are not: those that an
+    /// argument would settle once its mistake, which has a report, is corrected.
+    /// With them, bounds may settle more.
+    pub(super) fn open_without(
+        &self,
+        given: &HashSet<ParamId>,
+        bounds: &[Goal],
+        open: &Open,
+    ) -> Open {
+        let mut open = open.clone();
+        if given.is_empty() {
+            return open;
+        }
+        open.before.retain(|p| !given.contains(p));
+        let mut left = open.before.iter().copied().collect();
+        self.read_bounds(bounds, &mut left);
+        open.missing.retain(|p| left.contains(p));
+        open
     }
 
     /// Takes from `open` what the bounds settle, read in order

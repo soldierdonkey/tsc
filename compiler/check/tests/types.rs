@@ -781,10 +781,8 @@ fn an_argument_that_disagrees_with_itself() {
     ];
     for (define, call, says) in cases {
         let t = typed(&format!("{define}\n(define a = {call})"));
-        assert_eq!(
-            t.reports[0],
-            format!("src/main.tsc:2: error (type_mismatch): {says}"),
-        );
+        let want = format!("src/main.tsc:2: error (type_mismatch): {says}");
+        assert_eq!(t.reports, [want]);
     }
     // the first argument has an error in its type, which the second fills in
     let t = typed(&format!(
@@ -798,6 +796,90 @@ fn an_argument_that_disagrees_with_itself() {
             "src/main.tsc:3: error (type_mismatch): T is both [Pair u8 u8] and [Pair string u8] from (Pair (Pair 1_u8 1_u8) (Pair \"a\" 1_u8))",
         ]
     );
+}
+
+#[test]
+fn what_a_wrong_argument_leaves_open_is_not_asked_for() {
+    // #unsettled_type_parameter: once the argument is corrected it settles the
+    // parameter. What no argument settles is asked for still
+    let program = "(trait [Open T U] given T) (impl [Open i32 u8]) (trait [Sh T]) (impl [Sh i32])
+(struct [Bx T] |x : T b : u8|) (define s = \"s\") (define bx = (Bx x = 'a' b = 1))
+(define same = {fn [forall T] |x : [Pair T T] -> Unit| ()})
+(define more = {fn [forall T U] |x : [Pair T T] -> [Option U]| (Option.None [U])})
+(define out = {fn [forall T U with [Open T U]] |x : [Pair T T] -> Unit| ()})
+(define last = {fn [forall T U X with [Open T U]] |x : [Pair T T] -> [Option X]| (Option.None [X])})
+(define bound = {fn [forall T U with [Sh U]] |x : [Pair T T] y : U -> Unit| ()})
+(define both = {fn [forall T U] |x : T y : [Pair T U] -> Unit| ()})
+(define items = {fn [forall (N : usize)] |x : [Array u8 N] -> Unit| ()})
+(define sizes = {fn [forall (N : usize) (M : usize)] |x : [Array u8 N] -> [Array u8 M]| (panic \"\")})
+(define a = @)";
+    let twice = "11: error (type_mismatch): T is both i32 and string from (Pair 1 \"a\")";
+    let items = "11: error (type_mismatch): expected an [Array u8 ?] for x, found a [List string]";
+    assert_reports(&[
+        (program, "(same (Pair 1 2))", &[]),
+        (program, "(same (Pair 1 \"a\"))", &[twice]),
+        (program, "(more [i32] [u8] (Pair 1 2))", &[]),
+        (
+            program,
+            "(more (Pair 1 \"a\"))",
+            &[
+                twice,
+                "11: error (type): nothing settles U; write more [T] [U]",
+            ],
+        ),
+        // the bound settles U from T
+        (program, "(out (Pair 1 2))", &[]),
+        (program, "(out (Pair 1 \"a\"))", &[twice]),
+        (
+            program,
+            "(last (Pair 1 \"a\"))",
+            &[
+                twice,
+                "11: error (type): nothing settles X; write last [T] [U] [X]",
+            ],
+        ),
+        (program, "(bound (Pair 1 2) 1)", &[]),
+        (program, "(bound (Pair 1 \"a\") 1)", &[twice]),
+        (
+            program,
+            "(bound (Pair 1 \"a\") true)",
+            &[twice, "11: error (impl): bool has no Sh impl"],
+        ),
+        // the argument before it settled T, and this one would settle U
+        (program, "(both 1 (Pair 1 true))", &[]),
+        (
+            program,
+            "(both 1 (Pair \"a\" true))",
+            &["11: error (type_mismatch): T is i32 from 1 but string from (Pair \"a\" true)"],
+        ),
+        // an argument that does not fit at all
+        (program, "(items (array 1_u8))", &[]),
+        (program, "(items (list \"a\"))", &[items]),
+        (program, "(sizes [1] [2] (array 1_u8))", &[]),
+        (
+            program,
+            "(sizes (list \"a\"))",
+            &[
+                "11: error (type): nothing settles M; write sizes [N] [M]",
+                items,
+            ],
+        ),
+        // a source settles every parameter
+        (program, "(Bx ..bx b = 2)", &[]),
+        (
+            program,
+            "(Bx ..s b = 2)",
+            &["11: error (type_mismatch): s is a string, not a [Bx T]"],
+        ),
+        (
+            program,
+            "(Bx ..s b = \"b\")",
+            &[
+                "11: error (type_mismatch): s is a string, not a [Bx T]",
+                "11: error (type_mismatch): expected a u8 for b, found a string",
+            ],
+        ),
+    ]);
 }
 
 #[test]
