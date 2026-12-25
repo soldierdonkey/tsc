@@ -10,7 +10,7 @@ use syntax::ast::{self, ListItem, PatArg, PatternKind};
 use syntax::diag::category;
 
 use super::expr::{a, builtin_adt};
-use super::{Checker, LocalTy, name_text, without_targs};
+use super::{Checker, LocalTy, name_text};
 use crate::ir::{self, ExprKind as E, FnRef, ListPat, PatKind as P};
 use crate::resolve::{ItemKind, LocalId, Res};
 use crate::ty::{self, Adt, GArg, Goal, Subst, TraitRef, Ty, Val};
@@ -172,13 +172,30 @@ impl<'a> Checker<'a> {
             && let (Ty::Adt(adt, _), Ty::Adt(of, _)) = (&bare.ty, ty)
             && adt == of
         {
-            let text = bare.bound.unwrap_or_else(|| name_text(name));
-            let variant = without_targs(&text);
-            self.error(
-                category::UNCALLED_VARIANT,
-                span,
-                format!("{variant} is a constructor; write ({variant})"),
-            );
+            let text = name_text(name);
+            let message = match &bare.bound {
+                None => format!("{text} is a constructor; write ({text})"),
+                Some((_, bound)) => {
+                    let write = match self.variant_path(*adt, &bound.variant) {
+                        Some(path) => format!("({path})"),
+                        None => "the call of that variant".to_string(),
+                    };
+                    format!(
+                        "{text} is {}, bound without a call; write {write}",
+                        bound.variant
+                    )
+                }
+            };
+            self.error(category::UNCALLED_VARIANT, span, message);
+            // the pattern may keep the name of a value that == compares
+            let equal = self.res.prelude_item("PartialEq").is_some_and(|t| {
+                let tr = TraitRef::Item(t);
+                let args = vec![GArg::Ty(ty.clone())];
+                self.holds(&Goal { tr, args })
+            });
+            if equal && ty::fits(&bare.ty, ty, &self.traits) {
+                self.note_call_of_bound(&bare, name.span, span);
+            }
             return P::Wild;
         }
         if !self.coerce(&v, ty, "the pattern") {

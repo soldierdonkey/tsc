@@ -1463,6 +1463,133 @@ fn each_bare_variant_that_gives_a_form_its_value_is_uncalled() {
 }
 
 #[test]
+fn a_name_that_stands_for_a_bare_variant_is_uncalled() {
+    // #uncalled_variant: the report points at the binding. The call may stand
+    // there too if every use of the name needs it, and the program has no report
+    // with either
+    let place = ", a [-> W] bound without a call, where a W is expected";
+    let option = ", a [-> [Option i32]] bound without a call, where an [Option i32] is expected";
+    let settled = ", bound without a call; T is W from w";
+    let beside = ", bound without a call";
+    let of_let = |body: &str| format!("(define a = {{fn |-> Unit| (do (let f = @) {body} ())}})");
+    let both = [
+        ("(define f0 = @) (define a : W = %)", "W.Fist", "f0", place),
+        ("(define a : W = %) (define f1 = @)", "W.Fist", "f1", place),
+        (
+            "(define f2 = @) (define a : W = %) (define g2 : W = %)",
+            "W.Fist",
+            "f2",
+            place,
+        ),
+        (
+            "(define f3 = @) (define a = (list w %))",
+            "W.Fist",
+            "f3",
+            settled,
+        ),
+        (
+            "(define f4 = @) (define a : W = (if c % %))",
+            "W.Fist",
+            "f4",
+            place,
+        ),
+        (
+            "(define f5 = @) (define a : [Option i32] = %)",
+            "Option.None [i32]",
+            "f5",
+            option,
+        ),
+        (&of_let("(let x : W = %)"), "W.Fist", "f", place),
+        (&of_let("(let x = (two w %))"), "W.Fist", "f", settled),
+        (&of_let("(let x = (if c w (do %)))"), "W.Fist", "f", beside),
+        (&of_let("(let x = {fn |-> W| %})"), "W.Fist", "f", place),
+        (
+            &of_let("(let x : [Option i32] = %)"),
+            "Option.None [i32]",
+            "f",
+            option,
+        ),
+    ];
+    let fill = |(item, variant, name, _): &(&str, &str, &str, &str), call_at: &str| {
+        let at = |place: &str, text: &str| match place == call_at {
+            true => format!("({text})"),
+            false => text.to_string(),
+        };
+        let item = item.replace('@', &at("binding", variant));
+        item.replace('%', &at("use", name))
+    };
+    let wrong: Vec<String> = both.iter().map(|b| fill(b, "")).collect();
+    for ((item, variant, name, says), got) in both.iter().zip(reports_of_each(&wrong)) {
+        let want = format!(
+            "(uncalled_variant): {name} is {variant}{says}; write ({name}), or ({variant}) where {name} is bound"
+        );
+        assert_eq!(got, vec![want; item.matches('%').count()], "{item}");
+    }
+    for call_at in ["binding", "use"] {
+        let right: Vec<String> = both.iter().map(|b| fill(b, call_at)).collect();
+        for (item, got) in right.iter().zip(reports_of_each(&right)) {
+            assert_eq!(got, [""; 0], "{item}");
+        }
+    }
+    // where the binding is right for another use, or is said to be a function, only
+    // the use is wrong
+    let only_use = [
+        "(define f0 = W.Fist) (define a : W = %f0^) (define g0 = (f0))",
+        "(define f1 = W.Fist) (define a : W = %f1^) (define g1 = (mk f1))",
+        "(define f2 = W.Fist) (define a : W = %f2^) (define g2 : [-> W] = f2)",
+        "(define f3 = W.Fist) (define a : W = %f3^) (define g3 = f3)",
+        "(define f4 : [-> W] = W.Fist) (define a : W = %f4^)",
+        "(define a = {fn |-> W| (do (let f = W.Fist) (let y = (f)) %f^)})",
+        "(define a = {fn |-> W| (do (let f : [-> W] = W.Fist) %f^)})",
+    ];
+    let wrong = only_use.map(|item| item.replace(['%', '^'], ""));
+    let right = only_use.map(|item| item.replace('%', "(").replace('^', ")"));
+    for (item, got) in wrong.iter().zip(reports_of_each(&wrong)) {
+        let name = &item[item.find("let f").map_or(8, |i| i + 4)..];
+        let name = &name[..name.find(' ').unwrap()];
+        let want = format!("(uncalled_variant): {name} is W.Fist{place}; write ({name})");
+        assert_eq!(got, [want], "{item}");
+    }
+    for (item, got) in right.iter().zip(reports_of_each(&right)) {
+        assert_eq!(got, [""; 0], "{item}");
+    }
+    // a name bound to such a name: the call may stand at the nearer binding
+    let chain = "(define f = W.Fist) (define g = @) (define a : W = %)";
+    let uncalled = |says: &str| format!("(uncalled_variant): {says}");
+    let check = |item: &str, want: &[&str]| {
+        let got = reports_of_each(&[item.to_string()]);
+        assert_eq!(got[0], want, "{item}");
+    };
+    let g = uncalled(&format!(
+        "g is W.Fist{place}; write (g), or (f) where g is bound"
+    ));
+    check(&chain.replace('@', "f").replace('%', "g"), &[&g]);
+    check(&chain.replace('@', "(f)").replace('%', "g"), &[]);
+    check(&chain.replace('@', "f").replace('%', "(g)"), &[]);
+    // a pattern names the variant, or compares by == what the name stands for
+    let of_o =
+        |f: &str, x: &str| format!("(define f = {f}) (define a = (match o {x} => 1 _ => 2))");
+    let is_none = "f is Option.None [i32], bound without a call; write (Option.None)";
+    let both = uncalled(&format!(
+        "{is_none}, or (Option.None [i32]) where f is bound"
+    ));
+    check(&of_o("Option.None [i32]", "f"), &[&both]);
+    check(&of_o("Option.None [i32]", "^f"), &[&both]);
+    check(&of_o("(Option.None [i32])", "f"), &[]);
+    check(&of_o("Option.None [i32]", "(Option.None)"), &[]);
+    let other = "f is Option.None [u8], bound without a call; write (Option.None)";
+    check(&of_o("Option.None [u8]", "f"), &[&uncalled(other)]);
+    let w = "(define f = W.Fist) (define a = (match w ^f => 1 _ => 2))";
+    let is_w = "f is W.Fist, bound without a call; write (W.Fist)";
+    check(w, &[&uncalled(is_w)]);
+    // the call would not fit, or is not known to be missing
+    let number = "(type_mismatch): expected an i32 for the define's annotation, found a [-> W]";
+    check("(define f = W.Fist) (define a : i32 = f)", &[number]);
+    let param = "(type_mismatch): expected a W for the fn's output, found a [-> W]";
+    check("(define a = {fn |f : [-> W] -> W| f})", &[param]);
+}
+
+#[test]
 fn a_bare_variant_of_another_module() {
     // #uncalled_variant, #prefix_qualified_access: the call has the names that the
     // file of the report can write
@@ -1528,6 +1655,38 @@ fn a_bare_variant_of_another_module() {
         assert_eq!(check(variant), [want], "{place}");
         assert_eq!(check(call), [""; 0], "{place} with {call}");
     }
+}
+
+#[test]
+fn a_bare_variant_that_another_module_binds() {
+    // #uncalled_variant, #fieldless_variant_pattern: the call at the binding is as
+    // that module writes it, and the pattern as this one does, if it can
+    let check = |export: &str, item: &str, want: &[&str]| {
+        let module = format!(
+            "(enum Pl Aa Bb)
+(impl [PartialEq Pl] == = {{fn |x : Pl y : Pl -> bool| true}})
+(define pl = (Pl.Bb))
+(define bare = Pl.Aa)
+(export {export})"
+        );
+        let main = format!("(mod geo::shapes)\n{item}\n{MAIN}");
+        let t = typed_files(&[("main", &main), ("geo::shapes", &module)]);
+        let start = "src/main.tsc:2: error (uncalled_variant): shapes::bare is Pl.Aa";
+        let want: Vec<String> = want.iter().map(|w| format!("{start}{w}")).collect();
+        assert_eq!(t.reports, want, "{item}");
+    };
+    let says = ", bound without a call; T is Pl from shapes::pl; write (shapes::bare)";
+    let there = ", or (Pl.Aa) where shapes::bare is bound";
+    let list = "(define a = (list shapes::pl shapes::bare))";
+    check("Pl pl bare", list, &[&format!("{says}{there}")]);
+    // the function is wanted elsewhere
+    let more = format!("{list} (define b = (shapes::bare))");
+    check("Pl pl bare", &more, &[says]);
+    let pattern = "(define a = (match shapes::pl ^shapes::bare => 1 _ => 2))";
+    let says = ", bound without a call; write (shapes::Pl.Aa)";
+    check("Pl pl bare", pattern, &[&format!("{says}{there}")]);
+    let says = ", bound without a call; write the call of that variant";
+    check("pl bare", pattern, &[&format!("{says}{there}")]);
 }
 
 #[test]

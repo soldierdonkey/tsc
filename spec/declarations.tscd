@@ -496,7 +496,7 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 ;     is written;
 ;   - when the constructor reached that place through a binding, as in
 ;     (let f = Weapon.Fist), also points at the binding, and suggests the
-;     call there.
+;     call there too if every use of the name needs it.
 ;   In a pattern, a variant with no fields written bare or pinned is the
 ;   same error (#fieldless_variant_pattern).
 ;   why: a variant with no fields is a plain value in many languages, so

@@ -12,7 +12,10 @@ use syntax::token::{FancyPart, NumType, NumberLit, NumberValue};
 
 use super::call::{TypeArgs, UNNAMED};
 use super::lookup::Proved;
-use super::{Checker, FnScope, KnownBy, LocalTy, RecurFrame, SigParam, fn_segments, name_text};
+use super::{
+    Bound, Checker, FnScope, KnownBy, LocalTy, RecurFrame, SigParam, fn_segments, name_text,
+    one_line,
+};
 use crate::builtins::BuiltinKind;
 use crate::ir::{self, Access, ExprKind as E, FnRef};
 use crate::resolve::{ItemKind, LocalId, Res};
@@ -1131,15 +1134,16 @@ impl<'a> Checker<'a> {
                     .map(|s| Rc::new(s.params.clone())),
                 _ => None,
             };
-            let uncalled = match (&v.kind, &v.ty) {
-                (
-                    E::Func(FnRef::Ctor {
-                        variant: Some(_), ..
-                    }),
-                    Ty::Fn(f),
-                ) if f.params.is_empty() => Some(self.src(v.span)),
-                _ => None,
-            };
+            let bare = self.bare_variant(&v).filter(|_| v.ty.is_fn());
+            let uncalled = bare.map(|bare| {
+                let value = one_line(&self.src(v.span));
+                let variant = bare.bound.map(|(_, bound)| bound.variant);
+                Bound {
+                    variant: variant.unwrap_or_else(|| value.clone()),
+                    value,
+                    may_call: ann.is_none(),
+                }
+            });
             self.bind_local(
                 l,
                 LocalTy {

@@ -132,6 +132,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         fn_sigs: HashMap::new(),
         unsettled: HashMap::new(),
         unnamed_calls: HashSet::new(),
+        calls_of_bound: Vec::new(),
         next_recur: 0,
         first_error: None,
         cx: Ctx::default(),
@@ -184,9 +185,22 @@ struct LocalTy {
     /// A let bound directly to a generic fn literal, or a generic fn's own
     /// name (`#fn_name_per_call`): each use instantiates it.
     generic: bool,
-    /// A bare variant constructor with no fields, bound without a call
+    /// The bare variant with no fields that it is bound to
     /// (`#uncalled_variant`).
-    uncalled: Option<String>,
+    uncalled: Option<Bound>,
+}
+
+/// What a let or a define is bound to, if that is a variant with no fields
+/// written without its call (`#uncalled_variant`).
+#[derive(Clone, Debug)]
+struct Bound {
+    /// The variant, as it is written where it is first bound.
+    variant: String,
+    /// The value at this binding: the variant, or a name that is bound to it.
+    value: String,
+    /// Whether the binding may have the call as its value. With an annotation it
+    /// may not, since that wants the function.
+    may_call: bool,
 }
 
 /// One parameter of a callee, as a call binds it (`#calls`).
@@ -328,6 +342,10 @@ pub(crate) struct Checker<'a> {
     /// The bare variants that have that error, as long as no place wants the value
     /// that their call would build ([`Checker::name_calls`]).
     unnamed_calls: HashSet<Span>,
+    /// The uses of a let or a define bound to a bare variant that need its call
+    /// ([`Checker::blame_bindings`]): what the name stands for, the span of the
+    /// name, that of the report, and the value to call where it is bound.
+    calls_of_bound: Vec<(Res, Span, Span, String)>,
     next_recur: u32,
     /// As [`Typed::first_error`].
     first_error: Option<Span>,
@@ -434,6 +452,7 @@ impl<'a> Checker<'a> {
                 _ => {}
             }
         }
+        self.blame_bindings();
     }
 
     // ---- defines (#define, #annotation_optional) ----
@@ -1700,8 +1719,51 @@ impl<'a> Checker<'a> {
         for (e, variant) in bare {
             let message = self.call_wanted(e, &variant, want, known_by);
             self.error(category::UNCALLED_VARIANT, e.span, message);
+            self.note_call_of_bound(&variant, e.span, e.span);
         }
         true
+    }
+
+    /// Takes note of a use of a name that is reported since it is bound to a bare
+    /// variant without a call.
+    fn note_call_of_bound(&mut self, bare: &Bare, name: Span, report: Span) {
+        if let Some((res, bound)) = &bare.bound
+            && bound.may_call
+        {
+            let value = bound.value.clone();
+            self.calls_of_bound.push((*res, name, report, value));
+        }
+    }
+
+    /// Adds to the reports on a name bound to a bare variant that the call may be
+    /// written there as well (`#uncalled_variant`). That is so only if every use of
+    /// the name needs the call: any other may want the function.
+    fn blame_bindings(&mut self) {
+        let calls = std::mem::take(&mut self.calls_of_bound);
+        let mut used: HashMap<Res, usize> = HashMap::new();
+        for (res, ..) in &calls {
+            used.insert(*res, 0);
+        }
+        for name in self.res.names.values() {
+            if let Some(n) = used.get_mut(&name.res) {
+                *n += 1;
+            }
+        }
+        let mut wrong: HashMap<Res, HashSet<Span>> = HashMap::new();
+        for (res, name, ..) in &calls {
+            wrong.entry(*res).or_default().insert(*name);
+        }
+        for (res, name, report, value) in calls {
+            if wrong[&res].len() < used[&res] {
+                continue;
+            }
+            let name = self.src(name);
+            let about =
+                |d: &&mut Diagnostic| d.category == category::UNCALLED_VARIANT && d.span == report;
+            if let Some(d) = self.diags.iter_mut().find(about) {
+                d.message += &format!(", or ({value}) where {name} is bound");
+            }
+        }
     }
 
     /// Checks the brackets of the forms that give the values of bare variants,
@@ -1795,26 +1857,29 @@ impl<'a> Checker<'a> {
     /// The message for a bare variant where a value of type `want` is wanted,
     /// which its call would build. `known_by` says how that type is known.
     fn call_wanted(&self, e: &ir::Expr, bare: &Bare, want: &Ty, known_by: &KnownBy) -> String {
-        let written = bare.bound.clone().unwrap_or_else(|| self.src(e.span));
-        let name = match written.contains([';', '\n']) {
-            true => without_targs(&written).to_string(),
-            false => written,
-        };
+        let name = one_line(&self.src(e.span));
+        let ctor = Ty::func(Vec::new(), want.clone());
+        let ctor = (!want.has_error()).then(|| expr::a(&self.show(&ctor)));
+        let wanted = expr::a(&self.show_known(want));
         let why = match known_by {
             KnownBy::Beside => String::new(),
             KnownBy::Settled(why) if !want.has_error() => format!("; {why}"),
-            _ => {
-                let ctor = Ty::func(Vec::new(), want.clone());
-                let ctor = match want.has_error() {
-                    true => String::new(),
-                    false => format!(", {}", expr::a(&self.show(&ctor))),
-                };
-                let wanted = expr::a(&self.show_known(want));
-                format!("{ctor}, where {wanted} is expected")
-            }
+            _ => format!(", where {wanted} is expected"),
+        };
+        let at_place = why.starts_with(',');
+        if let Some((_, bound)) = &bare.bound {
+            let is = match ctor {
+                Some(ctor) if at_place => format!(", {ctor} bound without a call"),
+                _ => ", bound without a call".to_string(),
+            };
+            return format!("{name} is {}{is}{why}; write ({name})", bound.variant);
+        }
+        let ctor = match ctor {
+            Some(ctor) if at_place => format!(", {ctor}"),
+            _ => String::new(),
         };
         let call = self.call_text(e, bare, want);
-        format!("{name} is a constructor{why}; write ({call})")
+        format!("{name} is a constructor{ctor}{why}; write ({call})")
     }
 
     /// The variant with no fields that `e` is, written without its call.
@@ -1832,19 +1897,74 @@ impl<'a> Checker<'a> {
                     bound: None,
                 })
             }
-            ir::ExprKind::Local(l) => {
-                let bound = self.locals.get(l)?.uncalled.clone()?;
+            ir::ExprKind::Local(_) | ir::ExprKind::Global(_) => {
+                let (res, bound) = match &e.kind {
+                    ir::ExprKind::Local(l) => {
+                        (Res::Local(*l), self.locals.get(l)?.uncalled.clone()?)
+                    }
+                    ir::ExprKind::Global(id) => {
+                        (Res::Item(*id), self.bound_variant(*id, &mut Vec::new())?)
+                    }
+                    _ => return None,
+                };
                 let Ty::Fn(f) = &e.ty else {
                     return None;
                 };
                 Some(Bare {
                     ty: f.output.clone(),
                     open: Vec::new(),
-                    bound: Some(bound),
+                    bound: Some((res, bound)),
                 })
             }
             _ => None,
         }
+    }
+
+    /// How the module names a variant of `adt`, if it can, which is written as
+    /// `variant` in the module that binds it.
+    fn variant_path(&self, adt: Adt, variant: &str) -> Option<String> {
+        let of = match adt {
+            Adt::Item(id) => Here(self).path(id)?,
+            _ => ty::adt_name(adt, self),
+        };
+        let name = without_targs(variant).rsplit('.').next()?;
+        Some(format!("{of}.{name}"))
+    }
+
+    /// The bare variant that a define is bound to, by itself or through the
+    /// defines in its value, if there is one. `seen` are those that led here. It
+    /// reads what is written, since the define may not be checked yet.
+    fn bound_variant(&self, id: ItemId, seen: &mut Vec<ItemId>) -> Option<Bound> {
+        let AstItem::Define { ty, value, .. } = &self.item_ast(id).kind else {
+            return None;
+        };
+        let AstExpr::Name { name, .. } = &value.kind else {
+            return None;
+        };
+        let nr = self
+            .res
+            .name(name)
+            .filter(|r| r.parts == name.parts.len())?;
+        if seen.contains(&id) {
+            return None;
+        }
+        seen.push(id);
+        let written = one_line(&self.src(value.span));
+        let is_bare = |adt: Adt, v: usize| {
+            let info = self.adts.get(&adt)?;
+            info.variants[v].fields.is_empty().then(|| written.clone())
+        };
+        let variant = match nr.res {
+            Res::Variant(of, v) => is_bare(Adt::Item(of), v)?,
+            Res::BuiltinVariant(b, v) => is_bare(expr::builtin_adt(b.name()), v)?,
+            Res::Item(of) => self.bound_variant(of, seen)?.variant,
+            _ => return None,
+        };
+        Some(Bound {
+            variant,
+            value: written,
+            may_call: ty.is_none(),
+        })
     }
 
     /// Whether the call of a bare variant fits `want`. The type arguments that it
@@ -1861,15 +1981,12 @@ impl<'a> Checker<'a> {
     /// written stay, and `want` gives the others. One that is not known has the
     /// name of its parameter, for the reader to fill in.
     fn call_text(&self, e: &ir::Expr, bare: &Bare, want: &Ty) -> String {
-        if let Some(bound) = &bare.bound {
-            return bound.clone();
-        }
-        let written = self.src(e.span);
+        let written = one_line(&self.src(e.span));
         let (Ty::Adt(adt, own), Ty::Adt(_, wanted)) = (&bare.ty, want) else {
             return written;
         };
         let open = |a: &GArg| bare.open.iter().any(|p| p.arg() == *a);
-        let kept = !own.iter().any(GArg::has_error) && !written.contains([';', '\n']);
+        let kept = !own.iter().any(GArg::has_error);
         let args: Vec<Option<String>> = own
             .iter()
             .zip(wanted)
@@ -1899,8 +2016,15 @@ impl<'a> Checker<'a> {
 
 /// The name in a use of one, which may have type arguments after it.
 fn without_targs(written: &str) -> &str {
-    let end = written.find(|c: char| c.is_whitespace() || matches!(c, '[' | ';'));
+    let end = written.find(|c: char| c.is_whitespace() || c == '[');
     &written[..end.unwrap_or(written.len())]
+}
+
+/// Text of the program, for a message.
+fn one_line(text: &str) -> String {
+    let lines = text.lines().map(|l| l.split(';').next().unwrap_or(l));
+    let words: Vec<&str> = lines.flat_map(str::split_whitespace).collect();
+    words.join(" ")
 }
 
 /// How the type is known that is wanted where a bare variant stands.
@@ -1920,8 +2044,8 @@ struct Bare {
     ty: Ty,
     /// The type parameters that nothing settles.
     open: Vec<ParamId>,
-    /// If a local stands for it, what the local is bound to.
-    bound: Option<String>,
+    /// The local or define that stands for it, if one does.
+    bound: Option<(Res, Bound)>,
 }
 
 /// Names types as the module that is checked writes them
@@ -1934,16 +2058,24 @@ impl Namer for Here<'_, '_> {
     }
 
     fn item_name(&self, id: ItemId) -> String {
-        let name = self.0.item_name(id);
-        let (Some(here), there) = (self.0.cx.module, self.0.res.item(id).module) else {
-            return name;
-        };
-        let prefixes = &self.0.res.modules[here.0 as usize].prefixes;
-        let prefixes = prefixes.iter().filter(|(_, m)| **m == there);
-        match prefixes.map(|(prefix, _)| prefix).min() {
-            Some(prefix) if there != here => format!("{prefix}::{name}"),
-            _ => name,
+        self.path(id).unwrap_or_else(|| self.0.item_name(id))
+    }
+}
+
+impl Here<'_, '_> {
+    /// How the module names an item, if it can.
+    fn path(&self, id: ItemId) -> Option<String> {
+        let (res, name) = (self.0.res, self.0.item_name(id));
+        let (here, there) = (self.0.cx.module?, res.item(id).module);
+        if here == there || res.prelude == Some(there) {
+            return Some(name);
         }
+        if !res.modules[there.0 as usize].exports.contains(&id) {
+            return None;
+        }
+        let prefixes = res.modules[here.0 as usize].prefixes.iter();
+        let to_it = prefixes.filter(|(_, m)| **m == there).map(|(p, _)| p);
+        Some(format!("{}::{name}", to_it.min()?))
     }
 }
 
