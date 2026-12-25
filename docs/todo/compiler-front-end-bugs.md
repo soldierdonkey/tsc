@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 34/36 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 35/36 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -58,9 +58,9 @@ only the spec has to say.
 | [Other brackets that add nothing in a type](#other-brackets-that-add-nothing-in-a-type) | Fixed: they were accepted, and no rule allowed them | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs`, `no_brackets`, `lower_ty_opt` and `lower_val` |
 | [Errors in a project with no examples](#errors-in-a-project-with-no-examples) | Fixed: `tsym test` did not report them, nor those that passing examples hide | `examples.rs`, `check_project`; `compiler/eval/src/examples.rs`, `TestReport` |
 | [Parameters that a call gives nothing](#parameters-that-a-call-gives-nothing) | Right, and the spec says so now | none |
-| [Type arguments for a parameter of a generic type](#type-arguments-for-a-parameter-of-a-generic-type) | Right, but the spec does not say so | none |
-| [The names in a type argument](#the-names-in-a-type-argument) | A temporary choice, with no question in the spec | none |
-| [An entry that needs an expression in a bound](#an-entry-that-needs-an-expression-in-a-bound) | Refused by the rule, with no question in the spec | none |
+| [Type arguments for a parameter of a generic type](#type-arguments-for-a-parameter-of-a-generic-type) | Right, and the spec says so now | none |
+| [The names in a type argument](#the-names-in-a-type-argument) | A temporary choice, and an open question of the spec now | none |
+| [An entry that needs an expression in a bound](#an-entry-that-needs-an-expression-in-a-bound) | Refused by the rule, and an open question of the spec now | none |
 
 ### A generic fn literal called where it is written
 
@@ -1263,7 +1263,7 @@ No call of such a fn ever runs, since no generic function can be passed to it
 (`#unsettled_type_parameter`).
 
 It stays an error, as [decided](#decisions). `#open_generic_function_values`
-gets a note, since its answer decides it.
+has a note on it now, since its answer decides it.
 
 ### The names in a type argument
 
@@ -1313,12 +1313,12 @@ So two copies of one generic fn, made at `[R1 -> u8]` and at
 (`#function_text_form`). A message can show both types so, as "expected" and
 "found".
 
-It stays open, as [decided](#decisions). It becomes an open question of the spec
-beside `#open_generic_function_values`, deferred past 1.0, with its row in the
-roadmap. It has to name all three: data, a function's groups, and a function's
-own type. It covers the bounds in such a type too: their order, and those that
-are repeated or implied, make no difference either (`#forall_bounds`), and go
-with the names. The temporary choice in `compiler/README.md` then cites it.
+It stays open, as [decided](#decisions). It is an open question of the spec now,
+`#open_generic_type_text`, deferred past 1.0, with its row in the roadmap. It
+names all three: data, a function's groups, and a function's own type. It covers
+the bounds in such a type too: their order, and those that are repeated or
+implied, make no difference either (`#forall_bounds`), and go with the names.
+The temporary choice in `compiler/README.md` cites it.
 
 ### An entry that needs an expression in a bound
 
@@ -1348,8 +1348,8 @@ too. The same holds for an expression inside a type, and for one that an alias
 puts in the type of a parameter. If the trait gives the method a body, and the
 impl leaves the entry out, it works.
 
-It stays an error, as [decided](#decisions). It becomes an open question of the
-spec, deferred past 1.0, with its row in the roadmap.
+It stays an error, as [decided](#decisions). It is an open question of the spec
+now, `#open_bound_expressions`, deferred past 1.0, with its row in the roadmap.
 
 ## Decisions
 
@@ -1373,7 +1373,7 @@ Settled on 2026-12-22. Change them here if the plan changes.
 | An entry that needs an expression in a bound | It stays an error: a bound holds no expression, with no exception. It becomes an open question of the spec that is deferred past 1.0. |
 | An expression is at most itself | `#facts_in_scope` gets the rule. |
 | A header with brackets and no parameters | `[S]` is an error in a struct, enum, alias or trait, as `[forall]` is (`#type_header`, `#trait_header`). |
-| A repeated parameter in a supertrait | It is bare, so `(trait [Arith T] with [Mix T T T])` is allowed (2026-12-24). The `why:` at `#supertrait_bare_parameters` changes to one that holds: the arguments of a supertrait goal are among those of the goal that implied it, so no type in it is new or bigger. |
+| A repeated parameter in a supertrait | It is bare, so `(trait [Arith T] with [Mix T T T])` is allowed (2026-12-24). The reason at `#supertrait_bare_parameters` changes to one that holds: the arguments of a supertrait goal are among those of the goal that implied it, so no type in it is new or bigger. It is a `why?:` until the owner has confirmed its words. |
 | A supertrait that names no parameter | An error, as for a bound of a forall list (2026-12-24). |
 | A cycle through a function that is no fn literal | An error, as the compiler has it (2026-12-24). `#define_dependencies` says "not a fn literal". To let through the name of a function can come later and breaks nothing. |
 | A local or a type parameter named Lt or Le | An error, as for a trait (2026-12-24). |
@@ -1467,14 +1467,16 @@ One commit or a few for each, with a test that fails before the fix.
 - [x] [Errors in a project with no
       examples](#errors-in-a-project-with-no-examples), and those that passing
       examples hide.
-- [ ] What only the spec has to say: [type arguments for a parameter of a
+- [x] What only the spec has to say: [type arguments for a parameter of a
       generic type](#type-arguments-for-a-parameter-of-a-generic-type), and as
       open questions with their rows in the roadmap, [the names in a type
       argument](#the-names-in-a-type-argument) and [an entry that needs an
       expression in a bound](#an-entry-that-needs-an-expression-in-a-bound).
-      And three decisions of 2026-12-24: the `why:` at
+      And three decisions of 2026-12-24: the reason at
       `#supertrait_bare_parameters`, "not a fn literal" at
-      `#define_dependencies`, and the exception at `#shadowing`.
+      `#define_dependencies`, and the exception at `#shadowing`. One sentence at
+      `#uncalled_variant` still waits for the owner (see [Open
+      questions](#open-questions)).
 - [ ] Delete this todo with its `docs/TODO.md` row and its row in the roadmap.
 
 ## Files
@@ -1515,11 +1517,30 @@ One commit or a few for each, with a test that fails before the fix.
   for a supertrait that names no parameter
 - `spec/programs.tscd` and `spec/doc-comments.tscd`, for what main may be, and
   the first also for the errors that `tsym test` reports
+- `spec/patterns.tscd`, for the name before @, and `spec/builtins.tscd`, for one
+  example's message
+- `docs/roadmap.md`, for the rows of the open questions
 
 ## Open questions
 
-None. The owner settled the last ones on 2026-12-24
-(see [Decisions](#decisions)).
+One, which waits for the owner. It has to be settled before this todo is
+deleted, or get a place of its own.
+
+- [ ] **a. Which bare variants are `uncalled_variant`.** The first sentence of
+  `#uncalled_variant`, "where calling it would fix a type error", also covers a
+  variant that a call only passes on, and two that `==` compares:
+
+  ```
+  (define pass = {fn [forall T] |x : T -> T| x})
+  (let passed : Weapon = (pass Weapon.Fist))
+      ; type_mismatch: expected a Weapon, found a [-> Weapon]
+  (== Weapon.Fist Weapon.Fist)  ; impl: functions cannot be compared
+  ```
+
+  The compiler gives each the error of its place. Either the sentence says which
+  variants it means, or the compiler reports these as `uncalled_variant` too.
+  Leaning: the sentence. In the first one, the compiler would have to guess that
+  the variant is wrong and not the annotation.
 
 ## Notes
 
@@ -2715,3 +2736,20 @@ None. The owner settled the last ones on 2026-12-24
 - 2026-12-25, a main in another module: the test
   `the_main_of_an_example_main_has_any_type` had one, and its example passed
   with no error. The report has the error now, by `#entry_module`.
+- 2026-12-25, where the two open questions are: Inferred: the one on names is in
+  `spec/generics.tscd`, beside `#open_generic_function_values` as decided. The
+  one on an entry's bound is in `spec/traits.tscd`, which has the rule
+  (`#bound_value_arguments`; mirrors `#open_questions`, by area).
+- 2026-12-25, new reasons in the spec: the owner chose the rules, but has not
+  confirmed the words of their reasons, so each is a `why?:`. They are at
+  `#supertrait_bare_parameters`, `#define_dependencies` (why a fn literal) and
+  `#shadowing` (the name before @). The first one leaves out the literals of Lt
+  and Le: they are no arguments of the trait's goal, but the rule allows them.
+  That relaxing that rule later breaks nothing was there before, and stays a
+  `why:`.
+- 2026-12-25, a name before @ in the entries on patterns: Inferred:
+  `#unpinned_name` and `#no_pin_before_at` say the same as `#shadowing` now
+  (mirrors the [decision](#decisions)).
+- 2026-12-25, a variant's call at an annotated binding: Inferred: the spec says
+  that it is not suggested, as the compiler has it (mirrors the note on a name
+  that is bound to a bare variant).
