@@ -14,7 +14,7 @@ use syntax::token::NumType;
 
 use super::expr::{FnMaker, a, builtin_adt, ctor_ty, generic_closure, number_can_be};
 use super::lookup::{self, Open, Proved};
-use super::{Checker, KnownBy, SigParam, name_text};
+use super::{Checker, Doubt, KnownBy, SigParam, name_text};
 use crate::builtins::{BuiltinId, BuiltinKind};
 use crate::ir::{self, Callee, ExprKind as E, FnRef};
 use crate::resolve::{ItemKind, Res};
@@ -572,9 +572,13 @@ impl<'a> Checker<'a> {
                 return format!("nothing settles {names}; {what} takes no type arguments, {then}");
             }
         };
-        let open = |a: &GArg| missing.iter().find(|p| p.arg() == *a);
-        let end = args.iter().rposition(|a| open(a).is_some());
+        let end = args
+            .iter()
+            .rposition(|a| missing.iter().any(|p| p.arg() == *a));
         let args = &args[..end.map_or(0, |i| i + 1)];
+        // one that an argument settled is open here if the caller leaves it out
+        let named = missing.iter().chain(open.settled_by.keys());
+        let open = |a: &GArg| named.clone().find(|p| p.arg() == *a);
         let known: Vec<String> = args
             .iter()
             .filter(|a| open(a).is_none())
@@ -1090,11 +1094,25 @@ impl<'a> Checker<'a> {
             let message = if fieldless && sig.forall.len() == 1 {
                 format!("{text} needs its type argument")
             } else {
-                let args = match &accessor {
-                    Some(targs) => targs.iter().map(|a| a.subst(&known)).collect(),
-                    None => ty::filled(&sig.forall, &known),
+                let message = |known: &Subst| {
+                    let args: Vec<GArg> = match &accessor {
+                        Some(targs) => targs.iter().map(|a| a.subst(known)).collect(),
+                        None => ty::filled(&sig.forall, known),
+                    };
+                    self.unsettled_message(takes, &args, &sig.bounds, &asked)
                 };
-                self.unsettled_message(takes, &args, &sig.bounds, &asked)
+                // without what an argument that is a bare variant settled
+                let mut sure = known.clone();
+                sure.retain(|p, a| match a {
+                    GArg::Ty(t) if asked.settled_by.contains_key(p) => self.without_ctors(t) == *t,
+                    _ => true,
+                });
+                let (says, without) = (message(&known), message(&sure));
+                if says != without {
+                    let says = says.clone();
+                    self.doubts.insert(span, Doubt { says, without });
+                }
+                says
             };
             self.error(category::TYPE, span, message);
             // Where a function is given for a type that is none, or the other way
@@ -1122,9 +1140,15 @@ impl<'a> Checker<'a> {
                     Some(n) => n.clone(),
                     None => format!("argument {} of {text}", pi + 1),
                 };
-                self.coerce(&v, &want, &place);
+                self.compare(&v, &want, &place);
             }
-            self.name_calls(&v, &sig.params[pi].subst(&said));
+            let mut free = HashSet::new();
+            sig.params[pi].free_params(&mut free);
+            let known_by = match free.is_disjoint(&varset) {
+                true => KnownBy::Place,
+                false => KnownBy::Beside,
+            };
+            self.name_calls(&v, &sig.params[pi].subst(&said), &known_by);
             out_args.push((pi, v));
         }
         // the bounds, at the settled types (#bounds_proved_at_call). Only an
@@ -1339,8 +1363,12 @@ impl<'a> Checker<'a> {
             }
             return ir::Expr::error(span);
         };
+        let known_by = match given {
+            Some(_) => KnownBy::Place,
+            None => KnownBy::Beside,
+        };
         for (_, v) in &out {
-            self.name_calls(v, &t);
+            self.name_calls(v, &t, &known_by);
         }
         let n = out.len() as u64;
         let (ty, targs) = if is_array {

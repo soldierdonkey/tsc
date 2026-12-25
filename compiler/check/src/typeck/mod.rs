@@ -134,6 +134,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         unsettled: HashMap::new(),
         forms: HashMap::new(),
         open_calls: HashMap::new(),
+        doubts: HashMap::new(),
         bound_to: RefCell::new(HashMap::new()),
         disagree: HashSet::new(),
         calls_of_bound: Vec::new(),
@@ -213,6 +214,17 @@ struct OpenCall {
     report: usize,
     /// The type that its call has to build, once a place wants one.
     wanted: Option<Ty>,
+    /// The same, where only the values beside it say so.
+    beside: Option<Ty>,
+}
+
+/// A report that suggests a type argument which only a bare variant beside it may
+/// have given ([`Checker::settle_doubts`]).
+struct Doubt {
+    /// Its message.
+    says: String,
+    /// The message that leaves that type argument to the reader.
+    without: String,
 }
 
 /// One parameter of a callee, as a call binds it (`#calls`).
@@ -355,6 +367,9 @@ pub(crate) struct Checker<'a> {
     forms: HashMap<Span, &'a ast::Expr>,
     /// The bare variants that have that error ([`Checker::name_calls`]).
     open_calls: HashMap<Span, OpenCall>,
+    /// The reports with a suggestion that another mistake makes doubtful, by their
+    /// spans.
+    doubts: HashMap<Span, Doubt>,
     /// The bare variant that each define is bound to, by itself or through others,
     /// if it is, for those asked about ([`Checker::bound_variant`]).
     bound_to: RefCell<HashMap<ItemId, Option<Rc<str>>>>,
@@ -471,6 +486,7 @@ impl<'a> Checker<'a> {
                 _ => {}
             }
         }
+        self.settle_doubts();
         self.blame_bindings();
     }
 
@@ -1703,7 +1719,13 @@ impl<'a> Checker<'a> {
     /// Reports a value that does not fit the type expected of it, or the bare
     /// variants that give it ([`Checker::report_calls`]).
     fn coerce(&mut self, e: &ir::Expr, want: &Ty, place: &str) -> bool {
-        self.name_calls(e, want);
+        self.name_calls(e, want, &KnownBy::Place);
+        self.compare(e, want, place)
+    }
+
+    /// The same, where the variants in it that lack a type argument are named by
+    /// the caller.
+    fn compare(&mut self, e: &ir::Expr, want: &Ty, place: &str) -> bool {
         if ty::fits(&e.ty, want, &self.traits) {
             return true;
         }
@@ -1821,44 +1843,72 @@ impl<'a> Checker<'a> {
     }
 
     /// The values inside `e` that its type is from, each with the type that it
-    /// needs for `e` to be a `want`: those that give a form its value, the fields
-    /// of a struct or a variant, and the items of a list, an array or a box. None
-    /// if they are not enough to make it a `want`.
+    /// needs for `e` to be a `want` ([`Checker::inside`]). None if they are not
+    /// enough to make it a `want`.
     fn parts<'e>(&self, e: &'e ir::Expr, want: &Ty) -> Vec<(&'e ir::Expr, Ty)> {
         let ir::ExprKind::Call(call) = &e.kind else {
-            return gives(e).into_iter().map(|v| (v, want.clone())).collect();
+            return self.inside(e, want);
         };
         let (Ty::Adt(adt, wanted), Ty::Adt(of, built)) = (want, &e.ty) else {
             return Vec::new();
         };
-        let (ir::Callee::Fn(callee), None) = (&call.callee, &call.copy) else {
-            return Vec::new();
-        };
-        // a type argument that is written in the call says what its values are
-        if adt != of || self.has_type_args(e) {
+        if adt != of || call.copy.is_some() {
             return Vec::new();
         }
+        // what no value in it says is as the call has it
         let fit = |k: usize| ty::fits_arg(&built[k], &wanted[k], &self.traits);
-        let values = call.args.iter().map(|(_, v)| v);
-        match callee {
-            ir::FnRef::Ctor { variant, .. } => {
+        let enough = match &call.callee {
+            ir::Callee::Fn(ir::FnRef::Ctor { variant, .. }) => {
                 let info = &self.adts[adt];
                 let fields = &info.variants[variant.unwrap_or(0)].fields;
                 let types = call.args.iter().map(|(i, _)| fields[*i].ty.clone());
                 let types: Vec<Ty> = types.collect();
-                // what no field says is as the call has it
                 let said = lookup::settles(&types, &info.params, &self.traits);
                 let mut params = info.params.iter().enumerate();
-                if !params.all(|(k, p)| said.contains(p) || fit(k)) {
-                    return Vec::new();
-                }
+                params.all(|(k, p)| said.contains(p) || fit(k))
+            }
+            _ => (1..wanted.len()).all(fit),
+        };
+        match enough {
+            true => self.inside(e, want),
+            false => Vec::new(),
+        }
+    }
+
+    /// The values inside `e` that say what its type is, each with the type that it
+    /// needs where a `want` is wanted of `e`: those that give a form its value, the
+    /// fields of a struct or a variant, and the items of a list, an array or a box.
+    /// That holds whatever else is wrong with `e`: a call may lack an argument, or
+    /// have a source of another type, and an array another length.
+    fn inside<'e>(&self, e: &'e ir::Expr, want: &Ty) -> Vec<(&'e ir::Expr, Ty)> {
+        let ir::ExprKind::Call(call) = &e.kind else {
+            return gives(e).into_iter().map(|v| (v, want.clone())).collect();
+        };
+        let (Ty::Adt(adt, wanted), ir::Callee::Fn(callee)) = (want, &call.callee) else {
+            return Vec::new();
+        };
+        // a type argument that is written in the call says what its values are
+        if self.has_type_args(e) {
+            return Vec::new();
+        }
+        match callee {
+            ir::FnRef::Ctor {
+                adt: of, variant, ..
+            } if of == adt => {
+                let info = &self.adts[adt];
+                let fields = &info.variants[variant.unwrap_or(0)].fields;
                 let s = info.params.iter().copied().zip(wanted.iter().cloned());
                 let s: ty::Subst = s.collect();
-                values.zip(types.iter().map(|t| t.subst(&s))).collect()
+                let part = |(i, v): &'e (usize, ir::Expr)| (v, fields[*i].ty.subst(&s));
+                call.args.iter().map(part).collect()
             }
-            ir::FnRef::Builtin { id, .. } if matches!(id.name(), "list" | "array" | "box") => {
-                let item = wanted[0].as_ty().filter(|_| (1..wanted.len()).all(fit));
-                let each = |item: &Ty| values.map(|v| (v, item.clone())).collect();
+            ir::FnRef::Builtin { id, .. } => {
+                // each holds items of its first type argument, also where another
+                // of the three is wanted
+                let of = matches!(adt, Adt::List | Adt::Array | Adt::Box)
+                    && matches!(id.name(), "list" | "array" | "box");
+                let item = wanted.first().and_then(GArg::as_ty).filter(|_| of);
+                let each = |item: &Ty| call.args.iter().map(|(_, v)| (v, item.clone())).collect();
                 item.map_or(Vec::new(), each)
             }
             _ => Vec::new(),
@@ -1924,36 +1974,128 @@ impl<'a> Checker<'a> {
     /// missing type argument, that they lack their call, now that a value of type
     /// `want` is known to be wanted (`#uncalled_variant`). Each keeps its report,
     /// with that category and message. This is done again for each value that `e`
-    /// stands in: a type from further out goes before one that only the values
-    /// beside the variant gave.
-    fn name_calls(&mut self, e: &ir::Expr, want: &Ty) {
+    /// stands in: a type from further out goes before one from further in, and the
+    /// type of a place before one that only values beside the variant gave.
+    fn name_calls(&mut self, e: &ir::Expr, want: &Ty, known_by: &KnownBy) {
         if self.open_calls.is_empty() || !matches!(want, Ty::Adt(..)) {
             return;
         }
-        if let Some(OpenCall { report, wanted }) = self.open_calls.get(&e.span)
+        if let Some(open) = self.open_calls.get(&e.span)
             && let Some(bare) = self.bare_variant(e)
             && self.call_fits(&bare, want)
         {
-            // what is not known further out may be known beside the variant
-            let beside = wanted.as_ref().filter(|t| ty::fits(t, want, &self.traits));
-            let want = beside.map_or(want.clone(), |t| ty::merge(want, t, &self.traits));
-            let about = |d: &Diagnostic| {
-                d.span == e.span
-                    && matches!(d.category, category::TYPE | category::UNCALLED_VARIANT)
+            let (mut wanted, mut beside) = (open.wanted.clone(), open.beside.clone());
+            let said = match known_by {
+                KnownBy::Place => &mut wanted,
+                _ => &mut beside,
             };
-            let end = self.diags.len().min(report + 1);
-            if wanted.as_ref() != Some(&want)
-                && let Some(i) = self.diags[..end].iter().rposition(about)
-            {
-                let message = self.call_wanted(e, &bare, &want, &KnownBy::Place);
-                self.diags[i] = Diagnostic::error(category::UNCALLED_VARIANT, e.span, message);
-                let wanted = Some(want);
-                self.open_calls
-                    .insert(e.span, OpenCall { report: i, wanted });
+            *said = self.over(Some(want), said.as_ref());
+            if (&wanted, &beside) != (&open.wanted, &open.beside) {
+                self.name_call(e, &bare, wanted, beside);
             }
         }
-        for (value, want) in self.parts(e, want) {
-            self.name_calls(value, &want);
+        for (value, want) in self.inside(e, want) {
+            self.name_calls(value, &want, known_by);
+        }
+    }
+
+    /// Writes the report of one such variant, `e`, now that it is known what its
+    /// call has to build.
+    fn name_call(&mut self, e: &ir::Expr, bare: &Bare, wanted: Option<Ty>, beside: Option<Ty>) {
+        let about = |d: &Diagnostic| {
+            d.span == e.span && matches!(d.category, category::TYPE | category::UNCALLED_VARIANT)
+        };
+        let end = self.diags.len().min(self.open_calls[&e.span].report + 1);
+        let report = self.diags[..end].iter().rposition(about);
+        let known = self.over(wanted.as_ref(), beside.as_ref());
+        let (Some(report), Some(want)) = (report, known) else {
+            return;
+        };
+        let says = self.call_wanted(e, bare, &want, &KnownBy::Place);
+        let sure = beside.as_ref().map(|t| self.without_ctors(t));
+        let sure = self.over(wanted.as_ref(), sure.as_ref());
+        if let Some(sure) = sure.filter(|sure| *sure != want) {
+            let without = self.call_wanted(e, bare, &sure, &KnownBy::Place);
+            let says = says.clone();
+            self.doubts.insert(e.span, Doubt { says, without });
+        } else {
+            self.doubts.remove(&e.span);
+        }
+        self.diags[report] = Diagnostic::error(category::UNCALLED_VARIANT, e.span, says);
+        let open = OpenCall {
+            report,
+            wanted,
+            beside,
+        };
+        self.open_calls.insert(e.span, open);
+    }
+
+    /// What two types say together. Where they disagree, the first is right.
+    fn over(&self, first: Option<&Ty>, then: Option<&Ty>) -> Option<Ty> {
+        match (first, then) {
+            (Some(a), Some(b)) if ty::fits(b, a, &self.traits) => {
+                Some(ty::merge(a, b, &self.traits))
+            }
+            _ => first.or(then).cloned(),
+        }
+    }
+
+    /// `t` with an error type in place of each function that may be a struct or a
+    /// variant with no fields, written without its call: a `[-> W]` for such a W.
+    fn without_ctors(&self, t: &Ty) -> Ty {
+        let fieldless = |of: &Adt| {
+            let info = self.adts.get(of);
+            info.is_some_and(|info| info.variants.iter().any(|v| v.fields.is_empty()))
+        };
+        match t {
+            Ty::Fn(f) if f.params.is_empty() => match &f.output {
+                Ty::Adt(of, _) if fieldless(of) => Ty::Error,
+                _ => t.clone(),
+            },
+            Ty::Adt(adt, args) => {
+                let args = args.iter().map(|a| match a {
+                    GArg::Ty(t) => GArg::Ty(self.without_ctors(t)),
+                    GArg::Val(_) => a.clone(),
+                });
+                Ty::Adt(*adt, args.collect())
+            }
+            _ => t.clone(),
+        }
+    }
+
+    /// Takes a type argument out of a suggestion if only a bare variant may have
+    /// given it, as the `[-> W]` of a W.Fist, and there is another report in the
+    /// same item. Then that variant may lack its call, or something else says what
+    /// the type is once the other mistake is corrected.
+    fn settle_doubts(&mut self) {
+        let doubts = std::mem::take(&mut self.doubts);
+        if doubts.is_empty() {
+            return;
+        }
+        let modules = &self.project.modules;
+        let modules: HashMap<_, _> = modules.iter().map(|m| (m.file, &m.items)).collect();
+        let item_of = |span: Span| {
+            let items = modules.get(&span.file)?;
+            let after = items.partition_point(|i| i.span.start <= span.start);
+            Some((span.file, after))
+        };
+        // a missing type argument is no other mistake
+        let own = |d: &Diagnostic| {
+            let open = matches!(d.category, category::TYPE | category::UNCALLED_VARIANT)
+                && self.open_calls.contains_key(&d.span);
+            open || doubts.get(&d.span).is_some_and(|t| t.says == d.message)
+        };
+        let before = self.project.diagnostics.iter().chain(&self.res.diagnostics);
+        let all = before.chain(&self.diags);
+        let others = all.filter(|d| d.is_error() && !own(d));
+        let wrong: HashSet<_> = others.filter_map(|d| item_of(d.span)).collect();
+        for d in &mut self.diags {
+            if let Some(doubt) = doubts.get(&d.span)
+                && doubt.says == d.message
+                && item_of(d.span).is_some_and(|item| wrong.contains(&item))
+            {
+                d.message.clone_from(&doubt.without);
+            }
         }
     }
 
@@ -2149,7 +2291,7 @@ impl<'a> Checker<'a> {
         (!here.unnamed.get()).then(|| ty::bracketed(text))
     }
 
-    /// Whether a name stands for a type parameter in scope, or for a type of the
+    /// Whether a name stands for a type parameter in scope, or for an item of the
     /// module.
     fn names_type(&self, name: &str) -> bool {
         let module = self.cx.module.map(|m| &self.res.modules[m.0 as usize]);

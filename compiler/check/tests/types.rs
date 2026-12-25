@@ -1939,6 +1939,154 @@ fn an_open_variant_beside_a_bare_one_has_the_type_from_outside() {
 }
 
 #[test]
+fn a_suggested_type_argument_does_not_come_from_a_mistake() {
+    // #uncalled_variant: a bare variant that may lack its call does not say what
+    // the variant beside it needs. Each report that suggests something is shown by
+    // that alone
+    let shown = |r: &String| {
+        let suggested = r.split_once("; write ").map(|(_, call)| call.to_string());
+        let suggested = suggested.filter(|call| !call.starts_with("it in"));
+        suggested.unwrap_or_else(|| r.split_once("): ").unwrap().1.to_string())
+    };
+    let cases: &[(&str, &[&str])] = &[
+        // the type of the whole reaches the variant whatever is wrong with the call:
+        // an argument left out, one too many or twice
+        (
+            "(define a : [Tr W] = (Tr.Node l = Tr.Leaf v = W.Fist))",
+            &["r has no default", "(Tr.Leaf [W])"],
+        ),
+        (
+            "(define a : [Tr W] = (Tr.Node l = Tr.Leaf v = 5))",
+            &["r has no default", "(Tr.Leaf [W])"],
+        ),
+        (
+            "(define a : [G [St W]] = (G a = (St o = Option.None n = W.Fist)))",
+            &["b has no default", "(Option.None [W])"],
+        ),
+        (
+            "(define a : [Pair [Option W] W] = (Pair Option.None W.Fist 3))",
+            &["Pair takes two arguments", "(Option.None [W])"],
+        ),
+        (
+            "(define a : [St W] = (St o = Option.None n = W.Fist n = w))",
+            &["n is bound twice", "(Option.None [W])"],
+        ),
+        (
+            "(define a : [St W] = (St o = Option.None n = W.Fist zz = 1))",
+            &["St has no parameter zz", "(Option.None [W])"],
+        ),
+        // another length, or an array for a list or a box
+        (
+            "(define a : [Array [Option W] 3] = (array Option.None (Option.Some W.Fist)))",
+            &[
+                "expected an [Array [Option W] 3] for the define's annotation, found an [Array [Option [-> W]] 2]",
+                "(Option.None [W])",
+            ],
+        ),
+        (
+            "(define a : [List [Option W]] = (array Option.None (Option.Some W.Fist)))",
+            &[
+                "expected a [List [Option W]] for the define's annotation, found an [Array [Option [-> W]] 2]",
+                "(Option.None [W])",
+            ],
+        ),
+        (
+            "(define a : [Box [St W]] = (list (St o = Option.None n = W.Fist)))",
+            &[
+                "expected a [Box [St W]] for the define's annotation, found a [List [St [-> W]]]",
+                "(Option.None [W])",
+            ],
+        ),
+        // a source that is unbound or of another type
+        (
+            "(define a : [St W] = (St ..nope o = Option.None n = W.Fist))",
+            &[
+                "nope is not bound",
+                "expected a [St W] for the define's annotation, found a [St [-> W]]",
+                "(Option.None [W])",
+            ],
+        ),
+        (
+            "(define a : [St W] = (St ..w o = Option.None n = W.Fist))",
+            &[
+                "expected a [St W] for the define's annotation, found a [St [-> W]]",
+                "w is a W, not a [St [-> W]]",
+                "(Option.None [W])",
+            ],
+        ),
+        (
+            "(define a : [Option [St i32]] = (Option.Some (St ..sw o = Option.None)))",
+            &[
+                "expected an [Option [St i32]] for the define's annotation, found an [Option [St W]]",
+                "(Option.None [i32])",
+            ],
+        ),
+        // where it does not, or there is none, the reader fills it in, if anything
+        // else in the item is wrong
+        (
+            "(define a : W = (pick Option.None W.Fist))",
+            &["r has no default", "(Option.None [T])"],
+        ),
+        (
+            "(define a = (pick Option.None W.Fist nope))",
+            &[
+                "nope is not bound",
+                "(Option.None [T])",
+                "the call gives a function, a [-> W]; write it in { }",
+            ],
+        ),
+        (
+            "(define a = (if c (St o = Option.None n = W.Fist) nope))",
+            &["nope is not bound", "(Option.None [T])"],
+        ),
+        (
+            "(define a = (list Option.None (Option.Some W.Fist) nope))",
+            &["nope is not bound", "(Option.None [T])"],
+        ),
+        (
+            "(define a = (St o = Option.None n = W.Fist zz = 1))",
+            &["St has no parameter zz", "(Option.None [T])"],
+        ),
+        // so with the type arguments of a call
+        (
+            "(define a : [Two W i32] = (Two.One v = W.Fist))",
+            &["(W.Fist)", "Two.One [A] [B]"],
+        ),
+        ("(define a = (Two.One v = W.Fist))", &["Two.One [-> W] [B]"]),
+        // a value that is no bare variant says it still, and so does a place that
+        // wants the function
+        (
+            "(define a = (if c (St o = Option.None n = w) nope))",
+            &["nope is not bound", "(Option.None [W])"],
+        ),
+        (
+            "(define a = (Pair (tkf Option.None) nope))",
+            &["nope is not bound", "(Option.None [-> W])"],
+        ),
+        (
+            "(define a = (Pair (St [[-> W]] o = Option.None n = W.Fist) nope))",
+            &["nope is not bound", "(Option.None [-> W])"],
+        ),
+        // without another mistake, W.Fist is right as a function
+        (
+            "(define a = {pick Option.None W.Fist W.Sword})",
+            &["(Option.None [-> W])"],
+        ),
+    ];
+    let more = "(define pick = {fn [forall T] |x : [Option T] v : T r : T -> T| v})
+(define tkf = {fn |x : [Option [-> W]] -> Unit| ()})
+(enum [Two A B] One |v : A| Other |b : B|)";
+    for (item, want) in cases {
+        let t = typed(&format!("{VARIANTS}{more}\n{item}"));
+        let mut got: Vec<String> = t.reports.iter().map(shown).collect();
+        got.sort();
+        let mut want = want.to_vec();
+        want.sort_unstable();
+        assert_eq!(got, want, "{item}");
+    }
+}
+
+#[test]
 fn a_bracket_in_a_comment_is_no_type_argument() {
     // #uncalled_variant, #comments: only a type argument that is written says what
     // the values in a call are

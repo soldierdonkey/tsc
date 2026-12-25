@@ -52,7 +52,7 @@ only the spec has to say.
 | [As given, when nobody gave it](#as-given-when-nobody-gave-it) | Fixed: the message was wrong | `typeck/lookup.rs`, `output_source`; `typeck/call.rs`, `apply` and `list_call` |
 | [A second report for an open value parameter](#a-second-report-for-an-open-value-parameter) | Fixed: one mistake had two reports, also in other calls | `ty.rs`, `GArg::subst`; `typeck/call.rs`, `apply`; `typeck/lookup.rs`, `prove_open` |
 | [A second report for a branch, a bracket or a signature](#a-second-report-for-a-branch-a-bracket-or-a-signature) | Fixed: one mistake had two or three reports | `typeck/expr.rs`, `fitting`; `typeck/mod.rs`, `take_back_bracket`, `check_bracket`, `fn_sig` and `declare_param` |
-| [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | Fixed: the category and the message were wrong | `typeck/mod.rs`, `name_calls` and `report_calls`; `typeck/call.rs`, `apply` and `list_call`; `typeck/pat.rs`, `compare_pat` |
+| [A bare variant whose type argument is missing](#a-bare-variant-whose-type-argument-is-missing) | Fixed: the category and the message were wrong | `typeck/mod.rs`, `name_calls`, `settle_doubts` and `report_calls`; `typeck/call.rs`, `apply` and `list_call`; `typeck/pat.rs`, `compare_pat` |
 | [A supertrait that names no parameter](#a-supertrait-that-names-no-parameter) | It is accepted, and no rule allows it | `typeck/items.rs` |
 | [A local or a type parameter named Lt or Le](#a-local-or-a-type-parameter-named-lt-or-le) | It is accepted, and hides the bound | `resolve.rs`, `bind` |
 | [Other brackets that add nothing in a type](#other-brackets-that-add-nothing-in-a-type) | They are accepted, and no rule allows them | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs` |
@@ -2523,8 +2523,23 @@ None. The owner settled the last ones on 2026-12-24
   T|)`: Inferred: where an `[St W]` is expected, the call is `(Option.None
   [W])`, though n is a `[-> W]` until it is called. The type from further out
   goes before what a value beside the variant says (mirrors the note above, in
-  which it says what W.Fist has to be). Where nothing says that a W is wanted,
-  W.Fist is right as a function, and the call is `(Option.None [-> W])`.
+  which it says what W.Fist has to be). It reaches the fields of a struct or a
+  variant and the items of a list, an array or a box, also where that call has a
+  mistake of its own: an argument that is left out, one too many or bound twice,
+  another length, or a wrong source. It does not go past a type argument that is
+  written in the call, or through another call, such as `(pick Option.None
+  W.Fist)` with `|x : [Option T] v : T r : T -> T|`.
+- 2026-12-25, such a variant where no type from further out reaches it:
+  Inferred: W.Fist may be right as a function, so the call is `(Option.None [->
+  W])`, but only if the define or other item that they are in has no other
+  report. If it has one, W.Fist may lack its call too, or what is corrected may
+  say what T is, so the reader fills it in: `(Option.None [T])` (mirrors the
+  note on a type known in part). The same goes for the type arguments of a call
+  that leaves one open, "write Two.One [A] [B]". It goes by the type, so a
+  function that is no bare variant but gives such a W, and has no parameters, is
+  not named there either. The type that any other value says is named still. A
+  define with no annotation is judged by itself, not by a report where it is
+  used.
 - 2026-12-25, a name that is bound to a bare variant: Inferred: the report says
   that the call may be written at the binding only if every use of the name in
   the program needs it, since any other may want the function. It never does
@@ -2546,8 +2561,8 @@ None. The owner settled the last ones on 2026-12-24
   is a `[G W]`: Inferred: it is `uncalled_variant`, since the source says every
   type argument (`#copy_source`) and the call is what is missing. For a variant
   that also lacks its type argument, the source says that one, whatever the
-  other fields are. Where the call would not fit, the report on the source
-  stays.
+  other fields are, unless a type from further out says another. Where the call
+  would not fit, the report on the source stays.
 - 2026-12-25, places of a bare variant that are left alone. No type is expected
   in the first three:
   - The subject of a match, `(match W.Fist (W.Fist) => 1 _ => 2)`: "the value is
