@@ -447,8 +447,8 @@ file.
   released, and whether a repeated goal may succeed for recursive types
   (`#open_structural_cycles`), since impls that only a repeat keeps apart
   could then overlap. Deferred past 1.0 by name: the questions whose
-  answers only let more programs compile ([open
-  questions](#open-questions)).
+  answers only let more programs compile, and `#open_generic_type_text`
+  ([open questions](#open-questions)).
 - **Self-hosting is optional.** It needs the language to be good at
   writing compilers. And until the freeze, every language change would be
   made in two compilers. Decide after the freeze whether it is worth it.
