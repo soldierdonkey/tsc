@@ -37,7 +37,9 @@ pub struct Project {
     pub diagnostics: Vec<Diagnostic>,
     /// When the project is a doc example's program, the index of the
     /// documented module (`#example_scope`). Main is then not required, and
-    /// that module may define one: an `example:` may define its own.
+    /// that module may define one: an `example:` may define its own. It is
+    /// the entry module when `tsym test` checks the project itself, which
+    /// does not require main either.
     pub example: Option<usize>,
 }
 

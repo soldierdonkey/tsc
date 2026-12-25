@@ -15,7 +15,8 @@ const USAGE: &str = "usage: tsym run <project>\n       tsym test <project> [<pat
 /// The program ran, and main returned (`#exit_codes`).
 const OK: u8 = 0;
 /// The program does not compile, or `tsym test` found a failing example
-/// (`#failed_example_report`).
+/// (`#failed_example_report`) or an error in the project
+/// (`#project_errors_tested`).
 ///
 /// Provisional: the spec gives no exit code for a program that does not
 /// compile (`#open_compile_exit_code`).
@@ -89,8 +90,9 @@ fn run(dir: &Path) -> u8 {
 
 /// `tsym test <project> [<path>...]`: runs every doc example the paths name,
 /// or every one in the project (`#tsc_test`). A panic stops only its own
-/// example. The report goes to standard output, and debug to standard
-/// error.
+/// example. The project itself is checked too, whatever the paths name
+/// (`#project_errors_tested`). The report goes to standard output, and debug
+/// to standard error.
 fn test(dir: &Path, paths: &[String]) -> u8 {
     let Some(project) = load(dir) else {
         return FAILED;
@@ -110,10 +112,10 @@ fn test(dir: &Path, paths: &[String]) -> u8 {
             .iter()
             .map(|(m, ex)| eval::examples::test_example(&project, *m, ex, &mut err))
             .collect();
-        TestReport { examples }
+        TestReport::new(&project, examples)
     });
     print!("{}", report.render());
-    if report.failed() == 0 { OK } else { FAILED }
+    if report.ok() { OK } else { FAILED }
 }
 
 #[cfg(test)]

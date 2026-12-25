@@ -348,8 +348,12 @@
 ;     merged listing of assert_eq (#assert_eq), with the expected text as
 ;     left and the value's canonical text as right. The exact wording is
 ;     open (#open_error_categories).
-; - When any example fails, tsym test exits with code 1, and otherwise with
-;   code 0.
+; - #project_errors_tested tsym test compiles the project as a dev build does
+;   (#dev_and_release), so it reports every error in it, also one that no
+;   example runs into, as when the project has no examples.
+; - When any example fails, tsym test exits with code 1. When none fails and
+;   the project has no error, it exits with code 0. The code for a project
+;   with an error is open (#open_compile_exit_code).
 ; - #canonical_text_checks While examples run, every string that a Canonical
 ;   impl returns (#canonical_and_magic) must lex by the lexical rules
 ;   (#lexical), hold no comment, and close within itself every ( ) [ ] { }
@@ -380,6 +384,12 @@
 ;   +8
 ;   0 passed, 1 failed
 ; the wording of a report is open (#open_error_categories)  [#failed_example_report]
+; tsym test on a project with no docs, whose only define is
+; (define main = 1), on line 1 of src/main.tsc:
+;   src/main.tsc:1: error (type_mismatch): expected a [-> Unit] for main,
+;   found an i32
+;   0 passed, 0 failed
+; the wording of a report is open (#open_error_categories)  [#project_errors_tested]
 ; with an impl of Canonical whose text is "(Couple 1 2", under tsym test:
 ;   the first example that produces the text fails: canonical_text, ( is
 ;   never closed  [#canonical_text_checks]

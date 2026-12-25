@@ -7,15 +7,16 @@
 //! Run these inside [`crate::with_stack`].
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::io::{self, Write};
 use std::rc::Rc;
 
-use check::examples::{Entry, ExampleProgram, check_example};
+use check::examples::{Entry, ExampleProgram, check_example, check_project};
 use check::ir::{Expr, ExprKind};
 use check::mono::Program;
 use check::resolve::{ItemId, Owner};
 use syntax::examples::{Example, OutcomeKind, read_examples};
-use syntax::{Project, SourceMap, Span};
+use syntax::{Diagnostic, Project, SourceMap, Span};
 
 use crate::fail::Failure;
 use crate::interp::Interp;
@@ -30,6 +31,9 @@ pub struct ExampleReport {
     pub entry: Span,
     /// Each failure, as the report writes it (`#failed_example_report`).
     pub failures: Vec<String>,
+    /// The failures that checking found, with their exact places: some may be
+    /// errors of the project itself.
+    pub found: Vec<Diagnostic>,
     /// What the report says beside the failures: the outcomes left
     /// unchecked.
     pub notes: Vec<String>,
@@ -41,13 +45,42 @@ impl ExampleReport {
     }
 }
 
-/// How every example of a project went.
-#[derive(Clone, Debug, Default)]
+/// How the examples of a project went, all or the chosen ones, and what is
+/// wrong with the project beside them.
+#[derive(Clone, Debug)]
 pub struct TestReport {
+    /// Each error of the project that no example's failures show
+    /// (`#project_errors_tested`).
+    pub errors: Vec<String>,
     pub examples: Vec<ExampleReport>,
 }
 
 impl TestReport {
+    /// The report on a project whose chosen examples went as `examples` says.
+    /// Checks the project itself, once.
+    pub fn new(project: &Project, examples: Vec<ExampleReport>) -> TestReport {
+        // two errors can have one line in the report, so their places are
+        // compared, not their lines
+        fn key(d: &Diagnostic) -> (Span, &str, &str) {
+            (d.span, d.category, &d.message)
+        }
+        let checked = check_project(project);
+        let mut shown: HashSet<_> = examples.iter().flat_map(|e| &e.found).map(key).collect();
+        let errors = checked
+            .diagnostics
+            .iter()
+            .filter(|d| d.is_error() && shown.insert(key(d)))
+            .map(|d| d.render(&project.sources))
+            .collect();
+        TestReport { errors, examples }
+    }
+
+    /// Whether every example passed and the project has no error. An error
+    /// that an example shows fails that example.
+    pub fn ok(&self) -> bool {
+        self.errors.is_empty() && self.failed() == 0
+    }
+
     pub fn passed(&self) -> usize {
         self.examples.iter().filter(|e| e.passed()).count()
     }
@@ -56,18 +89,21 @@ impl TestReport {
         self.examples.len() - self.passed()
     }
 
-    /// The report: each failure and note, then the numbers passed and
-    /// failed (`#failed_example_report`).
+    /// The report: the project's errors that no example shows, each failure
+    /// and note, then the numbers passed and failed
+    /// (`#failed_example_report`).
     ///
     /// Provisional: the wording of a report is open
     /// (`#open_error_categories`).
     pub fn render(&self) -> String {
         let mut out = String::new();
-        for e in &self.examples {
-            for line in e.failures.iter().chain(&e.notes) {
-                out.push_str(line);
-                out.push('\n');
-            }
+        let examples = self
+            .examples
+            .iter()
+            .flat_map(|e| e.failures.iter().chain(&e.notes));
+        for line in self.errors.iter().chain(examples) {
+            out.push_str(line);
+            out.push('\n');
         }
         out.push_str(&format!(
             "{} passed, {} failed\n",
@@ -79,20 +115,21 @@ impl TestReport {
 }
 
 /// Runs every doc example of a project, module by module in load order,
-/// each in source order. debug writes to `err`. The prelude's examples are
-/// not the project's, so they run only when `prelude` is true.
+/// each in source order, and checks the project itself. debug writes to
+/// `err`. The prelude's examples are not the project's, so they run only when
+/// `prelude` is true.
 pub fn test_project(project: &Project, prelude: bool, err: &mut dyn Write) -> TestReport {
-    let mut report = TestReport::default();
+    let mut examples = Vec::new();
     for (m, module) in project.modules.iter().enumerate() {
         if syntax::prelude::is_prelude(&module.path) != prelude {
             continue;
         }
         let text = &project.sources.file(module.file).text;
         for ex in read_examples(module, text) {
-            report.examples.push(test_example(project, m, &ex, err));
+            examples.push(test_example(project, m, &ex, err));
         }
     }
-    report
+    TestReport::new(project, examples)
 }
 
 /// Checks and runs one example of module `module`.
@@ -117,6 +154,7 @@ pub fn test_example(
                 )
             })
             .collect(),
+        found: prog.failures.clone(),
     };
     if let Some(entry) = prog.entry {
         run(&prog, entry, ex, sources, err, &mut report.failures);

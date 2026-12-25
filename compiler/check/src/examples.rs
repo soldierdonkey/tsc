@@ -56,6 +56,23 @@ pub struct ExampleProgram {
 /// has the path `m::main::fn.0` (`#example_fn_path`).
 const EXAMPLE_MAIN: &str = "main";
 
+/// Checks the project itself, which `tsym test` does beside its examples
+/// (`#project_errors_tested`): the program of an example can leave out an
+/// error of the project, such as one in the main that an `example:` does
+/// without (`#example_scope`).
+///
+/// Temporary choice: as in the program of an example, no main is required,
+/// since a project with no main is open (`#open_project_root`).
+pub fn check_project(project: &Project) -> Checked {
+    crate::check(&Project {
+        dir: project.dir.clone(),
+        sources: project.sources.clone(),
+        modules: project.modules.clone(),
+        diagnostics: project.diagnostics.clone(),
+        example: Some(0),
+    })
+}
+
 /// Builds and checks the program of an example of module `module`, and
 /// checks the outcomes that checking decides.
 pub fn check_example(project: &Project, module: usize, ex: &Example) -> ExampleProgram {

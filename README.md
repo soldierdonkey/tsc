@@ -113,13 +113,14 @@ tsym test my_project main::area util          area's doc, then every doc in util
 
 `tsym run` writes what `print` writes to standard output, and `debug` and
 any error to standard error. `tsym test` writes its report to standard
-output: each failing example at its line, then the numbers passed and
-failed (`#failed_example_report`).
+output: first any error in the project that no example ran into, whatever
+the paths name (`#project_errors_tested`), then each failing example at its
+line, then the numbers passed and failed (`#failed_example_report`).
 
 | Code | `tsym run` | `tsym test` |
 | --- | --- | --- |
-| 0 | `main` returned | every example passed |
-| 1 | the program does not compile (an open question, `#open_compile_exit_code`) | an example failed, or a path names nothing |
+| 0 | `main` returned | every example passed, and the project has no error |
+| 1 | the program does not compile (an open question, `#open_compile_exit_code`) | an example failed, the project has an error (the same open question), or a path names nothing |
 | 2 | the command line is not one `tsym` understands | the same |
 | 101 | a panic ended the program, after writing `<file>:<line>: panic (<kind>): <message>` (`#exit_codes`) | |
 

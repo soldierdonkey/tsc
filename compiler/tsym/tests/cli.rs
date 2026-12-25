@@ -174,6 +174,24 @@ fn a_program_that_does_not_compile_exits_with_1() {
 }
 
 #[test]
+fn testing_a_project_with_errors_exits_with_1() {
+    // #project_errors_tested, in a project with no examples
+    let t = test(&project("compile_error"), &[]);
+    assert_eq!((t.code, t.stderr.as_str()), (1, ""));
+    let error = "src/main.tsc:1: error (type_mismatch): expected a string for \
+                 argument 1 of print, found an i32\n";
+    assert_eq!(t.stdout, format!("{error}0 passed, 0 failed\n"));
+    // whatever a path names
+    let t = test(&project("compile_error"), &["main"]);
+    assert_eq!((t.code, t.stderr.as_str()), (1, ""));
+    assert_eq!(t.stdout, format!("{error}0 passed, 0 failed\n"));
+    // nothing is wrong with this one
+    let t = test(&project("order_bac"), &[]);
+    assert_eq!((t.code, t.stderr.as_str()), (0, ""));
+    assert_eq!(t.stdout, "0 passed, 0 failed\n");
+}
+
+#[test]
 fn a_failing_example_is_reported_and_exits_with_1() {
     // #failed_example_report, as with double's doc under #example_checking.
     // A panic stops only its own example, and the run goes on (#tsc_test).

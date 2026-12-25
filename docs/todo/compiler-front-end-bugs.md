@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 33/36 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 34/36 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -56,7 +56,7 @@ only the spec has to say.
 | [A supertrait that names no parameter](#a-supertrait-that-names-no-parameter) | Fixed: it was accepted, and no rule allowed it | `typeck/mod.rs`, `names_one`; `typeck/items.rs`, `bare_supertrait` |
 | [A local or a type parameter named Lt or Le](#a-local-or-a-type-parameter-named-lt-or-le) | Fixed: it was accepted, and hid the bound | `resolve.rs`, `bind` and `bound` |
 | [Other brackets that add nothing in a type](#other-brackets-that-add-nothing-in-a-type) | Fixed: they were accepted, and no rule allowed them | `compiler/syntax/src/parser.rs`, `bracket_type`; `typeck/mod.rs`, `no_brackets`, `lower_ty_opt` and `lower_val` |
-| [Errors in a project with no examples](#errors-in-a-project-with-no-examples) | `tsym test` says "0 passed, 0 failed", and not that there are errors | `compiler/tsym` |
+| [Errors in a project with no examples](#errors-in-a-project-with-no-examples) | Fixed: `tsym test` did not report them, nor those that passing examples hide | `examples.rs`, `check_project`; `compiler/eval/src/examples.rs`, `TestReport` |
 | [Parameters that a call gives nothing](#parameters-that-a-call-gives-nothing) | Right, and the spec says so now | none |
 | [Type arguments for a parameter of a generic type](#type-arguments-for-a-parameter-of-a-generic-type) | Right, but the spec does not say so | none |
 | [The names in a type argument](#the-names-in-a-type-argument) | A temporary choice, with no question in the spec | none |
@@ -1194,8 +1194,30 @@ Some advice copied what the program has, and so said to write such a form:
 
 ### Errors in a project with no examples
 
-For a project that has an error and no doc example, `tsym test` says "0 passed,
-0 failed", as for one with nothing wrong. It has to report the errors.
+Fixed. For a project that has an error and no doc example, `tsym test` said "0
+passed, 0 failed", as for one with nothing wrong, and exited with 0. It checked
+only the program of each example, never the project itself.
+
+So an error could be hidden with examples too, if the program of none has it.
+The examples then passed, and the exit code was 0. An `example:` does without
+the module's main (`#example_scope`), so it hid the error here:
+
+```
+;: One.
+;: example:
+;:   (define main = {fn |-> Unit| (print "hi")})  ; prints: hi
+(define uno = {fn |-> i32| 1})
+(define main = {fn |-> Unit| nope})
+```
+
+An example that states an error hid a fn that calls itself at ever bigger types,
+since that is looked for only in a program with no other error. An example in a
+module that may not define main hid that it does.
+
+Now `tsym test` checks the project too, once, and reports first the errors that
+no example shows: "src/main.tsc:5: error (name): nope is not bound", then "1
+passed, 0 failed". It exits with 1. A right project has the output and the exit
+code that it had, also if its examples state errors.
 
 ### Parameters that a call gives nothing
 
@@ -1357,7 +1379,7 @@ Settled on 2026-12-22. Change them here if the plan changes.
 | A local or a type parameter named Lt or Le | An error, as for a trait (2026-12-24). |
 | Other brackets that add nothing in a type | Errors under the rule of `[u8]`, `#no_bracketed_names` (2026-12-24). The owner confirmed the reason there. |
 | A name before @ that a top-level or built-in name has | It binds and hides the other one (2026-12-24). `#shadowing` makes an exception for it, with the warning of that rule. |
-| `tsym test` on a project with errors and no examples | It is fixed here, in a step of its own (2026-12-24). |
+| `tsym test` on a project with errors and no examples | It is fixed here, in a step of its own (2026-12-24). The step also covers the errors that passing examples hide, which have the same cause. |
 | Bugs found on the way | Those in [the bugs](#the-bugs-in-order) are fixed here, each in a step of its own, but an expression in an impl's input is refused with the bounds. |
 
 ## Steps
@@ -1442,8 +1464,9 @@ One commit or a few for each, with a test that fails before the fix.
       Le](#a-local-or-a-type-parameter-named-lt-or-le).
 - [x] [Other brackets that add nothing in a
       type](#other-brackets-that-add-nothing-in-a-type).
-- [ ] [Errors in a project with no
-      examples](#errors-in-a-project-with-no-examples).
+- [x] [Errors in a project with no
+      examples](#errors-in-a-project-with-no-examples), and those that passing
+      examples hide.
 - [ ] What only the spec has to say: [type arguments for a parameter of a
       generic type](#type-arguments-for-a-parameter-of-a-generic-type), and as
       open questions with their rows in the roadmap, [the names in a type
@@ -1468,8 +1491,10 @@ One commit or a few for each, with a test that fails before the fix.
   `compiler/syntax/tests/`
 - `compiler/eval/src/text.rs`, `compiler/eval/src/interp.rs`,
   `compiler/eval/src/lib.rs`, `compiler/eval/src/examples.rs`
+- `compiler/tsym/src/main.rs`, `compiler/tsym/tests/cli.rs` and
+  `compiler/syntax/src/project.rs`, for the errors that `tsym test` reports
 - Tests in `compiler/check/tests/` and `compiler/eval/tests/`
-- `compiler/README.md`
+- `README.md` and `compiler/README.md`
 - `spec/generics.tscd`, for what uses a generic function as a value, for a
   header with no parameters, for brackets that add nothing in a type and for a
   type parameter named Lt or Le, `spec/lexical.tscd`, for one example that had
@@ -1488,7 +1513,8 @@ One commit or a few for each, with a test that fails before the fix.
   stand, and where a value argument has [ ]
 - `spec/traits.tscd`, for an expression in a bound, for a name after given, and
   for a supertrait that names no parameter
-- `spec/programs.tscd` and `spec/doc-comments.tscd`, for what main may be
+- `spec/programs.tscd` and `spec/doc-comments.tscd`, for what main may be, and
+  the first also for the errors that `tsym test` reports
 
 ## Open questions
 
@@ -2666,3 +2692,26 @@ None. The owner settled the last ones on 2026-12-24
 - 2026-12-25, the id `#no_bracketed_names`: Inferred: it stays, though the entry
   covers more than names now (mirrors the [decision](#decisions), which names
   it).
+- 2026-12-25, where `tsym test` writes the errors of a project: Inferred: to
+  standard output, before the failures of the examples (mirrors an example that
+  fails with such an error). The last line stays, "0 passed, 0 failed" too
+  (mirrors `#failed_example_report`).
+- 2026-12-25, its exit code for them: Inferred: 1 (mirrors `tsym run`). The
+  spec leaves it open (`#open_compile_exit_code`).
+- 2026-12-25, an error that an example shows: Inferred: it is not added again,
+  and is still repeated for each example that has it (mirrors the note on a
+  project whose text has an error). Errors are compared by their place, not by
+  their line in the report: two on one line can have the same words, and an
+  example may show only one of them.
+- 2026-12-25, `tsym test` with a path: Inferred: the errors of the whole project
+  are reported, whatever the path names (mirrors an example that a path chooses,
+  which fails with an error in any module).
+- 2026-12-25, a main.tsc with no main: Inferred: `tsym test` does not report it,
+  with examples or without (mirrors `check_main` in `resolve.rs`, by which the
+  program of an example needs none). A project that is only a library can be
+  tested only so. It is a temporary choice in `compiler/README.md`, since
+  `#open_project_root` is open. The other way is to report it always, as
+  `tsym run` does.
+- 2026-12-25, a main in another module: the test
+  `the_main_of_an_example_main_has_any_type` had one, and its example passed
+  with no error. The report has the error now, by `#entry_module`.

@@ -13,7 +13,7 @@ Progress = done steps / total steps in the todo file (rough).
 | Lift module structure restrictions (sibling imports, file beside directory, ...) | 2026-12-06 | 0/4 | [todo/programs-module-structure.md](todo/programs-module-structure.md) |
 | Generate the prelude's regular impl lists with a script | 2026-12-11 | 0/5 | [todo/builtins-prelude-generator.md](todo/builtins-prelude-generator.md) |
 | Design the memory lints (missed_reuse, large_copy) and in-place inline copies | 2026-12-11 | 0/10 | [todo/lints-memory-lints.md](todo/lints-memory-lints.md) |
-| Fix the bugs in the front end that were found while fixing older ones | 2026-12-22 | 33/36 | [todo/compiler-front-end-bugs.md](todo/compiler-front-end-bugs.md) |
+| Fix the bugs in the front end that were found while fixing older ones | 2026-12-22 | 34/36 | [todo/compiler-front-end-bugs.md](todo/compiler-front-end-bugs.md) |
 | Make impl lookup fast where it proves the same goal again and again | 2026-12-22 | 0/5 | [todo/compiler-slow-lookups.md](todo/compiler-slow-lookups.md) |
 | Design where a generic function may be used without its type arguments | 2026-12-22 | 0/5 | [todo/generics-loosen-generic-functions.md](todo/generics-loosen-generic-functions.md) |
 | Show the module of a type from another module in every message | 2026-12-23 | 0/4 | [todo/compiler-module-names-in-messages.md](todo/compiler-module-names-in-messages.md) |

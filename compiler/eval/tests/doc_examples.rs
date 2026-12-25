@@ -759,8 +759,8 @@ fn the_main_of_an_example_main_has_any_type() {
         ("lib::util", &format!("(export ONE)\n{util}")),
     ]);
     assert_eq!(test(&project).render(), "2 passed, 0 failed\n");
-    // a main that another module may not have is reported by the program, and
-    // is not what the example runs
+    // a main that another module may not have (#entry_module) is an error of
+    // the program, and is not what the example runs
     let project = common::project(&[
         ("main", &format!("(mod lib::util)\n{entry}")),
         (
@@ -768,7 +768,11 @@ fn the_main_of_an_example_main_has_any_type() {
             &format!("(export ONE)\n{util}(define main = 1)\n"),
         ),
     ]);
-    assert_eq!(test(&project).render(), "1 passed, 0 failed\n");
+    assert_eq!(
+        test(&project).render(),
+        "src/lib/util.tsc:6: error (name): only the entry module may define main\n\
+         1 passed, 0 failed\n"
+    );
     // the entry module's own main is wrong, so is its program
     let r = report(&format!("{util}(define main = 1)\n"));
     assert_eq!(
@@ -799,6 +803,100 @@ fn a_project_whose_text_is_wrong_fails_its_examples() {
         test(&project).render(),
         format!("src/lib/util.tsc:1: {want}")
     );
+}
+
+/// The report on a project, and whether nothing is wrong.
+fn whole(modules: &[(&str, &str)]) -> (String, bool) {
+    let r = test(&common::project(modules));
+    (r.render(), r.ok())
+}
+
+/// A right define with an example, on lines 1 to 4, and a right main.
+const UNO: &str =
+    ";: One.\n;: example main:\n;:   (uno)  ; returns: 1\n(define uno = {fn |-> i32| 1})\n";
+const MAIN: &str = "(define main = {fn |-> Unit| ()})\n";
+
+#[test]
+fn the_errors_of_a_project_with_no_examples_are_reported() {
+    // #project_errors_tested: in the text, the names, the types and the cycles
+    let text = "(define a = {fn |x : u8 -> u8| (+ x ^two)})\n\
+                (define b = {fn |-> u8| nope})\n\
+                (define c = {fn |-> u8| \"s\"})\n\
+                (define d : u8 = e)\n(define e : u8 = d)\n";
+    let errors = |file: &str| {
+        format!(
+            "{file}:1: error (syntax): expected a value, found ^\n\
+             {file}:2: error (name): nope is not bound\n\
+             {file}:3: error (type_mismatch): expected a u8 for the fn's output, found a string\n\
+             {file}:5: error (cycle): cycle e -> d -> e\n\
+             0 passed, 0 failed\n"
+        )
+    };
+    let r = whole(&[("main", &format!("{text}{MAIN}"))]);
+    assert_eq!(r, (errors("src/main.tsc"), false));
+    // in a module that main uses
+    let r = whole(&[
+        ("main", &format!("(mod lib::util)\n{MAIN}")),
+        ("lib::util", text),
+    ]);
+    assert_eq!(r, (errors("src/lib/util.tsc"), false));
+    // a right one, and one with no main (Temporary choices)
+    for text in [MAIN, "(define ONE = 1)\n"] {
+        let r = whole(&[("main", text)]);
+        assert_eq!(r, ("0 passed, 0 failed\n".into(), true));
+    }
+    assert_eq!(
+        whole(&[("main", UNO)]),
+        ("1 passed, 0 failed\n".into(), true)
+    );
+}
+
+#[test]
+fn an_error_that_passing_examples_hide_is_reported() {
+    // #project_errors_tested. The module's main is not in the program of an
+    // example: (#example_scope)
+    let items = ";: One.\n;: example:\n\
+                 ;:   (define main = {fn |-> Unit| (print \"1\")})  ; prints: 1\n\
+                 (define uno = 1)\n";
+    let r = whole(&[(
+        "main",
+        &format!("{items}(define main = {{fn |-> Unit| nope}})\n"),
+    )]);
+    let want = "src/main.tsc:5: error (name): nope is not bound\n1 passed, 0 failed\n";
+    assert_eq!(r, (want.into(), false));
+    // growth is looked for only in a program with no other error, and this
+    // example states one
+    let stated = UNO.replace("(uno)  ; returns: 1", "(uno 2)  ; error: arity");
+    let r = whole(&[(
+        "main",
+        &format!(
+            "{stated}(define g = {{fn [forall T] |x : T -> u8| (g (list x))}})\n\
+             (define main = {{fn |-> Unit| (do (g 1) ())}})\n"
+        ),
+    )]);
+    let want = "src/main.tsc:5: error (type): g calls itself at ever bigger types, which would \
+                need infinitely many copies: T becomes [List T] here\n1 passed, 0 failed\n";
+    assert_eq!(r, (want.into(), false));
+    // the error that the example states is its own, not the project's
+    let r = whole(&[("main", &format!("{stated}{MAIN}"))]);
+    assert_eq!(r, ("1 passed, 0 failed\n".into(), true));
+}
+
+#[test]
+fn an_error_that_an_example_shows_is_not_added_again() {
+    // #project_errors_tested
+    let bad = "(define bad = {fn |-> u8| nope})\n";
+    let dos = UNO.replace("uno", "dos");
+    let r = whole(&[("main", &format!("{UNO}{dos}{bad}{MAIN}"))]);
+    let error = "src/main.tsc:9: error (name): nope is not bound\n";
+    assert_eq!(r, (format!("{error}{error}0 passed, 2 failed\n"), false));
+    // two errors with the same words on one line: the example: shows the one
+    // that is not in main, so the other is added
+    let items = ";: One.\n;: example:\n;:   (define two = 2)\n(define uno = 1)\n";
+    let line = format!("{} (define main = {{fn |-> Unit| nope}})\n", bad.trim_end());
+    let r = whole(&[("main", &format!("{items}{line}"))]);
+    let error = "src/main.tsc:5: error (name): nope is not bound\n";
+    assert_eq!(r, (format!("{error}{error}0 passed, 1 failed\n"), false));
 }
 
 #[test]

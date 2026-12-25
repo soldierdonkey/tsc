@@ -119,9 +119,9 @@ names.
 
 ### tsym
 
-- A program that does not compile exits with 1 (`#open_compile_exit_code`).
-  So does a run that meets a feature the interpreter does not run yet,
-  which is no panic of the program.
+- A program that does not compile exits with 1 (`#open_compile_exit_code`),
+  in `tsym test` too. So does a run that meets a feature the interpreter does
+  not run yet, which is no panic of the program.
 - A command line tsym does not understand prints the usage and exits with 2.
 - `tsym test` writes its report to standard output, and `debug`'s output to
   standard error.
@@ -234,5 +234,10 @@ example entries are read: `#doc_summary`, `#entry_order`, `#doc_needs` and
 - A `warning:` outcome is left unchecked, since the interpreter runs no
   lints, and the report says so on a line of its own, without failing the
   example.
-- An error from outside the example, such as one in its module, fails every
-  example of the module.
+- An error of the project, in any module, fails every chosen example whose
+  program has it too, and is repeated for each. `tsym test` checks the
+  project once more by itself, and reports first the errors that no example
+  shows (`#project_errors_tested`).
+- `tsym test` does not report that `main.tsc` has no main, with examples or
+  without (`#open_project_root`). So a project that is only a library can be
+  tested, though `tsym run` refuses it.
