@@ -1006,8 +1006,8 @@ impl<'a> Checker<'a> {
             s.insert(*p, GArg::Ty(Ty::Error));
         }
         // what would still be open if such numbers settled their parameters
-        let numbers = numbers.into_keys().collect();
-        let still = self.open_without(&numbers, &sig.bounds, &open);
+        let by_numbers = numbers.into_keys().collect();
+        let still = self.open_without(&by_numbers, &sig.bounds, &open);
         let mut open_types = Subst::new();
         for p in still.missing.iter().chain(&still.failed) {
             if p.kind == Kind::Type {

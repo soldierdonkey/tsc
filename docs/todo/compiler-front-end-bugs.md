@@ -2436,11 +2436,18 @@ None blocks a step.
   them is a mistake either way. Only a number with no suffix is not taken for an
   i32 or an f64 there, since a type argument may make it another number type:
   `(need u8 1)` does not say that i32 has no such impl. What it can't be is
-  still reported, as in `(== 1 true u8)` and `(two u8 300 2_u8)`. A bare type
-  still shifts the arguments after it where a default or optional parameter is
-  left out, as in `(assert_eq u8 1_u8 1_u8)`: they are not too many then.
+  still reported, as in `(== 1 true u8)` and `(two u8 300 2_u8)`. What only the
+  impls of the number types would show is not, as in `(len 5 u8)`, where no
+  number type has a Len impl. A bare type still shifts the arguments after it
+  where a default or optional parameter is left out, as in `(assert_eq u8 1_u8
+  1_u8)`: they are not too many then.
 - 2026-12-24, an alias or an enum of the program among too many arguments, as in
   `(as Al n)`: Inferred: it keeps the report on their number, and takes a
   parameter (mirrors `#positional_arguments`). It may be meant for a value: "name
   the struct or enum it stands for", "build one of its variants". So corrected,
   there is one too many still.
+- 2026-12-24, a number that is too large for an i64, as in `(two u64
+  10000000000000000000 3_u64)`: it has a second report, "the literal is too large
+  for an i64; write a suffix", which goes away with `[u64]`. So has a float too
+  large for an f64, as in `(two f256 1e5000 1_f256)`. Both are older than the
+  step on second reports, and rare, so they are left alone.
