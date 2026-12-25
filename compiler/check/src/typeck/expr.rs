@@ -13,8 +13,8 @@ use syntax::token::{FancyPart, NumType, NumberLit, NumberValue};
 use super::call::{TypeArgs, UNNAMED};
 use super::lookup::Proved;
 use super::{
-    Bound, Checker, FnScope, KnownBy, LocalTy, RecurFrame, SigParam, fn_segments, name_text,
-    one_line,
+    Bound, Checker, FnScope, KnownBy, LocalTy, OpenCall, RecurFrame, SigParam, fn_segments,
+    name_text, one_line,
 };
 use crate::builtins::BuiltinKind;
 use crate::ir::{self, Access, ExprKind as E, FnRef};
@@ -1057,7 +1057,12 @@ impl<'a> Checker<'a> {
             // its bounds have settled what they can
             (AstExpr::Name { .. }, E::Func(_)) => {
                 if self.bare_variant(&v).is_some() {
-                    self.open_calls.insert(v.span, None);
+                    let report = self.diags.len();
+                    let open = OpenCall {
+                        report,
+                        wanted: None,
+                    };
+                    self.open_calls.insert(v.span, open);
                 }
                 self.unsettled[&v.span].0.clone()
             }
@@ -1143,7 +1148,7 @@ impl<'a> Checker<'a> {
                 let value = one_line(&self.src(v.span));
                 let variant = bare.bound.map(|(_, bound)| bound.variant);
                 Bound {
-                    variant: variant.unwrap_or_else(|| value.clone()),
+                    variant: variant.unwrap_or_else(|| value.as_str().into()),
                     value,
                     may_call: ann.is_none(),
                 }

@@ -20,7 +20,7 @@ pub mod lookup;
 mod pat;
 mod supertraits;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -133,6 +133,7 @@ pub fn check(project: &Project, res: &Resolution) -> Typed {
         fn_sigs: HashMap::new(),
         unsettled: HashMap::new(),
         open_calls: HashMap::new(),
+        bound_to: RefCell::new(HashMap::new()),
         disagree: HashSet::new(),
         calls_of_bound: Vec::new(),
         next_recur: 0,
@@ -197,12 +198,20 @@ struct LocalTy {
 #[derive(Clone, Debug)]
 struct Bound {
     /// The variant, as it is written where it is first bound.
-    variant: String,
+    variant: Rc<str>,
     /// The value at this binding: the variant, or a name that is bound to it.
     value: String,
     /// Whether the binding may have the call as its value. With an annotation it
     /// may not, since that wants the function.
     may_call: bool,
+}
+
+/// A bare variant that has a report since a type argument is missing.
+struct OpenCall {
+    /// The index of its report, or more if one before it was taken back.
+    report: usize,
+    /// The type that its call has to build, once a place wants one.
+    wanted: Option<Ty>,
 }
 
 /// One parameter of a callee, as a call binds it (`#calls`).
@@ -341,9 +350,11 @@ pub(crate) struct Checker<'a> {
     /// span, with the message for them. It is an error only where the function is
     /// a value (`#unsettled_type_parameter`): a call's arguments may settle them.
     unsettled: HashMap<Span, (String, Vec<ParamId>)>,
-    /// The bare variants that have that error, each with the type that its call
-    /// has to build, once a place wants one ([`Checker::name_calls`]).
-    open_calls: HashMap<Span, Option<Ty>>,
+    /// The bare variants that have that error ([`Checker::name_calls`]).
+    open_calls: HashMap<Span, OpenCall>,
+    /// The bare variant that each define is bound to, by itself or through others,
+    /// if it is, for those asked about ([`Checker::bound_variant`]).
+    bound_to: RefCell<HashMap<ItemId, Option<Rc<str>>>>,
     /// The arms, items and arguments that are reported since they disagree with
     /// one before them. What they are part of takes its type from that one.
     disagree: HashSet<Span>,
@@ -1759,15 +1770,19 @@ impl<'a> Checker<'a> {
         for (res, name, ..) in &calls {
             wrong.entry(*res).or_default().insert(*name);
         }
+        let mut reports: HashMap<Span, usize> = HashMap::new();
+        for (i, d) in self.diags.iter().enumerate() {
+            if d.category == category::UNCALLED_VARIANT {
+                reports.entry(d.span).or_insert(i);
+            }
+        }
         for (res, name, report, value) in calls {
             if wrong[&res].len() < used[&res] {
                 continue;
             }
             let name = self.src(name);
-            let about =
-                |d: &&mut Diagnostic| d.category == category::UNCALLED_VARIANT && d.span == report;
-            if let Some(d) = self.diags.iter_mut().find(about) {
-                d.message += &format!(", or ({value}) where {name} is bound");
+            if let Some(i) = reports.get(&report) {
+                self.diags[*i].message += &format!(", or ({value}) where {name} is bound");
             }
         }
     }
@@ -1908,23 +1923,26 @@ impl<'a> Checker<'a> {
         if self.open_calls.is_empty() || !matches!(want, Ty::Adt(..)) {
             return;
         }
-        if let Some(said) = self.open_calls.get(&e.span)
+        if let Some(OpenCall { report, wanted }) = self.open_calls.get(&e.span)
             && let Some(bare) = self.bare_variant(e)
             && self.call_fits(&bare, want)
         {
             // what is not known further out may be known beside the variant
-            let beside = said.as_ref().filter(|t| ty::fits(t, want, &self.traits));
+            let beside = wanted.as_ref().filter(|t| ty::fits(t, want, &self.traits));
             let want = beside.map_or(want.clone(), |t| ty::merge(want, t, &self.traits));
             let about = |d: &Diagnostic| {
                 d.span == e.span
                     && matches!(d.category, category::TYPE | category::UNCALLED_VARIANT)
             };
-            if said.as_ref() != Some(&want)
-                && let Some(i) = self.diags.iter().rposition(about)
+            let end = self.diags.len().min(report + 1);
+            if wanted.as_ref() != Some(&want)
+                && let Some(i) = self.diags[..end].iter().rposition(about)
             {
                 let message = self.call_wanted(e, &bare, &want, &KnownBy::Place);
                 self.diags[i] = Diagnostic::error(category::UNCALLED_VARIANT, e.span, message);
-                self.open_calls.insert(e.span, Some(want));
+                let wanted = Some(want);
+                self.open_calls
+                    .insert(e.span, OpenCall { report: i, wanted });
             }
         }
         for (value, want) in self.parts(e, want) {
@@ -1980,9 +1998,7 @@ impl<'a> Checker<'a> {
                     ir::ExprKind::Local(l) => {
                         (Res::Local(*l), self.locals.get(l)?.uncalled.clone()?)
                     }
-                    ir::ExprKind::Global(id) => {
-                        (Res::Item(*id), self.bound_variant(*id, &mut Vec::new())?)
-                    }
+                    ir::ExprKind::Global(id) => (Res::Item(*id), self.bound_variant(*id)?),
                     _ => return None,
                 };
                 let Ty::Fn(f) = &e.ty else {
@@ -2010,39 +2026,59 @@ impl<'a> Checker<'a> {
     }
 
     /// The bare variant that a define is bound to, by itself or through the
-    /// defines in its value, if there is one. `seen` are those that led here. It
-    /// reads what is written, since the define may not be checked yet.
-    fn bound_variant(&self, id: ItemId, seen: &mut Vec<ItemId>) -> Option<Bound> {
-        let AstItem::Define { ty, value, .. } = &self.item_ast(id).kind else {
+    /// defines in its value, if there is one. It reads what is written, since the
+    /// define may not be checked yet.
+    fn bound_variant(&self, id: ItemId) -> Option<Bound> {
+        let mut chain = Vec::new();
+        let mut at = id;
+        let variant: Option<Rc<str>> = loop {
+            if let Some(known) = self.bound_to.borrow().get(&at) {
+                break known.clone();
+            }
+            // none, if the chain comes back to it
+            self.bound_to.borrow_mut().insert(at, None);
+            chain.push(at);
+            match self.bound_name(at) {
+                Some((_, Res::Item(of))) => at = of,
+                Some((written, Res::Variant(of, v))) => {
+                    break self.fieldless(Adt::Item(of), v).then_some(written.into());
+                }
+                Some((written, Res::BuiltinVariant(b, v))) => {
+                    let adt = expr::builtin_adt(b.name());
+                    break self.fieldless(adt, v).then_some(written.into());
+                }
+                _ => break None,
+            }
+        };
+        for define in chain {
+            self.bound_to.borrow_mut().insert(define, variant.clone());
+        }
+        let AstItem::Define { ty, .. } = &self.item_ast(id).kind else {
+            return None;
+        };
+        Some(Bound {
+            variant: variant?,
+            value: self.bound_name(id)?.0,
+            may_call: ty.is_none(),
+        })
+    }
+
+    /// The name that is a define's value, as it is written, and what it stands
+    /// for, if the value is only a name.
+    fn bound_name(&self, id: ItemId) -> Option<(String, Res)> {
+        let AstItem::Define { value, .. } = &self.item_ast(id).kind else {
             return None;
         };
         let AstExpr::Name { name, .. } = &value.kind else {
             return None;
         };
-        let nr = self
-            .res
-            .name(name)
-            .filter(|r| r.parts == name.parts.len())?;
-        if seen.contains(&id) {
-            return None;
-        }
-        seen.push(id);
-        let written = one_line(&self.src(value.span));
-        let is_bare = |adt: Adt, v: usize| {
-            let info = self.adts.get(&adt)?;
-            info.variants[v].fields.is_empty().then(|| written.clone())
-        };
-        let variant = match nr.res {
-            Res::Variant(of, v) => is_bare(Adt::Item(of), v)?,
-            Res::BuiltinVariant(b, v) => is_bare(expr::builtin_adt(b.name()), v)?,
-            Res::Item(of) => self.bound_variant(of, seen)?.variant,
-            _ => return None,
-        };
-        Some(Bound {
-            variant,
-            value: written,
-            may_call: ty.is_none(),
-        })
+        let nr = self.res.name(name)?;
+        (nr.parts == name.parts.len()).then(|| (one_line(&self.src(value.span)), nr.res))
+    }
+
+    fn fieldless(&self, adt: Adt, variant: usize) -> bool {
+        let info = self.adts.get(&adt);
+        info.is_some_and(|info| info.variants[variant].fields.is_empty())
     }
 
     /// Whether the call of a bare variant fits `want`. The type arguments that it

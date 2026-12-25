@@ -1736,6 +1736,35 @@ fn a_name_that_stands_for_a_bare_variant_is_uncalled() {
 }
 
 #[test]
+fn a_long_chain_of_names_for_a_bare_variant_is_followed() {
+    // #uncalled_variant: each name is looked up once, however many use it. This
+    // took over a minute when each use followed the whole chain
+    let n = 4000;
+    let mut program = "(enum W Fist Sword) (define k0 = W.Fist)\n".to_string();
+    for i in 0..n {
+        program += &format!("(define k{} = k{i}) (define a{i} : W = k{i})\n", i + 1);
+    }
+    let t = typed(&program);
+    assert_eq!(t.reports.len(), n);
+    let says = "is W.Fist, a [-> W] bound without a call, where a W is expected";
+    for (i, got) in t.reports.iter().enumerate() {
+        let start = format!("src/main.tsc:{}: error (uncalled_variant): k{i}", i + 2);
+        // k0, k1 and so on each have another use, which is right: the next name
+        assert_eq!(got, &format!("{start} {says}; write (k{i})"));
+    }
+    // a chain that ends in no variant, or that comes back to itself
+    let t = typed("(define k0 = 1) (define k1 = k0) (define a : [-> i32] = k1)");
+    let found = "expected a [-> i32] for the define's annotation, found an i32";
+    let report = format!("src/main.tsc:1: error (type_mismatch): {found}");
+    assert_eq!(t.reports, [report]);
+    let t =
+        typed("(define k1 : [-> bool] = k2) (define k2 : [-> bool] = k1) (define a : bool = k1)");
+    let found = "expected a bool for the define's annotation, found a [-> bool]";
+    assert_eq!(t.reports.len(), 2, "{}", t.reports.join("\n"));
+    assert!(t.reports.iter().any(|r| r.ends_with(found)));
+}
+
+#[test]
 fn a_bare_variant_that_a_values_type_is_from_is_uncalled() {
     // #uncalled_variant: a field of a struct or a variant, or an item of a list,
     // says the type of the whole (#settled_by_arguments), so its call is what is
