@@ -34,7 +34,8 @@
 ;   the prelude (#open_standard_library).
 ; - #shadowing A local binding that hides a top-level or built-in name
 ;   is a warning (lint shadowing, #lints). This includes a trait's
-;   method. A pattern never hides one: a top-level name in a pattern
+;   method. In a pattern, only the name before @ hides one, since it always
+;   binds (#no_pin_before_at). Any other top-level or built-in name there
 ;   compares (#unpinned_name). A trait's own name cannot be hidden at
 ;   all, and neither can the built-in bounds Lt and Le, which stand where
 ;   a trait does (#lt_le_built_in): a local binding or a type parameter
@@ -42,6 +43,8 @@
 ;   (#trait_names).
 ;   why?: a new global or built-in can then never break local code, only
 ;   warn
+;   why?: the name before @ then always binds, so a new define with that name
+;   only warns
 ; - #reserved_names No binding, top-level or local, may take the name of a
 ;   keyword (#keywords) or a special form (#builtin_special_forms). This
 ;   covers let, parameters and patterns, and it is an error, not the warning
@@ -111,6 +114,8 @@
     ; returns: "hey"; warning: greeting hides a top-level name  [#shadowing]
 (do (let list = (list 1 2)) list)
     ; returns: the list; warning: list hides a built-in name   [#shadowing]
+(match "yo" greeting @ _ => greeting)
+    ; returns: "yo"; warning: greeting hides a top-level name  [#shadowing]
 (define debug = 1)             ; error: debug is a special form                [#reserved_names]
 (do (let print = "hi") print)  ; error: print is a special form, not a warning [#reserved_names]
 ({fn |if : u32 -> u32| if} 1)  ; error: a parameter may not be named if        [#reserved_names]

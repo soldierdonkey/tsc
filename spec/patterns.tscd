@@ -20,12 +20,12 @@ _
 ;   that name. If a local binding has the same name, the new binding
 ;   shadows it (#shadowing_allowed).
 ; - #unpinned_name An identifier that names a top-level or built-in name
-;   does not bind.
+;   does not bind, except before @ (#no_pin_before_at).
 ;   It matches only a value equal to that name's value by == (#equality), so
 ;   the value's type must implement PartialEq. It warns unless it is
 ;   pinned (#pins; lint unpinned_name, #lints).
-;   why?: a pattern never hides a top-level name (#shadowing), and the
-;   warning makes every comparison visible as ^
+;   why?: such an identifier then never hides a top-level name
+;   (#shadowing), and the warning makes every comparison visible as ^
 ; - #unique_pattern_names One pattern may not bind the same name twice. To
 ;   require two parts to be equal, bind them to different names and compare
 ;   them in a guard.
@@ -304,7 +304,8 @@ _
 ; - #pin_between_rests Since a pin binds nothing, it may sit between two ..
 ;   in a list or array pattern (#several_rest_patterns).
 ; - #no_pin_before_at The name before @ always binds (#whole_value_binding),
-;   so it cannot be pinned.
+;   also where a top-level or built-in name has it (#shadowing), so it cannot
+;   be pinned.
 ;   why?: with ^, a pattern's meaning is visible from the pattern alone.
 ;   Adding a define or a let elsewhere never turns a binding into a
 ;   comparison
