@@ -42,8 +42,9 @@
 ;   with such a name is an error, the name before @ included
 ;   (#trait_names). So is a field, which is a parameter of the constructor
 ;   (#struct_constructor), but not a variant (#variants_qualified).
-;   why?: a new global or built-in can then never break local code, only
-;   warn
+;   why?: a new global or built-in then only warns where a local binding has
+;   its name. Two cases are left: a bare name in a pattern then compares
+;   (#unpinned_name), and a new trait's name cannot be hidden
 ;   why: the name before @ then always binds, so a new define with that name
 ;   only warns
 ; - #reserved_names No binding, top-level or local, may take the name of a

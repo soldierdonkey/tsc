@@ -306,9 +306,8 @@ _
 ; - #no_pin_before_at The name before @ always binds (#whole_value_binding),
 ;   also where a top-level or built-in name has it (#shadowing), so it cannot
 ;   be pinned.
-;   why?: with ^, a pattern's meaning is visible from the pattern alone.
-;   Adding a define or a let elsewhere never turns a binding into a
-;   comparison
+;   why?: adding a define or a let elsewhere then never turns that name into a
+;   comparison, as a define does with a bare name (#unpinned_name)
 
 (do
     (let limit : i32 = 3)
