@@ -935,6 +935,19 @@ fn a_bare_variant_that_disagrees_with_itself() {
             &["3: error (type_mismatch): N is both 1 and 2 from V.A [1] [2]"],
         ),
     ]);
+    // and where an argument before it settled one of them
+    let program = "(enum [V (N : usize) (M : usize)] A)
+(define q = {fn [forall (N : usize)] |y : [Array u8 N] x : @ -> Unit| ()})
+(define a = (q (array 1_u8) V.A %))";
+    let wants_fn = program.replace('@', "[-> [V N 2]]");
+    let wants_v = program.replace('@', "[V N 2]");
+    let differ = "3: error (type_mismatch): N is 1 from (array 1_u8) but 3 from V.A [3] [2]";
+    let call = "3: error (uncalled_variant): V.A [1] [2] is a constructor, a [-> [V 1 2]], where a [V 1 2] is expected; write (V.A [1] [2])";
+    assert_reports(&[
+        (&wants_fn.replace('%', "[1] [2]"), "", &[]),
+        (&wants_fn.replace('%', "[3] [2]"), "", &[differ]),
+        (&wants_v.replace('%', "[1] [2]"), "", &[call]),
+    ]);
 }
 
 #[test]

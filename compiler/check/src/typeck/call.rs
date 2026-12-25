@@ -927,7 +927,9 @@ impl<'a> Checker<'a> {
                     // #type_argument_conflicts
                     let pname = self.params.name(p).to_string();
                     let from = from.map(|sp| self.src(sp));
-                    let call = self.uncalled_variant(&v, old.as_ty().unwrap_or(&Ty::Error));
+                    // the whole parameter: where it wants a function, such as a
+                    // [-> [V N 2]], the call would not fit
+                    let call = self.uncalled_variant(&v, &pty.subst(&s));
                     let (o, n) = (self.show_arg(&old), self.show_arg(&new));
                     let here = self.src(v.span);
                     // either argument may be the wrong one, so a report on the
