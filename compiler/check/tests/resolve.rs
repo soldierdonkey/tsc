@@ -759,18 +759,44 @@ fn a_prefix_has_no_built_in_name() {
     assert_reports(
         &check(&files).reports,
         &[
-            "src/main.tsc:1: error (name): Num is already bound, in the prelude",
-            "src/main.tsc:2: error (name): scale is already bound, as Scale's method in the prelude",
-            "src/main.tsc:3: error (name): Shl is already bound, in the prelude",
-            "src/main.tsc:4: error (name): List is a built-in name (a built-in type)",
-            "src/main.tsc:5: error (name): Option is a built-in name (a built-in type)",
-            "src/main.tsc:6: error (name): head is a built-in name (a built-in function)",
-            "src/main.tsc:7: error (name): list is a built-in name (a built-in function)",
-            "src/main.tsc:8: error (name): Lt is a built-in name (a built-in bound)",
-            "src/main.tsc:9: error (name): debug is a special form",
-            "src/main.tsc:10: error (name): scale is already bound, as Scale's method in the prelude",
+            "src/main.tsc:1: error (name): Num is already bound, in the prelude; write (mod geo::Num = geo::Num)",
+            "src/main.tsc:2: error (name): scale is already bound, as Scale's method in the prelude; write (mod geo::scale = geo::scale)",
+            "src/main.tsc:3: error (name): Shl is already bound, in the prelude; write (mod geo::Shl = geo::Shl)",
+            "src/main.tsc:4: error (name): List is a built-in name (a built-in type); write (mod geo::List = geo::List)",
+            "src/main.tsc:5: error (name): Option is a built-in name (a built-in type); write (mod geo::Option = geo::Option)",
+            "src/main.tsc:6: error (name): head is a built-in name (a built-in function); write (mod geo::head = geo::head)",
+            "src/main.tsc:7: error (name): list is a built-in name (a built-in function); write (mod geo::list = geo::list)",
+            "src/main.tsc:8: error (name): Lt is a built-in name (a built-in bound); write (mod geo::Lt = geo::Lt)",
+            "src/main.tsc:9: error (name): debug is a special form; write (mod geo::debug = geo::debug)",
+            "src/main.tsc:10: error (name): scale is already bound, as Scale's method in the prelude; write (mod ui::scale = ui::scale)",
             "src/main.tsc:15: error (name): len is already bound, as Len's method in the prelude",
             "src/main.tsc:15: error (module): len is a sibling at the root; only the entry module may sit there",
+        ],
+    );
+}
+
+#[test]
+fn the_advice_for_a_refused_prefix_is_a_free_one() {
+    // #prefix_name_clashes, #suffix_prefix: the shortest that no mod form
+    // before it binds
+    let files = [
+        (
+            "main",
+            "(mod geo::scale = b::geo::scale)
+(mod a::geo::scale)
+(mod a::geo::len)
+(define main = {fn |-> Unit| ()})
+",
+        ),
+        ("a::geo::scale", ""),
+        ("b::geo::scale", ""),
+        ("a::geo::len", ""),
+    ];
+    assert_reports(
+        &check(&files).reports,
+        &[
+            "src/main.tsc:2: error (name): scale is already bound, as Scale's method in the prelude; write (mod a::geo::scale = a::geo::scale)",
+            "src/main.tsc:3: error (name): len is already bound, as Len's method in the prelude; write (mod geo::len = a::geo::len)",
         ],
     );
 }

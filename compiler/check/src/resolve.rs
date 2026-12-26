@@ -353,9 +353,15 @@ impl<'a> Resolver<'a> {
                 );
                 continue;
             }
-            if let Some(message) = self.taken_everywhere(&key) {
+            if let Some(mut message) = self.taken_everywhere(&key) {
                 // #prefix_name_clashes. The prefix is bound too, so its uses
-                // have no report; of two with one name, the first is.
+                // have no report; of two with one name, the first is. The advice
+                // is the shortest longer prefix that is free (#suffix_prefix).
+                let longer = (0..segs.len() - 1).rev().map(|i| segs[i..].join("::"));
+                let prefixes = &self.scope().prefixes;
+                if let Some(free) = longer.into_iter().find(|p| !prefixes.contains_key(p)) {
+                    message.push_str(&format!("; write (mod {free} = {joined})"));
+                }
                 self.error(category::NAME, path_span, message);
             } else if self.scope().prefixes.contains_key(&key) {
                 self.error(
