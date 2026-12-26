@@ -139,7 +139,8 @@ names.
   a program that compiles.
 - A message shows a type or trait of another module by its name alone, `Thing`
   and not `shapes::Thing` (`#open_error_categories`). So where one says which
-  type arguments to write, such a type still needs its prefix
+  type arguments to write, such a type still needs its prefix, except in the
+  call suggested for an uncalled variant (`#uncalled_variant`), which has it
   (`#prefix_qualified_access`,
   [compiler-module-names-in-messages](../docs/todo/compiler-module-names-in-messages.md)).
 - Two types that canonical text writes in one way look the same in a message
