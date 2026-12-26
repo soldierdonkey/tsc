@@ -101,7 +101,7 @@ refusing it.
 ## Notes
 
 - 2026-12-22, starting point: the owner asked for it while the front end's bugs
-  were fixed ([compiler-front-end-bugs](compiler-front-end-bugs.md)). That work
-  made the compiler refuse all of these uses as the spec says, where it had
-  accepted some of them and could crash. The owner kept that rule for now, and
-  wants it loosened later, for example for a block in the callee's place.
+  were fixed. That work made the compiler refuse all of these uses, as
+  `#unsettled_type_parameter` says, where it had accepted some of them and could
+  crash. The owner kept that rule for now, and wants it loosened later, for
+  example for a block in the callee's place.

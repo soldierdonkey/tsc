@@ -44,7 +44,12 @@ Settled on 2026-12-23. Change them here if the plan changes.
 
 ## Notes
 
-- 2026-12-23, starting point: found while fixing advice that drops type
-  arguments ([compiler-front-end-bugs](compiler-front-end-bugs.md)). Considered
-  (a) to leave it, with a line in `compiler/README.md`, (b) the module in every
-  message, and (c) only in advice. The owner chose (b).
+- 2026-12-23, starting point: found while fixing advice that dropped type
+  arguments (`#omitted_type_arguments`). Considered (a) to leave it, with a line
+  in `compiler/README.md`, (b) the module in every message, and (c) only in
+  advice. The owner chose (b).
+- 2026-12-25, where it is done already: the call that is suggested for an
+  uncalled variant (`#uncalled_variant`) names each type as the file can write
+  it, `(shapes::Sh.Dot [shapes::Pl])` (`Here` and `Checker::path` in
+  `typeck/mod.rs`). A type that the file has no name for is left to the reader
+  there, as `[T]`.
