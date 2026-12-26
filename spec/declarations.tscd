@@ -42,7 +42,7 @@
 ;   with such a name is an error, the name before @ included
 ;   (#trait_names). So is a field, which is a parameter of the constructor
 ;   (#struct_constructor), but not a variant (#variants_qualified).
-;   why?: a new global or built-in then only warns where a local binding has
+;   why: a new global or built-in then only warns where a local binding has
 ;   its name. Two cases are left: a bare name in a pattern then compares
 ;   (#unpinned_name), and a new trait's name cannot be hidden
 ;   why: the name before @ then always binds, so a new define with that name
@@ -531,7 +531,7 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 ;     function too, as in (list Option.None (Option.Some draw)) with
 ;     draw : [-> Weapon]. A struct with no fields, if there may be one
 ;     (#open_empty_struct), counts as such an enum;
-;     why?: the type alone decides, so one rule covers every value, and a
+;     why: the type alone decides, so one rule covers every value, and a
 ;     name for the reader to fill in is never false
 ;   - when the constructor reached that place through a let or a define, as in
 ;     (let f = Weapon.Fist), also points at the binding, and suggests the

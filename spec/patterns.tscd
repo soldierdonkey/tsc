@@ -24,7 +24,7 @@ _
 ;   It matches only a value equal to that name's value by == (#equality), so
 ;   the value's type must implement PartialEq. It warns unless it is
 ;   pinned (#pins; lint unpinned_name, #lints).
-;   why?: such an identifier then never hides a top-level name
+;   why: such an identifier then never hides a top-level name
 ;   (#shadowing), and the warning makes every comparison visible as ^
 ; - #unique_pattern_names One pattern may not bind the same name twice. To
 ;   require two parts to be equal, bind them to different names and compare
@@ -306,7 +306,7 @@ _
 ; - #no_pin_before_at The name before @ always binds (#whole_value_binding),
 ;   also where a top-level or built-in name has it (#shadowing), so it cannot
 ;   be pinned.
-;   why?: adding a define or a let elsewhere then never turns that name into a
+;   why: adding a define or a let elsewhere then never turns that name into a
 ;   comparison, as a define does with a bare name (#unpinned_name)
 
 (do
