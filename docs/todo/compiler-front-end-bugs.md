@@ -1370,9 +1370,10 @@ As [decided](#decisions), the advice names the parameter there, `(Option.None
 [T])`, and so does the one for the type arguments of a call, "write Two.One [A]
 [B]". The type alone decides (`Checker::without_ctors`): a `[-> W]` is left out
 where only a value says it, also a function that is meant, if W is an enum that
-has a variant with no fields. A type that is written still counts. What worked
-out the doubt from the other reports in the item is gone (`Doubt`, `doubts` and
-`settle_doubts`, and the second message in `apply` and `name_call`).
+has a variant with no fields, or a struct with none. A type that is written
+still counts. What worked out the doubt from the other reports in the item is
+gone (`Doubt`, `doubts` and `settle_doubts`, and the second message in `apply`
+and `name_call`).
 
 ### A prefix with a prelude name
 
@@ -2637,11 +2638,16 @@ None.
   anything else is wrong. The same goes for the type arguments of a call that
   leaves one open, "write Two.One [A] [B]", and for a `[-> W]` that a bound
   works out. Each type argument counts by itself, so `(Tw.Y a = W.Fist b = 1)`
-  still says that B is i32. Inferred: a function that gives a struct says its
-  type, also a struct with no fields (mirrors `#uncalled_variant`, which is
-  about enums). Where a function is wanted, for `|f : [-> T]|`, W.Fist says that
-  T is W: it is right there without its call. A value that is reported since it
-  disagrees with one before it says nothing.
+  still says that B is i32. A struct with no fields counts as such an enum, as
+  [decided](#decisions), so a `[-> Un]` for `(struct Un ||)` is left to the
+  reader too. That is about advice only: a bare `Un` where an Un is expected
+  stays a `type_mismatch`. Inferred: a function that gives a struct with fields
+  says its type (mirrors an enum whose variants all have fields). The spec does
+  not say yet whether a struct may have no fields, so `#uncalled_variant` says
+  "if there may be one" and has no example of it. Where a function is wanted,
+  for `|f : [-> T]|`, W.Fist says that T is W: it is right there without its
+  call. A value that is reported since it disagrees with one before it says
+  nothing.
 - 2026-12-25, a name that is bound to a bare variant: Inferred: the report says
   that the call may be written at the binding only if every use of the name in
   the program needs it, since any other may want the function. It never does

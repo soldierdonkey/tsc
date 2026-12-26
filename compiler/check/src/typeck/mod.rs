@@ -2131,12 +2131,13 @@ impl<'a> Checker<'a> {
     }
 
     /// A type that some values say, for advice to name: with an error type in place
-    /// of each `[-> W]` for an enum W that has a variant with no fields. Such a value
-    /// may be that variant without its call (`#uncalled_variant`). It may be a
-    /// function that is meant too, but the type alone decides.
+    /// of each `[-> W]` for an enum W that has a variant with no fields, or a struct W
+    /// with none. Such a value may be that variant or struct without its call
+    /// (`#uncalled_variant`). It may be a function that is meant too, but the type
+    /// alone decides.
     fn without_ctors(&self, t: &Ty) -> Ty {
         let has_fieldless = |of: &Adt| {
-            let info = self.adts.get(of).filter(|info| info.is_enum);
+            let info = self.adts.get(of);
             info.is_some_and(|info| info.variants.iter().any(|v| v.fields.is_empty()))
         };
         match t {

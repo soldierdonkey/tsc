@@ -2829,10 +2829,38 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
             &["nope is not bound", "(Option.None [T])"],
         ),
         ("(define a = (Two.One v = mkw))", &["Two.One [A] [B]"]),
-        // not one that gives a struct, or an enum whose variants all have fields
+        // a struct with no fields counts as such a variant
         (
-            "(define a = (St o = Option.None n = Un))",
-            &["(Option.None [-> Un])"],
+            "(define a = (e2 Option.None Un Option.None))",
+            &["(Option.None [T])", "(Option.None [T])"],
+        ),
+        (
+            "(define a = (pick Option.None Un un))",
+            &[
+                "(Option.None [T])",
+                "T is [-> Un] from Un but Un from un",
+                "the call gives a function, a [-> Un]; write it in { }",
+            ],
+        ),
+        (
+            "(define a = (list (St o = Option.None n = Un) (St o = (Option.None [Un]) n = un)))",
+            &[
+                "(Option.None [T])",
+                "a [St [-> Un]] and a [St Un] in one list",
+            ],
+        ),
+        (
+            "(define a = (eqs1 (St o = Option.None n = Un)))",
+            &["(Option.None [T])", "functions cannot be compared"],
+        ),
+        (
+            "(define a = (St o = Option.None n = Ph [i32]))",
+            &["(Option.None [T])"],
+        ),
+        // not a struct with fields, or an enum whose variants all have some
+        (
+            "(define a = (St o = Option.None n = {fn |-> Pt| (Pt)}))",
+            &["(Option.None [-> Pt])"],
         ),
         (
             "(define a = (St o = Option.None n = {fn |-> Full| (Full.A x = 1)}))",
@@ -2873,6 +2901,10 @@ fn a_suggested_type_argument_does_not_come_from_a_mistake() {
 (define mkf = {fn |n : i32 -> [-> W]| mkw})
 (define mki = {fn |-> i32| 1})
 (struct Un ||)
+(struct [Ph T] ||)
+(struct Pt |x : i32 = 1|)
+(define un = (Un))
+(impl [PartialEq Un] == = {fn |x : Un y : Un -> bool| true})
 (enum Full A |x : i32| B |y : i32|)
 (define sf = (St o = (Option.Some W.Fist) n = W.Fist))
 (define eqs1 = {fn [forall T with [PartialEq T]] |x : [St T] -> bool| true})

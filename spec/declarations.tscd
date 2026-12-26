@@ -529,7 +529,8 @@ bob.salary                                   ; returns: 2.5, copied from jane   
 ;     (list Option.None (Option.Some Weapon.Fist)), write (Option.None [T]),
 ;     since a Weapon may be meant. That holds where the value is another
 ;     function too, as in (list Option.None (Option.Some draw)) with
-;     draw : [-> Weapon];
+;     draw : [-> Weapon]. A struct with no fields, if there may be one
+;     (#open_empty_struct), counts as such an enum;
 ;     why?: the type alone decides, so one rule covers every value, and a
 ;     name for the reader to fill in is never false
 ;   - when the constructor reached that place through a let or a define, as in
