@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 37/39 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 38/39 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -63,6 +63,7 @@ only the spec has to say.
 | [An entry that needs an expression in a bound](#an-entry-that-needs-an-expression-in-a-bound) | Refused by the rule, and an open question of the spec now | none |
 | [Advice that only an uncalled variant suggests](#advice-that-only-an-uncalled-variant-suggests) | Fixed: it named a type that most likely nobody meant | `typeck/mod.rs`, `without_ctors` and `name_call`; `typeck/call.rs`, `apply` and `list_call` |
 | [A prefix with a prelude name](#a-prefix-with-a-prelude-name) | Fixed: it was accepted | `resolve.rs`, `bind_prefixes` and `taken_everywhere` |
+| [The order of an impl's reports](#the-order-of-an-impls-reports) | Fixed: it was random, and so was the define that some reports name | `typeck/items.rs`, `check_impl_entries` |
 
 ### A generic fn literal called where it is written
 
@@ -1388,9 +1389,13 @@ longer prefix: `(mod geo::Num = geo::Num)` binds `geo::Num`.
 
 ### The order of an impl's reports
 
-The errors in the entries of one impl come in another order from run to run.
-`check_impl_entries` in `typeck/items.rs` loops over a HashMap,
-`ImplInfo::entries`. They should come in the order of the source.
+Fixed. The errors in the entries of one impl came in another order from run to
+run. `check_impl_entries` in `typeck/items.rs` looped over a HashMap,
+`ImplInfo::entries`. An entry's body also checks each define that it uses and
+that has no annotation. So where such defines need each other's types, the
+define that the report names was random too.
+
+Now the entries are checked in the order of the source.
 
 ## Decisions
 
@@ -1526,7 +1531,7 @@ One commit or a few for each, with a test that fails before the fix.
       sentence at `#uncalled_variant` on which bare variants it covers, as
       [decided](#decisions).
 - [x] [A prefix with a prelude name](#a-prefix-with-a-prelude-name).
-- [ ] [The order of an impl's reports](#the-order-of-an-impls-reports).
+- [x] [The order of an impl's reports](#the-order-of-an-impls-reports).
 - [ ] Delete this todo with its `docs/TODO.md` row and its row in the roadmap.
 
 ## Files
@@ -2810,3 +2815,9 @@ None.
   `impls_in_two_modules_may_match_one_value` imported `boxes::wrap`, and wrap is
   a method of the prelude. The module is `boxes::cover` now. No other program in
   the repo had such a prefix.
+- 2026-12-25, defines that need each other's types: Inferred: where the entries
+  of an impl use them, the report names the one that the first entry in the
+  source reaches (mirrors `Checker::run`, which checks bodies in file order).
+- 2026-12-25, other loops over a HashMap or a HashSet in the compiler's crates:
+  none of them can change a report, an output or a text. They are sorted, or
+  give the same in every order.

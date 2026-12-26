@@ -1747,7 +1747,7 @@ fn what_follows_from_a_wrong_header_is_not_reported() {
 #[test]
 fn an_impl_entry_has_the_kinds_of_the_method() {
     // #impl_method_types, #generic_function_type
-    let mut t = typed(
+    let t = typed(
         "(trait [Tr A]
             go : [[forall U] A u8 -> u8]
             og : [[forall (N : usize)] A u8 -> u8])
@@ -1755,8 +1755,6 @@ fn an_impl_entry_has_the_kinds_of_the_method() {
             go = {fn [forall (N : usize)] |a : u8 x : u8 -> u8| x}
             og = {fn [forall (B : bool)] |a : u8 x : u8 -> u8| x})",
     );
-    // the entries of an impl are checked in no fixed order
-    t.reports.sort();
     assert_eq!(
         t.reports,
         [
@@ -1764,6 +1762,27 @@ fn an_impl_entry_has_the_kinds_of_the_method() {
             "src/main.tsc:6: error (impl): og must be a [[forall (N : usize)] u8 u8 -> u8]",
         ]
     );
+}
+
+#[test]
+fn the_reports_on_an_impl_are_in_the_order_of_its_entries() {
+    // the trait has its methods the other way round
+    let methods: Vec<String> = (0..10).map(|i| format!("m{i} : [A -> u8]")).collect();
+    let entries: Vec<String> = (0..10)
+        .rev()
+        .map(|i| format!("m{i} = {{fn |x : u8 -> bool| true}}"))
+        .collect();
+    let t = typed(&format!(
+        "(trait [Tr A] {})\n(impl [Tr u8]\n{})",
+        methods.join(" "),
+        entries.join("\n")
+    ));
+    let want: Vec<String> = (0..10)
+        .rev()
+        .zip(3..)
+        .map(|(i, line)| format!("src/main.tsc:{line}: error (impl): m{i} must be a [u8 -> u8]"))
+        .collect();
+    assert_eq!(t.reports, want);
 }
 
 #[test]

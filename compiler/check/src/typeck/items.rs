@@ -1193,7 +1193,11 @@ impl<'a> Checker<'a> {
             .collect();
         let tmodule = self.res.item(t).module;
         let tpath = self.module_path(tmodule);
-        for (&mi, &ei) in &info.entries {
+        // in the order of the source, for the reports
+        let mut given: Vec<(usize, usize)> =
+            info.entries.iter().map(|(&mi, &ei)| (ei, mi)).collect();
+        given.sort();
+        for (ei, mi) in given {
             let e = &entries[ei];
             let m = &tinfo.methods[mi];
             if let AstExpr::Intrinsic = e.value.kind {
