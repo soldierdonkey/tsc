@@ -2,13 +2,13 @@
 
 Make impl lookup fast on the programs where it proves the same goal again each
 time it meets it (`#impl_lookup`, `#several_headers_match`, `#goal_stack`). The
-programs are contrived but valid, and all of them compile in the end. No
-existing project is slow, so this is about speed only: no program gives a wrong
-result.
+programs are contrived, and all but two [found later](#slow-since-later-checks)
+are valid. No existing project is slow, so this is about speed only: no program
+gives a wrong result.
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 0/5 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 0/6 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The slow cases
 
@@ -128,6 +128,43 @@ Each goal is compared with every goal on the stack (`#goal_stack`), part by
 part, and each copy of `a` starts a lookup of its own. So twice the depth takes
 about ten times as long. It prints `a`.
 
+### Slow since later checks
+
+These came with checks that were added after the times above, and were measured
+on 2026-12-25 at 97eda92, in seconds of CPU time on a machine with other load.
+
+| Case | Size | Debug | Release |
+| --- | --- | --- | --- |
+| A goal that may need an impl with an error | 12, 14, 16 levels | 1.1, 4.6, 18 | 0.15, 0.57, 2.3 |
+| A chain of traits, each the supertrait of the next | 500, 1000, 2000 traits | 0.6, 2.2, 8.1 | 0.08, 0.25, 0.93 |
+| Structs with an impl of the last of 6 such traits | 500, 1000, 2000 structs | 1.1, 2.9, 9.0 | 0.11, 0.24, 0.65 |
+| Structs whose impls hide a missing one from each other | 150, 300, 600 structs | 0.8, 2.8, 9.9 | 0.07, 0.20, 0.65 |
+
+- **A goal that may need an impl with an error.** That impl's header holds an
+  expression, which is an error. Lookup goes on past it to find an impl that
+  holds, so the time doubles with each level, as if the impl were not there:
+
+  ```
+  (struct [W T] |inner : T|)
+  (trait [Tr T])
+  (trait [A T])
+  (impl [forall (N : usize)] [Tr [Array u8 (+ N 1)]])
+  (impl [forall T with [Tr T]] [A T])
+  (impl [forall T with [A T]] [A [W T]])
+  (impl [forall T with [A T] [Tr T]] [A [W T]])
+  (define need = {fn [forall T with [A T]] |x : T -> Unit| ()})
+  (define main = {fn |-> Unit| (need (W inner = (W inner = (array 1_u8))))})
+  ```
+- **A chain of traits.** `Checker::methods` in `typeck/items.rs` brings all the
+  supertraits of a trait into scope to read its methods, also if it has none.
+- **Structs under a chain of traits**, where one generic impl for each trait
+  gives it from the next, `(impl [forall T with [A2 T]] [A1 T])`. Each
+  supertrait of each struct's impl is proved (`#supertraits_required`), and each
+  goal looks through all impls of the program.
+- **Structs whose impls hide a missing one.** This is a wrong program: two
+  generic impls count on each other, so that a supertrait has no impl. `loops`
+  in `typeck/supertraits.rs` compares every two of the errors.
+
 ## What a cache may keep
 
 A goal that holds can be kept, with its outputs. A goal that fails can be kept
@@ -138,6 +175,11 @@ both cases:
 - What is kept belongs to the bounds in scope, since a bound in scope proves
   goals too (`#bounds_prove_in_body`).
 - A failed goal keeps why it failed, so the messages stay as they are.
+- A goal that only an impl or a bound with an error may prove is a third answer,
+  `Proof::Meant`. It is neither proved nor failed, and gets no report.
+- In a copy, what a goal gives depends on the outputs that it has, also where
+  they are known only in part (`Solver::copy`). So they are part of the key
+  there, and `Found::fits` is kept with the answer.
 
 Such a cache ends the doubling in the first three cases. In the third, the goal
 `[P [W T]]` fails by a repeat of itself, and it is no longer being proved when
@@ -166,6 +208,8 @@ Settled on 2026-12-22. Change them here if the plan changes.
       and the lookups that the copies of a method repeat use the cache.
 - [ ] Traits bounded by each other, as the [open question](#open-questions)
       settles it.
+- [ ] The [other slow cases](#slow-since-later-checks), as the [open
+      question](#the-later-cases) settles them.
 - [ ] Compare the output of every test project and example before and after,
       messages included, and measure the times above again.
 - [ ] Delete this todo with its `docs/TODO.md` row and its row in the roadmap.
@@ -186,6 +230,14 @@ Settled on 2026-12-22. Change them here if the plan changes.
   proved made fail. Leaning: (a), since it takes nine or more traits, each
   bounded by all the others on the same type, and no known program has that.
 
+### The later cases
+
+- [ ] Are the [cases since later checks](#slow-since-later-checks) made fast
+  here? A cache should cover the first one, where the time doubles. The others
+  only grow with the square of the program, and need some hundreds of traits or
+  structs. Leaning: measure them again once the cache is there, and leave out
+  what no real program meets.
+
 ## Notes
 
 - 2026-12-22, starting point: found while fixing the older bugs of the front
@@ -198,3 +250,6 @@ Settled on 2026-12-22. Change them here if the plan changes.
   an exact one on 40,000 random sets of impls. A cache that leaves out failures
   from a repeat of a goal still being proved was never wrong, and one that
   keeps every failure was wrong in 336 lookups.
+- 2026-12-25, more slow cases: found while fixing the later bugs of the front
+  end, whose todo is closed and deleted. A chain of 3000 defines was slow for a
+  while too, and is not any more: 0.6 s in a debug build.
