@@ -223,6 +223,9 @@ append  ; type: [[forall T (N : usize) (M : usize)] [Array T N] [Array T M] -> [
 ;   this rule refuses it only if it fits for none of their values.
 ;   why: at run time an overflow panics (#integer_overflow). A value
 ;   argument is always known at compile time, so the same fault is an error
+;   why?: if it fits for none, no bound can help. If it fits for some, a -
+;   needs a bound (#subtraction_needs_bound), and a sum is an error only at
+;   a call where it does not fit (#sum_overflow)
 ; - #subtraction_needs_bound In generic code, (- A B) is an error unless the
 ;   facts in scope prove [Le B A] (#bound_facts). The error suggests that
 ;   bound, in its preferred spelling (#literal_bound): [Le M N] for (- N M),
