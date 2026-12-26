@@ -477,6 +477,9 @@
 ;   - Is std a reserved first segment, so a project cannot have a std/
 ;     directory? Do the sibling and internal rules (#module_visibility)
 ;     apply inside std?
+;   - May a prefix be std::prelude, as in
+;     (mod std::prelude = lib::std::prelude)? It hides the prelude's
+;     qualified names (#prelude_module), and no rule forbids it.
 ; - #open_reexports Can a module re-export items from a module it
 ;   imports?
 ; - #open_project_root How does the compiler find the entry module, and
