@@ -11,7 +11,8 @@
 ; - #type_parameter_not_a_type A type parameter may not have the name of an
 ;   existing type, built-in or defined, a type alias (#type_aliases)
 ;   included. The error suggests the type's first letter, or its name with
-;   the suffix Type: E or EmployeeType for Employee.
+;   the suffix Type: E or EmployeeType for Employee. It leaves out a name
+;   that is taken too.
 ; - #type_parameter_not_a_trait A type parameter may not have the name of a
 ;   trait either (#trait_names), nor of the built-in bounds Lt and Le
 ;   (#lt_le_built_in).
@@ -38,6 +39,9 @@
     (keep_x [i32] 1))}  ; error: T is already a type parameter here  [#no_reused_type_parameters]
 (struct [Holder Employee] |item : Employee|)
     ; error: Employee is an existing type; write E or EmployeeType  [#type_parameter_not_a_type]
+(struct T |a : u8|)
+(trait [Grow T] grow : [T -> u8])
+    ; error: T is an existing type; write TType  [#type_parameter_not_a_type]
 {fn [forall string] |x : string -> string| x}
     ; error: string is a built-in type; write S or StringType     [#type_parameter_not_a_type]
 {fn [forall Lt] |x : Lt -> Lt| x}

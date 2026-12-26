@@ -5606,3 +5606,25 @@ fn a_parameter_that_nests_is_reported_at_the_call() {
     let want = [6, 7, 8].map(|n| format!("src/main.tsc:{n}: {BX_NESTS}"));
     assert_eq!(t.reports, want);
 }
+
+#[test]
+fn the_advice_for_a_type_parameter_named_as_a_type_is_free() {
+    // #type_parameter_not_a_type
+    let t = typed(
+        "(struct T |a : u8|)
+(struct Up |a : u8|)
+(struct UpType |a : u8|)
+(struct Employee |a : u8|)
+(trait [Grow T] grow : [T -> u8])
+(trait [Shrink U Up] shrink : [U Up -> u8])
+(trait [Hire Employee] hire : [Employee -> u8])",
+    );
+    assert_eq!(
+        t.reports,
+        [
+            "src/main.tsc:5: error (type): T is an existing type; write TType",
+            "src/main.tsc:6: error (type): Up is an existing type",
+            "src/main.tsc:7: error (type): Employee is an existing type; write E or EmployeeType",
+        ],
+    );
+}

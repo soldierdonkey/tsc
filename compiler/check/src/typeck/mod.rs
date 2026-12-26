@@ -1492,11 +1492,16 @@ impl<'a> Checker<'a> {
                 suggestion.push(c.to_ascii_uppercase());
                 suggestion.extend(chars);
             }
-            self.error(
-                category::TYPE,
-                ident.span,
-                format!("{name} is an existing type; write {first} or {suggestion}Type"),
-            );
+            // a name that is taken too is no advice
+            let free: Vec<String> = [first.to_string(), format!("{suggestion}Type")]
+                .into_iter()
+                .filter(|n| !self.is_type_name(n) && !self.cx.param_names.contains(n))
+                .collect();
+            let mut message = format!("{name} is an existing type");
+            if !free.is_empty() {
+                message.push_str(&format!("; write {}", free.join(" or ")));
+            }
+            self.error(category::TYPE, ident.span, message);
         }
         self.cx.param_names.push(name.clone());
         let id = self.params.add(name, kind);
