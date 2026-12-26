@@ -352,6 +352,9 @@
 ; - #project_errors_tested tsym test compiles the project as a dev build does
 ;   (#dev_and_release), so it reports every error in it, also one that no
 ;   example runs into, as when the project has no examples.
+;   why?: an example is a program of its own (#example_scope), and an
+;   example: leaves out the module's main, so every example can pass in a
+;   project that does not compile
 ; - When any example fails, tsym test exits with code 1. When none fails and
 ;   the project has no error, it exits with code 0. The code for a project
 ;   with an error is open (#open_compile_exit_code).
