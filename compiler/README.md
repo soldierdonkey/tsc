@@ -114,6 +114,10 @@ names.
   its own, where the compiler can tell that it only follows. Two values that
   differ, with no type written for either, keep all their reports, since either
   may be the wrong one.
+- One mistake can hide another until it is corrected. The arguments of a type,
+  for example, are read up to the first one that has no value. So in
+  `[Grid (- N M) [4]]`, with a Grid of two value parameters and no bound that
+  proves the subtraction, the brackets around 4 have no report yet.
 - The wording of a failed example's report (`#failed_example_report`) and
   of a `tsym test` path error is chosen here.
 
@@ -138,6 +142,9 @@ names.
   type arguments to write, such a type still needs its prefix
   (`#prefix_qualified_access`,
   [compiler-module-names-in-messages](../docs/todo/compiler-module-names-in-messages.md)).
+- Two types that canonical text writes in one way look the same in a message
+  too, so a mismatch can show one text both as expected and as found
+  (`#open_generic_type_text`).
 
 ### Checks left for later
 
@@ -159,7 +166,11 @@ type. If an impl's output is an expression, such as `(+ N 1)`, the copy may find
 none, and the program is refused with "no impl runs who here". The overlap
 check, once built, has to prove the bounds of each impl as goals of their own,
 with no goal on the stack yet (`#goal_stack`): an impl whose bound holds only
-through the other impl overlaps it, whichever comes first. An impl that breaks
+through the other impl overlaps it, whichever comes first. It has to skip an
+impl with a mistake of its own (`ImplInfo::refused`) and a trait whose inputs
+are not known (`TraitInfo::inputs_unknown`), or that mistake gets a second
+report. The order check of `#bounds_settle_outputs` has to look at the forall
+list of a function type too, as in an annotation. An impl that breaks
 `#bounds_must_not_grow` can also make compiling never end, as lookup then goes
 from each bound to a bigger one. A bound brings at most 4096 goals into scope,
 itself and its supertraits, each once. Only a chain of thousands of traits has
@@ -238,6 +249,10 @@ example entries are read: `#doc_summary`, `#entry_order`, `#doc_needs` and
   program has it too, and is repeated for each. `tsym test` checks the
   project once more by itself, and reports first the errors that no example
   shows (`#project_errors_tested`).
+- A mod form in an example does not load its module, though an example is a
+  program of its own (`#example_scope`). If the project imports the module
+  nowhere, the mod form has no report, even if there is no such module, and a
+  use of its prefix is an error, "shape is not a prefix; no mod form binds it".
 - `tsym test` does not report that `main.tsc` has no main, with examples or
   without (`#open_project_root`). So a project that is only a library can be
   tested, though `tsym run` refuses it.
