@@ -232,33 +232,30 @@ pub fn resolve(project: &Project) -> Resolution {
         owner: None,
         lacks_parameters: false,
     };
-    for m in 0..project.modules.len() {
-        r.module = ModuleId(m as u32);
+    // the prelude first, so a module's prefixes and names can clash with it
+    // (#prefix_name_clashes, #unique_top_level_names)
+    if let Some(m) = prelude {
+        r.module = m;
+        r.bind_prefixes();
+        r.declare_items();
+        r.read_exports();
+    }
+    let others: Vec<ModuleId> = (0..project.modules.len())
+        .map(|m| ModuleId(m as u32))
+        .filter(|&m| Some(m) != prelude)
+        .collect();
+    for &m in &others {
+        r.module = m;
         r.bind_prefixes();
     }
     r.check_import_cycles();
-    // the prelude first, so a module's name can clash with it
-    // (#unique_top_level_names)
-    let order: Vec<ModuleId> = prelude
-        .into_iter()
-        .chain((0..project.modules.len()).map(|m| ModuleId(m as u32)))
-        .filter({
-            let mut seen = HashSet::new();
-            move |m| seen.insert(*m)
-        })
-        .collect();
-    for &m in &order {
+    for &m in &others {
         r.module = m;
         r.declare_items();
-        if Some(m) == prelude {
-            r.read_exports();
-        }
     }
-    for &m in &order {
-        if Some(m) != prelude {
-            r.module = m;
-            r.read_exports();
-        }
+    for &m in &others {
+        r.module = m;
+        r.read_exports();
     }
     r.check_main();
     for m in 0..project.modules.len() {
@@ -356,20 +353,15 @@ impl<'a> Resolver<'a> {
                 );
                 continue;
             }
-            if self.scope().prefixes.contains_key(&key) {
+            if let Some(message) = self.taken_everywhere(&key) {
+                // #prefix_name_clashes. The prefix is bound too, so its uses
+                // have no report; of two with one name, the first is.
+                self.error(category::NAME, path_span, message);
+            } else if self.scope().prefixes.contains_key(&key) {
                 self.error(
                     category::MODULE,
                     path_span,
                     format!("{key} is already bound, as a prefix"),
-                );
-                continue;
-            }
-            // #prefix_name_clashes
-            if let Some(b) = builtins::lookup(&key) {
-                self.error(
-                    category::NAME,
-                    path_span,
-                    format!("{key} is a built-in name ({})", builtin_what(b)),
                 );
                 continue;
             }
@@ -402,7 +394,7 @@ impl<'a> Resolver<'a> {
                     break;
                 }
             }
-            self.scope_mut().prefixes.insert(key, target);
+            self.scope_mut().prefixes.entry(key).or_insert(target);
             self.scope_mut().imports.push((target, path_span));
         }
     }
@@ -452,6 +444,31 @@ impl<'a> Resolver<'a> {
 
     // ---- top-level names (#unique_top_level_names) ----
 
+    /// Why no top-level name and no prefix of any module may be this, if none
+    /// may: the prelude has it, whose names are in every module, or it is a
+    /// built-in name (`#unique_top_level_names`, `#method_not_builtin_name`,
+    /// `#reserved_names`).
+    fn taken_everywhere(&self, name: &str) -> Option<String> {
+        let in_prelude = (self.out.prelude != Some(self.module))
+            .then(|| self.out.prelude_item(name))
+            .flatten();
+        if let Some(p) = in_prelude {
+            return Some(match self.item(p).kind {
+                ItemKind::Method { trait_item, .. } => format!(
+                    "{name} is already bound, as {}'s method in the prelude",
+                    self.item(trait_item).name
+                ),
+                _ => format!("{name} is already bound, in the prelude"),
+            });
+        }
+        let b = builtins::lookup(name)?;
+        Some(if b.kind() == BuiltinKind::SpecialForm {
+            format!("{name} is a special form")
+        } else {
+            format!("{name} is a built-in name ({})", builtin_what(b))
+        })
+    }
+
     fn add_item(&mut self, index: usize, name: &Ident, kind: ItemKind) -> ItemId {
         let id = ItemId(self.out.items.len() as u32);
         self.out.items.push(ItemInfo {
@@ -468,37 +485,8 @@ impl<'a> Resolver<'a> {
             // an item a doc example's program adds, which no name reaches
             return id;
         }
-        let in_prelude = (self.out.prelude != Some(self.module))
-            .then(|| self.out.prelude_item(&name.name))
-            .flatten();
-        if let Some(p) = in_prelude {
-            // #unique_top_level_names, #method_not_builtin_name: the
-            // prelude's names are in every module
-            let message = match self.item(p).kind {
-                ItemKind::Method { trait_item, .. } => format!(
-                    "{} is already bound, as {}'s method in the prelude",
-                    name.name,
-                    self.item(trait_item).name
-                ),
-                _ => format!("{} is already bound, in the prelude", name.name),
-            };
+        if let Some(message) = self.taken_everywhere(&name.name) {
             self.error(category::NAME, name.span, message);
-        } else if let Some(b) = builtins::lookup(&name.name) {
-            if b.kind() == BuiltinKind::SpecialForm {
-                // #reserved_names
-                self.error(
-                    category::NAME,
-                    name.span,
-                    format!("{} is a special form", name.name),
-                );
-            } else {
-                // #unique_top_level_names, #method_not_builtin_name
-                self.error(
-                    category::NAME,
-                    name.span,
-                    format!("{} is a built-in name ({})", name.name, builtin_what(b)),
-                );
-            }
         } else if let Some(&earlier) = self.scope().names.get(&name.name) {
             let message = match self.item(earlier).kind {
                 ItemKind::Method { trait_item, .. } => format!(

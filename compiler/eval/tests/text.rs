@@ -1720,24 +1720,24 @@ fn an_impl_in_another_module_writes_its_type() {
 #[test]
 fn impls_in_two_modules_may_match_one_value() {
     // #several_headers_match, #impl_search_scope, #orphan_rule
-    let main = "(mod boxes::wrap)
+    let main = "(mod boxes::cover)
         (mod units::size)
         (define main = {fn |-> Unit| (do
-            (debug (wrap::W inner = (size::Size n = 1)))
-            (print (canonical (wrap::W inner = (size::Size n = 1)))))})";
-    let wrap = "(struct [W T] |inner : T|)
+            (debug (cover::W inner = (size::Size n = 1)))
+            (print (canonical (cover::W inner = (size::Size n = 1)))))})";
+    let cover = "(struct [W T] |inner : T|)
         (impl [forall T with [Canonical T]] [Canonical [W T]]
             canonical = {fn |w : [W T] -> string| \"generic\"})
         (export W)";
-    let size = "(mod boxes::wrap)
+    let size = "(mod boxes::cover)
         (struct Size |n : i32|)
-        (impl [Canonical [wrap::W Size]]
-            canonical = {fn |w : [wrap::W Size] -> string| \"its own\"})
+        (impl [Canonical [cover::W Size]]
+            canonical = {fn |w : [cover::W Size] -> string| \"its own\"})
         (export Size)";
     // lookup goes through the impls in the order of the modules
     for libraries in [
-        [("boxes::wrap", wrap), ("units::size", size)],
-        [("units::size", size), ("boxes::wrap", wrap)],
+        [("boxes::cover", cover), ("units::size", size)],
+        [("units::size", size), ("boxes::cover", cover)],
     ] {
         let [first, second] = libraries;
         let r = eval::with_stack(|| {

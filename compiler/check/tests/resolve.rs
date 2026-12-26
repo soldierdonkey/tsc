@@ -708,6 +708,93 @@ fn exports_and_prefixes() {
 }
 
 #[test]
+fn a_prefix_has_no_built_in_name() {
+    // #prefix_name_clashes, #unique_top_level_names, #reserved_names: a name
+    // of the prelude too. A longer prefix is another name (#suffix_prefix),
+    // and a variant's or a field's name is free. A use of a refused prefix has
+    // no report, and the other rules for a mod form still hold for it.
+    let main = "(mod geo::Num)
+(mod geo::scale)
+(mod Shl = geo::Shl)
+(mod geo::List)
+(mod geo::Option)
+(mod geo::head)
+(mod geo::list)
+(mod geo::Lt)
+(mod geo::debug)
+(mod ui::scale)
+(mod lib::pow = lib::pow)
+(mod geo::Le = geo::Le)
+(mod geo::Some)
+(mod geo::first)
+(mod len)
+(define main = {fn |-> Unit| ()})
+(define uses = (list Num::go scale::go Shl::go List::go Option::go head::go list::go Lt::go
+    debug::go lib::pow::go geo::Le::go Some::go first::go))
+";
+    let lib = "(define go : u8 = 1)\n(export go)\n";
+    let mut files = vec![
+        ("main", main),
+        ("ui::scale", ""),
+        ("lib::pow", lib),
+        ("len", lib),
+    ];
+    files.extend(
+        [
+            "geo::Num",
+            "geo::scale",
+            "geo::Shl",
+            "geo::List",
+            "geo::Option",
+            "geo::head",
+            "geo::list",
+            "geo::Lt",
+            "geo::debug",
+            "geo::Le",
+            "geo::Some",
+            "geo::first",
+        ]
+        .map(|path| (path, lib)),
+    );
+    assert_reports(
+        &check(&files).reports,
+        &[
+            "src/main.tsc:1: error (name): Num is already bound, in the prelude",
+            "src/main.tsc:2: error (name): scale is already bound, as Scale's method in the prelude",
+            "src/main.tsc:3: error (name): Shl is already bound, in the prelude",
+            "src/main.tsc:4: error (name): List is a built-in name (a built-in type)",
+            "src/main.tsc:5: error (name): Option is a built-in name (a built-in type)",
+            "src/main.tsc:6: error (name): head is a built-in name (a built-in function)",
+            "src/main.tsc:7: error (name): list is a built-in name (a built-in function)",
+            "src/main.tsc:8: error (name): Lt is a built-in name (a built-in bound)",
+            "src/main.tsc:9: error (name): debug is a special form",
+            "src/main.tsc:10: error (name): scale is already bound, as Scale's method in the prelude",
+            "src/main.tsc:15: error (name): len is already bound, as Len's method in the prelude",
+            "src/main.tsc:15: error (module): len is a sibling at the root; only the entry module may sit there",
+        ],
+    );
+}
+
+#[test]
+fn no_item_of_a_module_has_the_name_of_its_prefix() {
+    // #prefix_name_clashes
+    for item in [
+        "(define fine = 1)",
+        "(struct fine |n : u8|)",
+        "(enum fine A B)",
+        "(type fine = u8)",
+        "(trait [fine T] zed : [T -> u8])",
+        "(trait [Zed T] fine : [T -> u8])",
+    ] {
+        let main = format!("(mod geo::fine)\n{item}\n{MAIN}");
+        assert_reports(
+            &check(&[("main", &main), ("geo::fine", "")]).reports,
+            &["src/main.tsc:2: error (name): fine is already a prefix"],
+        );
+    }
+}
+
+#[test]
 fn mod_forms_follow_the_rules_between_modules() {
     // #suffix_prefix, #duplicate_imports, #internal_modules,
     // #nested_internal, #no_sibling_imports, #modules_in_directories

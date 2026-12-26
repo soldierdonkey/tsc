@@ -7,7 +7,7 @@ different functions one text (`#function_text_form`). Nearly all are in
 
 - **Area:** `compiler`
 - **Added:** 2026-12-22
-- **Progress:** 36/39 (keep in sync with the row in [../TODO.md](../TODO.md))
+- **Progress:** 37/39 (keep in sync with the row in [../TODO.md](../TODO.md))
 
 ## The bugs in order
 
@@ -62,6 +62,7 @@ only the spec has to say.
 | [The names in a type argument](#the-names-in-a-type-argument) | A temporary choice, and an open question of the spec now | none |
 | [An entry that needs an expression in a bound](#an-entry-that-needs-an-expression-in-a-bound) | Refused by the rule, and an open question of the spec now | none |
 | [Advice that only an uncalled variant suggests](#advice-that-only-an-uncalled-variant-suggests) | Fixed: it named a type that most likely nobody meant | `typeck/mod.rs`, `without_ctors` and `name_call`; `typeck/call.rs`, `apply` and `list_call` |
+| [A prefix with a prelude name](#a-prefix-with-a-prelude-name) | Fixed: it was accepted | `resolve.rs`, `bind_prefixes` and `taken_everywhere` |
 
 ### A generic fn literal called where it is written
 
@@ -1375,9 +1376,14 @@ out the doubt from the other reports in the item is gone (`Doubt`, `doubts` and
 
 ### A prefix with a prelude name
 
-`(mod geo::Num)` and `(mod geo::scale)` are accepted, though Num is a trait of
-the prelude and scale a name in it. `#prefix_name_clashes` forbids them.
-`bind_prefixes` in `resolve.rs` checks only `builtins::lookup`.
+Fixed. `(mod geo::Num)` and `(mod geo::scale)` were accepted, though Num is a
+trait of the prelude and scale a method in it. `#prefix_name_clashes` forbids
+them. `bind_prefixes` in `resolve.rs` checked only `builtins::lookup`, and ran
+before the prelude's names were known.
+
+Now a prefix and a top-level name go through the same check,
+`taken_everywhere`. A module with such a name can still be imported under a
+longer prefix: `(mod geo::Num = geo::Num)` binds `geo::Num`.
 
 ### The order of an impl's reports
 
@@ -1517,7 +1523,7 @@ One commit or a few for each, with a test that fails before the fix.
       suggests](#advice-that-only-an-uncalled-variant-suggests), and the
       sentence at `#uncalled_variant` on which bare variants it covers, as
       [decided](#decisions).
-- [ ] [A prefix with a prelude name](#a-prefix-with-a-prelude-name).
+- [x] [A prefix with a prelude name](#a-prefix-with-a-prelude-name).
 - [ ] [The order of an impl's reports](#the-order-of-an-impls-reports).
 - [ ] Delete this todo with its `docs/TODO.md` row and its row in the roadmap.
 
@@ -1558,7 +1564,8 @@ One commit or a few for each, with a test that fails before the fix.
 - `spec/traits.tscd`, for an expression in a bound, for a name after given, and
   for a supertrait that names no parameter
 - `spec/programs.tscd` and `spec/doc-comments.tscd`, for what main may be, and
-  the first also for the errors that `tsym test` reports
+  the first also for the errors that `tsym test` reports, and for a prefix with
+  a prelude name
 - `spec/patterns.tscd`, for the name before @, and `spec/builtins.tscd`, for one
   example's message
 - `docs/roadmap.md`, for the rows of the open questions
@@ -2783,3 +2790,16 @@ None.
   reasons at `#supertrait_bare_parameters`, `#define_dependencies` and
   `#shadowing` (the name before @), which are `why:` lines now. Two bugs found
   on the way and one finding of a review became steps, so there are 39.
+- 2026-12-25, a prefix with a built-in name: Inferred: its report has the words
+  of the one for a define with that name (mirrors `add_item` in `resolve.rs`),
+  so debug "is a special form" there too. The prefix is bound all the same, so
+  its uses have no second report (mirrors `bind`, for a local). Before, each use
+  of a prefix named list also said that "list is not a prefix". The other rules
+  for a mod form hold for it too: a sibling named list has two reports, since
+  another prefix leaves it a sibling.
+- 2026-12-25, a longer prefix: Inferred: `geo::Num` is another name than Num, so
+  it is allowed (mirrors `#suffix_prefix`).
+- 2026-12-25, a prefix named wrap: the test
+  `impls_in_two_modules_may_match_one_value` imported `boxes::wrap`, and wrap is
+  a method of the prelude. The module is `boxes::cover` now. No other program in
+  the repo had such a prefix.

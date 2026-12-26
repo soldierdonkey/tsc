@@ -190,6 +190,7 @@
 (circle::area)                         ; error: area needs its argument c         [#prefix_qualified_access]
 (define circle = 1.0)                  ; error: circle is already a prefix        [#prefix_name_clashes]
 (do (let circle = 1.0) circle)         ; returns: 1.0; warning: circle is also a prefix  [#prefix_name_clashes]
+(mod geometry::scale)                  ; error: scale is already bound, as Scale's method in the prelude  [#prefix_name_clashes]
 
 ;;; visibility of modules #module_visibility
 ; - #internal_modules A module whose path contains the segment internal can
